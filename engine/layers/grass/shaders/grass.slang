@@ -268,6 +268,7 @@ uint patch8(uint2 u, uint salt)
 // Density factor in 1/256 (mean about 256): 0.05 to 1.95 of the profile density, so low
 // patches open bare-soil gaps and high ones close the canopy.
 uint patch_density256(uint p8) { return 13u + (p8 * 486u) / 255u; }
+static const uint PATCH_DENSITY_MAX = 499u; // patch_density256(255)
 
 // The same field in float for the canopy (continuous; within tolerance of the integer one),
 // each octave faded to its mean where its cell is under 2 px (ADR 0010).
@@ -371,23 +372,27 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         bool alive = prof != 99u;
         Profile P = profiles[alive ? prof : 3u];
         uint2 absu = uint2(int2(fr.cell0.yz) * 64 + int2(dI, dJ));
-        uint pd = patch8(absu, 0x7a11u);
-        uint pc = patch8(absu, 0x3c5eu); // cured vs green patches
+        // At most one candidate in four survives even the densest patch: only those need the patch
+        // noise (16 hashes a field). Same integers, same clumps.
+        bool woods = prof == 99u && fr.debug.z > .5;
+        alive = alive && ((s.w >> 8u) < min((P.t24.x >> 8u) * PATCH_DENSITY_MAX, 0xffffffu));
+        uint pd = 0u;
+        if (alive || woods) pd = patch8(absu, 0x7a11u);
         alive = alive && ((s.w >> 8u) < min((P.t24.x >> 8u) * patch_density256(pd), 0xffffffu));
         // no roots in a wetted channel (grass-0003, ADR 0033 point 2)
         float2 water = grid_wet(float(dI), float(dJ));
         alive = alive && water.x < 0.5;
-        pc = uint(max(0.0, float(pc) - 125.0 * water.y));
         // Sparse, integer-addressed forest candidates in the gaps between
         // grass profiles. Reuse terrain and wetness from the grass grid.
-        bool gap = fr.debug.z > .5 && (fr.woodland_offset.w > .0 || fr.roots[0].w > 0.0) && prof == 99u &&
+        bool gap = woods && (fr.woodland_offset.w > .0 || fr.roots[0].w > 0.0) &&
                    water.x < .5 && length(dc) < 21.0 && idx == 0u;
         bool fallen = gap && (s.w & 1023u) == 127u;
         bool forest = gap && (fallen || (s.x >> 24u) < min(80u, 2u * (max(pd,104u) - 104u)));
         // Shrub-steppe crowns in openings. Profile, root and patch are
         // selected on the same integer grid as their distant coverage.
         bool sage = false;
-        if (!alive && idx == 0u && (prof == 0u || prof == 3u) && water.x < .5 && length(dc) < 43.)
+        if (!alive && idx == 0u && (prof == 0u || prof == 3u) && water.x < .5 && length(dc) < 43. &&
+            (s.x >> 16u) < ((255u * 255u * (prof == 0u ? 72u : 80u)) >> 10u)) // the most any patch gives
         {
             uint ps = patch8(absu, 0x5b77u);
             uint chance = (ps * ps * (prof == 0u ? 72u : 80u)) >> 10u;
@@ -395,6 +400,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         }
         if (alive || forest || sage)
         {
+            int growth = 0;
             float h_rel = grid_height(float(dI), float(dJ));
             float3 loc = rel_offset(fr.anchor, dI, dJ, float2(0.0, 0.0), h_rel);
             float3 dl = loc - fr.cam_local.xyz;
@@ -458,9 +464,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             {
                 // Neighbouring tussocks share growing conditions over about
                 // two metres. A taller patch also keeps more green leaves.
-                int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
+                growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
                 hs *= 1.0 + float(growth) * (.72 / 128.);
-                pc = uint(clamp(int(pc) - 3 * growth / 4, 0, 255));
             }
             // Under snow whole clumps emerge or not (ADR 0038): a tuft whose leaves reach past
             // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
@@ -494,6 +499,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
             if (alive && vis)
             {
+                // cured vs green patches
+                uint pc = uint(clamp(int(max(0.0, float(patch8(absu, 0x3c5eu)) - 125.0 * water.y)) - 3 * growth / 4, 0, 255));
                 // LOD and footprint prefilter (ADR 0010, v12): no element narrower than
                 // WMIN_PX. Thinned elements keep the clump's leaf area (Cook et al. 2007):
                 // the survivors widen by n / kept, so coverage and mean colour hold. Kept
@@ -628,13 +635,6 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     uint4 h = hash4(cell.x, cell.y, fr.cell0.x, 0x8f1bbcdcu);
     int2 u = c * 256 + int2(h.xy & 255u);
     uint2 absu = uint2(int2(fr.cell0.yz) * 64 + u);
-    // community at the nearest ecology texel by integer pick
-    int2 t = clamp((u + int2(h.zw & 8191u) - 4096 - fr.eco.zw) >> fr.eco.y, int2(0), int2(fr.eco.x - 1));
-    uint4 sh = uint4(round(eco_near.Load(int3(t, 0)) * 255.0));
-    uint pick = (h.z >> 16u) & 255u;
-    uint q = pick < sh.x ? 0u : pick < sh.x + sh.y ? 1u : pick < sh.x + sh.y + sh.z ? 2u : pick < sh.x + sh.y + sh.z + sh.w ? 3u : 99u;
-    if (q == 99u && pick < sh.x + sh.y + sh.z + sh.w + uint(round(eco_near.Load(int3(t + int2(0, fr.eco.x), 0)).x * 255.0))) q = 4u;
-    if (q == 99u || (h.w >> 16u) > 200u * patch_density256(patch8(absu, 0x7a11u))) return;
     // bilinear ground (height above the anchor, exclusion)
     float2 g = float2(u) / float(FAR_UNITS) + float(FAR_N / 2);
     if (any(g < 0.0) || any(g > float(FAR_N) - 1.01)) return;
@@ -650,6 +650,14 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
+    // The noise last: most cells lie outside the picture.
+    // community at the nearest ecology texel by integer pick
+    int2 t = clamp((u + int2(h.zw & 8191u) - 4096 - fr.eco.zw) >> fr.eco.y, int2(0), int2(fr.eco.x - 1));
+    uint4 sh = uint4(round(eco_near.Load(int3(t, 0)) * 255.0));
+    uint pick = (h.z >> 16u) & 255u;
+    uint q = pick < sh.x ? 0u : pick < sh.x + sh.y ? 1u : pick < sh.x + sh.y + sh.z ? 2u : pick < sh.x + sh.y + sh.z + sh.w ? 3u : 99u;
+    if (q == 99u && pick < sh.x + sh.y + sh.z + sh.w + uint(round(eco_near.Load(int3(t + int2(0, fr.eco.x), 0)).x * 255.0))) q = 4u;
+    if (q == 99u || (h.w >> 16u) > 200u * patch_density256(patch8(absu, 0x7a11u))) return;
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
     if (slot >= CAPACITY) return;
