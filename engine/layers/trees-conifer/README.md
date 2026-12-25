@@ -366,6 +366,6 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 `map.rs` takes its trees from `stw_ecology::stand` (ecology README, "Stands"): cover still sets how many, cohort patches set which patch is dense and how tall, so neighbours are alike. The bands (draws, ledges, pockets, noise) now shape the cover before the count: fully over rock and under 15% cover, half in closed forest. New tests on the real `trees()`: overlapping windows return the same trees; heights 7 to 10 m apart correlate more than 100 m apart.
 
 - First wiring, without the bands, was worse: single trees all over bare ribs and meadows. Reverted to banded cover.
-- 31% fewer trees: 666,552 in the vv014 map against 967,346 before; build 1.7 to 2.4 s against 1.4 to 1.7 s (shared pod 2, single runs).
+- 31% fewer trees: 666,552 in the vv014 map against 967,346 before; build 2.0 to 2.4 s against 1.4 to 1.7 s (shared pod 2, single runs).
 - Own look, not blind: vv014 nearer the photo (mixed small trees low down, clumps on the summit ledges), its central diagonal band thinner than the photo; air and mid even, forest looks thinner.
 - Pass time not known: p50 ran from 1.7 to 39 ms on the crowded pod.
