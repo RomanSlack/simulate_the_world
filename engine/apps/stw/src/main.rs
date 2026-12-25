@@ -690,6 +690,12 @@ impl Run {
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
         }
+        if let Some(t) = &mut engine.talus {
+            t.deterministic = !args.live();
+        }
+        if let Some(f) = &mut engine.forest {
+            f.deterministic = !args.live(); // same rule as trees
+        }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
@@ -1021,11 +1027,6 @@ impl Run {
         };
         let Some(sc) = scenes.get(k) else { return };
         eprintln!("stw: scene {} ({})", sc.name, sc.note);
-        self.go_scene(sc);
-    }
-
-    /// Moves the clock and the camera to a scene's instant and standpoint.
-    fn go_scene(&mut self, sc: &clock::Scene) {
         self.clock.t = clock::to_seconds(parse_utc(&sc.utc));
         self.engine.exposure.eye_reset = true;
         let Some(st) = &sc.stand else { return };
@@ -2011,26 +2012,30 @@ fn headless(args: Args) -> Result<(), String> {
             return Err("--warm 0 renders nothing".into());
         }
         run.ctl.looping = true;
-        // STW_VIEWS="name;LAT,LON,HEADING,PITCH;UTC;FOV;EYE|...": one still per view as
-        // <name>.ppm, after the first one, without loading the engine again.
-        let views: Vec<clock::Scene> = std::env::var("STW_VIEWS").map_or(Vec::new(), |v| {
-            v.split('|')
-                .map(|one| {
-                    let f: Vec<&str> = one.split(';').collect();
-                    assert!(f.len() == 5, "STW_VIEWS: name;stand;utc;fov;eye, not {one}");
-                    let flags = vec!["--fov".into(), f[3].into(), "--eye".into(), f[4].into()];
-                    clock::Scene { name: f[0].into(), utc: f[2].into(), stand: Some(f[1].into()), flags, note: String::new() }
-                })
-                .collect()
-        });
-        let stills: Vec<(u64, Option<&clock::Scene>)> = run.args.shots.iter().map(|&f| (f, None)).chain(views.iter().map(|s| (0, Some(s)))).collect();
+        // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
+        // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
+        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
+        let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
+            run.args.shots.iter().map(|&f| (None, f)).collect()
+        } else {
+            poses.iter().flat_map(|&p| run.args.shots.iter().map(move |&f| (Some(p), f))).collect()
+        };
         let start_t = run.clock.t;
-        for (f, scene) in stills {
-            run.clock.t = start_t;
-            if let Some(sc) = scene {
-                run.go_scene(sc);
+        for (pose, f) in stills {
+            let mut name = String::new();
+            if let Some(p) = pose {
+                let v: Vec<&str> = p.split(':').collect();
+                let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
+                let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
+                let path = stand_path((at[0], at[1], at[2], at[3]), eye, fov, &run.surface);
+                let end = path.frame_count();
+                run.ctl = Controller::new(path, 0, end, run.args.step, true);
+                name = format!("{}-", v[0]);
             }
+            run.ctl.looping = true;
             run.ctl.path_frame = f;
+            run.clock.t = start_t;
             // without this the next still keeps the last one's exposure (0.24 s of adaptation in
             // 24 frames), cloud drift and TAA history, so images depend on the list's order
             run.engine.restart_scene();
@@ -2063,7 +2068,7 @@ fn headless(args: Args) -> Result<(), String> {
                 }
             }
             if dump_k > 0 {
-                let stem = run.args.shots_dir.join(format!("shot-{f:05}"));
+                let stem = run.args.shots_dir.join(format!("{name}shot-{f:05}"));
                 let res = run.engine.graph.resources();
                 let sv: Vec<u8> = sun_acc.iter().flat_map(|v| v.to_le_bytes()).collect();
                 std::fs::write(stem.with_extension("sunvis.f32"), sv).unwrap();
@@ -2080,7 +2085,7 @@ fn headless(args: Args) -> Result<(), String> {
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
-            let p = run.args.shots_dir.join(scene.map_or_else(|| format!("shot-{f:05}.ppm"), |s| format!("{}.ppm", s.name)));
+            let p = run.args.shots_dir.join(format!("{name}shot-{f:05}.ppm"));
             let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
             write!(out, "P6\n{w} {h}\n255\n").unwrap();
             for px in pixels.chunks(4) {
