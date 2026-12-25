@@ -63,6 +63,13 @@ float4 alp_noise(int3 q, float3 sub, uint w, uint seed)
 // Weight of a feature of size `cell` metres under footprint fp.
 float alp_keep(float cell, float fp) { return 1.0 - smoothstep(0.22, 0.65, fp / cell); }
 
+// One octave at its weight; under the footprint it is neither seen nor evaluated.
+float4 alp_octave(int3 q, float3 sub, uint w, uint seed, float keep)
+{
+    if (keep <= 0.0) return 0.0;
+    return alp_noise(q, sub, w, seed) * keep;
+}
+
 float alp_noise2(float2 x, uint seed)
 {
     int2 c = int2(floor(x));
@@ -185,13 +192,13 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     int3 q = A.q.xyz + int3(fl);
     float3 sub = qf - fl;
     // breakup shared by every edge: 32 m to 12 cm
-    float4 n13 = alp_noise(q, sub, 13u, 1u) * alp_keep(32.0, fp);
-    float4 n11 = alp_noise(q, sub, 11u, 2u) * alp_keep(8.0, fp);
-    float4 n9 = alp_noise(q, sub, 9u, 3u) * alp_keep(2.0, fp);
-    float4 n7 = alp_noise(q, sub, 7u, 4u) * alp_keep(0.5, fp);
-    float4 n5 = alp_noise(q, sub, 5u, 5u) * alp_keep(0.125, fp);
-    float4 n3 = alp_noise(q, sub, 3u, 6u) * alp_keep(0.031, fp);
-    float4 n1 = alp_noise(q, sub, 1u, 7u) * alp_keep(0.0078, fp);
+    float4 n13 = alp_octave(q, sub, 13u, 1u, alp_keep(32.0, fp));
+    float4 n11 = alp_octave(q, sub, 11u, 2u, alp_keep(8.0, fp));
+    float4 n9 = alp_octave(q, sub, 9u, 3u, alp_keep(2.0, fp));
+    float4 n7 = alp_octave(q, sub, 7u, 4u, alp_keep(0.5, fp));
+    float4 n5 = alp_octave(q, sub, 5u, 5u, alp_keep(0.125, fp));
+    float4 n3 = alp_octave(q, sub, 3u, 6u, alp_keep(0.031, fp));
+    float4 n1 = alp_octave(q, sub, 1u, 7u, alp_keep(0.0078, fp));
     float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
     float green = zone.w; // plant cover of the 30 m July albedo
