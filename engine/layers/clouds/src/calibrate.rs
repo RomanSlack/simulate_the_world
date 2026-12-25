@@ -406,6 +406,8 @@ pub fn calibrate_cached(
     }
     let n = NLAT * NLON;
     let path = cache_path(s, noise, dir, iterations);
+    let state = if path.exists() { "cut short or damaged" } else { "missing" };
+    eprintln!("stw: clouds calibration {} is {state}: solving it now, which takes minutes; the picture will be right", path.display());
     calibrate(s, noise, 0..NLAT, 0..NLON, iterations, threads);
     std::fs::create_dir_all(dir)?;
     let mut out = Vec::with_capacity(8 + 9 * n * 4);
