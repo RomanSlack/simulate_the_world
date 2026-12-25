@@ -647,6 +647,7 @@ impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
     fn build_engine(gpu: &GpuContext, args: &Args, world: clock::Utc, target_format: wgpu::TextureFormat, pre: Option<SeasonPreload>) -> Result<(Engine, Arc<Terrain>), String> {
+        start::mark("GPU device");
         let t0 = Instant::now();
         // Land albedo set by the world date (terrain-0016, ADR 0020 decisions 3 and 5): the
         // seasonal composite nearest the day of year. A season reload opened it on a worker.
@@ -2295,6 +2296,10 @@ fn main() {
     start::begin();
     apply_scene();
     let args = parse_args();
+    start::mark("arguments");
+    if start::ahead_on() {
+        engine::grow_ahead(args.trees, args.trees && args.forest.unwrap_or(args.stand.is_some()), args.grass && !std::env::args().any(|a| a == "--no-flowers"));
+    }
     if args.headless {
         let run = if args.input_script.is_some() { headless_live(args) } else { headless(args) };
         if let Err(e) = run {

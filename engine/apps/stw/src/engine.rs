@@ -284,8 +284,8 @@ fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
     Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
 }
 
-fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
-    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, region: stw_water_lakes::Region) -> Option<stw_water_lakes::pass::Lakes> {
+    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, region) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
@@ -877,6 +877,20 @@ fn placement_pages(active: Option<&AlbedoStore>, reference: Option<&std::path::P
     }
 }
 
+/// Grows the plants whose shape depends on nothing but the seed, while the GPU device and the
+/// terrain open. `Engine::new` waits for what is not done.
+pub fn grow_ahead(trees: bool, conifers: bool, flowers: bool) {
+    if trees {
+        stw_trees_broadleaf::crown::grow_ahead();
+    }
+    if conifers {
+        std::thread::spawn(stw_trees_conifer_stand::shoots::library);
+    }
+    if flowers {
+        std::thread::spawn(stw_flowers::mesh::meshes);
+    }
+}
+
 impl Engine {
     /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). Keeps the
     /// current scattering band factors (atmosphere-0014). The LUTs rebuild on the next frame.
@@ -898,6 +912,14 @@ impl Engine {
         vis::create_resources(&mut graph, gpu, w, h);
         glue::import_resources(&mut graph, gpu, w, h);
         let module = gpu.shader_module("stw-app", glue::SPIRV);
+        // Read and decoded while the terrain uploads; each is waited for where it is used.
+        let clouds_ahead = (d.clouds && d.clouds_preloaded.is_none()).then(|| {
+            let id = d.clouds_snapshot.clone();
+            start::Ahead::start(move || load_cloud_snapshot(id.as_deref()))
+        });
+        let stars_ahead = start::Ahead::start(|| SkyData::load(&SkyData::default_dir(), "research"));
+        let lakes_ahead = d.lakes.map(|m| start::Ahead::start(move || open_region(m)));
+        start::mark("shared targets");
 
         // Terrain: pools, targets, GPU-driven selection (terrain-0003: page bounds,
         // select, readback), terrain.generate and terrain.draw_forward.
@@ -1277,7 +1299,7 @@ impl Engine {
         start::mark("surface resolve");
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
-        let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        let mut lakes = lakes_ahead.and_then(|r| open_lakes(gpu, &mut graph, r.get()?));
         if let Some(l) = &mut lakes { l.set_terrain(terrain.clone()); }
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
@@ -1287,7 +1309,7 @@ impl Engine {
         let (clouds, cloud_columns, cloud_composite) = if d.clouds {
             let snapshot = match &d.clouds_preloaded {
                 Some(s) => s.clone(),
-                None => Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?),
+                None => Arc::new(clouds_ahead.expect("started above").get()?),
             };
             let (state, composite) = add_clouds(&mut graph, gpu, w, h, &snapshot)?;
             (Some(state), Some(snapshot), Some(composite))
@@ -1358,7 +1380,7 @@ impl Engine {
             reads: sky_pass::CONSUMER_READS,
             bind_group: sky_pass::consumer_bind_group,
         };
-        let star_data = SkyData::load(&SkyData::default_dir(), "research").unwrap_or_else(|e| {
+        let star_data = stars_ahead.get().unwrap_or_else(|e| {
             eprintln!("stw: celestial star data not loaded ({e}); discs only");
             SkyData::none()
         });
@@ -1649,6 +1671,8 @@ impl Engine {
         let mut info = FrameInfo::default();
 
         let frame = self.frame;
+        // The first frame blocks on placement and maps: named in the start timeline.
+        let part = |name: &str| if frame == 0 { start::mark(name) };
 
         // Sun from celestial at the camera; exposure from last frames' histogram.
         let (lat, lon, h) = ecef_to_geodetic(cam.pos);
@@ -1880,6 +1904,7 @@ impl Engine {
             sun: key_body(&self.celestial, cam.pos).key.dir,
         };
         let th = Instant::now();
+        part("first sun and exposure");
         let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m, self.near_terrain.then_some(&near_view));
         info.cpu_parts[1] = th.elapsed().as_secs_f64() * 1e3;
         info.horizon = self.horizon.borrow().stats;
@@ -1888,6 +1913,7 @@ impl Engine {
         if let Some(blocks) = &self.blocks {
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
+        part("first horizon pages");
         if let Some(t) = &self.talus {
             t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
                 camera: cam.pos,
@@ -1900,6 +1926,7 @@ impl Engine {
             });
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
+        part("first loose rock");
         self.lighting.write_sun(
             gpu,
             &SunFrame {
@@ -2000,6 +2027,7 @@ impl Engine {
             tree_far: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
+        part("first terrain, light and ground");
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
@@ -2020,6 +2048,7 @@ impl Engine {
                 snow_depth_m,
             };
             t.set_frame(gpu, &frame);
+            part("first tree placement");
             if let Some(s) = &self.shoots {
                 s.set_frame(gpu, &frame, t);
             }
@@ -2029,6 +2058,7 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
+        part("first shoots");
         if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
@@ -2041,6 +2071,7 @@ impl Engine {
                 wind_field,
             });
         }
+        part("first near shrubs");
         if let Some(snowfall) = &mut self.snowfall {
             let mut weather = match event {
                 Some((q, _)) => crate::snowfall::Weather {
@@ -2107,6 +2138,7 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        part("first runoff");
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
@@ -2127,6 +2159,7 @@ impl Engine {
                 },
             );
         }
+        part("first conifer map");
         if let Some(s) = &mut self.shrubs {
             s.set_frame(
                 gpu,
@@ -2148,6 +2181,7 @@ impl Engine {
                 },
             );
         }
+        part("first shrubs");
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
@@ -2157,6 +2191,7 @@ impl Engine {
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
             g.set_frame(gpu, &cam, [sun.x as f32, sun.y as f32, sun.z as f32], sw, light.sky);
         }
+        part("first materials and rock");
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();
         if let Some(g) = &self.grass {
@@ -2168,6 +2203,7 @@ impl Engine {
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
+        part("first grass");
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
                 day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, snow_depth_m });
@@ -2175,6 +2211,7 @@ impl Engine {
         if let Some(m) = &self.micro_plant {
             m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
         }
+        part("first flowers");
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
             s.set_frame(
@@ -2258,6 +2295,7 @@ impl Engine {
             );
         }
 
+        part("first water");
         info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;
         // Atmosphere sky input.
         let ts = Instant::now();
@@ -2380,7 +2418,9 @@ impl Engine {
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
+        part("first sky and clouds");
         info.report = self.graph.run_frame(gpu)?;
+        part("first submit");
         self.tg.end_frame();
         self.sh9.after_frame();
         if let Some(m) = &self.materials {
