@@ -60,7 +60,7 @@ pub const GRAD12: [[f32; 3]; 12] = {
 
 /// Output scale: chosen so the rms on random points equals the 2D noise's
 /// (procgen-core-0009, `examples/measure_expectations.rs -- 3d`), so amplitude
-/// tables mean the same metres in 2D and 3D. Peak |n| is about 1.1.
+/// tables mean the same metres in 2D and 3D. Peak |n| is 1.17 (`tests/hash_quality.rs`).
 pub const NORM3: f32 = 1.597;
 
 /// Domain tag of 3D octave seeds (bit 17 of key word 0; 2D uses bit 16).
@@ -94,11 +94,15 @@ impl LatticePoint3 {
     }
 }
 
-/// Integer finest units and the f64 remainder in [0, 1) of a point in metres.
+/// Integer finest units and the f64 remainder in [0, 1) of a point in metres. Beyond the i32
+/// range (a camera more than 2,000 km up) the units wrap mod 2^32, as the field does.
 pub fn split_metres(x: [f64; 3]) -> ([i32; 3], [f64; 3]) {
     let u = x.map(|m| m / UNIT3_M);
     let p = u.map(|c| c.floor());
-    (p.map(|c| c as i32), [u[0] - p[0], u[1] - p[1], u[2] - p[2]])
+    (
+        p.map(|c| c as i64 as i32),
+        [u[0] - p[0], u[1] - p[1], u[2] - p[2]],
+    )
 }
 
 /// Offset-binary lattice coordinate: x + 2^31 as u32.

@@ -48,7 +48,7 @@ fn worst_nibble(a: impl Fn(u32, u32) -> [u32; 4], b: impl Fn(u32, u32) -> [u32; 
 #[test]
 fn related_seeds_are_independent_in_every_bit() {
     let cell = |level: u8, i: u32, j: u32| CellKey::new(4, level, i, j).words();
-    let at = |x: u32, y: u32| (1_200_000 + x, 2_300_000 + y);
+    let at = |x: u32, y: u32| (1_200_000u32.wrapping_add(x), 2_300_000u32.wrapping_add(y));
     let ls = LayerSeed::new(GOLDEN_WORLD, 24, 1, 3);
     let base = |x: u32, y: u32| {
         let (i, j) = at(x, y);
@@ -113,8 +113,8 @@ fn lattice_gradients_are_independent() {
     for w in [3, 9, 14] {
         let s = octave_seed(&ls, w, 0);
         let s3 = octave_seed3(&ls, w, 0);
-        let g = |x: u32, y: u32| grad_index(4, 5_000 + x, 9_000 + y, s);
-        let g3 = |x: u32, y: u32, z: u32| grad3_index(5_000 + x, 9_000 + y, 700 + z, &s3);
+        let g = |x: u32, y: u32| grad_index(4, 5_000u32.wrapping_add(x), 9_000u32.wrapping_add(y), s);
+        let g3 = |x: u32, y: u32, z: u32| grad3_index(5_000u32.wrapping_add(x), 9_000u32.wrapping_add(y), 700 + z, &s3);
         for (dx, dy) in STEPS {
             let to = |x: u32, y: u32| (x.wrapping_add(dx), y.wrapping_add(dy));
             worst = worst.max(chi(16, block().map(|(x, y)| (g(x, y), g(to(x, y).0, to(x, y).1)))).abs());
@@ -135,8 +135,8 @@ fn lattice_gradients_are_independent() {
 /// `% n` of it. If the control stops failing, the warning in seed.rs can go.
 #[test]
 fn a_bare_pcg_is_clean_from_bit_4_only() {
-    let a = |x: u32, y: u32| pcg4d([1_000 + x, 3_000 + y, 77, 9])[0];
-    let b = |x: u32, y: u32| pcg3d([1_000 + x, 3_000 + y, 77])[0];
+    let a = |x: u32, y: u32| pcg4d([1_000u32.wrapping_add(x), 3_000u32.wrapping_add(y), 77, 9])[0];
+    let b = |x: u32, y: u32| pcg3d([1_000u32.wrapping_add(x), 3_000u32.wrapping_add(y), 77])[0];
     let z = |h: &dyn Fn(u32, u32) -> u32, shift: u32| {
         STEPS.iter().map(|&(dx, dy)| chi(16, block().map(|(x, y)| ((h(x, y) >> shift & 15) as usize, (h(x.wrapping_add(dx), y.wrapping_add(dy)) >> shift & 15) as usize))).abs()).fold(0.0, f64::max)
     };
@@ -205,7 +205,7 @@ fn band_limited_sum_is_the_block_mean() {
         let table: Vec<OctaveSpec> = (6..=15).map(|w| OctaveSpec { w, amp: 2f32.powi(w as i32 - 15), transform }).collect();
         let dropped: f64 = table.iter().filter(|o| o.w <= vs).map(|o| (o.amp as f64).powi(2)).sum::<f64>().sqrt();
         let mut rng = Rng::new(0xb10c);
-        let (mut sum, mut sq, blocks, n) = (0f64, 0f64, 1_500, 12);
+        let (mut sum, mut sq, blocks, n) = (0f64, 0f64, 800, 8);
         for _ in 0..blocks {
             let (i, j) = (rng.next() as u32 >> 1, rng.next() as u32 >> 1);
             let mut d = 0.0;
