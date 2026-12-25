@@ -44,3 +44,4 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `optics-01-rock-colour.jpg`: Olympus from the valley (vv014, live engine): photo, before, after. The quartzite's mean colour was read from satellite bands as if they were colour; converted (ADR 0117) the lit rock turns from greenish putty to the photo's warm tan. Red : green : blue of lit rock 1.02 : 1 : 0.91 before, 1.04 : 1 : 0.91 after, photo 1.05 : 1 : 0.90 (blind critic picked after).
