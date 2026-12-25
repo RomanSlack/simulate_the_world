@@ -2428,6 +2428,17 @@ mod tests {
     }
 
     #[test]
+    fn a_crescent_from_orbit_keeps_the_daylight_exposure() {
+        let day = |el: f64, d| super::engine::visible_day(el.to_radians().sin(), d);
+        // 10,000 km up the horizon is 67 deg away: half the globe in view is still sunlit.
+        assert_eq!(day(-40.0, 1e7), 1.0);
+        assert_eq!(day(-80.0, 1e7), 0.0); // nothing sunlit in view
+        assert_eq!(day(30.0, 1e7), 1.0);
+        // Low down only the sun overhead counts.
+        assert_eq!(day(-10.0, 1e3), 0.0);
+    }
+
+    #[test]
     fn orbit_exposure_releases_the_meter() {
         let mut camera = super::engine::Exposure::new(3000.0);
         camera.meter_orbit(14.8, 4.0e6, 1.0);
