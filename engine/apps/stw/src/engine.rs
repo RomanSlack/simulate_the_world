@@ -513,7 +513,9 @@ impl Exposure {
             // At sunset and later the glow is 100 times brighter than the ground. Expose for it, as
             // a photographer does: its brightest tenth stays at white after `dusk_compensation`.
             if self.glow > 0.0 && let Some(hi) = metered_luminance(h, 0.90, 0.99) {
-                self.metered = self.metered.max(self.glow * GLOW_KEY * hi * self.program.compensation_ev.exp2());
+                // Blended in stops, so the exposure has no corner where the glow takes over.
+                let g = GLOW_KEY * hi * self.program.compensation_ev.exp2();
+                self.metered *= (g / self.metered).max(1.0).powf(self.glow);
             }
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
