@@ -190,7 +190,7 @@ impl Material {
             let r = cell / f;
             let wt = smooth01(2.0, 4.0, r);
             let wr = wt * (1.0 - smooth01(self.relief_out.0, self.relief_out.1, r));
-            omit2 += (1.0 - wt) * (1.0 - wt) * o.amp[3] * o.amp[3];
+            omit2 += (1.0 - wt * wt) * o.amp[3] * o.amp[3]; // the normal keeps wt^2 of the slope variance
             if wt > 0.0 {
                 let v = gnoise3(q, w, &self.seeds_a[k]).v;
                 lum += wt * o.amp[0] * v;
@@ -1390,6 +1390,22 @@ mod tests {
         let (s, g) = noise_stats();
         assert!(s > 0.1 && s < 0.6, "{s}");
         assert!(g > 0.3 && g < 5.0, "{g}");
+    }
+
+    /// Slope variance that leaves the normal goes to the roughness: their sum is the same at every
+    /// footprint, until the terrain mesh starts to carry the relief.
+    #[test]
+    fn lost_slope_variance_goes_to_roughness() {
+        let m = Material::talus_regolith();
+        let q = LatticePoint3::from_metres([-1_828_830.25, -4_604_470.5, 4_126_500.75]);
+        let mut open = m.clone();
+        open.relief_out = (1e9, 2e9);
+        let total: f32 = open.octaves.iter().map(|o| o.slope_rms * o.slope_rms).sum();
+        for k in 0..200 {
+            let s = open.eval(&q, 0.001 * 1.05f32.powi(k));
+            let sum = s.sigma2 + s.rough * s.rough - m.base_rough * m.base_rough;
+            assert!((sum / total - 1.0).abs() < 1e-3, "footprint {}: {sum} of {total}", 0.001 * 1.05f32.powi(k));
+        }
     }
 
     /// README guarantee 1: the albedo ratio's mean over many points is 1 within 1% at
