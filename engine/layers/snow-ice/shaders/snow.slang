@@ -226,10 +226,13 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     if (dot(n, p) > 0.0)
         n = -n;
 
-    // Geodetic latitude of the point (exact on the ellipsoid; arc-seconds off at km heights).
+    // Geodetic latitude of the point at its height (as lakes.slang): without the height the
+    // snow fields are read 3.3 m north per kilometre up, 9 m on the summits.
     float3 a = F.camera.xyz + p;
     float lon = atan2(a.y, a.x);
-    float lat = atan2(a.z, (1.0 - E2) * length(a.xy));
+    float ra = length(a), sa = a.z / ra;
+    float ha = ra - 6378137.0 * (1.0 - 0.00335281 * sa * sa);
+    float lat = atan2(a.z, length(a.xy) * (1.0 - E2 + E2 * ha / 6387000.0));
     float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
     // A depth step at a tile skirt can look like a cliff even on a
     // meadow. Use the underlying slope for both exposure and shading.
