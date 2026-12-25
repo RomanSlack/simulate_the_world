@@ -1105,11 +1105,24 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float grit = 0.0;
         if (footprint < .04)
             grit = chip_plane(q * 13.,origin * 13).w * (1.0 - smoothstep(.008,.04,footprint));
-        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit));
+        // Ground dries in patches. Hollows of several metres and whole
+        // aspects of tens of metres hold water after the rest has paled.
+        if (footprint < 48.0)
+        {
+            int3 near8 = origin >> 3;
+            int3 near64 = origin >> 6;
+            float hold = chip_plane((q + float3(origin & 7)) / 8.0, near8).w * (1.0 - smoothstep(1.5,6.0,footprint))
+                       + chip_plane((q + float3(origin & 63)) / 64.0, near64).w * (1.0 - smoothstep(12.,48.,footprint));
+            wet = saturate(wet + 1.5 * wet * (1.0 - wet) * hold);
+        }
+        // Standing grass hides the soil and darkens far less itself, near and far.
+        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit)) * (1.0 - .65 * saturate(grass_cov));
         float3 substrate = max(outc - snow_out, 0.0);
         // Soil saturation follows the bed. A moving blade must not
         // inherit the moisture pattern of whichever patch is behind it.
-        outc -= substrate * saturation * (.48 - .13 * rock_m) * exposed;
+        // Moist over dry reflectance of the valley and mountain soil series
+        // (docs/research/measured-optics.md): 0.36 to 0.50 red, 0.28 to 0.42 blue.
+        outc -= substrate * saturation * lerp(float3(.60,.64,.69), float3(.38), saturate(rock_m)) * exposed;
         // Keep grass clumps and proud grains above the reflective film.
         float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
         float relief = micro.w * saturate(dot(ns,normalize(-p)));

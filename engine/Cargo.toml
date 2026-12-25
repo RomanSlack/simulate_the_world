@@ -30,6 +30,7 @@ members = [
     "layers/trees-conifer",
     "layers/water-lakes",
     "layers/water-rivers",
+    "layers/weather",
     "layers/wind",
     "layers/world-state",
     "apps/stw",
