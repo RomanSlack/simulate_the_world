@@ -97,7 +97,9 @@ Guarantees:
 4. Consistency contract: for every node and its four children, the mean height over the node's footprint differs by at most 1% of the node's cell size, and the mean normal by at most 1 degree.
 5. No holes: every visible part of the surface is covered every frame (ancestor fallback).
 
-Not provided: flow accumulation, wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
+`terrain.drainage` Rgba8Unorm, 1024 x 1024 cells of level 19 around the camera (ADR 0104, Proposed): r = log2(contributing area in cells) / 16, g = 0.5 + relief / 80 m, ba = 0.5 + 0.5 x the downhill direction (east, north). `terrain.color` is lit with linear Rec.709 since ADR 0104 (the pages hold bands), and slopes over about 14 degrees carry the slope cover.
+
+Not provided: wetness index, insolation (those come from `data-pipeline`'s derive step at data levels).
 
 ## Budgets
 
@@ -412,3 +414,15 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
 cracks land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-24, slope cover (ADR 0104, Proposed)
+
+The neon greens on the mountains were satellite bands lit as Rec.709: terrain now converts them once, with
+`bands_to_rgb`. Slopes over about 14 degrees get grass, brush, soil and stone chutes from the measured greenness, aspect
+and a drainage window computed from the height pages, in the pass `terrain.slope_cover`. RTX 4090, indicative: 0.23 to
+0.28 ms for the pass, `draw_forward` unchanged within 0.03 ms (inside the forward pass it cost 1.2 to 1.8 ms). Three
+blind same-pose comparisons against the base went to the new one, but with the drainage window 21 km off (geodetic against
+geocentric latitude), so without drainage near the camera. With the fix: one of one at vv014, "modestly", with the middle
+slopes named as worse: too pale and bare. That was rock drawn over brush: over geology 61c59db3 the four slope boxes are 16.2 levels
+off the photo on average (base 18.2, before that commit 27.7). Not proven: motion, the mean colour with distance,
+exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.

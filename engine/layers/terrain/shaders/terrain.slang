@@ -28,7 +28,7 @@
 // Skirts (32 extra vertices per cluster, lowered by a per-cluster depth) still cover
 // what morphing cannot close (face edges, residency fallback, page borders; README).
 
-#include "procgen.slang"
+#include "slope_cover.slang"
 import planet_shape;
 
 static const uint SIDE = 68u;        // page samples per row (64 + 2 x 2 border)
@@ -445,12 +445,17 @@ struct DrawUniforms
     float4 haze;        // (sigma0 per metre at sea level, scale height m, camera height m, 0)
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
-    float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
+    float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics); w: projection camera's distance from the planet's centre (m)
     float4 up;          // selection up (ECEF radial) and local stand-in clearance (m)
     float4 bed[2];      // relative ECEF to local displacement UV
+    int4 cam_units;     // projection camera ECEF, 2^-8 m units (floor); w: 1 slope_cover on (ADR 0104)
+    float4 cam_sub;     // and its fraction; w: radians per pixel
+    float4 drain;       // drainage window: origin (s, t) - 1/2, scale to uv, face (-1: none)
+    float4x4 inv_view_proj; // clip -> camera-relative ECEF axes
 };
 
 [[vk::binding(7, 0)]] Texture2D<float4> snow_bed;
+[[vk::binding(8, 0)]] Texture2D<float4> drainage; // drainage.rs: log2 area / 16, relief, downhill (east, north)
 [[vk::binding(0, 0)]] ConstantBuffer<DrawUniforms> du;
 [[vk::binding(1, 0)]] StructuredBuffer<SlotInfo> slots;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
@@ -476,6 +481,7 @@ struct VsOut
     float4 auv : AUV;   // albedo atlas texel coordinates at level V + 2 (xy) and V + 1 (zw)
     float morph : MORPH; // CDLOD morph factor: blends the two albedo levels like the geometry
     nointerpolation float2 ahave : AHAVE; // which albedo levels are present
+    float2 duv : DUV;   // drainage window coordinates (outside 0..1: neutral)
     float2 lc : LCOORD;   // terrain-0026: position in the cluster, level-V cells (0..8)
     nointerpolation float3 t1 : TANA; // terrain-0026: the normal tile's frame (ECEF), tile
     nointerpolation float3 t2 : TANB; //   texel origin and levels baked (0: no tile)
@@ -591,6 +597,9 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.morph = morph;
     vo.auv = float4(si.alb0.xy + float2(ab) * si.alb0.z, si.alb1.xy + float2(ab) * si.alb1.z);
     vo.ahave = float2(si.alb0.w, si.alb1.w);
+    vo.duv = float(face) == du.drain.w
+        ? (si.anchor.xy0.xy - du.drain.xy + float2(float(di), float(dj)) * 2.3283064365386963e-10) * du.drain.z
+        : float2(-9.0, -9.0);
     vo.rel = to_ecef(face, lb + lh * h) + inst.xyz;
     if (fallback && (si.lat.z < 22u || dot(vo.rel,vo.rel) < 4.))
     {
@@ -633,6 +642,10 @@ struct FsOut
     // terrain.normal (terrain-0025, Rgb10a2Unorm): 0.5 + 0.5 x the shading normal `color`
     // was lit with (ECEF, unit), w = 1; sky keeps the clear (0, 0, 0, 0)
     float4 normal : SV_Target1;
+    // For terrain.slope_cover (ADR 0104): sqrt of the measured colour and its land coverage (0 = no
+    // cover here), and the drainage window's texel, faded to neutral at the window's edge.
+    float4 land : SV_Target2;
+    float4 drain : SV_Target3;
 };
 
 // terrain-0026: the data surface's normal at level V + k (k = 1, 2) from the cluster's
@@ -677,13 +690,21 @@ FsOut fs_main(VsOut i)
 {
     FsOut o;
     float3 n = shading_normal(i);
-    o.color = fs_color(i, n);
+    o.color = fs_color(i, n, o.land, o.drain);
     o.normal = float4(n * 0.5 + 0.5, 1.0);
     return o;
 }
 
-float4 fs_color(VsOut i, float3 n)
+float3 sun_and_sky(float3 n, float3 up)
 {
+    float ndl = max(dot(n, normalize(du.sun.xyz)), 0.0);
+    return du.sun.w * float3(1.0, 0.96, 0.90) * ndl + du.sky.w * du.sky.rgb * (0.6 + 0.4 * dot(n, up));
+}
+
+float4 fs_color(VsOut i, float3 n, out float4 land, out float4 drain)
+{
+    land = float4(0.0, 0.0, 0.0, 0.0);
+    drain = float4(0.0, 0.5, 0.5, 0.5);
     if (du.tint.x > 1.5)
         return float4(n * 0.5 + 0.5, 1.0); // metrics: normals (sRGB target: decode on read)
     float3 up = normalize(i.up);
@@ -703,16 +724,25 @@ float4 fs_color(VsOut i, float3 n)
         float4 a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0);
         if (i.ahave.y > 0.5)
             a = lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0), saturate(i.morph));
-        albedo = lerp(albedo, a.rgb, a.a);
+        float3 rho = bands_to_rgb(a.rgb);
+        if (du.cam_units.w != 0 && du.tint.x < 0.5)
+        {
+            land = float4(sqrt(rho), a.a);
+            float2 e = 0.5 - abs(i.duv - 0.5);
+            float in_window = smoothstep(0.0, 0.1, min(e.x, e.y));
+            float2 uv = i.duv * float2(1.0, 0.5); // the upper square; the hillside mask lies below it
+            drain = lerp(drain, drainage.SampleLevel(albedo_sampler, uv, 0.0), in_window);
+            // banks and ditches on the valley floor are steep too, but no mountain slope
+            land.a *= lerp(1.0, drainage.SampleLevel(albedo_sampler, uv + float2(0.0, 0.5), 0.0).r, in_window);
+        }
+        albedo = lerp(albedo, rho, a.a);
     }
     if (du.tint.x > 0.5)
     {
         uint l = i.level;
         albedo = 0.25 + 0.2 * float3(float(l % 3u), float((l / 3u) % 3u), float((l / 9u) % 3u));
     }
-    float3 sun = normalize(du.sun.xyz);
-    float ndl = max(dot(n, sun), 0.0);
-    float3 lit = albedo * (du.sun.w * float3(1.0, 0.96, 0.90) * ndl + du.sky.w * du.sky.rgb * (0.6 + 0.4 * dot(n, up)));
+    float3 lit = albedo * sun_and_sky(n, up);
     // Haze: optical depth of an exponential atmosphere between camera and point.
     float d = length(i.rel);
     float H = du.haze.y;
@@ -722,4 +752,44 @@ float4 fs_color(VsOut i, float3 n)
     float tau = du.haze.x * d * col;
     float k = exp(-tau);
     return float4(lit * k + du.sky.rgb * (1.0 - k), 1.0);
+}
+
+// ---- terrain.slope_cover (ADR 0104) ----
+// The slope cover, once per visible pixel: triangles of about 4 px shade every pixel several times
+// in the forward pass, and the cover's noise is too dear for that. Blended over terrain.color.
+[[vk::binding(1, 0)]] Texture2D<float4> c_land;
+[[vk::binding(2, 0)]] Texture2D<float4> c_drain;
+[[vk::binding(3, 0)]] Texture2D<float4> c_normal;
+[[vk::binding(4, 0)]] Texture2D<float> c_depth;
+
+[shader("vertex")]
+float4 vs_cover(uint v : SV_VulkanVertexID) : SV_Position
+{
+    return float4(float(v & 1u) * 4.0 - 1.0, float(v >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+
+[shader("fragment")]
+float4 fs_cover(float4 pos : SV_Position) : SV_Target0
+{
+    int3 px = int3(int2(pos.xy), 0);
+    float4 land = c_land.Load(px);
+    float3 n = normalize(c_normal.Load(px).xyz * 2.0 - 1.0 + 1e-6);
+    uint w, h;
+    c_land.GetDimensions(w, h);
+    float2 ndc = float2(pos.x / float(w) * 2.0 - 1.0, 1.0 - pos.y / float(h) * 2.0);
+    float4 q = mul(du.inv_view_proj, float4(ndc, max(c_depth.Load(px), 1e-9), 1.0));
+    float3 rel = q.xyz / q.w;
+    float3 up = normalize(du.up.xyz * du.eye.w + rel); // from the planet's centre, so it holds from orbit too
+    float a = land.a * slope_weight(dot(n, up));
+    if (a <= 0.0)
+        discard;
+    // metres per pixel: across, and along the ground where it leans away. Grazing views keep detail
+    // down to 0.4 of the long axis, the temporal pass resolves the rest.
+    float d = length(rel);
+    float across = d * du.cam_sub.w;
+    float foot = across * max(1.0, 0.4 * d / max(abs(dot(n, rel)), 0.02 * d));
+    float3 rho = land.rgb * land.rgb;
+    float4 dr = c_drain.Load(px);
+    float3 c = slope_cover(rho, float4(dr.xy, dr.zw * 2.0 - 1.0), rel, du.cam_units.xyz, du.cam_sub.xyz, n, up, normalize(du.sun.xyz), foot);
+    return float4(c * sun_and_sky(n, up), a);
 }
