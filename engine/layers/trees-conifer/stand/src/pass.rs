@@ -162,6 +162,8 @@ pub struct Stand {
     pub deterministic: bool,
     map: Option<MapFrame>,
     building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
+    /// The first map, started by [`Stand::map_ahead`] for this camera.
+    ahead: Option<(DVec3, std::thread::JoinHandle<GpuMap>)>,
     /// A finished map on its way to the GPU, and the words already there.
     uploading: Option<(GpuMap, usize)>,
     frame: u64,
@@ -212,9 +214,10 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them). Blue sits between that fit, 0.55, and the 0.20
-/// that hid vv014's haze but turned near sunlit crowns lime.
-const NEEDLE_LIT: [f32; 3] = [0.47, 0.41, 0.27];
+/// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
+/// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
+/// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
+const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -288,6 +291,15 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
+            // Barren rock: no cover of its own, but the lidar measures single trees on such cells
+            // (rest class 1), and a row of zeros drew them black.
+            let f = form_of("").0;
+            let rho = anchors[0].map_or_else(|| crown_reflectance(&f), |(rgb, cov)| anchored_crowns(rgb, cov, &f, centre_doy));
+            let tau = crown_transmittance(&f);
+            let i = c.id as usize * FORM_STRIDE;
+            out[i] = [f.r, f.b, f.hc, 0.0];
+            out[i + 1] = [rho[0], rho[1], rho[2], 0.0];
+            out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
             continue;
         }
         let (f, thicket) = form_of(&c.name);
@@ -332,6 +344,30 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         if stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest") {
             out[i + 3 + COVER_TABLE_N / 4][3] = -1.0;
         }
+    }
+    for c in 0..n {
+        // Barren rock has the form its row above has: with zeros here the solve drew black patches.
+        let f = comms.iter().find(|q| q.id as usize == c).map(|q| form_of(if q.nonvegetated { "" } else { &q.name }).0);
+        out.extend(reference_rows(f.as_ref()));
+    }
+    out
+}
+
+/// Covers (0 to [`MAX_CLUMP_COVER`]) and sun zenith angles (10 degree steps) of [`reference_rows`].
+const REF_C: usize = 17;
+const REF_Z: usize = 8;
+
+/// The stand's shares at the reference geometry (level ground seen from above) behind the forms:
+/// two rows per cover, covers within zenith angles. The shader solved them 12 times per pixel.
+fn reference_rows(f: Option<&crate::Form>) -> Vec<[f32; 4]> {
+    let mut out = vec![[0.0; 4]; 2 * REF_C * REF_Z];
+    let Some(f) = f else { return out };
+    for (i, row) in out.chunks_mut(2).enumerate() {
+        let c = (i % REF_C) as f32 / (REF_C - 1) as f32 * MAX_CLUMP_COVER;
+        let z = ((i / REF_C) as f32 * 10.0).to_radians();
+        let w = crate::fractions(c, f, glam::Vec3::Z, glam::Vec3::new(z.sin(), 0.0, z.cos()), glam::Vec3::Z, glam::Vec3::Z);
+        row[0] = [w.gv, w.kg, w.dg, w.kc_dir];
+        row[1] = [w.kc_sky, w.kc_fill, w.kc_tr, 0.0];
     }
     out
 }
@@ -410,7 +446,7 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, ahead: None, uploading: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -427,7 +463,23 @@ impl Stand {
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
     }
 
+    /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
+    pub fn restart_map(&mut self) {
+        (self.map, self.building, self.uploading) = (None, None, None);
+        self.frame = 0; // `update_map` builds in place on frame 1 only
+    }
+
     /// Keeps a tree map around the camera: the first in place, later ones on a thread.
+    /// Starts the first tree map for the camera of the first frame, which then waits for it
+    /// instead of starting it. A frame from elsewhere makes its own.
+    pub fn map_ahead(&mut self, camera: DVec3) {
+        let Some(p) = self.placement.clone() else { return };
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera);
+        if h < 60_000.0 {
+            self.ahead = Some((camera, std::thread::spawn(move || p.gpu_map(lat, lon))));
+        }
+    }
+
     fn update_map(&mut self, gpu: &GpuContext, camera: DVec3) {
         let Some(p) = self.placement.clone() else { return };
         self.frame += 1;
@@ -458,8 +510,13 @@ impl Stand {
             // In place only on the very first frame, where nothing is moving yet.
             if self.frame == 1 {
                 let t = std::time::Instant::now();
-                let m = p.gpu_map(lat, lon);
-                eprintln!("trees-conifer: tree map of {} trees in {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
+                // Deterministic runs take it only for exactly this camera, so it is the same map.
+                let near = if self.deterministic { 0.0 } else { 50.0 };
+                let m = match self.ahead.take() {
+                    Some((c, t)) if (c - camera).length() <= near => t.join().expect("tree map thread"),
+                    _ => p.gpu_map(lat, lon),
+                };
+                eprintln!("trees-conifer: tree map of {} trees, waited {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
                 chunk = m.words.len();
                 self.uploading = Some((m, 0));
             } else if self.map.as_ref().is_none_or(far) {
