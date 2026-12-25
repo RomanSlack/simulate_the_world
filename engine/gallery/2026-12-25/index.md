@@ -57,3 +57,6 @@
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `alpine-04-lake-blanche-before-after.jpg`: live engine, Lake Blanche on June 25, same build with the alpine ground (ADR 0107) off and on: polished slab, turf, lasting snow, no trees in the lake.
 - `alpine-05-cecret-lake-photo-before-after.jpg`: Cecret Lake, July 21 2023. Left: photos (evaluation only). Middle and right: live engine at the solved poses, alpine ground off and on.
+- `alpine-07-olive-rock-fixed.jpg`: the Dive at path frame 2842 while the tree map is still being built. Before, the stand's average canopy painted the alpine rock olive; after, the rock stays rock. The late trees themselves are not fixed. Live engine, headless.
+- `alpine-08-flowers-off-slab.jpg`: Cecret Lake, photo pose ab060. Wildflowers now root in soil only, not on polished slab. The greener willows come from lane view-lake. Live engine, headless.
+- `alpine-09-distant-summits.jpg`: over Albion Basin. The summits beyond 4 km now carry alpine ground (32 m ring, out to 11 to 16 km). Other lanes' trees also changed between the two. Live engine, headless.
