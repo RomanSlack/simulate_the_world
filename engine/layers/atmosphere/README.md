@@ -53,7 +53,7 @@ The method is Hillaire 2020 (LUT-based, ground to space, multiple-scattering LUT
 - `planet-shape`: WGS84 radii of curvature and the ellipsoid normal at a latitude (`nadir::nadir_sphere`).
 - `render-core`: `vis.depth` (reversed-Z), `color.hdr`, `frame.uniforms` (including `pre_exposure`).
 - `terrain`, `ocean`, `water-lakes` (optional): mean diffuse ground albedo of the region under the camera, per frame, as `SkyFrameInput::ground_albedo` (ADR 0016, Proposed; water 0.06, land cover from terrain). Default 0.3 (`DEFAULT_GROUND_ALBEDO`) until a supplier exists. Changing it rebuilds nothing.
-- `weather` (later): aerosol optical depth field; constant `AtmosphereParams` until then.
+- `weather` (later): aerosol optical depth field. Until then `AtmosphereParams` holds one value for the world: with `--stand` the clear-day value of the month (`src/season.rs`), else a constant.
 
 ## Outputs (contract)
 
@@ -255,3 +255,15 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-25 | Clear-day aerosol by month (season-spring)
+
+`season::clear_day_aod550(day_of_year)` gives the Valley View profile its
+column from AERONET NEON_ONAQ's lower quartile per month: 0.050 from mid-May
+to mid-July as in ADR 0021, 0.061 in August, 0.021 to 0.025 from November to
+February. It applies with `--stand` unless `--aod` is given, and follows a
+running world clock in steps of 0.001. The Dive keeps 0.082. Only the amount
+changes, not the profile, so it combines with ADR 0301. In mid-October the
+sky over the stand and the veil on the far range lose about a tenth of their
+code value. Ozone stays: 336 DU is right for spring and 24% high in October.
+Tables and sources: `docs/research/light/season-spring.md`.
