@@ -149,6 +149,9 @@ fn a_bare_pcg_is_clean_from_bit_4_only() {
     }
 }
 
+/// A cell corner: offset from it, its weight, the gradient of that weight.
+type Corner<const D: usize> = ([f64; D], f64, [f64; D]);
+
 /// Largest |value| and |gradient| (per lattice cell) any gradients can give, on a grid of
 /// in-cell points: the maximum over the gradient of each corner separately.
 fn sup<const D: usize>(grads: &[[f64; D]], norm: f64, steps: usize, dirs: &[[f64; D]]) -> (f64, f64) {
@@ -157,8 +160,7 @@ fn sup<const D: usize>(grads: &[[f64; D]], norm: f64, steps: usize, dirs: &[[f64
     let (mut v, mut g) = (0f64, 0f64);
     for n in 0..(steps + 1).pow(D as u32) {
         let f: [f64; D] = std::array::from_fn(|k| (n / (steps + 1).pow(k as u32) % (steps + 1)) as f64 / steps as f64);
-        // per corner: offset, weight, weight gradient
-        let corners: Vec<([f64; D], f64, [f64; D])> = (0..1usize << D)
+        let corners: Vec<Corner<D>> = (0..1usize << D)
             .map(|c| {
                 let hi = |k: usize| c >> k & 1 == 1;
                 let w1 = |k: usize| if hi(k) { fade(f[k]) } else { 1.0 - fade(f[k]) };
@@ -168,7 +170,7 @@ fn sup<const D: usize>(grads: &[[f64; D]], norm: f64, steps: usize, dirs: &[[f64
             })
             .collect();
         let dot = |a: &[f64; D], b: &[f64; D]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-        let best = |score: &dyn Fn(&[f64; D], &([f64; D], f64, [f64; D])) -> f64| {
+        let best = |score: &dyn Fn(&[f64; D], &Corner<D>) -> f64| {
             corners.iter().map(|c| grads.iter().map(|g| score(g, c)).fold(f64::MIN, f64::max)).sum::<f64>() * norm
         };
         v = v.max(best(&|g, c| c.1 * dot(g, &c.0)));
