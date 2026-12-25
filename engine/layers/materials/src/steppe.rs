@@ -45,16 +45,19 @@ fn cover_at(c: &LandCover, i: u32, j: u32) -> [f32; 4] {
 /// Shares of cells holding a sagebrush and a tussock at (i, j), in 1/256, over the whole cell: the
 /// shader draws every plant it hits whole, whatever part of the cell is steppe. `tilt`: 1 - cos of the
 /// ground's slope; plants thin out from 18 to 26 degrees, so none is cut where the steppe ends.
-pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 2] {
+/// Third byte: how tall the sagebrush here is, since what came up together after a fire is one size
+/// (18 to 70 m patches; a design, no map was found). Big plants stand further apart.
+pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 4] {
     let gentle = 1.0 - smoothstep(0.05, 0.10, tilt);
     let lc = cover_at(cover, i, j);
     let s = 0x51a7;
     let x = field(i, j, 16, s) + 0.65 * field(i, j, 15, s + 1) + 0.45 * field(i, j, 14, s + 2) + 0.32 * field(i, j, 13, s + 3);
     let stand = x * 1.25 / (0.30 + x.abs());
-    let open = 1.0 - smoothstep(0.55, 0.85, lc[2] - 0.35 * stand);
-    let shrub = ((0.85 * lc[0] + 0.03) * (1.0 + 0.95 * stand)).clamp(0.0, 1.0) * open * lc[3] * gentle;
+    let open = 1.0 - smoothstep(0.70, 1.00, lc[2] - 0.35 * stand);
+    let size = (0.5 + 0.50 * field(i, j, 15, 0x51b0) + 0.35 * field(i, j, 14, 0x51b1) + 0.25 * field(i, j, 13, 0x51b2)).clamp(0.0, 1.0);
+    let shrub = ((0.62 * lc[0] + 0.03) * (1.0 + 0.95 * stand)).clamp(0.0, 1.0) * open * lc[3] * gentle * (1.18 - 0.36 * size);
     let tuft = (0.62 + 0.35 * lc[1] - 0.25 * lc[2] - 0.12 * stand).clamp(0.0, 1.0) * (1.0 - 0.9 * (1.0 - open)) * lc[3] * gentle;
-    [shrub, tuft].map(|d| (d * 255.0 + 0.5) as u8)
+    [shrub, tuft, size, 0.0].map(|d| (d * 255.0 + 0.5) as u8)
 }
 
 #[cfg(test)]
@@ -77,7 +80,7 @@ mod tests {
         let (steppe, salt, brush) = (mean(&flat([115, 40, 13, 255])), mean(&flat([66, 13, 191, 255])), mean(&flat([215, 240, 0, 255])));
         assert!(salt[0] < 0.6 * steppe[0] && salt[1] < 0.7 * steppe[1], "{salt:?} {steppe:?}");
         assert!(brush[0] > 1.4 * steppe[0], "{brush:?} {steppe:?}");
-        assert_eq!(densities(&flat([115, 40, 13, 255]), 16384 * 40, 16384 * 40, 0.12), [0, 0]);
+        assert_eq!(densities(&flat([115, 40, 13, 255]), 16384 * 40, 16384 * 40, 0.12)[..2], [0, 0]);
         assert!((0.15..0.5).contains(&steppe[0]), "{steppe:?}");
     }
 

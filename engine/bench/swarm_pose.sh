@@ -8,6 +8,7 @@ pose() {
     snow) echo "--scene fresh-snow";;
     owner-ground) echo "--stand $P,156,-35 --utc 2012-06-25T21:00";;
     valley-trees) echo "--stand $P,200,1 --fov 15 --utc 2012-06-25T21:00";;
+    pan-*) echo "--stand $P,${1#pan-},1 --utc 2012-06-26T01:30";; # low sun, any heading
     olympus-air) echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30";;
     vv014) python3 -c "
 import json;v=json.load(open('bench/mountains/views.json'))['vv014'];p=v['pose']

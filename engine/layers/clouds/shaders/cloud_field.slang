@@ -289,6 +289,26 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     return sigma;
 }
 
+// clouds-0021: extinction at full cover of the layers spanning h (the in-cloud extinction of
+// the coverage part: cl_layer_sigma is sigma_l x coverage x erosion there).
+// tc: the column optical depth at full cover of those layers (the cloud's own thickness).
+float col_full_sigma(CloudCol c, float h, float fp, out float tc)
+{
+    float sf = 0.0;
+    tc = 0.0;
+    [ForceUnroll]
+    for (uint l = 0u; l < 3u; l++)
+    {
+        ClLayer L = cl_bound_ice(c.L[l], l, fp);
+        if (L.sigma_l > 0.0 && h > L.z0 && h < L.z1)
+        {
+            sf += L.sigma_l;
+            tc += L.tau;
+        }
+    }
+    return sf;
+}
+
 // Cloud density at offset o (metres, ECEF axes) from the anchor, footprint fp (metres).
 CloudSample cloud_density(float3 o, float fp)
 {
