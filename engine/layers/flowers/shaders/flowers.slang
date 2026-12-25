@@ -520,7 +520,8 @@ Targets drift_fs(FsIn i)
         return o;
     cover = max(cover, 1e-6);
     cf /= max(tf, 1e-7);
-    cg *= float3(1.16, 1.09, 1.02) / max(tg, 1e-7); // sunlit leaves on top: tools/handoff.sh
+    // from above one sees the sunlit top leaves, along the ground their shaded sides: tools/handoff.sh
+    cg *= float3(1.16, 1.09, 1.02) * lerp(0.90, 1.50, sin_e) / max(tg, 1e-7);
     // mean response of the near plants' shading over their facing directions
     float mu = max(dot(up, normalize(F.sun.xyz)), 0.0);
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted

@@ -241,8 +241,8 @@ impl B {
     /// A pea flower (lupine): standing banner, two wings closed over the keel.
     fn pea(&mut self, fr: Frame, s: f32) {
         if self.lod >= 2 {
-            // the pale banner is about a third of what shows
-            let slot = if self.r.f() < 0.35 { ACCENT } else { PETAL };
+            // the pale banner patch is about a fifth of what shows
+            let slot = if self.r.f() < 0.20 { ACCENT } else { PETAL };
             let b = Blade { len: s, hw: s * 0.42, droop: 0.3, cup: 0.5, slot, ao: [0.6, 1.0], ..Default::default() };
             self.blade(fr, b, 1, 1, |_| 1.0);
             return;
