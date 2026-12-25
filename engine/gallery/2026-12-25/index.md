@@ -81,3 +81,5 @@
 - `grass-11-seedheads.jpg`: live engine, eye 0.9 m, pitch -50, 45 degree lens. Seed heads before and after spikelets, awns and nodding by species.
 - `grass-12-vv009.jpg`: live engine, vv009 photo pose with clouds and `--grass`, before and after the new heads and the thinning of stalks in front of a long lens.
 - `grass-13-thin-blades.jpg`: live engine, vv001 photo pose with clouds and `--grass`, crop enlarged 1.8 times. Before and after `app.thin_blades` puts the finished background behind blades that cover part of a pixel.
+- `grass-14-far-tufts.jpg`: live engine, owner telephoto (valley-trees). Far tufts of the tall species only, against far tufts with the species shares of the blades in front of them.
+- `grass-15-shift-ground-snow.jpg`: live engine, owner-ground and snow, swarm head 6d547165 against swarm/grass before the far tuft step: seed heads, and snow seen behind thin blades.
