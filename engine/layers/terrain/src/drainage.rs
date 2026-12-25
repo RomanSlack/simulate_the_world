@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 
 use glam::DVec3;
-use stw_planet_shape::cube::normal_to_key;
+use stw_planet_shape::cube::{self, normal_to_key};
 
 use crate::pages::{PageKey, PageStore, PAGE_CELLS};
 
@@ -48,6 +48,29 @@ impl Window {
             return w;
         }
         Window { face: k.face, i0: (i - half).div_euclid(SNAP) * SNAP, j0: (j - half).div_euclid(SNAP) * SNAP }
+    }
+
+    /// The camera in this window, for `drain_uv` (terrain.slang): the ellipsoid's normal at (x, y, z)
+    /// and height h points along (x, y, k z), k = (N + h) / (N (1 - e2) + h).
+    pub fn place(&self, pos: DVec3) -> [[f32; 4]; 3] {
+        const A: f64 = 6_378_137.0;
+        const E2: f64 = 0.006_694_379_990_141_32;
+        let (lat, _, h) = stw_planet_shape::ecef_to_geodetic(pos);
+        let n = A / (1.0 - E2 * lat.sin() * lat.sin()).sqrt();
+        let lower = n * (1.0 - E2) + h;
+        let k = (n + h) / lower;
+        let q = DVec3::new(pos.x, pos.y, k * pos.z);
+        let axis = |u: f64, v: f64| cube::face_uv_to_xyz(self.face, u, v);
+        let o = axis(0.0, 0.0);
+        let along = q.dot(o);
+        let (u, v) = (q.dot(axis(1.0, 0.0) - o) / along, q.dot(axis(0.0, 1.0) - o) / along);
+        let cells = (1u64 << LEVEL) as f64;
+        let at = |u: f64, i0: i64| ((cube::quadratic_uv_to_st(u) * cells - i0 as f64) / N as f64) as f32;
+        [
+            [along as f32, u as f32, v as f32, if along > 0.0 { self.face as f32 } else { -1.0 }],
+            [at(u, self.i0), at(v, self.j0), (cells / N as f64) as f32, 0.0],
+            [k as f32, (-E2 * n / (lower * lower) * pos.z) as f32, 0.0, 0.0],
+        ]
     }
 }
 
@@ -184,7 +207,7 @@ pub fn build(p: &PageStore, w: Window) -> Vec<[u8; 4]> {
                 let m = (1i64 << 32) - 1;
                 let i = ((w.i0 + (bi * B + B / 2) as i64 + di) << SHIFT).clamp(0, m);
                 let j = ((w.j0 + (bj * B + B / 2) as i64 + dj) << SHIFT).clamp(0, m);
-                stw_planet_shape::cube::finest_to_normal(w.face, i as u64, j as u64) * 6.371e6
+                cube::finest_to_normal(w.face, i as u64, j as u64) * 6.371e6
             };
             let up = at(0, 0).normalize();
             let east = DVec3::Z.cross(up).normalize();
@@ -274,6 +297,50 @@ mod tests {
         assert_eq!(at(|x| 0.03 * x), 0.0); // an alluvial fan
         assert!(at(|x| 0.30 * x) > 0.99); // a mountain slope
         assert!(at(|x| -0.5 * x.abs()) > 0.9); // and its crest
+    }
+
+    /// `drain_uv` of terrain.slang in f32.
+    fn drain_uv(p: [[f32; 4]; 3], face: u8, up: glam::Vec3, rel: glam::Vec3) -> [f32; 2] {
+        let f = |u: f64, v: f64| cube::face_uv_to_xyz(face, u, v);
+        let (o, a, b) = (f(0.0, 0.0), (f(1.0, 0.0) - f(0.0, 0.0)), (f(0.0, 1.0) - f(0.0, 0.0)));
+        let dh = rel.dot(up) + (rel - up * rel.dot(up)).dot(rel) / 12_742_000.0;
+        let d = glam::Vec3::new(rel.x, rel.y, p[2][0] * rel.z + p[2][1] * dh);
+        let l = [o, a, b].map(|v| v.as_vec3().dot(d));
+        let len = p[0][0] + l[0];
+        std::array::from_fn(|k| {
+            let u0 = p[0][1 + k];
+            let du = (l[1 + k] - u0 * l[0]) / len;
+            let u = u0 + du;
+            let (q0, q) = ((1.0 + 3.0 * u0.abs()).sqrt(), (1.0 + 3.0 * u.abs()).sqrt());
+            let dx = if u * u0 < 0.0 { 0.5 * (u.signum() * (q - 1.0) - u0.signum() * (q0 - 1.0)) } else { 1.5 * du / (q + q0) };
+            p[1][k] + dx * p[1][2]
+        })
+    }
+
+    #[test]
+    fn the_cover_pass_finds_the_cells_of_the_window() {
+        let at = |lat: f64, lon: f64, h: f64| stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
+        for (lat, lon, h) in [(40.656, -111.79, 1_800.0), (40.684, -111.798, 1_500.0), (-33.0, 0.02, 9_000.0), (89.0, 40.0, 100.0)] {
+            let cam = at(lat, lon, h);
+            let w = Window::around(cam, None);
+            let (place, up) = (w.place(cam), cam.normalize().as_vec3());
+            let mut worst = 0.0f64;
+            for (de, dn, hp) in [(0.0, 0.0, 0.0), (9_000.0, 2_000.0, 3_400.0), (-6_000.0, -8_000.0, 1_200.0), (300.0, 40.0, 1_700.0), (-9_000.0, 9_000.0, 0.0)] {
+                let b = stw_planet_shape::enu_basis(cam.normalize());
+                let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(cam + b.x_axis * de + b.y_axis * dn);
+                let p = stw_planet_shape::geodetic_to_ecef(la, lo, hp);
+                let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
+                if k.face != w.face {
+                    continue;
+                }
+                let uv = drain_uv(place, w.face, up, (p - cam).as_vec3());
+                for (c, o, g) in [(k.i, w.i0, uv[0]), (k.j, w.j0, uv[1])] {
+                    let cell = (c as f64 + 0.5) / (1u64 << SHIFT) as f64 - o as f64;
+                    worst = worst.max((g as f64 * N as f64 - cell).abs());
+                }
+            }
+            assert!(worst < 0.05, "{worst} cells at {lat} {lon}");
+        }
     }
 
     #[test]

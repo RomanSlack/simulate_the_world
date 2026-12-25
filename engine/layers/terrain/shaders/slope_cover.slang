@@ -57,11 +57,22 @@ float4 crown_noise(float3 rel, int3 cu, float3 cs, uint w, float foot, out float
     return float4(1.55 * (abs(s.x) - 0.80 * keep), 1.55 * side * s.yzw);
 }
 
+// 1 where the measured colour is as dark as forest and closed brush.
+float cover_closed(float3 rho)
+{
+    return 1.0 - smoothstep(0.055, 0.090, dot(rho, float3(0.2126, 0.7152, 0.0722)));
+}
+
+// From this many metres per pixel closed cover is the measured colour itself: every octave it still
+// shows (16 m and finer) is under two pixels.
+static const float CLOSED_FLAT_M = 8.0;
+
 // rho: the measured colour (bands_to_rgb of the page). n: shading normal, up: ellipsoid up, sun: to the
 // sun, foot: metres per pixel along the ground's worse axis.
 // dr: drainage window texel (log2 area / 16, relief 0.5 + m / 80, downhill east and north), neutral
 // where there is no window.
-float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3 n, float3 up, float3 sun, float foot)
+// skip: leave out what cannot change the result (STW_SLOPE_SKIP=0 evaluates all of it, for timing).
+float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3 n, float3 up, float3 sun, float foot, bool skip)
 {
     float nu = dot(n, up);
     float3 east = normalize(cross(float3(0.0, 0.0, 1.0), up));
@@ -72,9 +83,19 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float3 down = normalize(fall - n * dot(fall, n) + n * 1e-5);
     float sn = sqrt(saturate(1.0 - nu * nu));
 
-    float kp, kc, kr, kb, kt;
-    float4 patch = fall_noise(rel, cu, cs, down, 16u, 1, 0.0, foot, kp);    // 256 m: stands of one cover
-    float4 chute = fall_noise(rel, cu, cs, down, 14u, 3, 64.0, foot, kc);   // 64 m wide avalanche chutes
+    // Closed cover (forest and brush measure dark, open grass and soil bright): no soil and no dry
+    // grass shows. The far stand reads its trees from this pixel's colour, a bright streak is a hole.
+    // What only moves moisture and stone is not evaluated there.
+    float closed = cover_closed(rho);
+    bool open = closed < 1.0 || !skip;
+
+    float kp, kc = 0.0, kr, kb, kt;
+    float4 patch = float4(0.0, 0.0, 0.0, 0.0), chute = float4(0.0, 0.0, 0.0, 0.0);
+    if (open)
+    {
+        patch = fall_noise(rel, cu, cs, down, 16u, 1, 0.0, foot, kp);       // 256 m: stands of one cover
+        chute = fall_noise(rel, cu, cs, down, 14u, 3, 64.0, foot, kc);      // 64 m wide avalanche chutes
+    }
     float4 rill = fall_noise(rel, cu, cs, down, 12u, 2, 14.0, foot, kr);    // 16 m rills and brush stringers
     float4 clump = crown_noise(rel, cu, cs, 10u, foot, kb);                 // brush crowns of 2 to 3 m
     float4 tuft = crown_noise(rel, cu, cs, 9u, foot, kt);                   // tussocks and forbs of about 1 m
@@ -84,7 +105,7 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float kl = 0.0;
     float4 vein = float4(0.0, 0.0, 0.0, 0.0);
     float stony = smoothstep(0.42, 0.60, sn) * smoothstep(-0.2, 0.9, patch.x + 0.5 * rib);
-    if (stony > 0.0)
+    if (stony > 0.0 && open)
         vein = fall_noise(rel, cu, cs, down, 15u, 3, 128.0, foot, kl);
 
     // Moisture: measured greenness, less on south and west faces, more in the wet lines.
@@ -105,10 +126,6 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float brush = smoothstep(-0.55 * lost, 0.35 + 0.75 * lost, bz - 0.15);
     float sz = -0.60 * rill.x - 0.35 * chute.x + 0.45 * tuft.x + 0.30 * clump.x + 2.6 * (0.36 - moist) + 0.8 * (sn - 0.62);
     float soil = smoothstep(0.15 - 0.4 * lost, 1.0 + 0.8 * lost, sz);
-    // Closed cover (forest and brush measure dark, open grass and soil bright): no soil and no dry
-    // grass shows. The far stand reads its trees from this pixel's colour, a bright streak is a hole.
-    float3 Yw = float3(0.2126, 0.7152, 0.0722);
-    float closed = 1.0 - smoothstep(0.055, 0.090, dot(rho, Yw));
     cured *= 1.0 - closed;
     soil *= 1.0 - closed;
     brush = lerp(brush, 1.0, closed);
