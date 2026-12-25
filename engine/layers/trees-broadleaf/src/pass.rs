@@ -247,16 +247,18 @@ struct Placed {
     /// ENU base position, scale, yaw (cos, sin), seed, archetype.
     trees: Vec<PlacedTree>,
     /// Lowest ground around the anchor, for [`Skyline`].
-    ground: Option<GroundMin>,
+    ground: Option<Arc<GroundMin>>,
 }
 
 /// Cell of the ground heights that hide trees (m), and how far past the trees they reach: the
 /// camera stands up to about 430 m from the anchor.
 const GROUND_CELL_M: f64 = 12.0;
 const GROUND_SPARE_M: f64 = 600.0;
+/// The least height of the eye above the ground (m) at which hidden trees are looked for.
+const SKYLINE_ABOVE_M: f64 = 20.0;
 
 /// Ground heights within `radius` of the anchor, in its ENU axes (`STW_SKYLINE=0`: none).
-fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Option<GroundMin> {
+fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Option<Arc<GroundMin>> {
     if std::env::var("STW_SKYLINE").as_deref() == Ok("0") {
         return None;
     }
@@ -273,12 +275,12 @@ fn ground_min(lat: f64, lon: f64, radius: f64, ground: &(dyn Fn(f64, f64) -> f64
             (stw_planet_shape::geodetic_to_ecef(la, lo, h) - anchor).dot(enu.z_axis) as f32
         })
         .collect();
-    Some(GroundMin::new(half, GROUND_CELL_M, &z))
+    Some(Arc::new(GroundMin::new(half, GROUND_CELL_M, &z)))
 }
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
 /// `ext_base` in `lib`.
-fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype], ground: Option<GroundMin>) -> Placed {
+fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype], ground: Option<Arc<GroundMin>>) -> Placed {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon));
     let et = enu.transpose();
@@ -426,7 +428,7 @@ pub struct TreesBroadleaf {
 }
 
 /// Anchor (radians), own trees, extra trees.
-type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>, Option<GroundMin>);
+type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>, Option<Arc<GroundMin>>);
 
 /// What the last frame drew (for the HUD and the stats file).
 #[derive(Clone, Copy, Debug, Default)]
@@ -816,7 +818,7 @@ impl TreesBroadleaf {
             st.full = st.pending_full;
         }
         // The camera's anchor cell (planet-fixed) and its centre.
-        let (clat, clon, _) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let (clat, clon, alt) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
         let (key, _) = normal_to_key(normal_from_geodetic(clat, clon), ANCHOR_LEVEL);
         let cell = Some((key.face, key.i, key.j));
         if (st.placed_cell != cell || !st.full) && st.pending.is_none() {
@@ -880,11 +882,18 @@ impl TreesBroadleaf {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let planes: Vec<DVec4> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].iter().map(|pl| *pl / pl.truncate().length()).collect();
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
-        // Trees wholly behind the ground: made anew when the eye moves, whatever way it looks.
-        if let Some(g) = &p.ground && st.sky.as_ref().is_none_or(|s| s.0 != (cam, f.px_angle)) {
-            st.sky = Some(((cam, f.px_angle), Skyline::new(g, cam, 3.0 * f.px_angle)));
+        // Trees wholly behind the ground, for an eye above the plain: from the ground itself this
+        // finds almost none (0.3% of the leaves at the owner's stand). Made anew when the eye moves,
+        // whatever way it looks.
+        match &p.ground {
+            Some(g) if alt - (st.ground)(clat.to_degrees(), clon.to_degrees()) > SKYLINE_ABOVE_M => {
+                if st.sky.as_ref().is_none_or(|s| s.0 != (cam, f.px_angle)) {
+                    st.sky = Some(((cam, f.px_angle), Skyline::new(g.clone(), cam, 3.0 * f.px_angle)));
+                }
+            }
+            _ => st.sky = None,
         }
-        let sky = st.sky.as_ref().map(|s| &s.1);
+        let mut sky = st.sky.as_mut().map(|s| &mut s.1);
         let n_arch = st.lib.len();
         if let Some(far) = &mut st.far {
             if st.replaced {
@@ -942,7 +951,7 @@ impl TreesBroadleaf {
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             // Near stems stay: they are the ground contacts of the grass.
-            let hidden = || rel.length_squared() > 70.0 * 70.0 && sky.is_some_and(|s| s.hides(rel, r, 1.05 * h));
+            let mut hidden = || rel.length_squared() > 70.0 * 70.0 && sky.as_mut().is_some_and(|s| s.hides(rel, r, 1.05 * h));
             let visible = in_view(ecef, r) && !hidden();
             if !visible && !in_shadow(ecef, r) {
                 continue;
@@ -1232,7 +1241,7 @@ mod skyline_tests {
         let g = ground_min(la, lo, RADIUS_M, &ground).expect("STW_SKYLINE is on by default");
         let t1 = std::time::Instant::now();
         let eye = DVec3::Z * 1402.0;
-        let sky = Skyline::new(&g, eye, 0.002);
+        let mut sky = Skyline::new(g, eye, 0.002);
         println!("ground table {:.1} ms (flat test ground), skyline {:.2} ms", (t1 - t0).as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3);
         // the foot of a tree on the ground, east and north of the anchor
         let foot = |e: f64, n: f64| {
