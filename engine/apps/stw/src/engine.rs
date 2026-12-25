@@ -1787,6 +1787,9 @@ impl Engine {
         self.wind_before = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
+        if let Some(f) = &mut self.forest {
+            f.restart_map();
+        }
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
@@ -2548,7 +2551,8 @@ impl Engine {
             let mut st = c.lock().unwrap();
             st.frame = CloudFrameInput {
                 camera_ecef: cam.pos,
-                view_proj: view_proj_rte_f64(&cam),
+                view_proj: vp_unjit,
+                raster_view_proj: Some(view_proj_rte_f64(&cam)),
                 fov_y_rad: cam.fov_y,
                 width: self.width,
                 height: self.height,

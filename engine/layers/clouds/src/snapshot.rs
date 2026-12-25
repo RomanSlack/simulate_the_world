@@ -25,6 +25,8 @@ pub const NLAT: usize = 721;
 pub const N_LAYERS: usize = 3;
 pub const GRID_DEG: f64 = 0.25;
 const HEADER_LEN: usize = 90;
+/// Depth of the boundary-layer cumulus layer (m): the most the deepest cloud can grow to.
+pub const CU_LAYER_DEPTH_M: f32 = 2600.0;
 
 /// Where a snapshot came from (header byte).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +86,9 @@ pub struct LayerColumn {
 pub struct CloudColumn {
     pub layers: [LayerColumn; N_LAYERS],
     pub land: f64,
+    /// Terrain height over its surroundings (km), where the caller has it (`Orography::at`); the
+    /// snapshot itself leaves 0, no ridge forcing (ADR 0098).
+    pub ridge_km: f64,
 }
 
 #[derive(Debug)]
@@ -214,6 +219,15 @@ impl Snapshot {
             3 => Source::Synthetic,
             _ => return Err(bad("source")),
         };
+        // ADR 0098: the boundary-layer cumulus of pipeline/clouds/bl_cumulus.py carries a nominal
+        // depth of 800 m, which cut every cloud to a pancake. Give its layer the room the cumulus
+        // shape needs; each cloud's own depth follows from its width (density.rs).
+        if id.ends_with("-blcu") {
+            let g = &mut layers[0];
+            for (top, base) in g.top_m.iter_mut().zip(&g.base_m) {
+                *top = top.max(base + CU_LAYER_DEPTH_M);
+            }
+        }
         Ok(Snapshot {
             id,
             source,

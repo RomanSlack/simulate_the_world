@@ -1,5 +1,22 @@
 # 2026-12-25
 
+## clouds (swarm night, ADR 0098)
+
+Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/views.sh`. Top is the swarm base, bottom is the new clouds, same pose and time.
+
+- `clouds-01-owner.jpg`: owner view, 2012-06-25 21:00 UTC. Cumulus with round tops and shaded bases, gathered over the Wasatch.
+- `clouds-02-up.jpg`: looking up at 30 degrees.
+- `clouds-03-zoom15deg.jpg`: 15 degree lens. The opaque blocks with vertical steps are thin cirrus now.
+- `clouds-04-lowsun.jpg`: 2012-06-26 01:45 UTC. Cumulus of the last boundary-layer hour instead of the 18 UTC stratiform day.
+- `clouds-05-backlit.jpg`: toward the sun, 01:15 UTC. The blind critic preferred the earlier version of this view (p11, p12).
+- `clouds-06-above-9km.jpg`, `clouds-07-from-60km.jpg`: the same field from 9 and 60 km.
+- `clouds-08-dusk.jpg`, `clouds-09-sunset.jpg`: new clouds only, 02:35 UTC, sun about 3 degrees up, away from and toward the sun.
+- `clouds-10-lowsun-slant.jpg`: 01:45 UTC, sun 12 degrees up behind the camera, new clouds before and after the slant term. Shaded sides and bases; clipped sky pixels 2.06% to 0.35%.
+- `clouds-11-no-fragments-lowsun.jpg`: same view, before and after the puffs' outward push fades to zero outside the cloud outline. The white fragments are gone.
+- `clouds-12-owner-final.jpg`: owner view, start of the night and final.
+
+## grass
+
 - `shrubs-01-oak-quilt-vv014.jpg`: vv014 lower slopes, before and after: closed oak and maple brush with single crowns. Live engine, L40S. Blind review picked the new one by a wide margin.
 - `shrubs-02-oak-walk-in.jpg`: standing inside a Gambel oak thicket, before and after: stems and single leaves. Live engine, L40S.
 - `shrubs-03-low-flight.jpg`: 120 m over the foothill thickets, before and after. Live engine, L40S. This view costs about 7 times more in the shrub pass than before (shared run, indicative).
@@ -8,6 +25,8 @@
 - `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
 - `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-01-ground.jpg`: live engine, bunchgrass bench at 40.7012, -111.8588, June 25 21 UTC under cloud, pitch -35. Before: swarm base. After: swarm/grass.
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
@@ -63,6 +82,9 @@
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
+- `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
+- `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
+- `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
@@ -76,3 +98,4 @@
 - `night-11-moonrise.jpg`: live engine, moonrise in full darkness on November 1 2012, 01:36 to 02:16 UTC. The Moon now lights the clouds and crests from 3 deg below the horizon on; before, it was switched on at 0 deg.
 - `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
 - `night-13-final-series-lake-snow-dusk.jpg`: live engine, Great Salt Lake and fresh snow just after sunset, and the owner pose from sun +2 to -15 deg.
+- [clouds-13-no-lone-eggs-lowsun.jpg](clouds-13-no-lone-eggs-lowsun.jpg), [owner](clouds-13-no-lone-eggs-owner.jpg): live engine, before the swarm clouds, the version on hold, and now. Small lone cumulus are removed in the coverage field, fine lines on lit flanks are gone.
