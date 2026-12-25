@@ -21,7 +21,7 @@ AutumnLeaf autumn_leaf(uint kind, float doy, float elevation_m, float plant, flo
     if (kind == AUT_NONE || doy < AUT_WINDOW.x || doy > AUT_WINDOW.y)
         return a;
     float days = doy - autumn_turn_day(kind, elevation_m, 0.0, 0.0) + (plant * 2.0 - 1.0) * 10.0;
-    a.on = leaf.x < autumn_plant(kind, days + 5.0 * bough, hue).keep;
+    a.on = leaf.x < autumn_leaf_share(autumn_plant(kind, days + 5.0 * bough, hue).keep);
     // A leaf turns within a week; the leaves of one plant spread over two.
     float d = days + 9.0 * bough + (leaf.y - 0.5) * 9.0;
     a.turned = smoothstep(-3.0, 3.0, d);

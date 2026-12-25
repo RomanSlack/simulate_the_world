@@ -216,6 +216,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
         tint *= float3(2.3, 1.25, 0.8);
     // One autumn for every broadleaf (ADR 0130): clonal species by their clone's traits, the
     // others by the tree's own days, then the bough's (sunny outer boughs lead), then the leaf's.
+    // Nothing here may differ between a leaf's corners (`clear` does): half a leaf falling is a streak.
     float elevation = frac(fr.leaf.w) * 10000.0 + ipos.z;
     LeafSeason season;
     if (o.species >= SP_ASPEN)
@@ -223,7 +224,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     else
     {
         AutumnLeaf fall = autumn_leaf(autumn_kind(o.species), floor(fr.leaf.w), elevation, h01(iseed ^ 0x77c1u), h01(iseed ^ 0x1b56u),
-                                      hb + 0.35 * clear - 0.15, float3(h01(id + 29u), h01(id + 31u), h01(id + 37u)));
+                                      hb + 0.35 * exp(-depth) - 0.15, float3(h01(id + 29u), h01(id + 31u), h01(id + 37u)));
         season.fresh = float3(1.0, 1.0, 1.0);
         season.turned = twig ? 0.0 : fall.turned;
         season.refl = fall.refl;

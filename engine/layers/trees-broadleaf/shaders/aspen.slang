@@ -32,7 +32,7 @@ LeafSeason season_leaf(uint species, uint seed, float u, float doy, float elevat
     o.fresh = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
     o.refl = s.refl;
     o.trans = s.trans;
-    o.on = frac(u * 7.0 + 0.37) < s.keep;
+    o.on = frac(u * 7.0 + 0.37) < autumn_leaf_share(s.keep);
     return o;
 }
 

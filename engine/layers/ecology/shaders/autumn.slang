@@ -54,6 +54,10 @@ float3 autumn_leaf_trans(float3 refl) { return refl * float3(0.72, 0.62, 0.45); 
 // World days with an autumn of their own (CPU twin: phenology.rs AUTUMN).
 static const float2 AUT_WINDOW = float2(234.0, 335.0);
 
+// Share of the single leaves left where the satellite still sees `keep` of the canopy: leaves hide
+// each other (Beer's law through a crown of 1.5 extinction lengths), so half the cover is a third of them.
+float autumn_leaf_share(float keep) { return -log(1.0 - 0.7769 * saturate(keep)) / 1.5; }
+
 struct AutumnPlant
 {
     float turned; // 0 green, 1 full colour
