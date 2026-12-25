@@ -421,7 +421,8 @@ float cl_puff_fine(uint l, float3 d, float fp)
         {
             uint b = CL_OCT + (45u + 3u * l + k) * CL_OCT_WORDS;
             float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), d), dot(cl_pf3(b + 3u), d), dot(cl_pf3(b + 6u), d)) * cl_pf(b + 9u);
-            acc += dot(w * (cl_puff_tap(y) - mean), k == 1u ? CL_PUFF_AMP1 : CL_PUFF_AMP2);
+            // The solver already draws half of the 200 m shapes.
+            acc += dot(w * (cl_puff_tap(y) - mean), k == 1u ? CL_PUFF_AMP1 * float3(0.4, 1.0, 1.0) : CL_PUFF_AMP2);
         }
     }
     return acc;

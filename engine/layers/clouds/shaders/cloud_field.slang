@@ -57,7 +57,7 @@ static const uint CL_TABLE_LIB = 8u + 7u * 1024u;
 static const float CL_LIB_N = 4096.0;     // cells along a cube face
 static const float CL_LIB_AGES = 8.0;
 
-static const float CL_LIB_SKIN = 0.10;    // edge of the visible cloud in sqrt water
+static const float CL_LIB_SKIN = 0.14;    // edge of the visible cloud in sqrt water
 
 uint3 cl_pcg(uint3 v)
 {
@@ -140,13 +140,14 @@ float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, flo
                     sincos(6.28318530718 * h1.z, si, co);
                     float2 y = float2(co * x.x - si * x.y, si * x.x + co * x.y) / (size * voxel);
                     if (h2.y < 0.5) y.x = -y.x;
+                    // Below 150 m the section there goes straight down to the one condensation level.
                     float z = hz / (tall * voxel);
                     float f = age * (CL_LIB_AGES - 1.0);
                     float f0 = min(floor(f), CL_LIB_AGES - 2.0);
-                    float3 uvw = float3((y.x + 32.0 + 64.0 * float(n)) / (64.0 * float(count)), (y.y + 32.0 + 64.0 * f0) / (64.0 * CL_LIB_AGES), clamp(z, 0.5, 47.5) / 48.0);
+                    float3 uvw = float3((y.x + 32.0 + 64.0 * float(n)) / (64.0 * float(count)), (y.y + 32.0 + 64.0 * f0) / (64.0 * CL_LIB_AGES), clamp(z, 3.0, 47.5) / 48.0);
                     float v = lerp(cl_water.SampleLevel(cl_column_sampler, uvw, 0.0), cl_water.SampleLevel(cl_column_sampler, uvw + float3(0.0, 1.0 / CL_LIB_AGES, 0.0), 0.0), f - f0);
                     // A young, old or barely fed cloud is smaller, not paler.
-                    v = max(v - 0.5 * (1.0 - cl_smoothstep(0.0, 0.4, live)), 0.0);
+                    v = max(v - 0.9 * (1.0 - cl_smoothstep(0.0, 0.4, live)), 0.0);
                     water += v * v * meta.z;
                     rise = min(rise, 0.7 * meta.y * tall);
                 }
@@ -158,6 +159,7 @@ float cl_library_sigma(ClLayer L, uint l, float hz, float3 dcov, float3 air, flo
     // Below the solver's own detail: round puffs push the skin, only where there is a skin.
     float skin = cl_smoothstep(0.0, 0.12, v) * (1.0 - cl_smoothstep(0.35, 0.75, v)) * cl_smoothstep(50.0, 400.0, hz);
     if (skin > 0.0) v += skin * cl_puff_fine(l, air, fp) / 420.0;
+    v *= cl_smoothstep(-20.0, 60.0, hz);
     if (v <= CL_LIB_SKIN) return 0.0;
     cl_rise = saturate(hz / max(rise, 350.0));
     return L.sig1 * (2.0 * v * v / 0.6) * cl_smoothstep(CL_LIB_SKIN, CL_LIB_SKIN + 0.10, v);

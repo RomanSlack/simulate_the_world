@@ -41,6 +41,8 @@ class Les:
         s.a = a
         s.dev = torch.device(a.device)
         s.n, s.nz, s.dx = a.n, a.nz, a.dx
+        if a.lid:
+            snd['theta'] = [t + 3 * min(max((h - a.lid) / 250, 0), 1) for h, t in zip(snd['z'], snd['theta'])]
         z = (np.arange(a.nz) + 0.5) * a.dx  # above the valley floor
         zf = np.arange(a.nz + 1) * a.dx
         zs = np.array(snd['z']) - snd['z'][0]
@@ -229,6 +231,7 @@ def main():
     A('--heat', type=float, default=280.0); A('--latent', type=float, default=120.0)
     A('--spots', type=float, default=0.6, help='warm spots per km2'); A('--contrast', type=float, default=0.5)
     A('--shear', type=float, default=0.5); A('--dtmax', type=float, default=4.0)
+    A('--lid', type=float, default=0, help='height of a 3 K fair weather inversion, m above sea level')
     A('--seed', type=int, default=183); A('--chunk', type=float, default=240.0); A('--device', default='cuda')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
