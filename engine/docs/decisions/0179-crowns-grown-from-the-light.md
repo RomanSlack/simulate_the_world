@@ -24,11 +24,14 @@ Limbs therefore run bare from the fork to the foliage: tube, then wire, then lea
    exponent n is solved so that the trunk has its measured diameter.
 4. **Weight.** Each piece of wood turns down by the load beyond it, less where it is thick. The
    constant is judged by eye.
-5. **Shade.** Inner limbs keep 10 to 21 dead, broken branches. Some cross the live ones.
+5. **Shade and age.** Inner limbs keep 10 to 21 dead, broken branches, some across the live ones. One
+   bough in twenty is dead, the others carry 0.25 to 1.75 times the mean leaves. About two trees in
+   three divide low into several big stems, except narrowleaf cottonwood.
 6. **Leaves by their stalks.** Alternate leaves (2/5 turn) on cottonwood and willow, opposite pairs of
    pinnate leaves with five leaflets on box elder. Counts per shoot follow the light at the shoot.
 
-Leaf records, leaf light and far thinning stay as in ADR 0094.
+Seven shapes per species. Aspen, maple, birch, chokecherry, oak and the shrub willows keep the crowns
+of ADR 0094. Leaf records, leaf light and far thinning stay as they are there.
 
 ## Alternatives considered
 

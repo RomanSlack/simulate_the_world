@@ -403,11 +403,11 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
                     p += d * (l / steps as f32);
                     d = (d + rng.unit() * 0.24 - Vec3::Z * 0.05).normalize();
                     pts.push(p);
-                    rad.push(r * (1.0 - 0.55 * s as f32 / steps as f32));
+                    rad.push(r * (1.0 - 0.75 * s as f32 / steps as f32));
                 }
                 // The broken end closes in a ragged point.
-                pts.push(p + d * r);
-                rad.push(0.15 * r);
+                pts.push(p + d * (2.5 * r));
+                rad.push(0.05 * r);
                 if j == 0 {
                     limb = pts.clone();
                 }
@@ -433,10 +433,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
         let along = (nodes[i].p - nodes[nodes[i].parent].p).normalize_or(Vec3::Z);
         let q = (nodes[i].p - c) / radii;
         let lit = ((q.length() - 0.3) / 0.55).clamp(0.0, 1.0) * (0.75 + 0.25 * q.z.clamp(-1.0, 1.0));
-        for _ in 0..sprout[i] {
+        // A dead bough has lost most of its fine twigs.
+        let dead = bough[i] == 0.0;
+        for _ in 0..if dead { sprout[i] / 3 } else { sprout[i] } {
             let end = kids[i] == 0;
             let d = (along * if end { 1.1 } else { 0.6 } + rng.unit() * 0.9 + Vec3::Z * 0.12).normalize();
-            let pieces = 1 + rng.u32() % 3;
+            let pieces = if dead { 1 } else { 1 + rng.u32() % 3 };
             let vigour = bough[i] * (0.12 + lit) * rng.range(0.5, 1.4) * (0.6 + 0.2 * pieces as f32);
             shoots.push((nodes[i].p, d, pieces, vigour));
         }
