@@ -1172,6 +1172,8 @@ impl Engine {
                 let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
                 eprintln!("stw: snow field {} ({off:+} min from the world date)", field.key);
                 let s = SnowIce::new(gpu, &mut graph, w, h, field, grass.is_some());
+                let t = terrain.clone();
+                s.set_ground(std::sync::Arc::new(move |la, lo, cell: f64| t.height_at(la, lo, (10_007_543.0 / cell).log2().round() as u8).0 as f32));
                 graph.set_timing_group(stw_snow_ice::PASS_NAME, "snow_ice");
                 Some(s)
             }
@@ -1602,6 +1604,9 @@ impl Engine {
         self.wind_epoch = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
+        if let Some(s) = &self.snow {
+            s.restart();
+        }
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
