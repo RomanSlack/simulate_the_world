@@ -7,10 +7,11 @@ set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; MODES=$3; shift 3
 [ -e "$OUT" ] && { echo "$OUT exists: take a new name, nothing is deleted or written over"; exit 1; }
 RAW=${RAW:-/root/b3raw}/$(basename "$OUT"); mkdir -p "$OUT" # raw frames stay on the pod
+SLOT=$([ -x /root/l2/l2slot ] && echo /root/l2/l2slot) # shared build slots on the swarm pods
 BIN=$CARGO_TARGET_DIR/release/stw
 if [ -z "${NOBUILD:-}" ]; then
   [ -e "$BIN" ] && find layers apps \( -name '*.slang' -o -name '*.rs' \) -newer "$BIN" -exec touch {} +
-  CARGO_BUILD_JOBS=${JOBS:-3} cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A12 | head -80
+  CARGO_BUILD_JOBS=${JOBS:-3} $SLOT cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A12 | head -80
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED"; exit 1; }
 fi
 export RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-6}
@@ -39,5 +40,5 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s -
   done
 done
 if [ -n "${TESTS:-}" ]; then
-  STW_SKIP_GPU=1 CARGO_BUILD_JOBS=${JOBS:-3} cargo test --release -p stw-terrain-micro --lib outcrop -- --nocapture 2>&1 | grep -vE "Compiling|^$" | tail -40
+  STW_SKIP_GPU=1 CARGO_BUILD_JOBS=${JOBS:-3} $SLOT cargo test --release -p stw-terrain-micro --lib outcrop -- --nocapture 2>&1 | grep -vE "Compiling|^$" | tail -40
 fi

@@ -30,7 +30,7 @@ pub const TILE_LEVEL: [u32; 3] = [19, 18, 16];
 /// Height samples: 1.2 m.
 const GRID: u32 = 23;
 /// Samples kept past the tile's edge.
-const B: i64 = 6;
+const B: i64 = 8;
 
 /// Cell sizes (m) across the dip joints, the strike joints and the beds.
 pub const ROOT: [f64; 3] = [12.0, 13.0, 8.5];
@@ -301,7 +301,7 @@ impl Outcrops {
         for y in -B..=n + B {
             for x in -B..=n + B {
                 let (v, lith) = (self.margin)(face, (i0 + x * s) as u64, (j0 + y * s) as u64);
-                let v = if lith < 2 { -30.0 } else { v };
+                let v = if matches!(lith, 2 | 3 | 5) { v } else { -30.0 }; // the others have no rock colour (rock_unmix)
                 any = any.max(v);
                 bare.push(v);
             }
@@ -356,14 +356,18 @@ impl Outcrops {
             if here.s.abs() > 1.6 * half || e.x < -pad || e.y < -pad || e.x > n + pad || e.y > n + pad {
                 return;
             }
-            for c in root.split(MID, 0.09, 0.20, 0x100) {
+            // calm roots stay in a few large slabs, broken ones fall into small blocks
+            let r = rnd(root.h[0], root.h[1], 0x73);
+            let size = (1.9 - 1.15 * Self::busy(root.mid(), r[1])) * (0.8 + 0.5 * r[2]);
+            for c in root.split(MID.map(|m| m * size), 0.03, 0.20, 0x100) {
                 let m = c.mid();
                 let ext = 0.5 * (c.hi - c.lo).length();
                 if p.at(m).s.abs() > 1.5 * ext + LIFT_MAX {
                     continue;
                 }
                 let (foot, here) = p.foot(m);
-                let inside = here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < n && here.at.y < n;
+                // beside a sharp crest the search for the nearest ground can end in the air
+                let inside = p.at(foot).s.abs() < 0.25 && here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < n && here.at.y < n;
                 if inside && here.s.abs() < ext + LIFT_MAX {
                     f(&root, &c, foot, here);
                 }
@@ -380,13 +384,18 @@ impl Outcrops {
         out
     }
 
+    /// How broken the rock is, in zones of 40 m: 0 to 1.
+    fn busy(p: DVec3, own: f64) -> f64 {
+        ramp(-0.25, 0.35, noise(p, 40.0, 0x92) + 0.5 * (own - 0.5))
+    }
+
     /// Cuts one 3 m cell with the ground, and into its 0.8 m parts where the rock is broken.
     fn block(p: &Patch, detail: u8, root: &Cell, c: &Cell, foot: DVec3, here: &Here, out: &mut Vec<Block>) {
         let n = here.n;
         let (a, b, r) = (rnd(c.h[0], c.h[1], 0x71), rnd(c.h[0], c.h[2], 0x72), rnd(root.h[0], root.h[1], 0x73));
         // masses of 25 m and single roots stand proud; a calm root keeps its blocks in line
         let mass = noise(foot, 25.0, 0x91);
-        let busy = ramp(-0.25, 0.35, noise(foot, 40.0, 0x92) + 0.5 * (r[1] - 0.5));
+        let busy = Self::busy(root.mid(), r[1]);
         let top = LIFT + 0.45 * mass + 0.5 * (r[0] - 0.5);
         let mut lift = top + (0.25 + 0.9 * busy) * (a[0] - 0.5);
         // a block has fallen out: a notch with a ledge
@@ -450,19 +459,25 @@ impl Outcrops {
             if high < 0.03 || high - low < 0.30 * size || (!small && low > 0.25) {
                 return;
             }
+            // the back of a block stays in the rock: some corner of it is under the ground
+            let corners = || s.faces.iter().flat_map(|f| &f.2).map(|v| p.at(origin + v.as_dvec3()).s);
+            if !small && !corners().any(|h| h < -0.05) || corners().any(|h| h > LIFT_MAX + 0.8) {
+                return;
+            }
             s.cut(-nf, 1.6 - ground, UNDER);
             Self::weather(&mut s, c, nf, ground, size, small);
             if detail == 0 {
                 Self::blunt(&mut s, c, nf, ground, size);
             }
-            if s.faces.len() >= 4 {
+            // what the corners cut away to nothing is no block
+            if volume(&s) > 0.004 {
                 out.push(Block { origin, solid: s, n: nf, foot: ground, top: top as f32, seed: c.h[0] });
             }
         };
         if !broken {
             return one(c, 0.0, false);
         }
-        for s in c.split(SMALL, 0.10, 0.035, 0x200) {
+        for s in c.split(SMALL, 0.05, 0.035, 0x200) {
             let u = rnd(s.h[0], s.h[1], 0x75);
             let drop = 0.22 * u[0] * u[0] + if u[1] < 0.14 { 0.35 + 0.5 * u[2] } else { 0.0 };
             one(&s, drop, true);
@@ -498,6 +513,10 @@ impl Outcrops {
             s.cut(w, a.dot(w).max(b.dot(w)) - wide, CHIP);
         }
     }
+}
+
+fn volume(s: &Solid) -> f32 {
+    s.faces.iter().flat_map(|f| (1..f.2.len() - 1).map(move |k| f.2[0].dot(f.2[k].cross(f.2[k + 1])) / 6.0)).sum()
 }
 
 /// Most vertices and indices of a page.
@@ -666,8 +685,8 @@ mod tests {
     fn cells_fill_space_once() {
         let mut cells = Vec::new();
         roots(DVec3::splat(-14.0), DVec3::splat(14.0), &mut |r| {
-            for c in r.split(MID, 0.09, 0.20, 0x100) {
-                cells.extend(c.split(SMALL, 0.10, 0.035, 0x200));
+            for c in r.split(MID, 0.03, 0.20, 0x100) {
+                cells.extend(c.split(SMALL, 0.05, 0.035, 0x200));
             }
         });
         let mut wrong = 0;
@@ -705,7 +724,7 @@ mod tests {
         let k = key(2);
         let p = o.patch(k).unwrap();
         let blocks = o.tile(k);
-        let (mut inside, mut hit, mut outside, mut stray, mut far) = (0, 0, 0, 0, 0.0f32);
+        let (mut rock, mut hit, mut all, mut stray, mut far) = (0, 0, 0, 0, 0.0f32);
         for b in &blocks {
             far = far.max(b.solid.support(b.n) - b.foot);
         }
@@ -718,17 +737,19 @@ mod tests {
                     let l = (q + here.n * 0.05 - b.origin).as_vec3();
                     l.length() < 9.0 && b.solid.faces.iter().all(|f| l.dot(f.0) <= f.2[0].dot(f.0) + 0.25)
                 });
-                if here.bare > 1.2 {
-                    inside += 1;
-                    hit += covered as u32;
-                } else if here.bare < -1.2 {
-                    outside += 1;
-                    stray += covered as u32;
-                }
+                // finest units into the 38 m strip; the ground nearest to the sample may be a step away
+                let i = ((k.2 as i64) << 16) + (gx * 512.0) as i64;
+                let (on, x) = ((i >> 14) & 1 == 0, i & 16383);
+                rock += on as u32;
+                all += covered as u32;
+                hit += (on && covered) as u32;
+                stray += (!on && covered && x > 1717 && x < 16384 - 1717) as u32;
             }
         }
-        println!("rock covered {hit} of {inside}, soil covered {stray} of {outside}, highest {far:.2} m");
-        assert!(hit as f64 > 0.85 * inside as f64 && stray * 50 < outside);
+        println!("rock {rock} of 3600 points, covered {all}, {hit} of them on rock, {stray} farther than 4 m outside, highest {far:.2} m");
+        // whole blocks end an outcrop, so its edge moves by part of a block; open joints and notches show the ground
+        assert!((0.80..1.10).contains(&(all as f64 / rock as f64)));
+        assert!(hit as f64 > 0.80 * rock as f64 && stray * 100 <= rock);
         assert!(far < LIFT_MAX as f32 + 0.8);
     }
 
