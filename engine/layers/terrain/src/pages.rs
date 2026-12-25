@@ -89,7 +89,7 @@ pub struct PageStore {
 }
 
 impl PageStore {
-    /// `$STW_DATA/derived/terrain/v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
+    /// `$STW_DATA/derived/terrain/v6` (`tools/wide_build.py`), else `v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
     /// terrain-0018), else `v2` (two lidar tiles, terrain-0004) on machines without v4, with
     /// a notice. Both carry page borders across cube-face edges (`tools/reborder_pages.py`).
     /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds such as
@@ -99,6 +99,11 @@ impl PageStore {
             return PathBuf::from(d);
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+        // terrain-0038: v4 with measured heights for the land around the Dive (levels 12 to 16)
+        let v6 = data.join("derived/terrain/v6");
+        if v6.join("index.json").exists() {
+            return v6;
+        }
         let v4 = data.join("derived/terrain/v4");
         if v4.join("index.json").exists() {
             return v4;
