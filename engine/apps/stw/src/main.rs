@@ -68,6 +68,7 @@ use engine::{Engine, EngineDesc, FrameInfo, group_budget};
 use overlay::{TextGrid, Tone};
 use surface::TerrainSurface;
 
+#[derive(Clone)]
 struct Args {
     path: String,
     fly: bool,
@@ -470,8 +471,9 @@ struct Run {
     clock: clock::WorldClock,
     season: String,
     season_pending: Option<Instant>,
-    /// Worker loading the season data for (key, instant).
-    season_job: Option<(String, clock::Utc, Instant, std::thread::JoinHandle<SeasonPreload>)>,
+    /// Worker building the engine for (key, instant), and the camera it warms up at.
+    season_job: Option<(String, clock::Utc, Instant, std::thread::JoinHandle<Result<NewSeason, String>>)>,
+    season_view: SharedView,
     target_format: wgpu::TextureFormat,
     ctl: Controller,
     surface: TerrainSurface,
@@ -579,26 +581,49 @@ fn open_terrain(world: clock::Utc) -> Result<Terrain, String> {
     Terrain::open_for_day(Some(day_of_year(world.0, world.1, world.2)))
 }
 
-/// Date-dependent data read on a worker thread before a season reload (time-slider-0004):
-/// plain data only, so the old engine keeps rendering while it loads.
-struct SeasonPreload {
-    terrain: Result<Terrain, String>,
-    clouds: Option<Arc<stw_clouds::Snapshot>>,
+/// Frames a new season's engine draws offscreen before it is shown, and the pause after each (ms),
+/// which leaves the GPU to the frames on screen.
+const SEASON_WARM: (u32, u64) = (40, 25);
+
+/// The camera on screen, for the engine that warms up behind it.
+type SharedView = Arc<std::sync::Mutex<Option<CameraState>>>;
+
+/// An engine built on another thread.
+struct NewSeason {
+    engine: Engine,
+    terrain: Arc<Terrain>,
 }
 
-impl SeasonPreload {
-    fn load(args: &Args, world: clock::Utc) -> std::thread::JoinHandle<SeasonPreload> {
-        let snapshot = args.clouds.then(|| clouds_snapshot_for(args, world));
-        std::thread::spawn(move || SeasonPreload {
-            terrain: open_terrain(world),
-            clouds: snapshot.and_then(|id| match engine::load_cloud_snapshot(id.as_deref()) {
-                Ok(s) => Some(Arc::new(s)),
-                Err(e) => {
-                    eprintln!("stw: {e} (the reload reads it again)");
-                    None
+// SAFETY: `Engine` is not `Send` only because its passes share state through `Rc` and `RefCell`.
+// Every such handle is made while the engine is built and lives inside it (the frame graph, the
+// passes and their owners), none in a thread local or with the caller, so all of them change
+// threads together. Joining the worker orders its last access before the receiver's first.
+#[allow(unsafe_code)]
+unsafe impl Send for NewSeason {}
+
+impl NewSeason {
+    /// ADR 0039 decision 3: reads the data of `world` and builds the engine for it on a worker.
+    /// With `view` (live runs) it also draws the first frames there, at the camera that `view`
+    /// follows: they place trees and grass and wait for the GPU.
+    fn build(gpu: GpuContext, args: Args, world: clock::Utc, format: wgpu::TextureFormat, view: Option<SharedView>) -> std::thread::JoinHandle<Result<Self, String>> {
+        std::thread::spawn(move || {
+            let (mut engine, terrain) = Run::build_engine(&gpu, &args, world, format)?;
+            if let Some(view) = view {
+                let (w, h) = args.size;
+                let target = glue::texture(&gpu, "stw.season_warm_up", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT);
+                for _ in 0..SEASON_WARM.0 {
+                    let Some(cs) = view.lock().unwrap().clone() else { break };
+                    engine.render(&gpu, &cs, 0.0, &TextGrid::default(), (target.create_view(&Default::default()), w, h))?;
+                    std::thread::sleep(std::time::Duration::from_millis(SEASON_WARM.1));
                 }
-            }),
+            }
+            Ok(NewSeason { engine, terrain })
         })
+    }
+
+    /// Frees an engine's memory without holding up the frame.
+    fn drop_on_thread(self) {
+        std::thread::spawn(move || drop(self));
     }
 }
 
@@ -622,15 +647,11 @@ fn season_key(args: &Args, w: clock::Utc) -> String {
 impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
-    fn build_engine(gpu: &GpuContext, args: &Args, world: clock::Utc, target_format: wgpu::TextureFormat, pre: Option<SeasonPreload>) -> Result<(Engine, Arc<Terrain>), String> {
+    fn build_engine(gpu: &GpuContext, args: &Args, world: clock::Utc, target_format: wgpu::TextureFormat) -> Result<(Engine, Arc<Terrain>), String> {
         let t0 = Instant::now();
         // Land albedo set by the world date (terrain-0016, ADR 0020 decisions 3 and 5): the
-        // seasonal composite nearest the day of year. A season reload opened it on a worker.
-        let (terrain, clouds_preloaded) = match pre {
-            Some(p) => (p.terrain, p.clouds),
-            None => (open_terrain(world), None),
-        };
-        let terrain = Arc::new(terrain.map_err(|e| format!("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py): {e}"))?);
+        // seasonal composite nearest the day of year.
+        let terrain = Arc::new(open_terrain(world).map_err(|e| format!("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py): {e}"))?);
         eprintln!("stw: terrain pages {} levels, {:.0} MB, {:.1} s", terrain.store.levels.len(), terrain.store.bytes() as f64 / 1e6, t0.elapsed().as_secs_f64());
         if let Some(a) = &terrain.albedo {
             let season = a.index["season"].as_str().unwrap_or("fall");
@@ -659,7 +680,6 @@ impl Run {
             page_uploads: args.page_uploads,
             clouds: args.clouds,
             clouds_snapshot,
-            clouds_preloaded,
             albedo: args.albedo,
             micro: args.micro,
             snow: args.snow.then(|| {
@@ -815,7 +835,7 @@ impl Run {
         let world = world_start(&args);
         let clock = clock::WorldClock::new(world, args.clock_rate);
         let season = season_key(&args, world);
-        let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
+        let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {
             Some(mut st) => {
@@ -875,6 +895,7 @@ impl Run {
             season,
             season_pending: None,
             season_job: None,
+            season_view: Default::default(),
             target_format,
             ctl,
             surface,
@@ -948,32 +969,37 @@ impl Run {
             if key != self.season && self.season_job.as_ref().is_none_or(|j| j.0 != key) {
                 eprintln!("stw: season data {} -> {} for {}-{:02}-{:02}: loading", self.season, key, u.0, u.1, u.2);
                 // a job for an older key finishes on its own and is dropped
-                self.season_job = Some((key, u, Instant::now(), SeasonPreload::load(&self.args, u)));
+                self.season_job = Some((key, u, Instant::now(), NewSeason::build(gpu.clone(), self.args.clone(), u, self.target_format, live.then(|| self.season_view.clone()))));
             }
         }
-        // The worker's data is in: build the engine for it on this thread (the hitch). Playback
-        // waits for it, so the frame that switches does not depend on how fast the disk is.
+        // The new engine is ready: swap. Playback waits for it, so the frame that switches does not
+        // depend on how fast the disk is.
         if self.season_job.as_ref().is_some_and(|j| !live || j.3.is_finished()) {
             let (key, at, started, job) = self.season_job.take().unwrap();
-            let pre = job.join().expect("season loader");
-            if key == season_key(&self.args, self.clock.utc()) {
-                let t0 = Instant::now();
-                // the old engine is dropped after the new one exists: peak memory is two engines
-                match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
-                    Ok((mut engine, terrain)) => {
+            let built = job.join().expect("season worker");
+            let t0 = Instant::now();
+            if key != season_key(&self.args, self.clock.utc()) {
+                if let Ok(new) = built {
+                    new.drop_on_thread(); // the date moved on while it was built
+                }
+            } else {
+                match built {
+                    Ok(NewSeason { mut engine, terrain }) => {
                         engine.set_utc(self.clock.utc()).ok();
                         engine.carry_on(&mut self.engine);
-                        self.engine = engine;
-                        self.surface = TerrainSurface(terrain);
+                        engine.taa_reset = true;
+                        let old = std::mem::replace(&mut self.engine, engine);
+                        let old_terrain = std::mem::replace(&mut self.surface, TerrainSurface(terrain)).0;
+                        NewSeason { engine: old, terrain: old_terrain }.drop_on_thread();
                     }
                     // e.g. no snow field for the new date: keep drawing the old data
                     Err(e) => eprintln!("stw: season data for {}-{:02}-{:02} not loaded, keeping the old: {e}", at.0, at.1, at.2),
                 }
                 self.season = key;
                 eprintln!(
-                    "stw: season data reloaded: loaded on a worker in {:.1} s, main-thread build {:.2} s",
+                    "stw: season data reloaded: built on a worker in {:.1} s, swapped in {:.1} ms",
                     (t0 - started).as_secs_f64(),
-                    t0.elapsed().as_secs_f64()
+                    t0.elapsed().as_secs_f64() * 1e3
                 );
             }
         }
@@ -1090,6 +1116,9 @@ impl Run {
             let previous = self.clock.t;
             if let Some(lapse) = self.args.time_lapse {
                 self.clock.t = lapse.instant(cs.frame_index);
+            }
+            if self.args.live() {
+                *self.season_view.lock().unwrap() = Some(cs.clone());
             }
             self.tick_clock(gpu, sim_dt);
             // Scripted time lapses set instants directly, bypassing clock.rate.

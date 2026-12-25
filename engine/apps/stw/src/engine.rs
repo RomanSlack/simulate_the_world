@@ -200,9 +200,6 @@ pub struct EngineDesc {
     pub clouds: bool,
     /// Weather snapshot id for `clouds` (default era5-2012-06-25T18; clouds-0012).
     pub clouds_snapshot: Option<String>,
-    /// That snapshot already read and calibrated on a worker thread (`load_cloud_snapshot`,
-    /// time-slider-0004): the engine only uploads it.
-    pub clouds_preloaded: Option<Arc<stw_clouds::Snapshot>>,
     /// Terrain's measured land albedo (terrain-0011); off keeps the neutral grey stand-in.
     pub albedo: bool,
     /// Ground detail (terrain-micro-0003): talus grains on the terrain, off by default.
@@ -1157,10 +1154,7 @@ impl Engine {
         // Reconstruct cloud radiance before water for same-frame sky reflections.
         // Composite the visible sky after atmospheric perspective as before.
         let (clouds, cloud_columns, cloud_composite) = if d.clouds {
-            let snapshot = match &d.clouds_preloaded {
-                Some(s) => s.clone(),
-                None => Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?),
-            };
+            let snapshot = Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?);
             let (state, composite) = add_clouds(&mut graph, gpu, w, h, &snapshot)?;
             (Some(state), Some(snapshot), Some(composite))
         } else { (None, None, None) };
