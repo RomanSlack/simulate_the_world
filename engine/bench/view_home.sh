@@ -1,0 +1,24 @@
+#!/bin/bash
+# The owner's standing view, seen as one photograph (view-home). Runs on the pod, three renders at a time.
+#   STW_REMOTE_WT=/root/wt tools/remote bench/view_home.sh OUT_DIR "owner ground low ring" [stw flags...]
+# BIN picks another build, WARM the settle frames. Writes OUT_DIR/<name>.jpg.
+set -uo pipefail
+OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT/raw"
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}; P=40.701214,-111.858794
+FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
+NOON=2012-06-25T21:00; LOW=2012-06-26T01:45
+one() {
+  local n=$1; shift; mkdir -p "$OUT/raw/$n"
+  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL "$@" > "$OUT/raw/$n/log.txt" 2>&1
+  grep -q "wgpu error" "$OUT/raw/$n/log.txt" && { echo "FAIL (wgpu) $n"; return; }
+  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" 2>/dev/null \
+    && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n" || echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"
+}
+par() { while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done; }
+for v in $VIEWS; do case $v in
+  owner)  par; one owner --stand $P,156,2 --utc $NOON "$@" & ;;
+  ground) par; one ground --stand $P,156,-35 --utc $NOON "$@" & ;;
+  low)    par; one low --stand $P,120,4 --utc $LOW "$@" & ;;
+  ring)   for h in 0 60 120 180 240 300; do par; one ring$h --stand $P,$h,2 --utc $NOON "$@" & done ;;
+esac; done
+wait
