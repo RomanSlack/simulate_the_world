@@ -14,13 +14,16 @@
 
 use rayon::prelude::*;
 use std::f64::consts::PI;
-use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
 use stw_atmosphere::{AtmosphereParams, sh9, sun_by_height};
 use stw_camera_optics::exposure::{ExposureProgram, HIST_BINS, METER_K, hist_bin, metered_luminance};
 use stw_camera_optics::photometry::luminance;
 use stw_celestial::{EarthOrientation, SkyState, Tt, az_el};
 use stw_planet_shape::geodetic_to_ecef;
+
+#[path = "hours/measured.rs"]
+mod measured;
 
 type Rgb = [f64; 3];
 
@@ -64,6 +67,8 @@ struct Row {
     horizon: [Rgb; 3],
     wall_eng: Rgb,
     wall_phys: Rgb,
+    /// The sky's part of `wall_phys` alone.
+    wall_sky: Rgb,
     /// Luminance over truth per slope: the app's old day formula, plain SH9, and SH9 as
     /// the app takes it now: scaled to the level integral, less the face's own shadow on the plain.
     slopes: Vec<[f64; 3]>,
@@ -80,20 +85,28 @@ struct Day {
     /// Sun elevation (deg) every minute from noon to midnight, local.
     track: Vec<f64>,
     noon_utc: f64,
+    /// Eye above sea level (m); sunlight of the date over sunlight at 1 AU.
+    eye_m: f64,
+    au2: f64,
 }
 
 impl Day {
     fn new() -> Self {
         let date = env("STW_HOUR_DATE").unwrap_or("2026-07-15".into());
-        let d: Vec<u32> = date.split('-').map(|x| x.parse().expect("STW_HOUR_DATE=YYYY-MM-DD")).collect();
         let albedo = env("STW_HOUR_ALBEDO").map_or(0.15, |s| s.parse().unwrap());
         let mut p = AtmosphereParams::natural_present_slc_clean_summer();
         if let Some(a) = env("STW_HOUR_AOD") {
             let band = p.scattering_band;
             p = AtmosphereParams { scattering_band: band, ..AtmosphereParams::natural_present_slc().with_aod550(a.parse().unwrap()) };
         }
+        Self::at(&date, p, STAND.2, albedo)
+    }
+
+    /// Any date (YYYY-MM-DD), air, eye height above sea level (m) and regional ground.
+    fn at(date: &str, p: AtmosphereParams, eye_m: f64, albedo: f64) -> Self {
+        let d: Vec<u32> = date.split('-').map(|x| x.parse().expect("STW_HOUR_DATE=YYYY-MM-DD")).collect();
         let (lat, lon) = (STAND.0.to_radians(), STAND.1.to_radians());
-        let pos = geodetic_to_ecef(lat, lon, STAND.2);
+        let pos = geodetic_to_ecef(lat, lon, eye_m);
         let noon_utc = 12.0 - STAND.1 / 15.0;
         let at = |min: f64| {
             let t = Tt::from_jd_utc(stw_celestial::time::julian_day(d[0] as i32, d[1], d[2]) + (noon_utc + min / 60.0) / 24.0);
@@ -105,9 +118,10 @@ impl Day {
         let [tw, th] = TRANSMITTANCE_SIZE.map(|x| x as usize);
         let [mw, mh] = MULTISCATTER_SIZE.map(|x| x as usize);
         let t = build_transmittance_lut(&p, tw, th, TRANSMITTANCE_STEPS as usize);
-        let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw, mh, 8, MULTISCATTER_STEPS as usize);
+        let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw, mh, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
         let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
-        Self { p, m, luts, toa: at(0.0).sun_irradiance_toa, albedo, track, noon_utc }
+        let au2 = (stw_celestial::AU_M / at(0.0).sun.distance_m).powi(2);
+        Self { p, m, luts, toa: at(0.0).sun_irradiance_toa, albedo, track, noon_utc, eye_m, au2 }
     }
 
     /// Afternoon or evening clock time of a sun elevation, UTC-6 (MDT).
@@ -128,7 +142,7 @@ impl Day {
             [c * ca, c * sa, s]
         };
         let sun_dir = dir(el, 0.0);
-        let eye = [0.0, 0.0, self.m.bottom + (STAND.2 - self.p.ground_altitude_m as f64)];
+        let eye = [0.0, 0.0, self.m.bottom + (self.eye_m - self.p.ground_altitude_m as f64)];
         let sky_at = |v: Rgb| -> Rgb {
             let l = sky_radiance(&self.m, &self.luts, eye, v, sun_dir, 96);
             std::array::from_fn(|c| l[c] * self.toa[c] as f64)
@@ -213,6 +227,7 @@ impl Day {
             horizon: [0.0, 90.0, 180.0].map(|a| sky_at(dir(2.0, a))),
             wall_eng,
             wall_phys,
+            wall_sky: wall,
             slopes,
             ev_level,
             ev_frame,
