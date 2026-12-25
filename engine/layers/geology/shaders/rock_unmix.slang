@@ -70,14 +70,20 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     // texels, and a per-pixel cap printed those steps into the rock cover (west-face stand,
     // 2026-12-12). The rest is the residual, held within [0.5, 1.5] x rho per channel so the
     // 1 / (1 - f) of the residual cannot blow texel differences up into saturated colour; where
-    // it clamps, the pixel mean departs from rho (the field's f disagrees with that texel).
+    // it is bounded, the pixel mean departs from rho (the field's f disagrees with that texel).
     float f = min(rk.y, 0.97);
     r.valid = true;
     r.lith = lith;
     r.f = f;
     r.e = saturate(rk.x * f / rk.y);
     r.a_rock = ar.rgb;
-    r.a_rest = clamp((rho_p - f * seen) / (1.0 - f), 0.5 * rho_p, 1.5 * rho_p);
+    // ADR 0104: the residual, moved from rho by one common factor until every channel is within
+    // [0.5, 1.5] x rho. Unbounded, the cell mean f seen + (1 - f) a_rest is rho in every channel (rule
+    // 4); bounded, it lies on the line from there to f seen + (1 - f) rho. Each channel clamped on its own
+    // turned a small mismatch of the end member into neon ground. CPU twin: rest_albedo (src/lib.rs).
+    float3 d = (rho_p - seen) * (f / (1.0 - f));
+    float3 room = 0.5 * rho_p / max(abs(d), 1e-6);
+    r.a_rest = rho_p + d * min(1.0, min(room.r, min(room.g, room.b)));
     r.stand_on_rock = (code & 128u) != 0u && ends[0].w > 0.5;
     if (r.stand_on_rock)
     {
