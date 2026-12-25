@@ -126,7 +126,7 @@ float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float gate, float eddy18, float2 grain, float2 grain_keep, out float2 froth)
 {
     froth = 0.0;
-    float edge = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
+    float edge = 1.0 - 0.9 * smoothstep(0.45, 0.95, abs(s.across_m) / max(s.half_width, 0.1)); // slow, shallow banks stay quiet
     float far = bedform_foam_mean(b) * edge;
     float near = far;
     float keep = saturate((b.roller / max(foot, 1e-3) - 2.0) * 0.5);
@@ -326,7 +326,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     // Mid-channel the lidar ground is the water surface itself, give or take 0.3 m. Beside the
     // banks it is land: with that slack there too, the water climbed them like a halfpipe.
-    float slack = lerp(0.3, 0.05, smoothstep(0.55, 0.9, abs(s.across_m) / max(0.1, s.half_width)));
+    float slack = lerp(0.3, 0.05, smoothstep(0.25, 0.6, abs(s.across_m) / max(0.1, s.half_width)));
     // The regenerated valley river has banks cut to its own level (layers/wetland): its water
     // ends at them instead of climbing 0.6 m up the bank.
     float exact = pf.misc.w > 1.5 ? 1.0 - smoothstep(0.002, 0.005, s.grade) : 0.0;

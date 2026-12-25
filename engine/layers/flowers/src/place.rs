@@ -22,6 +22,9 @@ pub const CELL: i64 = 128;
 /// Height grid around the anchor: texels per side, finest units per texel (0.55 m).
 const GRID: usize = 256;
 const GRID_UNITS: i64 = 256;
+
+/// Where no flower roots, such as a creek: surface normal and height (m) of the point.
+pub type KeepOut = std::sync::Arc<dyn Fn(glam::DVec3, f64) -> bool + Send + Sync>;
 /// Drift octaves (finest-unit shifts: 71, 18 and 4.4 m) and weights; shader twins.
 const DRIFT: [(u32, f32); 3] = [(15, 0.375), (13, 0.375), (11, 0.25)];
 /// Standard deviation of one bilinear octave of bytes, and of the weighted sum.
@@ -137,11 +140,8 @@ pub fn unit_to_local(off: &OffsetAnchor) -> DMat2 {
     DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y))
 }
 
-/// Whether a ground point (ECEF) lies in a river or creek.
-pub type WaterFn = dyn Fn(glam::DVec3) -> bool + Send + Sync;
-
 /// Every flowering plant within `radius_m` of an anchor.
-pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, water: Option<&WaterFn>, (face, i0, j0): (u8, u64, u64), radius_m: f64) -> (OffsetAnchor, Vec<Plant>) {
+pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, keep_out: Option<&KeepOut>, (face, i0, j0): (u8, u64, u64), radius_m: f64) -> (OffsetAnchor, Vec<Plant>) {
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let off = OffsetAnchor::enu(face, i0, j0, h_ref);
     let u2l = unit_to_local(&off);
@@ -158,12 +158,6 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, water: Option<&W
             let i = (gi + (n % GRID) as i64 * GRID_UNITS) as u64;
             let j = (gj + (n / GRID) as i64 * GRID_UNITS) as u64;
             let h = t.height_at_key(face, i, j, DVec2::ZERO, 26).0;
-            if let Some(f) = water {
-                let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
-                if f(stw_planet_shape::geodetic_to_ecef(lat, lon, h)) {
-                    return f64::NAN;
-                }
-            }
             if let Some(r) = lakes {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
                 let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
@@ -173,6 +167,9 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, water: Option<&W
                 {
                     return f64::NAN;
                 }
+            }
+            if keep_out.is_some_and(|f| f(stw_planet_shape::finest_to_normal(face, i, j), h)) {
+                return f64::NAN;
             }
             h
         })

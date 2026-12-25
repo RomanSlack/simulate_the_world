@@ -44,8 +44,6 @@ const REPLACE_M: f64 = 24.0;
 const APPLY_AFTER_FRAMES: u64 = 8;
 
 pub type HeightFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
-/// Whether another layer's plants hold a ground point (ECEF).
-pub type TakenFn = Arc<dyn Fn(DVec3) -> bool + Send + Sync>;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -93,8 +91,8 @@ pub struct NearPlacement {
     pub cover: ShrubCover,
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
-    /// Ground without crowns: the belt and the water of canyon creeks (ADR 0129).
-    pub taken: Option<TakenFn>,
+    /// Ground (ECEF) where no crown roots, such as a creek.
+    pub keep_out: Option<Arc<dyn Fn(DVec3) -> bool + Send + Sync>>,
     forms: Vec<[f32; 4]>,
 }
 
@@ -182,7 +180,7 @@ impl Raster {
 
 impl NearPlacement {
     pub fn new(cover: ShrubCover, field: Arc<CommunityField>, height: HeightFn) -> Self {
-        Self { cover, field, height, taken: None, forms: forms_table() }
+        Self { cover, field, height, keep_out: None, forms: forms_table() }
     }
 
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
@@ -259,7 +257,7 @@ impl NearPlacement {
             if u24(hs[0]) >= pp * site.keep {
                 return None;
             }
-            if self.taken.as_ref().is_some_and(|f| f(g)) {
+            if self.keep_out.as_ref().is_some_and(|f| f(base)) {
                 return None;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
