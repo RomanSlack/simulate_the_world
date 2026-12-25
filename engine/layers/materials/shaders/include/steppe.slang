@@ -298,6 +298,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
         float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
         float2 off = cu * cs - base; // units from the camera
         float3 foot = l.ei * off.x + l.ej * off.y;
+        // near by, `shrubs` draws the sagebrush: this one takes over plant by plant
+        if (shrub && fm > 0.0)
+            grows = grows && half01(r.z >> 16u) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
         if (grows && abs(dot(foot - a, side)) < rad)
         {
             // one head for shadows and for crowns of about 8 pixels and less
@@ -464,7 +467,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // older, greyer and greener patches of grass, 4 to 35 m
     float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
     float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
-    float3 sage = lerp(float3(0.74, 0.83, 0.82), float3(0.62, 0.76, 0.62), green);
+    float3 sage = lerp(float3(0.74, 0.83, 0.82), float3(0.69, 0.79, 0.72), green);
     // Salt ground grows other bushes: pale grey shadscale, greener greasewood. Both hues are
     // estimates (measured-optics.md has no spectrum of either).
     float pale = smoothstep(0.62, 0.74, lc.z);
@@ -483,8 +486,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     Lattice la = lattice_of(false), lb = lattice_of(true);
 
     // shrubs first: they hide the rest
-    // steppe_sage: where the sagebrush drawn by `shrubs` ends
-    float ws = known * (1.0 - smooth01(0.28, PLANT_F, f)) * smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
+    // steppe_sage: where the sagebrush drawn by `shrubs` ends; march() fades plant by plant
+    float ws = known * (1.0 - smooth01(0.28, PLANT_F, f)) * step(F.steppe_sage.x, dist);
     fs *= smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
     float wt = known * (1.0 - smooth01(0.10, 0.22, f));
     SteppeHit hs;
