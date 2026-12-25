@@ -26,8 +26,8 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{Tree, place};
-use crate::species::{LeafShape, SPECIES};
+use crate::place::{Tree, clone_keep, clone_rank, place};
+use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const LEAVES_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaves.spv"));
@@ -141,6 +141,8 @@ pub struct TreeFrameInput {
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
     pub wind_field: stw_wind::FieldRows,
+    /// Day of year of the world date, for the leaf season of clonal species (ADR 0113).
+    pub doy: f32,
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -789,6 +791,16 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
+            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer stems, each wider, at the same cover.
+            let mut rot = rot;
+            if a.species == QUAKING_ASPEN {
+                let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
+                if u >= keep {
+                    continue;
+                }
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / keep)).min(1.0).max(0.05);
+                rot = rot.map(|v| v * wide);
+            }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
             // Horizontal scale of measured crowns. Their bases, height
@@ -944,7 +956,7 @@ impl TreesBroadleaf {
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
             plant_snow: f.plant_snow,
             wind_field: f.wind_field,
-            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, 0.0],
+            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {

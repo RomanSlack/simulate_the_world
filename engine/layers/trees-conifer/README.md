@@ -350,3 +350,21 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 ### 2026-12-13, crown gusts (weather-0010)
 
 [ADR 0076](../../docs/decisions/0076-crown-gusts.md) passes two additional four-float rows to the stand. The view and light queries use the same wind pressure at the ground sample. This approximates the actual stem location, so phase may differ near the mesh handover. Cell hashes and occupancy stay fixed.
+
+### 2026-12-24, one tree map for near and far conifers (swarm conifer-a)
+
+[ADR 0090](../../docs/decisions/0090-conifer-tree-map.md), Proposed. The stand pass guessed crowns per pixel on the pixel's own plane, so mountain conifers were round dots spread evenly. The CPU now decides every tree once on level-21 cells (`stand/src/map.rs`), and the near instances and a traced spire in the stand shader (`spires.slang`) read the same trees. Trees stand in hollows, on ledges and in soil pockets, thresholded by the lidar or June cover; slabs stay bare.
+
+- Blind critic against the vv014 photo: new over the old stand, then new over each kept step (`experiments.jsonl` m1 to m6). A smaller size mix that thinned the bands lost and was reverted.
+- Cost at vv014, L40S, shared and indicative: 0.95 ms p50 against 0.73 ms (1.3 times). Pod contention moves single runs by several times, so compare uncontended repeats only.
+- Overlapping windows first disagreed on 36 to 42 of about 200,000 to 250,000 trees, because the ground gradient used axes taken at the window's middle. With planet-fixed tiles and integer height sums they disagree on none.
+- Compare stills at `--warm 200`: at 120 the terrain's shadow edges still stream in and swamp the difference.
+- Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
+
+### 2026-12-24, volume crowns in the stand (lane conifer-b)
+
+[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.35 pixels radius (was 0.7). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
+
+Blue foliage: with exposure fixed, vv014's dark foliage leaves the surface at b/g 0.36 to 0.42 (green) and arrives at about 1.0, because path radiance (b/g 1.5 to 1.6) is half of its signal at 2 to 3 km. Needle albedo is not the cause of the blue. The camera's toe and saturation account for the photo's 0.48.
+
+Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest gully, an isolated conifer patch on a pale oval in vv001.

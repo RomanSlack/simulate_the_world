@@ -207,6 +207,20 @@ impl CommunityField {
         Ok(f)
     }
 
+    /// Adds the pages of `other` that this field lacks (two crops of one build).
+    pub fn merge(&mut self, other: CommunityField) {
+        for (mine, theirs) in [(&mut self.state, other.state), (&mut self.cover, other.cover)] {
+            for (level, set) in theirs {
+                match mine.entry(level) {
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        e.insert(set);
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut e) => e.get_mut().merge(&set),
+                }
+            }
+        }
+    }
+
     /// Stored state word of cell (face, i, j) at a stored level, or [`NODATA_WORD`].
     pub fn stored_state(&self, level: u8, face: u32, i: u32, j: u32) -> u32 {
         self.state

@@ -12,7 +12,7 @@ struct Frame
     float4x4 view_proj; // camera-relative ECEF -> clip
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;
-    float4 sky_w;
+    float4 sky_w;       // w 1: drawing the trees' sun depth map
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
@@ -55,6 +55,15 @@ float4 lobe(uint seed, uint k, uint n, uint kind)
     return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
 }
 
+// Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
+// The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
+// full count, where every leaf has its own size (twin: trees-broadleaf leaves.slang).
+float2 leaf_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
 [shader("vertex")]
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
@@ -79,9 +88,13 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 n;
     float resolved = saturate(1.8 - 0.4 * sqrt(full / max(drawn, 1.0)));
     bool gone = float(e) >= drawn;
+    float3 eye = -float3(dot(pos_h.xyz, ex), dot(pos_h.xyz, ey), dot(pos_h.xyz, up)); // crown frame
+    bool caster = F.sky_w.w > 0.5;
+    if (caster)
+        eye = sun * 1e4; // stems face the light
     o.light = float4(1.0, 1.0, 1.0, resolved);
     if (e < stems)
-        o.light.xy = float2(0.35, 0.45) * lerp(1.0, 0.45, closed); // under the leaves
+        o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), smoothstep(45.0, 60.0, length(pos_h.xyz))), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
     if (e < stems)
     {
         // stems: root, bend, lobe centre; strips that face the camera
@@ -89,27 +102,29 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         bool upper = (e & 1u) == 1u;
         float4 lb = lobe(seed, k, lobes, kind);
         float3 tip = float3(lb.xy * r, lb.z * h);
-        float3 root = float3(tip.xy * 0.18, -0.12);
+        // oak and maple: the lobes' boughs leave three shared trunks at the bend
+        uint tk = kind == 0u ? k % 3u : k;
+        float3 tl = lobe(seed, tk, lobes, kind).xyz * float3(r, r, h);
+        float3 root = float3(tl.xy * 0.18, -0.12);
         // both halves share the bend: its jitter comes from the lobe, not the element
-        float3 hk = rnd3(seed + k, 21u);
-        float3 mid = lerp(root, tip, 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tip.xy * 0.14, 0.0);
+        float3 hk = rnd3(seed + tk, 21u);
+        float3 mid = lerp(root, float3(tl.xy, max(tl.z, 0.5 * h)), 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tl.xy * 0.14, 0.0);
         float3 a = upper ? mid : root, b = upper ? tip : mid;
         float w0 = (kind == 0u ? 0.0055 : 0.0060) * h * (0.6 + 0.8 * hk.z);
         float wa = upper ? 0.7 * w0 : w0, wb = upper ? 0.35 * w0 : 0.7 * w0;
         bool end = corner >= 2u;
         float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
-        float3 cam = -float3(dot(pos_h.xyz, ex), dot(pos_h.xyz, ey), dot(pos_h.xyz, up));
         float3 ax = normalize(b - a);
-        float3 across = normalize(cross(ax, normalize(cam - a)));
+        float3 across = normalize(cross(ax, normalize(eye - a)));
         p = (end ? b : a) + across * (sd * (end ? wb : wa));
         n = normalize(cross(across, ax) + 0.0001);
-        n = dot(n, cam - a) < 0.0 ? -n : n;
+        n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
         o.refl = (kind == 0u ? float3(0.085, 0.077, 0.066) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
         o.uv = float2(sd, end ? 1.0 : 0.0);
         o.light.z = 1.0;
-        gone = float(k) >= drawn * 0.05;
+        gone = float(k) >= drawn * 0.05 || (!upper && tk != k);
     }
     else
     {
@@ -121,9 +136,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * (kind == 0u ? 0.62 : 0.62)) * pow(0.25 + 0.75 * h2.x, 0.4);
         q.z = clamp(q.z, 0.03 + 0.05 * h2.y, 1.02);
         p = float3(q.xy * r, q.z * h);
+        gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
-        float grow = drawn >= full ? 1.0 : saturate((drawn - float(e)) / (0.2 * drawn));
-        float scale = (drawn >= full ? 1.0 : sqrt(full / (0.867 * drawn))) * grow * (0.75 + 0.5 * h2.y);
+        float2 lod = leaf_lod(float(e), drawn, full);
+        float scale = sqrt(lod.y) * lod.x * (0.75 + 0.5 * h2.y);
         float3 along;
         float len, wid;
         float3 rv = sphere(h3.xy);
@@ -164,6 +180,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float path = (-B + sqrt(max(B * B - A * C, 0.0))) / A;
         float zr = saturate(p.z / h);
         float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed);
+        // near, the sun depth map holds the crowns' real shadows (src/near.rs CASTER_M)
+        clear = lerp(sqrt(clear) * 0.4 + 0.6, clear, smoothstep(45.0, 60.0, length(pos_h.xyz)));
         float3 fk = floor(p * (kind == 0u ? 5.0 : 11.0));
         float fleck = 0.65 * rnd3(uint(int(fk.x) * 73856093 ^ int(fk.y) * 19349663 ^ int(fk.z) * 83492791), seed).x + 0.35 * h3.z;
         float lit = smoothstep(-0.18, 0.18, clear - (0.08 + 0.84 * fleck));
@@ -173,13 +191,15 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         o.light.z = kind == 0u ? 0.0 : 1.0;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
-        // canopy means are the shader shrubs.slang's hue; a leaf reflects about twice its canopy
-        if (kind == 0u) { o.refl = float3(0.074, 0.096, 0.028) * t3; o.trans = float3(0.064, 0.092, 0.014) * t3; }
-        else if (kind == 1u) { o.refl = float3(0.250, 0.272, 0.200) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
-        else { o.refl = float3(0.150, 0.195, 0.080) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
+        // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
+        if (kind == 0u) { o.refl = float3(0.076, 0.095, 0.041) * t3; o.trans = float3(0.066, 0.092, 0.012) * t3; }
+        else if (kind == 1u) { o.refl = float3(0.290, 0.310, 0.230) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
+        else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
     }
+    if (caster && kind != 0u)
+        p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
     // The crown bends as one, as in shrubs.slang: the wind is read at its root.
@@ -191,7 +211,6 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     }
     float3 before = w + lean[1];
     w += lean[0];
-    gone = gone || dot(w, w) < 0.36; // nothing against the lens
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     o.motion = object_motion(F.view_proj, w, before);
     o.wp = w;

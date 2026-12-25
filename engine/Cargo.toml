@@ -16,6 +16,7 @@ members = [
     "layers/grass",
     "layers/lighting-gi",
     "layers/materials",
+    "layers/micro-plant",
     "layers/ocean",
     "layers/planet-shape",
     "layers/procgen-core",

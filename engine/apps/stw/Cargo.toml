@@ -48,6 +48,7 @@ stw-geology = { path = "../../layers/geology" }
 stw-shrubs = { path = "../../layers/shrubs" }
 stw-flowers = { path = "../../layers/flowers" }
 stw-wind = { path = "../../layers/wind" }
+stw-micro-plant = { path = "../../layers/micro-plant" }
 # Broadleaf trees placed by ecology (trees-broadleaf-0001), behind --trees.
 stw-trees-broadleaf = { path = "../../layers/trees-broadleaf" }
 stw-trees-conifer-stand = { path = "../../layers/trees-conifer/stand" }

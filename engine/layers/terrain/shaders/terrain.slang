@@ -28,7 +28,7 @@
 // Skirts (32 extra vertices per cluster, lowered by a per-cluster depth) still cover
 // what morphing cannot close (face edges, residency fallback, page borders; README).
 
-#include "procgen.slang"
+#include "slope_cover.slang"
 import planet_shape;
 
 static const uint SIDE = 68u;        // page samples per row (64 + 2 x 2 border)
@@ -448,6 +448,8 @@ struct DrawUniforms
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
     float4 up;          // selection up (ECEF radial) and local stand-in clearance (m)
     float4 bed[2];      // relative ECEF to local displacement UV
+    int4 cam_units;     // projection camera ECEF, 2^-8 m units (floor); w: 1 slope_cover on (ADR 0104)
+    float4 cam_sub;     // and its fraction
 };
 
 [[vk::binding(7, 0)]] Texture2D<float4> snow_bed;
@@ -687,6 +689,7 @@ float4 fs_color(VsOut i, float3 n)
     if (du.tint.x > 1.5)
         return float4(n * 0.5 + 0.5, 1.0); // metrics: normals (sRGB target: decode on read)
     float3 up = normalize(i.up);
+    float fx = length(ddx(i.rel)), fy = length(ddy(i.rel));
     float slope = 1.0 - dot(n, up);
     // Neutral albedo: no materials or ecology layer yet. Warm on gentle ground,
     // grey on steep ground, so slope reads but nothing pretends to be vegetation.
@@ -703,7 +706,14 @@ float4 fs_color(VsOut i, float3 n)
         float4 a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0);
         if (i.ahave.y > 0.5)
             a = lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0), saturate(i.morph));
-        albedo = lerp(albedo, a.rgb, a.a);
+        float3 rho = band_rgb(a.rgb);
+        if (du.cam_units.w != 0)
+        {
+            // grazing views: detail down to 0.4 of the long axis, the temporal pass resolves the rest
+            float foot = max(min(fx, fy), 0.4 * max(fx, fy));
+            rho = slope_cover(rho, a.rgb, i.rel + du.eye.xyz, du.cam_units.xyz, du.cam_sub.xyz, n, up, normalize(du.sun.xyz), i.h_abs, foot);
+        }
+        albedo = lerp(albedo, rho, a.a);
     }
     if (du.tint.x > 0.5)
     {

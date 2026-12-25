@@ -1837,6 +1837,7 @@ dependencies = [
  "stw-grass",
  "stw-lighting-gi",
  "stw-materials",
+ "stw-micro-plant",
  "stw-planet-shape",
  "stw-render-core",
  "stw-shrubs",
@@ -1948,6 +1949,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-planet-shape",
  "stw-procgen-core",
@@ -2050,6 +2052,20 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-water-rivers",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-micro-plant"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "stw-core-coords",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "stw-terrain",
  "wgpu",
 ]
 

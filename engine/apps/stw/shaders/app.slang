@@ -17,6 +17,9 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 }
 
 // ---- app.surface_resolve: material-resolve placeholder ----
+[[vk::binding(28, 0)]] SamplerState substrate_sampler;
+[[vk::binding(35, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
+#include "alpine.slang"
 
 struct ResolveParams
 {
@@ -49,6 +52,7 @@ struct ResolveParams
     float4 runoff_n;
     float4 rain;
     float4 shower; // wetness, active rain, local seconds, field soil
+    AlpineFrame alpine;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -57,13 +61,24 @@ float3 sun_height_k(float3 p)
 {
     if (rp.sun_h_info.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
+    float h = rp.sun_h_info.y + dot(p, 2.0 * rp.camera.xyz + p) / (length(p + rp.camera.xyz) + rp.sun_h_info.w);
     float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
     uint i = min(uint(x), 14u);
     return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+
+// What is left of a finished shade (sun plus sky in terrain units, `share` of its luminance from
+// the sun) with the sun at `vis` and the sky at `sky`. Per channel: a scalar share left the low
+// sun's orange on grass and leaves in shadow and after sunset (time-slider-0006).
+float3 relight(float share, float3 vis, float3 sky)
+{
+    const float3 yw = float3(0.2126, 0.7152, 0.0722);
+    float3 a = rp.sun_w.rgb * (share / max(dot(rp.sun_w.rgb, yw), 1e-6));
+    float3 b = rp.sky_w.rgb * ((1.0 - share) / max(dot(rp.sky_w.rgb, yw), 1e-6));
+    return (a * vis + b * sky) / max(a + b, float3(1e-6));
+}
 #define DUFF_FRAME rp
 #include "../../../layers/ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
@@ -114,7 +129,6 @@ float3 shading_normal(int2 px, float3 n_face)
 }
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
-[[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
@@ -366,16 +380,6 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
 
-// grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
-// sunlight, so recover the share per channel from the two sources' own colours.
-float3 sun_share(float g)
-{
-    const float3 luma = float3(0.2126, 0.7152, 0.0722);
-    float r = g / max(1.0 - g, 1e-3) * dot(rp.sky_w.rgb, luma) / max(dot(rp.sun_w.rgb, luma), 1e-6);
-    float3 a = rp.sun_w.rgb * r;
-    return a / max(a + rp.sky_w.rgb, 1e-6);
-}
-
 // Sun on a blade, and on the ground among blades near the eye. light.sun_vis traces one hard ray from a surface a pixel or two wide, whose
 // depth normal is noise, so blades turned black at random. Tufts are porous: take the lit
 // fraction of the neighbourhood. Cloud and terrain shadows are smooth here and come through.
@@ -389,8 +393,9 @@ float blade_sun(int2 px, float own)
     }
     return lerp(sum / 8.0, own, .2);
 }
-[shader("fragment")]
-float4 resolve_fs(VsOut i) : SV_Target0
+static float resolved_sun = 1.0; // the pixel's sun visibility, for ambient_share
+
+float4 resolve_surface(VsOut i)
 {
     int2 px = int2(i.pos.xy);
     uint2 size;
@@ -413,6 +418,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (gb.r > .2 || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    resolved_sun = sunlight;
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -424,12 +430,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
-            // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
+            // leaves.slang, albedo about 0.17 x 0.7): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);
-            float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
+            float3 bounce = 0.06 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
             float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
-            return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
+            return float4(tr.rgb * relight(saturate(tr.a - 1.0), v, ambient) * rp.scale.rgb, 1.0);
         }
     }
     // Approximate forward transmission below a crown with the same
@@ -449,7 +455,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vis = rp.scale.w > .5 ? sunlight : 1.0;
         float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
-        return float4(blade * lerp(float3(root_access), float3(vis), sun_share(saturate(gb.g))) * rp.scale.rgb, 1.0);
+        return float4(blade * relight(saturate(gb.g), vis, root_access) * rp.scale.rgb, 1.0);
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
@@ -475,7 +481,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (gb.r > 0.0)
             {
                 float share = saturate(gb.g / gb.r);
-                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(float3(root_access), float3(vis), sun_share(share));
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * relight(share, vis, root_access);
                 lit = lerp(lit, blades, gb.r);
             }
             return float4(lit * rp.scale.rgb, 1.0);
@@ -698,6 +704,23 @@ float4 resolve_fs(VsOut i) : SV_Target0
             snow_c *= 1. - .48 * saturate(cover * .35) * (1.-smoothstep(1.,3.,length(p)));
         }
     }
+    // Alpine ground (ADR 0107) replaces terrain, rock and canopy shade where it lies.
+    AlpineGround alp;
+    alp.w = 0.0;
+    alp.bare = 0.0;
+    if (rp.alpine.q.w != 0 && rp.scale.w < 1.5)
+    {
+        float3 na = normalize(n_dd);
+        if (dot(na, p) > 0.0) na = -na;
+        na = shading_normal(px, na);
+        float3 up = normalize(p + rp.camera.xyz);
+        float3 den = max(rp.sun_w.rgb * max(dot(na, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(na, up)), 0.1 * rp.sky_w.rgb);
+        alp = alpine_ground(rp.alpine, p, na, up, surface_ldr.Load(int3(px, 0)).rgb / max(den, 1e-6), footprint);
+        rock_m *= 1.0 - alp.w;
+        grass_cov *= 1.0 - alp.w;
+        talus *= 1.0 - alp.w;
+        if (alp.w > 0.5) on_rock1 = false;
+    }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
     // depth-derivative normal (the stand lights its gaps at the latter), so the stand's mean
@@ -717,7 +740,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float field_offset = 0.0;
     if (rp.shower.w > .5 && mm.w >= 0.0)
         field_offset = micro_surface.Load(int3(px,0)).w;
-    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001)
+    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001 || alp.w > 0.0)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -883,6 +906,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 c_rock *= chips;
             }
         }
+        if (alp.w > 0.0)
+        {
+            float w = alp.w * (1.0 - saturate(gb.r)); // blades keep their share
+            nm = normalize(lerp(nm, alp.n, w));
+            c = lerp(c * ratio, alp.albedo * den * bare, w);
+            ratio = 1.0;
+            sunf = lerp(sunf, 1.0, w);
+            rough = lerp(rough, alp.rough, w);
+        }
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
         f = ratio * num / max(den, 1e-6);
         if (mineral)
@@ -901,7 +933,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // grass.surface b is the direct share the canopy pass actually shaded with: its tuft
             // shade must not darken the sky's part a second time.
             float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
-            float3 g = lerp(slope_sky(ns, up) * skf / max(k, 1e-6), v, sun_share(gs));
+            float3 g = relight(gs, v, slope_sky(ns, up) * skf / max(k, 1e-6));
             // Beyond the blades the standing steppe (materials) carries the canopy's plants.
             float stand = mat_on ? saturate(mat_normal.Load(int3(px, 0)).w - 1.0) : 0.0;
             if (stand > 0.0)
@@ -935,7 +967,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
-        f = lerp(f, lerp(float3(root_access), float3(vb), sun_share(share)), saturate(gb.r));
+        f = lerp(f, relight(share, vb, root_access), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
@@ -1113,6 +1145,50 @@ float4 resolve_fs(VsOut i) : SV_Target0
         outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed, relief);
     }
     return float4(outc * rp.scale.rgb, 1.0);
+}
+
+// ADR 0115: the ambient share of the pixel's luminance for lighting.local, + 2 where blades,
+// leaves or wood cover it.
+float ambient_share(int2 px, float3 p)
+{
+    float v = rp.scale.w > 0.5 ? resolved_sun : 1.0;
+    float plant = 0.0, lit = 0.5, amount = 1.0;
+    float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
+    float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0);
+    if (tr.a >= 1.0)
+    {
+        plant = 1.0;
+        lit = tr.a - 1.0;
+        amount = 0.35; // the crown's own optical depth already holds most of it
+    }
+    else
+    {
+        float3 yw = float3(.2126, .7152, .0722);
+        float3 up = normalize(p + rp.camera.xyz);
+        float3 n = shading_normal(px, up);
+        float s = dot(rp.sun_w.rgb, yw) * max(dot(n, rp.sun.xyz), 0.0);
+        float k = dot(rp.sky_w.rgb, yw) * (0.6 + 0.4 * dot(n, up));
+        lit = s / max(s + k, 1e-6);
+        lit = lerp(lit, saturate(gb.b / max(1.0 - gb.r, 1e-3)), gb.a);
+        lit = lerp(lit, saturate(gb.g / max(gb.r, 1e-3)), gb.r);
+        plant = gb.r > 0.5 ? 1.0 : 0.0;
+        // Far tufts carry the stand's mean; only clump-scale shade is left to add.
+        amount = lerp(1.0, 0.3, gb.r * smoothstep(12.0, 60.0, length(p)));
+    }
+    return 2.0 * plant + amount * (1.0 - lit) / max(1.0 - lit + lit * v, 1e-4);
+}
+
+[shader("fragment")]
+float4 resolve_fs(VsOut i) : SV_Target0
+{
+    float4 c = resolve_surface(i);
+    int2 px = int2(i.pos.xy);
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(rp.inv_view_proj, float4(ndc, max(vis_depth.Load(int3(px, 0)), 1e-30), 1.0));
+    c.a = ambient_share(px, wp.xyz / wp.w);
+    return c;
 }
 
 // ---- app.present: color.display scaled to the target, plus the overlay text ----

@@ -1,0 +1,50 @@
+# ADR 0113: Aspen groves by clone, with a season per clone
+
+**Status:** Proposed
+**Date:** 2026-12-24
+**Affects:** ecology, trees-broadleaf, trees-conifer (stand), grass
+
+## Context
+
+Quaking aspen covers about 190 km^2 of the area (BpS 10110) and was not drawn. What makes it
+recognisable is the clone: stems of one age, one bark and one phenology, ending at a crisp
+edge, visible from miles away as pale patches in summer and as gold ones in late September.
+Every distance has to show the same groves.
+
+## Decision
+
+1. **Clones belong to ecology** (`src/clones.rs`, GPU twin `shaders/clones.slang`). A power
+   diagram of jittered level-17 cells (about 70 m), warped by two octaves of integer lattice
+   noise, gives each point a clone and a 32 bit trait word: phenology, autumn hue, stand age,
+   density. 78% of the clones hold a closed grove, the rest are glades. The blended ecotone of
+   the community field becomes a hard, wandering edge. Integers only.
+2. **Season** (`shaders/season.slang`) is a function of the clone's traits and the day of year:
+   share of leaves on the tree, fresh or mature, turned colour (gold, a few orange clones).
+   Leaves turn and fall one by one. Neighbouring clones differ by up to 18 days.
+3. **Near** (inside 3 km): instanced stems on the single-leaf crowns of ADR 0094, one straight
+   leader, white bark drawn by `shaders/aspen.slang`. A stem's appearance seed carries its
+   clone's low 16 trait bits. Beyond 350 m a grove shows the share 350/d of its stems, each
+   wider by the inverse root, so cover holds while the count stays bounded.
+4. **Far**: the stand shader evaluates the same clones per pixel, sets the June canopy albedo
+   inside groves and applies the season. From 240 to 700 m it also closes the canopy behind the
+   thinned stems.
+5. Bigtooth maple, water birch and chokecherry share the season code (maple turns red).
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Clump archetypes of several stems | Stems float or sink on 30 degree slopes |
+| Grove masks baked into the ecology pages | New data build; 4 m cells cannot hold a crisp edge |
+| Season from the September albedo set | 30 m pixels, one date, no clone structure |
+
+## Consequences
+
+- Phenology ignores elevation for now (real groves run about 3 days later per 100 m).
+- Aspen with mixed conifer (BpS 1061) still draws as the stand's mixed crowns.
+- `community_species` hands a community to trees-broadleaf inside 3 km, as before.
+
+## How we will know it worked
+
+Blind photo reviews in `layers/trees-broadleaf/experiments.jsonl`. `ecology` unit test for the
+grove share; GPU parity of the clone lattice is not tested yet.

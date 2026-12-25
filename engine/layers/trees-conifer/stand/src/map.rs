@@ -133,18 +133,19 @@ fn rows<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
 struct Ground {
     w: usize,
     h: Vec<f32>,
-    sum: Vec<f64>,
+    /// Millimetres, so that every window sums the same ground to the same number.
+    sum: Vec<i64>,
 }
 
 impl Ground {
     fn new(height: &HeightKeyFn, face: u8, i0: u32, j0: u32, n: usize) -> Self {
         let w = n + 2 * PAD;
         let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, centre(i0 + x as u32 - PAD as u32), centre(j0 + y as u32 - PAD as u32)) as f32).collect::<Vec<_>>()).concat();
-        let mut sum = vec![0.0f64; (w + 1) * (w + 1)];
+        let mut sum = vec![0i64; (w + 1) * (w + 1)];
         for y in 0..w {
-            let mut row = 0.0;
+            let mut row = 0;
             for x in 0..w {
-                row += h[y * w + x] as f64;
+                row += (h[y * w + x] as f64 * 1e3).round() as i64;
                 sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row;
             }
         }
@@ -158,7 +159,7 @@ impl Ground {
     fn mean(&self, x: i64, y: i64, r: i64) -> f32 {
         let (x0, y0) = ((x + PAD as i64 - r) as usize, (y + PAD as i64 - r) as usize);
         let (x1, y1, s) = (x0 + 2 * r as usize + 1, y0 + 2 * r as usize + 1, self.w + 1);
-        ((self.sum[y1 * s + x1] - self.sum[y0 * s + x1] - self.sum[y1 * s + x0] + self.sum[y0 * s + x0]) / ((2 * r + 1) * (2 * r + 1)) as f64) as f32
+        ((self.sum[y1 * s + x1] - self.sum[y0 * s + x1] - self.sum[y1 * s + x0] + self.sum[y0 * s + x0]) as f64 / (1_000 * (2 * r + 1) * (2 * r + 1)) as f64) as f32
     }
     /// Bilinear height at a position within cell (x, y).
     fn within(&self, x: i64, y: i64, jit: [u8; 2]) -> f32 {
@@ -175,21 +176,28 @@ impl NearPlacement {
     /// any two windows agree where they overlap.
     pub fn trees(&self, face: u8, i0: u32, j0: u32, n: usize) -> Window {
         let g = Ground::new(&self.height_key, face, i0, j0, n);
-        // Cell axes in metres east and north at the window's middle.
-        let mid = |di: u32, dj: u32| {
-            let (la, lo) = geodetic_from_normal(finest_to_normal(face, centre(i0 + n as u32 / 2 + di), centre(j0 + n as u32 / 2 + dj)));
-            geodetic_to_ecef(la, lo, 0.0)
+        // Cell axes in metres east and north, per planet-fixed tile of cells: the ground gradient
+        // (rise per metre east, north) from height steps along them must not depend on the window.
+        const TILE: u32 = 6;
+        let axes = |ti: u32, tj: u32| {
+            let (ci, cj) = ((ti << TILE) + (1 << (TILE - 1)), (tj << TILE) + (1 << (TILE - 1)));
+            let at = |di: u32, dj: u32| {
+                let (la, lo) = geodetic_from_normal(finest_to_normal(face, centre(ci + di), centre(cj + dj)));
+                geodetic_to_ecef(la, lo, 0.0)
+            };
+            let enu = enu_basis(finest_to_normal(face, centre(ci), centre(cj)));
+            let axis = |d: DVec3| Vec2::new(d.dot(enu.x_axis) as f32, d.dot(enu.y_axis) as f32);
+            let o = at(0, 0);
+            [axis(at(1, 0) - o), axis(at(0, 1) - o)]
         };
-        let enu = enu_basis(finest_to_normal(face, centre(i0 + n as u32 / 2), centre(j0 + n as u32 / 2)));
-        let axis = |d: DVec3| Vec2::new(d.dot(enu.x_axis) as f32, d.dot(enu.y_axis) as f32);
-        let o = mid(0, 0);
-        let (ai, aj) = (axis(mid(1, 0) - o), axis(mid(0, 1) - o));
-        let det = ai.perp_dot(aj);
-        // Ground gradient (rise per metre east, north) from height steps along the axes.
-        let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / det;
+        let (ti0, tj0) = (i0 >> TILE, j0 >> TILE);
+        let nt = (n as u32 >> TILE) + 2;
+        let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
         let trees = rows(n, |y| {
             let mut out = Vec::new();
             for x in 0..n {
+                let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
+                let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
                 if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
                     out.push(t);
                 }
@@ -265,8 +273,10 @@ impl NearPlacement {
         let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
         // Cracks and pockets of the bare face between the bands: single small trees.
         let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.45;
+        // Young trees seed the band's fringe and fill its gaps.
+        let fringe = suit > cut - 0.9 && steep < 0.5 && unit(h2[0].rotate_left(5)) < 0.45;
         let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !(banded || rooted && unit(h[2]) < 0.45) {
+        if !(banded || fringe || rooted && unit(h[2]) < 0.45) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
@@ -275,13 +285,13 @@ impl NearPlacement {
         let site = if on_rock { 0.75 } else { 1.0 };
         let tall = (if group > 0.5 { 18.0 } else { 20.0 }) * site * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         let u = unit(h2[2]);
-        let age = 0.22 + 0.70 * u.powf(1.4) + if u > 0.93 { 0.40 } else { 0.0 };
+        let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
         // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
         let high = if needle { group > 0.5 } else { ground > 2_700.0 };
         let second = 0.5 + 0.22 * noise[1] > unit(h[1]);
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
-        let dead = unit(h2[1].rotate_left(13)) < 0.035 + 0.22 * smoothstep(1.1, 1.9, noise[1]);
+        let dead = unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, noise[1]);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
         // bushy while short, broad at the bands' edges, slim inside
         let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;

@@ -472,3 +472,21 @@ fn surface_cover_keeps_crowns_per_horizontal_area() {
     // 60 degrees: c 0.38 per map area is 0.21 per surface area
     assert!((surface_cover(0.38, 0.5) - 0.2126).abs() < 1e-3);
 }
+
+/// Word w of a community's row 7 has two readers: above 0.5 the tree map draws its conifers
+/// (ADR 0090), below 0 its aspen groves are drawn by clone (ADR 0113). Aspen must not read as a
+/// conifer, nor a conifer stand as a grove.
+#[test]
+fn aspen_flag_is_apart_from_the_conifer_flag() {
+    use stw_trees_conifer_stand::pass::{FORM_STRIDE, forms_table};
+    let t = forms_table(&|_| false, &[], 173.0, true);
+    let mut groves = 0;
+    for c in stw_ecology::table::communities() {
+        let w = t[c.id as usize * FORM_STRIDE + 7][3];
+        let aspen = c.name.contains("Aspen Forest");
+        assert_eq!(w < 0.0, aspen, "{}: {w}", c.name);
+        groves += aspen as u32;
+    }
+    assert!(groves > 0);
+    assert!(include_str!("../shaders/stand.slang").contains("max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0)"));
+}

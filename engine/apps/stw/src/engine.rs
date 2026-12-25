@@ -89,6 +89,9 @@ struct SunBeam {
     up: DVec3,
     dir: DVec3,
     toa: [f32; 3],
+    /// `day` is of the lifted sun, by height.
+    lifted: bool,
+    day: [[f32; 3]; glue::SUN_H_N],
     /// Irradiance normal to the beam at the ground, the sun lifted to `SUN_LIFT_DEG`.
     e_ref: [f64; 3],
     /// Frame weight of the direct light: the largest share of `e_ref` any height still gets.
@@ -236,6 +239,8 @@ pub struct EngineDesc {
     pub shrubs: bool,
     /// Wildflowers (flowers-0002), on with `--grass` (`--no-flowers` for A/B).
     pub flowers: bool,
+    /// Ground point (ECEF) of the close-up blade (micro-plant-0002), with `--blade-zoom`.
+    pub micro_plant: Option<DVec3>,
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
@@ -273,18 +278,22 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
-fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
     let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::prepare(gpu, graph, r)) {
+    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+}
+
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
-            eprintln!("stw: lakes from {} (month {m})", root.display());
+            eprintln!("stw: lakes from {}", stw_water_lakes::default_dir().display());
             Some(l)
         }
         Err(e) => {
@@ -318,6 +327,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "shrubs" => (3.13, "shrubs README: ADR 0017 shrubs T 0.75 ms at B2 x 4.17 (Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
         "flowers" => (1.0, "flowers README (proposed: Valley View profile, ADR 0019)"),
+        "micro_plant" => (1.0, "micro-plant README (proposed; grass and flowers draw little at this range)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
@@ -341,7 +351,7 @@ const SPACE_METER_MIN_SHARE: f64 = 0.02;
 /// the pixels brighter than black space, so a sunlit Earth seen from orbit is exposed
 /// like an astronaut's photo instead of being blown out by the black around it
 /// (atmosphere-0006 made space exactly black). When almost nothing is that bright
-/// (night) the whole frame is metered, as before. Only from `space`: on the ground dusk
+/// (night) the whole frame is metered, as before. Not without `space`: on the ground dusk
 /// passes through the cut and leaving the darker half out made the exposure jump.
 pub fn meter(hist: &[u32], space: bool) -> Option<f64> {
     let cut = hist_bin(SPACE_LUMINANCE);
@@ -406,8 +416,11 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
-    /// The camera is high enough to see black space (above 80 km).
+    /// Black space may be in view: by day at any height, at night only above 80 km.
     pub space: bool,
+    /// Sensor pixels averaged into one image pixel (a 24 megapixel camera): a photo shown at
+    /// this size has that much less noise.
+    pub binning: f64,
     protect_highlights: bool,
     /// Camera response curve (`--response`; atmosphere-0013).
     pub response: CameraResponse,
@@ -453,6 +466,7 @@ impl Exposure {
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
             space: false,
+            binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
             vignetting: true,
@@ -512,8 +526,11 @@ impl Exposure {
         }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
-            Observer::Camera(
-                CameraObserver {
+            Observer::Camera(CameraObserver {
+                // night-01: the photo signature's noise is per sensor pixel, the image's is averaged
+                full_well_iso100: self.photo.full_well_iso100 * self.binning,
+                read_noise_e: self.photo.read_noise_e * self.binning.sqrt(),
+                ..CameraObserver {
                     response: self.response,
                     vignetting: self.vignetting,
                     lens_vignetting: self.lens_vignetting,
@@ -522,8 +539,8 @@ impl Exposure {
                     white_balance,
                     ..CameraObserver::new(self.settings)
                 }
-                .with_photo_signature(&self.photo),
-            );
+                .with_photo_signature(&self.photo)
+            });
     }
 
     pub fn pre_exposure(&self) -> f64 {
@@ -720,6 +737,7 @@ pub struct Engine {
     runoff: Option<crate::runoff::Runoff>,
     entrances: Vec<stw_water_lakes::pass::Inflow>,
     resolve_params: wgpu::Buffer,
+    local_params: wgpu::Buffer,
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
@@ -779,6 +797,9 @@ pub struct Engine {
     pub rock_debug: u32,
     rock_lift: f32,
     substrate: f32,
+    /// Alpine ground above the closed forest (ADR 0107); `STW_ALPINE=0` turns it off.
+    alpine: crate::alpine::Alpine,
+    alpine_on: bool,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
@@ -798,6 +819,8 @@ pub struct Engine {
     near_shrubs: Option<stw_shrubs::near::NearShrubs>,
     /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
     pub flowers: Option<stw_flowers::Flowers>,
+    /// micro-plant-0002: the blade the camera zooms into (B5, B6).
+    pub micro_plant: Option<stw_micro_plant::MicroPlant>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -1005,12 +1028,19 @@ impl Engine {
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
-            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            // The mountains east of the valley crop (aspen groves, ADR 0113).
+            if let Ok(east) = stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
+                field.merge(east);
+            }
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                if crate::alpine::enabled() {
+                    crate::alpine::add_islands(&mut x, terrain.clone(), d.lakes.and_then(|m| Some((stw_water_lakes::Lakes { region: open_region(m)? }, m))));
+                }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
@@ -1027,8 +1057,9 @@ impl Engine {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground));
-                graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs");
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
             }),
             _ => None,
@@ -1049,6 +1080,7 @@ impl Engine {
         } else {
             None
         };
+        let micro_plant = d.micro_plant.filter(|_| grass.is_some()).map(|p| stw_micro_plant::MicroPlant::new(gpu, &mut graph, stw_micro_plant::Blade::at(&terrain, p)));
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");
         }
@@ -1213,9 +1245,14 @@ impl Engine {
             None
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let alpine = crate::alpine::Alpine::new(gpu, terrain.clone());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
+        // ADR 0115: near-field sky visibility and bounce, on the shaded surface before water and air.
+        let local = stw_lighting_gi::local::LocalLight::new(gpu, stw_terrain::gpu::NORMAL, w, h);
+        let local_params = local.params.clone();
+        graph.add_pass(Box::new(local));
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
@@ -1364,6 +1401,7 @@ impl Engine {
             runoff,
             entrances,
             resolve_params,
+            local_params,
             present_target,
             overlay_on,
             celestial,
@@ -1403,6 +1441,8 @@ impl Engine {
             geology,
             talus,
             rock_debug: 0,
+            alpine,
+            alpine_on: crate::alpine::enabled(),
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
             } else if std::env::var_os("STW_SUNDIAL").is_some() {
@@ -1420,6 +1460,7 @@ impl Engine {
             shrubs,
             near_shrubs,
             flowers,
+            micro_plant,
             star_profile,
             utc,
             world_t: crate::clock::to_seconds(utc),
@@ -1480,7 +1521,9 @@ impl Engine {
         let y = |e: [f32; 3]| 0.2126 * f64::from(e[0]) + 0.7152 * f64::from(e[1]) + 0.0722 * f64::from(e[2]);
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
         // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
-        let day = stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        // The lifted table stays valid while the sun sinks (same elevation, any azimuth).
+        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && (b.up - up).length() < 1e-3);
+        let day = kept.map_or_else(|| stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N), |b| b.day.to_vec());
         let e_ref = day[0].map(f64::from);
         let mut colour: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
             let k: [f32; 3] = std::array::from_fn(|c| (day[i][c] / day[0][c].max(1e-12)).clamp(0.0, 16.0));
@@ -1507,7 +1550,7 @@ impl Engine {
         }
         let ground = if fade > 0.0 { share[0] } else { 0.0 };
         let table = std::array::from_fn(|j| std::array::from_fn(|i| if fade > 0.0 { (share[4 * j + i] / fade).min(1.0) as f32 } else { 1.0 }));
-        let b = SunBeam { up, dir: sun, toa, e_ref, fade, ground, colour, share: table };
+        let b = SunBeam { up, dir: sun, toa, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, ground, colour, share: table };
         self.sun_cache = Some(b);
         b
     }
@@ -1584,8 +1627,9 @@ impl Engine {
         let moon = self.celestial.moon_dir_from(cam.pos);
         self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
         let weight = twilight_weight(el.to_degrees());
+        let dusk_gain = stw_celestial::sun::twilight_gain(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
-            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
+            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight * dusk_gain))
         });
         let (sun, light_toa) = if self.moon_key {
             (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
@@ -1607,7 +1651,8 @@ impl Engine {
                 self.meter_after = None;
             }
         }
-        self.exposure.space = h > 80_000.0;
+        self.exposure.binning = (24e6 / (f64::from(self.width) * f64::from(self.height))).max(1.0);
+        self.exposure.space = el.to_degrees() > -3.0 || h > 80_000.0;
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
@@ -1894,6 +1939,7 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
+            alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2) as f64) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,
@@ -1946,6 +1992,7 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     plant_snow,
                     wind_field,
                     snow_depth_m,
@@ -1964,6 +2011,7 @@ impl Engine {
                 sun_dir: sun,
                 sun_w: sw,
                 sky_w: light.sky,
+                sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
                 wind_field,
             });
         }
@@ -2033,6 +2081,24 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        // STW_LOCAL_LIGHT for A/B: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
+        let mut lu = stw_lighting_gi::local::LocalUniform::new(self.width, self.height, frame as u32);
+        let knob: Vec<f32> = std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect());
+        let on = knob.first() != Some(&0.0) && rp.scale[3] < 1.5;
+        for (i, x) in knob.iter().enumerate() {
+            match i {
+                0 => lu.thick[3] = *x,
+                1 => lu.radius[0] = *x,
+                2 => lu.thick[1] = *x,
+                3 => lu.thick[0] = *x,
+                _ => lu.size[3] = *x as u32,
+            }
+        }
+        lu.inv_view_proj = rp.inv_view_proj;
+        lu.view_proj = vp.as_mat4().to_cols_array_2d();
+        lu.sky = [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32];
+        lu.camera = [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as f32];
+        gpu.queue.write_buffer(&self.local_params, 0, bytemuck::bytes_of(&lu));
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
@@ -2049,6 +2115,7 @@ impl Engine {
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_field,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 },
             );
         }
@@ -2095,6 +2162,9 @@ impl Engine {
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
                 day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field });
+        }
+        if let Some(m) = &self.micro_plant {
+            m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
@@ -2177,7 +2247,7 @@ impl Engine {
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
             st.frame.twilight = twilight;
-            st.frame.solar_irradiance = light_toa.map(|x| x as f64);
+            st.frame.solar_irradiance = light_toa.map(|x| x as f64 * if self.moon_key { 1.0 } else { dusk_gain });
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
                 st.frame.ground_albedo = a;

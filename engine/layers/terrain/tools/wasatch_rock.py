@@ -18,7 +18,8 @@ from olympus_formations import coarser, overlay
 from olympus_joints import P, bp
 
 # L21 page centre and full width (even), inside the survey.
-WINDOWS = {"olympus": (938, 8476, 24), "twin": (964, 8486, 28), "lone": (996, 8482, 10)}
+WINDOWS = {"face": (936, 8475, 10),  # a quick trial piece of Olympus
+           "olympus": (938, 8476, 24), "twin": (964, 8486, 28), "lone": (996, 8482, 10)}
 SEED = np.uint64(oj.SEED)
 
 # Unit normals (east, north, up): two steep joint families and the beds. Read from the lidar
@@ -76,7 +77,7 @@ def slab(c, s, fam):
     return k, (hi - q) * s, k + 1
 
 
-@nb.njit(parallel=True, fastmath=True)
+@nb.njit(cache=True, parallel=True, fastmath=True)
 def cleft_field(h, fr, lead, sizes, width, fam):
     """Weakness 0..1 along the two steep joint sets. Each plane has its own strength and
     fades in and out along its length, so clefts start, stop and hand over."""
@@ -100,7 +101,7 @@ def cleft_field(h, fr, lead, sizes, width, fam):
     return out
 
 
-@nb.njit
+@nb.njit(cache=True)
 def drainage(h, n8):
     """Priority flood (epsilon) from the border: receivers and an upstream-last order."""
     n, m = h.shape
@@ -136,7 +137,7 @@ def drainage(h, n8):
     return rec, order
 
 
-@nb.njit
+@nb.njit(cache=True)
 def steepest(h, rec, n8, dist):
     """Where a cell has a lower neighbour, follow the steepest one instead of the flood."""
     n, m = h.shape
@@ -152,7 +153,7 @@ def steepest(h, rec, n8, dist):
     return rec
 
 
-@nb.njit
+@nb.njit(cache=True)
 def toposort(rec):
     n = len(rec)
     count = np.zeros(n + 1, np.int64)
@@ -178,7 +179,7 @@ def toposort(rec):
     return order[:k]
 
 
-@nb.njit
+@nb.njit(cache=True)
 def incise(h, rec, order, kdt, m_exp, area0, dist_of, n8, w):
     """One implicit stream-power step (Braun and Willett 2013), slope exponent 1."""
     f = h.ravel().copy()
@@ -199,7 +200,7 @@ def incise(h, rec, order, kdt, m_exp, area0, dist_of, n8, w):
     return f.reshape(h.shape), area.reshape(h.shape)
 
 
-@nb.njit(parallel=True)
+@nb.njit(cache=True, parallel=True)
 def relax(h, limit, hold, dist, n8, steps):
     """Move height down slopes steeper than `limit` (rise over run, per cell). Conservative."""
     for _ in range(steps):
@@ -236,12 +237,9 @@ def slopes(h, fr):
     return di * inv[0, 0] + dj * inv[1, 0], di * inv[0, 1] + dj * inv[1, 1]
 
 
-def carve(h, fr, lead, o):
+def carve(h, fr, lead, rock, o):
     """Gullies at this level: clefts pick the lines, water joins them up, broad mass stays."""
     dist, of = metric(fr)
-    mass = gaussian_filter(h, 6)
-    slope = np.hypot(*slopes(mass, fr))
-    rock = oj.smooth((slope - 0.55) / 0.35)
     weak = cleft_field(h, fr, lead, np.array([o.cleft, 1.5 * o.cleft]), o.cleft_width, 100)
     g = h - rock * o.notch * weak
     cell = abs(np.linalg.det(fr[:, :2]))
@@ -265,105 +263,106 @@ def leading(h, fr):
     return (along[1] < along[0]).astype(np.int64)
 
 
-@nb.njit(parallel=True, fastmath=True)
-def block_ids(h, fr, lead, sizes, fam, parent):
-    ids = np.empty(h.shape, np.uint64)
-    col = np.empty(h.shape, np.uint64)
-    n, m = h.shape
-    for y in nb.prange(n):
-        for x in range(m):
-            e, nn, z = fr[0, 0]*x + fr[0, 1]*y + fr[0, 2], fr[1, 0]*x + fr[1, 1]*y + fr[1, 2], h[y, x] - 2500
-            key = parent[y, x]
-            for a in range(3):
-                v = SETS[a if a == 2 else (a + lead[y, x]) % 2]
-                q = 3.0 * sizes[a]
-                bend = 0.45 * sizes[a] * noise3(e / q, nn / q, z / q, fam + 40 + a)
-                # Ledges stop at the rib they cross, as bricks do at a joint.
-                bond = sizes[a] * u01(key, 24) if a else 0.0
-                k, _, _ = slab(v[0]*e + v[1]*nn + v[2]*z + bend + bond, sizes[a], fam + a)
-                key = mix(mix(key, k), fam + a)
-                if a == 0:
-                    col[y, x] = key
-            ids[y, x] = key
-    return ids, col
+# The block system: the measured beds, the cleft joint, and the gently dipping joint square to
+# both, which makes ledges. Rows are unit normals (east, north, up).
+BLOCK = np.array([[0.90, 0.40, 0.15], [-0.53, 0.77, 0.37], [0.21, -0.30, 0.93]])
+BLOCK /= np.linalg.norm(BLOCK, axis=1)[:, None]
 
 
-@nb.njit
-def fit(h, w, lab, nl):
-    """Weighted least-squares plane per label. Returns centre, height, slopes, rms, area."""
-    n, m = h.shape
-    s = np.zeros((nl, 10))
-    for y in range(n):
-        for x in range(m):
-            k = lab[y, x]
-            if k < 0:
+@nb.njit(inline="always")
+def cell_of(c, s, fam):
+    """Slab index and bounds (metres) with spacing that varies along the axis."""
+    c = c + 1.3 * s * noise3(c / (7 * s), 0.5, fam + 0.5, fam)
+    q = c / s
+    k = np.int64(np.floor(q))
+    lo = k + 0.6 * u01(mix(k, fam), 4)
+    if q < lo:
+        k -= 1
+        hi = lo
+        lo = k + 0.6 * u01(mix(k, fam), 4)
+    else:
+        hi = k + 1 + 0.6 * u01(mix(k + 1, fam), 4)
+    return k, (lo - q) * s, (hi - q) * s  # bounds relative to c, metres (locally)
+
+
+@nb.njit(cache=True, parallel=True, fastmath=True)
+def stack(base, rock, fr, J, Ji, sizes, amp, fam):
+    """Rebuild the hill from joint blocks. A block stands if its centre lies deep enough under
+    the smoothed survey, by a margin that its key decides. The surface is the first standing
+    block met from above, so every face lies on a joint or a bed."""
+    n, m = base.shape
+    out = base.copy()
+    inv = np.linalg.inv(fr[:, :2])
+    smin = min(sizes[0], sizes[1], sizes[2])
+    for y in nb.prange(2, n - 2):
+        for x in range(2, m - 2):
+            if rock[y, x] < 0.02:
                 continue
-            v = h[y, x]
-            t = s[k]
-            t[0] += 1; t[1] += x; t[2] += y; t[3] += v
-    s[:, 1] /= s[:, 0]; s[:, 2] /= s[:, 0]; s[:, 3] /= s[:, 0]
-    for y in range(n):
-        for x in range(m):
-            k = lab[y, x]
-            if k < 0:
-                continue
-            t = s[k]
-            dx, dy, v = x - t[1], y - t[2], h[y, x] - t[3]
-            t[4] += dx*dx; t[5] += dx*dy; t[6] += dy*dy; t[7] += dx*v; t[8] += dy*v; t[9] += v*v
-    out = np.zeros((nl, 7))
-    for k in range(nl):
-        t = s[k]
-        reg = 0.5 * t[0]
-        a, b, c = t[4] + reg, t[5], t[6] + reg
-        det = a * c - b * b
-        gx, gy = (c * t[7] - b * t[8]) / det, (a * t[8] - b * t[7]) / det
-        out[k, :5] = t[1], t[2], t[3], gx, gy
-        out[k, 5] = np.sqrt(max(t[9] - gx * t[7] - gy * t[8], 0) / t[0])
-        out[k, 6] = t[0]
+            e, nn = fr[0, 0]*x + fr[0, 1]*y + fr[0, 2], fr[1, 0]*x + fr[1, 1]*y + fr[1, 2]
+            dx, dy = (base[y, x+2] - base[y, x-2]) / 4, (base[y+2, x] - base[y-2, x]) / 4
+            ge, gn = dx * inv[0, 0] + dy * inv[1, 0], dx * inv[0, 1] + dy * inv[1, 1]
+            L = min(np.sqrt(1 + ge*ge + gn*gn), 4.0)
+            q = 5 * smin
+            we = 0.22 * smin * noise3(e / q, nn / q, base[y, x] / q, fam + 50)
+            wn = 0.22 * smin * noise3(e / q, nn / q, base[y, x] / q, fam + 51)
+            z = base[y, x] + 0.8 * smin * L
+            floor = base[y, x] - 1.1 * smin * L
+            for _ in range(24):
+                key = np.uint64(fam)
+                m0 = m1 = m2 = 0.0
+                down = 1e9
+                for a in range(3):
+                    c = J[a, 0] * (e + we) + J[a, 1] * (nn + wn) + J[a, 2] * (z - 2500)
+                    bond = sizes[a] * u01(key, 24) if a else 0.0
+                    k, lo, hi = cell_of(c + bond, sizes[a], fam + a)
+                    key = mix(mix(key, k), fam + a)
+                    mid = 0.5 * (lo + hi)
+                    if a == 0: m0 = mid
+                    elif a == 1: m1 = mid
+                    else: m2 = mid
+                    r = J[a, 2]
+                    down = min(down, -lo / r if r > 1e-6 else (hi / -r if r < -1e-6 else 1e9))
+                ce = Ji[0, 0]*m0 + Ji[0, 1]*m1 + Ji[0, 2]*m2
+                cn = Ji[1, 0]*m0 + Ji[1, 1]*m1 + Ji[1, 2]*m2
+                cz = Ji[2, 0]*m0 + Ji[2, 1]*m1 + Ji[2, 2]*m2
+                px = min(max(x + inv[0, 0]*ce + inv[0, 1]*cn, 0.0), m - 2.01)
+                py = min(max(y + inv[1, 0]*ce + inv[1, 1]*cn, 0.0), n - 2.01)
+                depth = (hp.samp(base, px, py) - (z + cz)) / L
+                if depth > (u01(key, 32) - 0.5) * amp * smin or z <= floor:
+                    break
+                z -= down + 1e-3
+            out[y, x] = max(z, floor)
     return out
 
 
-@nb.njit(parallel=True, fastmath=True)
-def lay(h, surf, lab, keys, cols, pl, tol, keep, step, tilt, open_, basis):
-    """Replace cells of blocks that are planar enough (or that the hash keeps whole).
-    `open_` marks cells still free to be split by the next, smaller family."""
+@nb.njit(cache=True, parallel=True, fastmath=True)
+def chip(h, rock, fr, J, sizes, share, patch, fam):
+    """Drop blocks from the exposed face. What stays keeps the larger block's plane."""
+    out = h.copy()
     n, m = h.shape
+    smin = min(sizes[0], sizes[1], sizes[2])
     for y in nb.prange(n):
         for x in range(m):
-            k = lab[y, x]
-            if k < 0:
+            if rock[y, x] < 0.02:
                 continue
-            key, p = keys[k], pl[k]
-            if p[5] > tol * (0.5 + u01(key, 0)) and p[6] > 12:
-                continue
-            te, tn = tilt * (2 * u01(key, 16) - 1), tilt * (2 * u01(key, 32) - 1)
-            gx, gy = p[3] + te * basis[0, 0] + tn * basis[0, 1], p[4] + te * basis[1, 0] + tn * basis[1, 1]
-            L = np.sqrt(1 + (p[3]**2 + p[4]**2) / (basis[0, 0]**2 + basis[1, 0]**2))
-            # A rib keeps its stand along the joint. Now and then a block has dropped out.
-            out = 0.55 * (2 * u01(cols[k], 48) - 1) + 0.45 * (2 * u01(key, 48) - 1) - 1.1 * (u01(key, 8) > 0.88)
-            plane = p[2] + gx * (x - p[0]) + gy * (y - p[1]) + step * min(L, 2.5) * out
-            surf[y, x] = plane + keep * (h[y, x] - p[2] - p[3] * (x - p[0]) - p[4] * (y - p[1]))
-            open_[y, x] = False
-
-
-def blocks(h, rock, fr, lead, o):
-    """Coarse to fine: a block whose measured face is flat stays one slab. The rest splits."""
-    surf = h.copy()
-    free = rock > 0.02
-    base = gaussian_filter(h, 2)
-    parent = np.zeros(h.shape, np.uint64)
-    basis = fr[:, :2].T.copy()  # d(cell slope) per metre slope
-    for lev, (size, tol) in enumerate(zip(o.sizes, o.tol)):
-        sizes = size * np.array(o.shape)
-        ids, col = block_ids(base, fr, lead, sizes, 200 + 10 * lev, parent)
-        keys, first, lab = np.unique(ids[free], return_index=True, return_inverse=True)
-        label = np.full(h.shape, -1, np.int64)
-        label[free] = lab
-        pl = fit(h, rock, label, len(keys))
-        last = lev == len(o.sizes) - 1
-        lay(h, surf, label, keys, col[free][first], pl, 1e9 if last else tol, o.keep, o.step * size**0.6, o.tilt, free, basis)
-        print(f"blocks {size} m: {len(keys)}, still free {free.mean():.3f}", flush=True)
-    return h + rock * (surf - h)
+            e, nn = fr[0, 0]*x + fr[0, 1]*y + fr[0, 2], fr[1, 0]*x + fr[1, 1]*y + fr[1, 2]
+            z = h[y, x] - 0.02
+            broken = share * ramp(0.5 + 1.5 * noise3(e / patch, nn / patch, z / patch, fam + 60))
+            for _ in range(3):
+                key = np.uint64(fam)
+                down = 1e9
+                for a in range(3):
+                    c = J[a, 0] * e + J[a, 1] * nn + J[a, 2] * (z - 2500)
+                    bond = sizes[a] * u01(key, 24) if a else 0.0
+                    k, lo, hi = cell_of(c + bond, sizes[a], fam + a)
+                    key = mix(mix(key, k), fam + a)
+                    r = J[a, 2]
+                    down = min(down, -lo / r if r > 1e-6 else (hi / -r if r < -1e-6 else 1e9))
+                if u01(key, 16) > broken:
+                    break
+                z -= min(down, 2.5 * smin) + 1e-3
+            out[y, x] = min(z + 0.02, h[y, x])
+    return out
 
 
 def load(src, window, level):
@@ -375,57 +374,99 @@ def load(src, window, level):
 
 
 def generate(h, i, j, o):
-    """Metres of change at L23 for a window whose first cell is (i, j)."""
+    """Metres of change at L24 for a window whose first L23 cell is (i, j)."""
     t = time.time()
-    fr = hp.frame(23, i, j, len(h))
-    slope = np.hypot(*slopes(gaussian_filter(h, 7), fr))
-    rock = oj.smooth((slope - o.rock) / 0.35)
-    lead = leading(gaussian_filter(h, 24), fr)
-    s = blocks(h, rock, fr, lead, o)
-    print(f"blocks {time.time()-t:.0f} s", flush=True)
-    s22 = oj.reduce2(s)
-    g, _, _, area = carve(s22, hp.frame(22, i // 2, j // 2, len(s22)), lead[::2, ::2], o)
-    s = s + oj.expand(g - s22)
-    print(f"carve {time.time()-t:.0f} s", flush=True)
-    depth_of = rock * np.minimum(np.hypot(1, slope), 2.5)
+    def say(what):
+        print(f"{what} {time.time()-t:.0f} s", flush=True)
+    fr23 = hp.frame(23, i, j, len(h))
+    broad = gaussian_filter(h, 7)
+    slope = np.hypot(*slopes(broad, fr23))
+    # Bedrock: steep, or fairly steep and rough. Smooth hillsides keep their soil.
+    rough = np.sqrt(gaussian_filter((h - gaussian_filter(h, 5))**2, 12)) / np.hypot(1, slope)
+    rock = np.maximum(oj.smooth((slope - 1.05) / 0.3), oj.smooth((slope - 0.75) / 0.3) * oj.smooth((rough - 0.45) / 0.25))
+    rock = np.clip(gaussian_filter(rock, 2), 0, 1).astype(np.float32)
+    # A quiet face in the survey stays a slab.
+    calm = 1 - oj.smooth((gaussian_filter(rough, 8) - o.calm) / 0.4)
+    print("roughness deciles on rock", np.round(np.quantile(rough[rock > 0.5], np.arange(0.1, 1, 0.1)), 3), "rock", round(float((rock > 0.5).mean()), 3), flush=True)
+    lead = leading(gaussian_filter(h, 24), fr23)
+    say("masks")
+    big = lambda a: np.clip(oj.expand(a), 0, 1).astype(np.float32)
+    h24 = oj.expand(h).astype(np.float32)
+    fr = hp.frame(24, 2 * i, 2 * j, len(h24))
+    r24, c24 = big(rock), big(calm)
+    Ji = np.linalg.inv(BLOCK)
+    s = h24
+    for k, (size, amp, part) in enumerate(o.blocks):
+        b = gaussian_filter(s, 0.12 * size / 0.55)
+        v = stack(b, r24, fr, BLOCK, Ji, size * np.array(o.shape), amp, 500 + 100 * k)
+        w = part * r24 * (1 - o.quiet * c24)
+        s = s + w * (v - s)
+        say(f"blocks {size} m")
+    for k, (size, share) in enumerate(o.chips):
+        s = s + r24 * (chip(s, r24, fr, BLOCK, size * np.array(o.shape), share * (1 - 0.6 * o.quiet), 9 * size, 900 + 100 * k) - s)
+        say(f"chips {size} m")
+    s22 = oj.reduce2(oj.reduce2(s)).astype(np.float64)
+    fr22 = hp.frame(22, i // 2, j // 2, len(s22))
+    g = carve(s22, fr22, lead[::2, ::2], oj.reduce2(rock), o)[0]
+    s = s + oj.expand(oj.expand(g - s22)).astype(np.float32)
+    say("carve")
+    l24 = np.repeat(np.repeat(lead, 2, 0), 2, 1)
     for k, (space, width, depth) in enumerate(o.cracks):
-        s -= depth * depth_of * cleft_field(h, fr, lead, np.array([space, 1.7 * space]), width, 300 + 40 * k)
+        s -= (depth * r24 * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
     dist, _ = metric(fr)
-    s = relax(s, np.full_like(s, 5.0), rock, dist, N8, 3)
-    print(f"cracks {time.time()-t:.0f} s", flush=True)
-    edge = np.minimum(np.arange(len(h)), np.arange(len(h))[::-1])
-    fade = oj.smooth((np.minimum.outer(edge, edge) - 32) / 200)
-    return fade * (s - h)
+    s = relax(s.astype(np.float64), np.full(s.shape, 6.0), r24, dist, N8, 3)
+    say("cracks")
+    d = s - h24
+    d -= r24 * gaussian_filter(d, 25 / dist[0])
+    edge = np.minimum(np.arange(len(d)), np.arange(len(d))[::-1])
+    return (oj.smooth((np.minimum.outer(edge, edge) - 64) / 400) * d).astype(np.float64), h24
 
 
 def options(p):
-    p.add_argument("--window", default="olympus", choices=WINDOWS)
+    p.add_argument("--window", nargs="+", default=["olympus", "twin", "lone"], choices=WINDOWS)
     p.add_argument("--cleft", type=float, default=46, help="mean cleft spacing, m")
     p.add_argument("--cleft-width", type=float, default=7)
     p.add_argument("--notch", type=float, default=16)
     p.add_argument("--incise", type=float, default=0.25)
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
-    p.add_argument("--sizes", type=float, nargs="+", default=[48, 22, 10, 4.5])
-    p.add_argument("--tol", type=float, nargs="+", default=[1.2, 0.8, 0.5, 9])
-    p.add_argument("--shape", type=float, nargs=3, default=[1.0, 2.6, 1.7])
-    p.add_argument("--keep", type=float, default=0.25)
-    p.add_argument("--step", type=float, default=0.45)
-    p.add_argument("--rock", type=float, default=0.8, help="broad slope where rock starts")
-    p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 4], [7, 1.4, 1.6]])
-    p.add_argument("--tilt", type=float, default=0.2)
+    p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.3], help="block edge ratios: along clefts, beds, ledges")
+    p.add_argument("--blocks", type=json.loads, default=[[24, 0.4, 0.45], [9, 0.45, 0.6]], help="size m, unevenness, share of the relief")
+    p.add_argument("--chips", type=json.loads, default=[[4.5, 0.35], [2, 0.35]], help="size m, share fallen")
+    p.add_argument("--calm", type=float, default=0.65, help="survey roughness, m, under which a face is a slab")
+    p.add_argument("--quiet", type=float, default=0.8)
+    p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 4]])
+
+
+def finest(h, changed, i, j):
+    """Encodable L24 pages wherever rock changed. Elsewhere L23 stays the finest data."""
+    n = len(h) // P
+    b = bp.BORDER
+    pages = {}
+    for y in range(1, n - 1):
+        for x in range(1, n - 1):
+            sl = np.s_[y*P-b:(y+1)*P+b, x*P-b:(x+1)*P+b]
+            if changed[sl].any():
+                pages[bp.FACE, i // P + x, j // P + y] = h[sl].astype(np.float32)
+    return pages
 
 
 def build(src, out, o):
     index = json.loads((src / "index.json").read_text())
     if max(r["level"] for r in index["levels"]) != 23 or any("overlay" in r for r in index["levels"]):
         raise ValueError("Expected original terrain pages through L23")
-    h, i, j = load(src, WINDOWS[o.window], 23)
-    delta = generate(h, i, j, o)
-    delta[np.abs(delta) < 1e-6] = 0
-    regions = [(i, j, delta)]
+    regions, pages = [], {}
+    for name in o.window:
+        print(name, flush=True)
+        h, i, j = load(src, WINDOWS[name], 23)
+        fine, h24 = generate(h, i, j, o)
+        fine[np.abs(fine) < 1e-4] = 0
+        pages |= finest(h24 + fine, fine != 0, 2 * i, 2 * j)
+        regions.append((i, j, coarser(fine, 2 * i, 2 * j, 24)))
     out.mkdir(parents=True, exist_ok=False)
-    for row in sorted(index["levels"], key=lambda r: -r["level"]):
+    rows = sorted(index["levels"], key=lambda r: -r["level"])
+    index["levels"].append(bp.write_samples(out, "L24.pages", 24, sorted(pages), lambda k: pages[k].astype(np.float64)))
+    for row in rows:
         level = row["level"]
         (out / row["file"]).symlink_to((src / row["file"]).resolve())
         if level < 17 and max(np.abs(d).max() for _, _, d in regions) < 0.001 * 2**(23 - level):
@@ -439,7 +480,7 @@ def build(src, out, o):
 
 def preview(src, out, o):
     out.mkdir(parents=True, exist_ok=True)
-    h, i, j = load(src, WINDOWS[o.window], 23)
+    h, i, j = load(src, WINDOWS[o.window[0]], 23)
     def ground(lat, lon):
         for lev in (23, 21, 19):
             a, b = bp.latlon_to_cell(bp.FACE, lev, lat, lon)
@@ -450,12 +491,12 @@ def preview(src, out, o):
                 pass
         raise ValueError("no ground")
     poses = hp.poses(ground)
-    names = {"olympus": ["vv014", "close"], "twin": ["vv009"], "lone": ["vv009"]}[o.window]
-    new = h + generate(h, i, j, o)
-    d = new - h
+    names = {"face": ["vv014", "close"], "olympus": ["vv014", "close"], "twin": ["vv009"], "lone": ["vv009"]}[o.window[0]]
+    d, h24 = generate(h, i, j, o)
+    new = h24 + d
     print(f"rms change {d.std():.2f} max {np.abs(d).max():.1f} m", flush=True)
     for k in names:
-        hp.view(new, 23, i, j, poses[k], out / f"{k}-new.jpg")
+        hp.view(new, 24, 2 * i, 2 * j, poses[k], out / f"{k}-new.jpg")
         if not (out / f"{k}-old.jpg").exists():
             hp.view(h, 23, i, j, poses[k], out / f"{k}-old.jpg")
 

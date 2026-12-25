@@ -770,3 +770,33 @@ fn solar_table_matches_independent_samples() {
         }
     }
 }
+
+#[test]
+fn sun_leaves_the_valley_before_the_crest() {
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let toa = [190.0, 196.0, 205.0];
+    let at = |el: f64| {
+        let (s, c) = el.to_radians().sin_cos();
+        sunset_by_height([0.0, 0.0, 1.0], [c, 0.0, s], toa, &p, 250.0, 16)
+    };
+    // Continuous with the daytime table where the two meet.
+    let (a, b) = (at(0.5), at(0.499));
+    for i in 0..16 {
+        for c in 0..3 {
+            assert!((a[i][c] - b[i][c]).abs() < 0.01 * a[i][1], "{i}: {:?} {:?}", a[i], b[i]);
+        }
+    }
+    // Upper limb: about -0.75 deg on the floor, -2.3 deg 2 km up.
+    assert!(at(-0.65)[0][0] > 0.0 && at(-0.85)[0] == [0.0; 3]);
+    assert!(at(-2.1)[8][0] > 0.0 && at(-2.5)[8] == [0.0; 3]);
+    // Dimmer all the way down, brighter with height.
+    let mut last = at(0.5);
+    for k in 1..30 {
+        let t = at(0.5 - 0.1 * k as f64);
+        for i in 0..16 {
+            assert!(t[i][0] <= last[i][0] * 1.001, "{k} {i}");
+            assert!(i == 0 || t[i][0] >= t[i - 1][0] * 0.999, "{k} {i}");
+        }
+        last = t;
+    }
+}
