@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface units, rgb shade, a = 1 + direct share.
 
 #include "../../procgen-core/shaders/procgen.slang"
+#include "../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
@@ -12,7 +13,7 @@ struct Frame
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;
     float4 sky_w;       // w 1: drawing the trees' sun depth map
-    float4 wind;        // filtered wind (ECEF m/s)
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
 
@@ -25,6 +26,7 @@ struct VOut
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
     nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
+    float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
 };
 
 static const float TAU = 6.2831853;
@@ -219,8 +221,17 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
-    w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+    // The crown bends as one, as in shrubs.slang: the wind is read at its root.
+    float3 lean[2];
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
+        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
+    }
+    float3 before = w + lean[1];
+    w += lean[0];
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
+    o.motion = object_motion(F.view_proj, w, before);
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;
     return o;
@@ -237,8 +248,14 @@ float bark_noise(float2 q)
     return lerp(a, b, f.y);
 }
 
+struct FsOut
+{
+    float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
 [shader("fragment")]
-float4 near_fs(VOut i) : SV_Target0
+FsOut near_fs(VOut i)
 {
     if (i.light.z < 0.5)
     {
@@ -282,5 +299,8 @@ float4 near_fs(VOut i) : SV_Target0
     direct += inner;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    FsOut o;
+    o.shade = float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    o.motion = i.motion;
+    return o;
 }

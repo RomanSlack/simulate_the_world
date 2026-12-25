@@ -27,6 +27,7 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
+pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as the stand and snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -54,6 +55,7 @@ struct ShrubFrame {
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     shelter: [[f32; 4]; 18],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's per-frame state, as the stand's).
@@ -61,8 +63,8 @@ struct ShrubFrame {
 pub struct ShrubFrameInput {
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
-    /// Filtered wind response (east and north m/s, proposed ADR 0074).
-    pub wind_response: [f32; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
     /// Local terrain speed grid (ADR 0075).
     pub shelter: [[f32; 4]; 18],
     pub snow_depth_m: f32,
@@ -91,6 +93,7 @@ struct Shared {
     cover: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
     rock: Option<[[f32; 4]; 9]>,
+    grass: bool,
     rock_stand_in: wgpu::TextureView,
     width: u32,
     height: u32,
@@ -128,8 +131,10 @@ pub fn seeds() -> (Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>, [u32;
 impl Shrubs {
     /// Uploads the community field's state pages, the forms table and the cover grid,
     /// imports `shrubs.surface` and adds the pass. `rock_ends`: geology's end members when
-    /// `geology.rock` is in the graph (shrubs then cover the non-rock part only).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>) -> Self {
+    /// `geology.rock` is in the graph (shrubs then cover the non-rock part only). `grass`:
+    /// `grass.surface` is in the graph (pixels its blades hide are skipped).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>, grass: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -178,7 +183,7 @@ impl Shrubs {
             texture_binding_view_dimension: None,
         });
         let rock_stand_in = stand_in.create_view(&Default::default());
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends, rock_stand_in, width, height });
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends, grass, rock_stand_in, width, height });
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -189,7 +194,7 @@ impl Shrubs {
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
         u.shelter = f.shelter;
-        u.rock[2..4].copy_from_slice(&f.wind_response);
+        u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
@@ -237,12 +242,18 @@ struct ShrubsPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, GRASS_SURFACE];
+const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GRASS_SURFACE];
 
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.rock.is_some() { READS_ROCK } else { READS }, writes: &[SHRUBS_SURFACE], max_dispatches: 1 }
+        let reads = match (self.shared.rock.is_some(), self.shared.grass) {
+            (true, true) => READS,
+            (true, false) => &READS[..5],
+            (false, true) => READS_GRASS,
+            (false, false) => &READS[..4],
+        };
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -263,6 +274,7 @@ impl Pass for ShrubsPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

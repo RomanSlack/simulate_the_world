@@ -11,7 +11,7 @@ for name in reference native; do
   taa=on; spp=0; [ $name = reference ] && { taa=off; spp=16; }
   STW_REF_SPP=$spp tools/gpu-lock --shared timeout 280 "$bin" --headless --no-hud --size 1920x1080 --window 1920x1080 \
     --step 2 --record-fps 50 --record "$out/$name.mp4" --utc 2012-06-25T21:00 --grass --trees --shrubs --forest --rock \
-    --materials analytic --sky-vis --near-shadows --taa $taa --path layers/grass/tools/shimmer.path.toml --frames 0:72 \
+    --materials analytic --sky-vis --near-shadows --taa $taa --path layers/grass/tools/shimmer.path.toml --frames ${FRAMES:-0:72} \
     --exif 8,0.002,100 > "$out/$name.log" 2>&1 || { tail -5 "$out/$name.log"; exit 1; }
   ffmpeg -v error -y -ss 0.4 -i "$out/$name.mp4" -c:v libx264 -crf 0 -preset ultrafast "$out/$name-cut.mp4"
 done

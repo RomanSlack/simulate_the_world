@@ -21,11 +21,13 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "../../wind/shaders/wind.slang"
 
 static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
 static const float FLOOR_M = 1480.0;                 // src/lib.rs FLOOR_M
 static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
+static const bool SAGE_ON = false;                   // src/lib.rs SAGE_ON
 static const float SAGE_COVER = 0.16;                // src/lib.rs SAGE_COVER
 static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
 static const float SAGE_H_M = 0.85;                  // src/lib.rs SAGE_H_M
@@ -60,12 +62,13 @@ struct ShrubFrame
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
     float4 limits;          // gap ratio min, max; cured share of the grass; free
-    float4 rock;            // x 1 reads geology.rock, y snow depth, zw filtered east/north wind (m/s)
+    float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
     uint4 off[MAX_OCT];
     float4 shelter[18];
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ShrubFrame> F;
@@ -76,6 +79,7 @@ struct ShrubFrame
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_shrubs;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
+[[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
 #define WIND_GRID F.shelter
@@ -307,9 +311,9 @@ LatticePoint3 lattice_at(float3 prel)
 // Shear of the crowns by the wind (the ground plane stays fixed), per unit height.
 float3 wind_shear(float3 x, float3 n)
 {
-    float3 east = normalize(float3(-F.camera.y, F.camera.x, 0.) + float3(1e-8,0.,0.));
-    float3 air = F.rock.z * east + F.rock.w * cross(normalize(F.camera.xyz), east);
-    air *= wind_fraction(x);
+    // Stiff twigs: a crown shears as one, so read the wind a crown's width at a time.
+    float2 gust = wind_velocity(F.wind_field, x, 0u, 0.4) * wind_fraction(x);
+    float3 air = F.wind_field[0].xyz * gust.x + F.wind_field[1].xyz * gust.y;
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }
 
@@ -535,7 +539,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     int2 px = int2(id.xy);
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
-    if (depth > 0.0 && F.topo.w < 0.5)
+    // The resolve mixes this pass in by (1 - r), and not at all where the grass canopy (a) holds the
+    // ground within 15 m: nothing to find there.
+    float4 gb = grass_surface.Load(int3(px, 0));
+    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0)
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
@@ -602,7 +609,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // Open sagebrush and rabbitbrush where the community holds it and the lidar box (a
             // city in 2013) has less: scattered single plants, the ground between them untouched.
             float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
-            bool sagey = s < SAGE_COVER * sg || (sg > 0.5 && hh < FLOOR_M); // the floor's lidar canopy is street trees
+            bool on_floor = sg > 0.5 && hh < FLOOR_M; // its lidar canopy is street trees
+            bool sagey = SAGE_ON && (s < SAGE_COVER * sg || on_floor);
+            if (on_floor && !sagey)
+                s = 0.0;
             if (sagey)
             {
                 s = SAGE_COVER;
@@ -628,8 +638,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
                 float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
                 float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
-                bool skip = false;
-                if (F.rock.x > 0.5)
+                // Where the steppe's weight in the resolve is exactly 0: past its end on flat ground, and
+                // under the grass canopy.
+                bool skip = sagey && F.grid2.y == 0u && ((F.rock.y <= 0.0 && dist >= SAGE_END_M.y && dot(n, up) >= 0.990) || (gb.a >= 0.25 && dist <= 15.0));
+                if (!skip && F.rock.x > 0.5)
                 {
                     RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
                     if (rm.valid)
@@ -653,6 +665,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Terrain shift (noise standard deviations): concavity at the spacing, and
                     // the aspect within the cell (pixel normal against the ring's plane).
                     float tshift = 0.0;
+                    if (!sagey) // steppe does not use it
                     {
                         float spm = max(F.topo.z, 4.0 * foot); // ring radius (m): 12 m near, 4 px far
                         int sp = int(clamp(spm / foot, 2.0, 48.0));
