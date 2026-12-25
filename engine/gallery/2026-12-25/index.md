@@ -130,3 +130,5 @@
 - `herbs-01-albion-before-after.jpg`: live engine, Albion Basin 19 July, before (tip of 00:30) and with measured forbs: more geranium, lupine in whorls, paintbrush; `--warm 120`, RTX 4090 pod, lane col-herbs at 5a3f4fc4.
 - `herbs-02-lowsun-before-after.jpg`: live engine, owner-lowsun pose, same two builds: shorter tufts with silver heads, more bare soil near by.
 - `herbs-03-steppe-ground.jpg`: live engine, owner pose looking down 35 degrees, 25 June: bluebunch, Sandberg bluegrass, ricegrass and needle-and-thread at measured size and density.
+- `conifer-near-07-bark.jpg`: live engine, same place, heading 300, crop: a Douglas fir at about 4 m, bark and limbs before and after.
+- `conifer-near-09-crowns.jpg`: live engine, a slope at 100 to 300 m, fov 24. Before: crowns in flat tiers with the stem showing. After: the same amount of foliage spread over the height.
