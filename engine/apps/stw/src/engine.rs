@@ -1997,7 +1997,8 @@ impl Engine {
         {
             let mut air = sky_pass::AirShade::default();
             if std::env::var("STW_AIR_SHADOW").as_deref() != Ok("0") {
-                air.cloud = cloud_shade.map(|(m, z)| (sky_pass::MapPlace { centre: m.centre - cam.pos, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }, z.map(|z| z - h + ns.height_m)));
+                // A column without cloud (base and top 0) costs nothing.
+                air.cloud = cloud_shade.filter(|(_, z)| z[1] > z[0]).map(|(m, z)| (sky_pass::MapPlace { centre: m.centre - cam.pos, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }, z.map(|z| z - h + ns.height_m)));
                 if let Some((place, upload)) = self.air_shade.update(&self.terrain.store, cam.pos, sun, h, ns.height_m) {
                     air.terrain = Some(place);
                     air.upload = upload;
