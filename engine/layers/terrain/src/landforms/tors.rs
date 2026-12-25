@@ -9,7 +9,7 @@
 //! Which outcrops exist, their rows and their blocks come from integers only: a lattice turned to the
 //! strike with whole numbers. The site's rock share only lifts them out of the soil or sinks them.
 //! What stands over 3 m or overhangs is not drawn here: [`outcrops`] hands it to cliffs and boulders.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 
 use super::site;
 use site::{hash, unit, zero_mean, Ground, Relief, Site};

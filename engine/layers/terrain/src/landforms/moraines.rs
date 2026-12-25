@@ -8,7 +8,7 @@
 //! 3. ridges run with the coarse form, along the axis in which it bends least.
 //!
 //! Cost of `raw`: 48 hashes and 12 square roots (7 of them the same for a whole page).
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 

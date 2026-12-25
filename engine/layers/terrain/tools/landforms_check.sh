@@ -28,6 +28,8 @@ mkdir -p "$T"
           ..Site::flat(f64::from(q[0] >> 12), f64::from(q[1] >> 12), [g * a.cos(), g * a.sin()], G[(q[3] % 10) as usize]) }
       }).collect()
     }
+    /// Seconds this thread has run on a processor: waiting on a crowded machine does not count.
+    fn on_cpu() -> f64 { std::fs::read_to_string("/proc/thread-self/schedstat").unwrap().split(' ').next().unwrap().parse::<f64>().unwrap() * 1e-9 }
     #[test]
     fn cost_and_range() {
       let p = places(20_000);
@@ -37,7 +39,7 @@ mkdir -p "$T"
         for (s, w) in p.iter().zip(&w) { assert!((0.0..=1.0).contains(w), "{}: weight {w} at {s:?}", g.name); }
         let here: Vec<&Site> = p.iter().zip(&w).filter(|(_, w)| **w > 0.0).map(|(s, _)| s).collect();
         let time = |p: &[&Site]| { let (mut best, mut h) = (f64::MAX, vec![]);
-          for _ in 0..7 { let t = std::time::Instant::now(); h = p.iter().map(|s| (g.raw)(s, [1, 2, 3, 4])).collect(); best = best.min(t.elapsed().as_secs_f64()); }
+          for _ in 0..7 { let t = on_cpu(); h = p.iter().map(|s| (g.raw)(s, [1, 2, 3, 4])).collect(); best = best.min(on_cpu() - t); }
           (best * 1e6 / p.len().max(1) as f64, h) };
         let (all, _) = time(&p.iter().collect::<Vec<_>>());
         let (some, h) = time(&here);

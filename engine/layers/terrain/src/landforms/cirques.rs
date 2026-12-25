@@ -8,7 +8,7 @@
 //!   to the next, so the fall is kept but is spent in risers.
 //!
 //! Hash stream 7 x 256.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{COARSE, Relief, Site, hash, unit, zero_mean};
 
@@ -30,8 +30,8 @@ struct Turned {
     at: [f32; 2],
     /// Metres (east, north) along one cell edge.
     edge: [[f32; 2]; 2],
-    /// A shape no longer than this from its middle stays inside the 3 x 3 cells, m.
-    reach: f32,
+    /// Width of the cell, m: how large the shapes are.
+    width: f32,
 }
 
 impl Turned {
@@ -52,15 +52,16 @@ impl Turned {
         let edge = [m(fa, fb), m(-fb, fa)];
         let area = (edge[0][0] * edge[1][1] - edge[0][1] * edge[1][0]).abs();
         let long = edge[0][0].hypot(edge[0][1]).max(edge[1][0].hypot(edge[1][1]));
-        // `at` can pass 1 by the last 5 bits: keep a little back.
-        Turned { cell: [p.div_euclid(n), q.div_euclid(n)], at, edge, reach: 0.97 * area / long }
+        Turned { cell: [p.div_euclid(n), q.div_euclid(n)], at, edge, width: area / long }
     }
-    /// Random words of the neighbour (x, y in -1 to 1) and metres from its middle, which lies
+    /// Random words of the neighbour (x, y in -1 to 1), metres from its middle, and the square of
+    /// that distance in cells (real cells are askew, so only this one says who reaches here). The
+    /// middle lies
     /// anywhere in the middle `wide` of its cell.
-    fn near(&self, s: &Site, seed: [u32; 4], level: u32, x: i32, y: i32, stream: u32, wide: f32) -> ([u32; 4], [f32; 2]) {
+    fn near(&self, s: &Site, seed: [u32; 4], level: u32, x: i32, y: i32, stream: u32, wide: f32) -> ([u32; 4], [f32; 2], f32) {
         let h = hash(seed, s.face, level, (self.cell[0] + x) as u32, (self.cell[1] + y) as u32, STREAM + stream);
         let (p, q) = (self.at[0] - x as f32 - 0.5 - wide * (unit(h[0]) - 0.5), self.at[1] - y as f32 - 0.5 - wide * (unit(h[1]) - 0.5));
-        (h, [p * self.edge[0][0] + q * self.edge[1][0], p * self.edge[0][1] + q * self.edge[1][1]])
+        (h, [p * self.edge[0][0] + q * self.edge[1][0], p * self.edge[0][1] + q * self.edge[1][1]], p * p + q * q)
     }
 }
 
@@ -81,11 +82,11 @@ fn humps(s: &Site, seed: [u32; 4], ice: [f32; 2], level: u32) -> [f32; 2] {
     let long = 1.0 + (LONG - 1.0) * n;
     let (mut h, mut lee, mut w) = (0.0f32, 0.0f32, 1e-20f32);
     for y in -1..=1 { for x in -1..=1 {
-        let (r, d) = l.near(s, seed, level, x, y, 0, 0.8);
-        let (t, q) = ((d[0] * u[0] + d[1] * u[1]) / l.reach, (d[0] * u[1] - d[1] * u[0]) / l.reach);
+        let (r, d, far) = l.near(s, seed, level, x, y, 0, 0.8);
+        let (t, q) = ((d[0] * u[0] + d[1] * u[1]) / l.width, (d[0] * u[1] - d[1] * u[0]) / l.width);
         // The first factor ends every piece inside the 3 x 3 cells, the second picks the nearest
         // middle, measured in pieces that are long along the ice.
-        let inside = (1.0 - (t * t + q * q) / 1.21).max(0.0);
+        let inside = (1.0 - far / 1.21).max(0.0);
         let near = 1.0 / (0.03 + t * t / long + q * q * long);
         let e = inside * inside * near * near * near * near;
         h += e * (1.1 * (unit(r[2]) - 0.5) + n * 0.35 * t - 0.9 * (q * q - 0.05));
@@ -107,10 +108,9 @@ fn ribs(s: &Site, seed: [u32; 4], ice: [f32; 2], bend: f32) -> f32 {
     if n < 1e-3 { return 0.0; }
     let (mut sum, mut w) = (0.0f32, 1e-20f32);
     for y in -1..=1 { for x in -1..=1 {
-        let (r, d) = l.near(s, seed, 18, x, y, 3, 0.8);
-        let r2 = (d[0] * d[0] + d[1] * d[1]) / (l.reach * l.reach);
-        let q = (d[0] * ice[1] - d[1] * ice[0]) / (n * l.reach) + bend;
-        let e = (1.0 - r2 / 1.21).max(0.0);
+        let (r, d, far) = l.near(s, seed, 18, x, y, 3, 0.8);
+        let q = (d[0] * ice[1] - d[1] * ice[0]) / (n * l.width) + bend;
+        let e = (1.0 - far / 1.21).max(0.0);
         let e = e * e * e;
         let back = |x: f32| { let f = 2.0 * (x - x.floor()) - 1.0; 1.0 / 3.0 - f * f };
         let (a, b) = (unit(r[2]), unit(r[3]));
@@ -126,15 +126,14 @@ fn blocks(s: &Site, seed: [u32; 4], lean: [f32; 2], odd: f32, level: u32) -> f32
     let l = Turned::new(s, level);
     // With middles in the middle 0.6 of their cells one is always within 1.13 cells, and none
     // outside the 3 x 3 cells comes nearer than 1.2.
-    let r = 1.2 * l.reach;
     let (mut sum, mut w) = (0.0f32, 1e-20f32);
     for y in -1..=1 { for x in -1..=1 {
-        let (h, d) = l.near(s, seed, level, x, y, 1, 0.6);
-        let e = (1.0 - (d[0] * d[0] + d[1] * d[1]) / (r * r)).max(0.0);
+        let (h, d, far) = l.near(s, seed, level, x, y, 1, 0.6);
+        let e = (1.0 - far / 1.44).max(0.0);
         let e4 = e * e * e * e;
         let e12 = e4 * e4 * e4;
         let share = 0.15 + 0.6 * unit(h[2]);
-        sum += e12 * (odd * l.reach * (unit(h[3]) - 0.5) - share * (d[0] * lean[0] + d[1] * lean[1]));
+        sum += e12 * (odd * l.width * (unit(h[3]) - 0.5) - share * (d[0] * lean[0] + d[1] * lean[1]));
         w += e12;
     } }
     sum / w
@@ -179,10 +178,13 @@ fn large(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> [f32; 3] {
     }
     let bare = ramp(fill, fill + 0.2 * HUMP, h) * floor;
     // Till and turf fill the low ground between them and leave a clear edge.
-    if h < fill { h = fill + 0.15 * (h - fill); }
+    if h < fill { h = fill + 0.08 * (h - fill); }
     // Rock shows where the wall is steep; rubble and turf lie on the rest.
     let wall = ramp(-0.06, 0.06, s.slope() - 0.84 + 0.35 * (patches(s, seed, 19) - 0.5));
-    [h * floor, bare.max(wall), lee * floor]
+    // Gentle floors have half the relief (0.34 m against 0.67 m in the 8 m octave at 11 and 17
+    // degrees), and next to no closed hollows: sediment and turf have filled them.
+    let drained = ramp(0.0, 0.42, s.slope());
+    [h * floor * drained, bare.max(wall), lee * floor]
 }
 /// Height that goes with a 32 m cell, m. Fitted to the lidar.
 const HUMP: f32 = 6.2;
@@ -201,7 +203,7 @@ fn steps(s: &Site, seed: [u32; 4], ice: [f32; 2], bare: f32, lee: f32) -> f32 {
     // Rubble fills every tread to its angle of rest: on the walls one tenth of the ground lies
     // under 31 to 33 degrees, however steep the wall.
     let g = s.slope();
-    let back = w * (1.25 * (g - 0.55) / g.max(0.1)).clamp(0.0, 1.0);
+    let back = w * (1.25 * (g - 0.55) / g.max(0.1)).clamp(0.0, 1.0) * (2.5 / g.max(2.5));
     let lean = [back * s.grad[0] - k * ice[0], back * s.grad[1] - k * ice[1]];
     let mut h = 0.0;
     let mut gain = 0.65 / GAIN;

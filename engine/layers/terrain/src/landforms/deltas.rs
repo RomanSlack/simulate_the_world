@@ -4,7 +4,7 @@
 //! The big shape (flat top, steep front, cut by the river as the lake fell) is in the survey. Missing
 //! at 32 m: the finger gullies that cut fronts of silt and sand side by side from the lip down, and
 //! the faint swells of the top. Fronts of clean gravel stay plane: they drain through, not over.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{COARSE, Ground, Relief, Site, hash, unit, zero_mean};
 

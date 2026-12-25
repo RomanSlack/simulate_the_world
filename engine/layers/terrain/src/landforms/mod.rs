@@ -50,17 +50,29 @@ pub struct Generator {
     pub weight: Weight,
 }
 
-/// Generators whose own lidar and contract tests pass.
+/// Generators whose lane reports a passed test of its own file. Three kinds of evidence, kept apart
+/// (2026-12-25 01:10): `own` = the lane's test against lidar windows, often seen while tuning; `numbers` = the
+/// independent judge check-forms; `picture` = the blind sheet of check-looks. Own tests are not a proof.
+///
+/// | landform | own | numbers | picture | |
+/// |---|---|---|---|---|
+/// | all in `ALL` | passed | none yet | none yet | misses are in docs/research/landforms |
+/// | gullies | contract only | none yet | rejected | combed streaks, gullies on open spurs, pinched ends |
+/// | ledges | passed | none yet | none yet | its lane: not ready as default, 1.6 times too strong on unseen ground |
+/// | slabs, scree, crests, creep, deltas, dunes, karst, landslides | fails or not reported | none yet | none yet | |
+///
+/// The blend must multiply `fans` and `gullies` by (1 - weight of `chutes`): a chute is smooth.
 pub const ALL: &[Generator] = &[
     Generator { name: "benches", raw: benches::raw, weight: benches::weight },
     Generator { name: "chutes", raw: chutes::raw, weight: chutes::weight },
     Generator { name: "cirques", raw: cirques::raw, weight: cirques::weight },
     Generator { name: "debrisflows", raw: debrisflows::raw, weight: debrisflows::weight },
     Generator { name: "fans", raw: fans::raw, weight: fans::weight },
-    Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
-    Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
+    Generator { name: "flatirons", raw: flatirons::raw, weight: flatirons::weight },
     Generator { name: "moraines", raw: moraines::raw, weight: moraines::weight },
+    Generator { name: "nivation", raw: nivation::raw, weight: nivation::weight },
     Generator { name: "playa", raw: playa::raw, weight: playa::weight },
+    Generator { name: "ribs", raw: ribs::raw, weight: ribs::weight },
     Generator { name: "rivers", raw: rivers::raw, weight: rivers::weight },
     Generator { name: "rockglaciers", raw: rockglaciers::raw, weight: rockglaciers::weight },
     Generator { name: "taluscones", raw: taluscones::raw, weight: taluscones::weight },
@@ -74,14 +86,15 @@ pub const WAITING: &[Generator] = &[
     Generator { name: "crests", raw: crests::raw, weight: crests::weight },
     Generator { name: "deltas", raw: deltas::raw, weight: deltas::weight },
     Generator { name: "dunes", raw: dunes::raw, weight: dunes::weight },
-    Generator { name: "flatirons", raw: flatirons::raw, weight: flatirons::weight },
+    Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
     Generator { name: "karst", raw: karst::raw, weight: karst::weight },
     Generator { name: "landslides", raw: landslides::raw, weight: landslides::weight },
-    Generator { name: "nivation", raw: nivation::raw, weight: nivation::weight },
-    Generator { name: "ribs", raw: ribs::raw, weight: ribs::weight },
+    Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
     Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
 ];
+
+
 
 
 

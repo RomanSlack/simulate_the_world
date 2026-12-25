@@ -4,7 +4,7 @@
 //! The live channel, its banks and its wet oxbows belong to ADR 0114 (`water-rivers::planform`,
 //! `wetland`). This file draws only the dry, older loops of the same river: same width, published
 //! bend radius. Where the wet field is at hand, [`raw_by_river`] lays the ridges along the live bank.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 #![allow(dead_code)]
 
 use super::site;

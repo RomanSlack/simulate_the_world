@@ -5,7 +5,7 @@
 //! height in the old lake, [`lake_height`], and the same number belongs to the same line all around
 //! the basin. The wide benches are in the survey already. What is added here is the part the 32 m
 //! means lose, after 14 to 18 thousand years of creep, so nothing here is sharp.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 

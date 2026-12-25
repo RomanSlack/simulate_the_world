@@ -1,7 +1,7 @@
 //! Avalanche chutes, wavelengths 32 m to 0.5 m (stream 4 x 256): a scoured bed with low flutes down
 //! the fall, and on the runout below it short leveed channels and lumps of debris.
 //! Sources, lidar windows and numbers: docs/research/landforms/chutes.md.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 #![allow(dead_code)]
 use super::site;
 use site::*;

@@ -11,7 +11,7 @@
 //! Directions come from the coarse gradient at the place itself, so furrows are straight lines from
 //! the apex on a cone and join in the hollow between two cones without any search.
 //! Numbers and sources: `docs/research/landforms/taluscones.md`.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 

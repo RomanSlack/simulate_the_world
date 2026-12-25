@@ -4,7 +4,7 @@
 //!
 //! Each track is a stamp of its own, up to about 200 m long, laid along the fall at the place itself,
 //! so tracks spread and close up with the slope. What the bed loses its levees hold.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 

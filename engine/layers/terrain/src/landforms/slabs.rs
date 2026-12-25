@@ -6,7 +6,7 @@
 //! few long straight clefts, water grooves down the fall, and small flakes only on some plates. The
 //! rest stays plain on purpose: a slab with noise all over it is wrong.
 //! Numbers, sources and the lidar they are held to: `docs/research/landforms/slabs.md`.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 

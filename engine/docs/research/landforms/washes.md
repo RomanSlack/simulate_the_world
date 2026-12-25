@@ -69,6 +69,7 @@ The cell-mean test allows 0.05 m (first written as 0.03; the 64-point mean misse
 - 24 fixed directions, the fall only mixes the nearest two: kept.
 - Raising the ground by the local section: a step across the whole ground at each headcut. Mean section: kept.
 - Heaping the cut volume beside the wash: 16 m relief 0.10 m against 0.24 measured. Reverted.
+- Fading lines where curvature across the fall over slope is large: the curls stayed. Narrower width noise: no visible gain. Neither kept.
 - Headcuts in phase between neighbours stood in rows across the fan: staggered by 0.41 of their spacing.
 
 Cost: 61 hashes, 40 sin or cos, about 15 square roots or powers a call; about 3 us on a loaded pod core (indicative).

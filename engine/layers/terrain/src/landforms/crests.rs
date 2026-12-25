@@ -4,14 +4,16 @@
 //! that meet in a small round: this file puts that section back, lets the crest line wander, and breaks
 //! it into blocks along the joints. All sizes follow from the flank slope, which the coarse curvature
 //! gives (lidar: slope = 14.5 m times curvature): steeper flanks have sharper and rougher crests.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 #[cfg_attr(not(test), allow(unused_imports))]
 use super::site;
 use site::*;
 
 const STREAM: u32 = 11 * 256;
-/// How far from the line the coarse surface is bent, m: twice the measured flank slope over curvature.
+/// How far from the line the coarse surface is bent, m.
 const WIDE: f32 = 34.0;
+/// The same for the curvature in `Site`, which form-place takes over 16 m cells with a (1 2 1) filter.
+const SEEN: f32 = 47.0;
 /// Bedding strike on the Wasatch front, azimuth 70.1 degrees (scout-fracture): blocks lie along it and,
 /// every other level, square to it. (east, north).
 const STRIKE: [f32; 2] = [0.940_3, 0.340_4];
@@ -23,23 +25,23 @@ pub struct Crest {
     pub slope: f32,
     /// Unit vector (east, north) across the crest; its sign does not matter.
     pub n: [f32; 2],
-    /// Distance to the crest line along `n` over [`WIDE`], -1 to 1. At 1 there is no crest here.
-    pub t: f32,
+    /// Metres to the crest line along `n`, up to [`SEEN`]: there is no crest.
+    pub to: f32,
 }
 
-/// The curvature of the coarse surface falls from k0 on the line to 0 at `WIDE`, so gradient over
-/// curvature is not the distance. With u = 1 - |t|: g = k0 WIDE (1 - u u) / 2 and k = k0 u, solved for u.
+/// The curvature of the coarse surface falls from k0 on the line to 0 at `SEEN`, so gradient over
+/// curvature is not the distance. With u = 1 - |to| / SEEN: g = k0 SEEN (1 - u u) / 2, k = k0 u, solved for u.
 pub fn crest(s: &Site) -> Crest {
     let (d, [a, c], twist) = (s.down(), s.curv, s.twist);
     let k = ((a - c) * 0.5).hypot(twist) - (a + c) * 0.5;
-    if k <= 1e-4 { return Crest { slope: 0.0, n: [1.0, 0.0], t: 1.0 }; }
+    if k <= 1e-4 { return Crest { slope: 0.0, n: [1.0, 0.0], to: SEEN }; }
     let phi = 0.5 * (2.0 * twist).atan2(a - c) + std::f32::consts::FRAC_PI_2;
     let (y, x) = phi.sin_cos();
     let n = [x * d[0] - y * d[1], x * d[1] + y * d[0]];
     let g = -s.slope() * x;
-    let q = g.abs() / (k * WIDE);
+    let q = g.abs() / (k * SEEN);
     let u = 1.0 / (q + (q * q + 1.0).sqrt());
-    Crest { slope: g.abs() + 0.5 * k * u * WIDE, n, t: (1.0 - u).copysign(g) }
+    Crest { slope: g.abs() + 0.5 * k * u * SEEN, n, to: (SEEN * (1.0 - u)).copysign(g) }
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -81,27 +83,38 @@ fn blocks(s: &Site, seed: [u32; 4], hard: f32) -> (f32, [f32; 2]) {
     (h, w)
 }
 /// Per level 19 to 22: metres of height at a flank slope of 1, and metres of sideways shift.
-const HEIGHT: [f32; 4] = [1.7, 1.0, 0.42, 0.15];
-const SHIFT_M: [f32; 4] = [5.5, 2.0, 0.6, 0.2];
+const HEIGHT: [f32; 4] = [4.4, 1.9, 0.5, 0.2];
+const SHIFT_M: [f32; 4] = [3.6, 1.1, 0.3, 0.1];
+
+/// The address `p` metres (east, north) away; only the address is used.
+fn at(s: &Site, p: [f32; 2]) -> Site {
+    let [a, b] = s.metric;
+    let k = (1u32 << (32 - COARSE)) as f32 / (a[0] * b[1] - a[1] * b[0]);
+    let (di, dj) = ((p[0] * b[1] - p[1] * b[0]) * k, (p[1] * a[0] - p[0] * a[1]) * k);
+    Site { i: s.i.wrapping_add_signed(di.round() as i32), j: s.j.wrapping_add_signed(dj.round() as i32), ..*s }
+}
 
 /// Height added, m, before the mean of the level-18 cell is taken out.
 pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
-    let t = c.t.abs();
+    let to = c.to;
+    let t = (to.abs() / WIDE).min(1.0);
     let near = (1.0 - t * t).powi(2);
     if near < 1e-4 || c.slope < 0.03 { return 0.0; }
     let slope = c.slope.min(1.6);
     let hard = 0.5 * (s.rock + smooth(0.4, 0.9, slope));
-    let (h, w) = blocks(s, seed, hard);
-    let to = c.t * WIDE;
+    // Near the line a block is as high as where its fall line leaves the crest: a notch cuts through the
+    // ridge, it does not pit the top.
+    let a = to / (1.0 + (to / 6.0).powi(2));
+    let (h, w) = blocks(&at(s, [a * c.n[0], a * c.n[1]]), seed, hard);
     let e = to + (w[0] * c.n[0] + w[1] * c.n[1]) * near;
     let soft = if s.ground == Ground::Shale { 1.5 } else { 1.0 };
-    let r = (soft * ROUND * slope.powf(-1.2)).clamp(0.5, 8.0);
+    let r = (soft * ROUND * slope.powf(-1.2)).clamp(2.3, 8.0);
     // Two flanks with a round top of radius `r` come, the bent coarse section goes; equal at WIDE.
     let far = WIDE.hypot(r);
     let lift = far - 2.0 * WIDE / 3.0 + to * to * (1.0 - t / 3.0) / WIDE - e.hypot(r);
     // What the crest gains the flanks give, so little is left for the mean per cell to correct.
     let area = 2.0 * WIDE * (far - 5.0 * WIDE / 12.0) - WIDE * far - r * r * (WIDE / r).asinh();
-    slope * (lift - area / (WIDE * 16.0 / 15.0) * near) + h * slope.powf(1.2) * near
+    slope * (lift - area / (WIDE * 16.0 / 15.0) * near) + h * slope * near
 }
 /// Radius of the crest's round top at a flank slope of 1, m.
 const ROUND: f32 = 2.3;
@@ -110,7 +123,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_at(s, crest(s), seed) }
 
 /// How much this place is a crest.
 pub fn weight(s: &Site) -> f32 { weight_at(crest(s)) }
-pub fn weight_at(c: Crest) -> f32 { smooth(0.05, 0.2, c.slope) * (1.0 - smooth(0.7, 1.0, c.t.abs())) }
+pub fn weight_at(c: Crest) -> f32 { smooth(0.05, 0.2, c.slope) * (1.0 - smooth(0.7 * WIDE, WIDE, c.to.abs())) }
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     Relief { dh: zero_mean(s, |p| raw(p, seed)), ..Default::default() }
@@ -124,9 +137,9 @@ mod tests {
     /// azimuth `az`, climbing by `plunge`. Site and coarse height `d` metres beside it, `l` along it.
     fn ridge(slope: f32, az: f32, plunge: f32, at: f64, d: f32, l: f32) -> (Site, f32) {
         let (al, n) = ([az.sin(), az.cos()], [az.cos(), -az.sin()]);
-        let k0 = 2.0 * slope / WIDE;
-        let t = d.abs().min(WIDE);
-        let (gn, k) = (-(k0 * (t - t * t / (2.0 * WIDE))).copysign(d), k0 * (1.0 - t / WIDE));
+        let (k0, f0) = (2.0 * slope / WIDE, 2.0 * slope / SEEN);
+        let (t, f) = (d.abs().min(WIDE), d.abs().min(SEEN));
+        let (gn, k) = (-(f0 * (f - f * f / (2.0 * SEEN))).copysign(d), f0 * (1.0 - f / SEEN));
         let g = [0, 1].map(|c| gn * n[c] + plunge * al[c]);
         let mut s = Site::flat(at + f64::from(d * n[0] + l * al[0]), f64::from(d * n[1] + l * al[1]), g, Ground::Quartzite);
         let w = s.down();
@@ -141,13 +154,13 @@ mod tests {
         for (slope, az, plunge, d) in [(0.4, 0.3, 0.0, 5.0f32), (0.8, 1.9, 0.3, -11.0), (1.1, 4.0, -0.5, 20.0), (0.3, 2.5, 0.2, 0.5)] {
             let c = crest(&ridge(slope, az, plunge, 0.0, d, 3.0).0);
             assert!((c.slope - slope).abs() < 0.01 * slope, "slope {} for {slope}", c.slope);
-            assert!((c.t.abs() * WIDE - d.abs()).abs() < 0.05, "distance {} for {d}", c.t * WIDE);
+            assert!((c.to.abs() - d.abs()).abs() < 0.05, "distance {} for {d}", c.to);
         }
     }
 
     /// Lidar crests of the `test` kilometre squares (3DEP 1 m, tiles x43y450, x43y451, x44y450; 112, 33 and
     /// 19 crests of 128 m, seeds 1 to 4 of `crests_along.py`), never used to choose a constant:
-    /// flank slope, drop below the crest at 2, 4, 8, 12 m to the side, relief along the crest line in the
+    /// flank slope (14.5 m times the coarse curvature on the line, measured), drop below the crest at 2, 4, 8, 12 m to the side, relief along the crest line in the
     /// 1, 2, 4, 8 m octaves. Margins, set before the first run of this test: drops 30%, octaves 40%.
     const LIDAR: [(f32, [f32; 4], [f32; 4]); 3] = [
         (0.36, [0.27, 0.76, 2.00, 3.45], [0.100, 0.181, 0.334, 0.490]),
@@ -162,7 +175,7 @@ mod tests {
             for q in 0..24u32 {
                 let az = q as f32 * 0.7;
                 let h: Vec<Vec<f32>> = (0..128).map(|l| (-24..=24).map(|d| {
-                    let (s, h) = ridge(slope, az, 0.0, f64::from(q) * 1000.0, d as f32, l as f32);
+                    let (s, h) = ridge(WIDE / 2.0 * slope / 14.5, az, 0.0, f64::from(q) * 1000.0, d as f32, l as f32);
                     h + weight(&s) * raw(&s, [1, 2, 3, 4])
                 }).collect()).collect();
                 let mut line = vec![];

@@ -7,7 +7,7 @@
 //! flatter than it, and ends at a cleft. Where water goes down through a joint, a sinkhole opens.
 //! Sinkholes are closed pits on purpose. Rock runs under soil, so bricks fade with the share of bare
 //! rock, sinkholes do not. Measurements, sources and limits: docs/research/landforms/karst.md.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 
 use super::site;
 use site::{hash, unit, zero_mean, Ground, Relief, Site, COARSE};
@@ -31,6 +31,8 @@ const ROUND: [f32; 4] = [0.45, 0.38, 0.24, 0.16];
 const TURN: [f32; 4] = [-24.0, 17.0, -8.0, 0.0];
 /// Share of its own fall a brick loses at most: treads lie flatter than the hill.
 const TREAD: f32 = 0.8;
+/// Deepest hollow as a share of the fall across the brick (fit on the number of closed pits in the lidar).
+const SPILL: f32 = 0.25;
 /// Brick length over width.
 const LONG: f32 = 1.8;
 /// Of 256 busy corners, how many hold a sinkhole; and of 4 level-15 cells (256 m), how many are busy.
@@ -95,8 +97,10 @@ fn bricks(s: &Site, seed: [u32; 4], p: [f32; 2], key: u32, w: &[[f32; 3]; 4], am
         let c = 2.0 * unit(own[1]) - 1.0;
         let up = STAND[k] * t * c * c.abs();
         let flat = TREAD * unit(own[2]) * (g[0] * (q - 0.5 * (lo + hi)) * t + g[1] * (r - 0.5 * (a + b)) * LONG * t);
-        // no brick stands off the slope by more than half its width
-        h += amount[k] * edge * (up - flat.clamp(-0.5 * t, 0.5 * t));
+        // Soil and rubble fill a low brick until its water spills over the lower edge: a hollow is no deeper
+        // than the ground falls across part of it. No brick stands off the slope by more than half its width
+        let spill = SPILL * (g[0].abs() * (hi - lo) + g[1].abs() * (b - a) * LONG) * t;
+        h += amount[k] * edge * (up - flat).clamp(-spill.min(0.5 * t), 0.5 * t);
     }
     h
 }
@@ -181,8 +185,6 @@ mod tests {
     use super::super::site::stats;
     use super::site::stats;
 
-    const SEED: [u32; 4] = [0x5eed, 7, 11, 13];
-
     /// A 128 m window of 1 m lidar on bare dolomite pavement above Tony Grove Lake (UTM 12 N, middle).
     /// `c`: means of its 32 m blocks and one block around, less `z`, south row first. `oct`: RMS per
     /// octave from 2 to 4 m up, of the height less the quadratic B-spline over `c`. `slopes`: whole height. `rock`: share of
@@ -238,10 +240,17 @@ mod tests {
         }
         (o, q)
     }
+    /// Accepted: octaves from 2 to 32 m within 30%, the median slope within 6 degrees and the steepest tenth
+    /// within 8. The rocky windows of the lidar differ from each other by about as much. The octave above
+    /// 32 m is not judged: most of it is the coarse surface's business.
     #[test]
-    fn print_windows() {
+    fn rough_as_the_lidar() {
         for w in &WINDOWS { let (o, q) = numbers(w);
-            println!("{} E{} N{}\n  octaves {:.2?}\n   lidar  {:.2?}\n  slopes {:.0?}\n   lidar {:.0?}", if w.test { "test" } else { "fit" }, w.e, w.n, o, w.oct, q, w.slopes); }
+            println!("{} E{} N{}\n  octaves {:.2?}\n   lidar  {:.2?}\n  slopes {:.0?}\n   lidar {:.0?}", if w.test { "test" } else { "fit" }, w.e, w.n, o, w.oct, q, w.slopes);
+            if !w.test { continue; }
+            for k in 0..4 { assert!((o[k] / w.oct[k] - 1.0).abs() < 0.30, "E{} octave {k}: {} against {}", w.e, o[k], w.oct[k]); }
+            assert!((q[2] - w.slopes[2]).abs() < 6.0 && (q[4] - w.slopes[4]).abs() < 8.0, "E{}: slopes", w.e);
+        }
     }
     /// `FK_OUT=dir`: heights of each window, south row first, to look at. Not a check.
     #[test]
@@ -289,8 +298,31 @@ mod tests {
             Site { elev: t * (0.8 * x as f32 + 0.6 * y as f32) + 2.0 * a.sin() + 2.0 * b.cos(), rock, ..Site::flat(x, y, g, Ground::Limestone) } }
     }
     #[test]
+    fn mean_edges_and_ground() {
+        let seed = [0x5eed, 7, 11, 13];
+        let at = |x: f64, y: f64, g| Site { rock: 0.6, ..Site::flat(x, y, [0.12, 0.08], g) };
+        let mut most = 0.0f32;
+        for c in 0..12 {
+            let (x0, y0) = (f64::from(c) * 32.0, f64::from(c % 5) * 32.0);
+            let mut m = 0.0;
+            for k in 0..1024 {
+                let s = at(x0 + f64::from(k % 32) + 0.5, y0 + f64::from(k / 32) + 0.5, Ground::Limestone);
+                let d = relief(&s, seed).dh;
+                assert_eq!(d.to_bits(), relief(&s, seed).dh.to_bits());
+                m += d / 1024.0; most = most.max(d.abs());
+            }
+            assert!(m.abs() < 0.05, "cell {c}: mean {m}");
+            for y in 0..8 { let y = y0 + f64::from(y) * 4.0;
+                let step = relief(&at(x0 - 0.002, y, Ground::Limestone), seed).dh - relief(&at(x0 + 0.002, y, Ground::Limestone), seed).dh;
+                assert!(step.abs() < 0.03, "edge {c}: {step}"); }
+        }
+        assert!(most > 0.5 && most < 12.0, "{most}");
+        let s = at(100.0, 50.0, Ground::Quartzite);
+        assert!(raw(&s, seed) == 0.0 && weight(&s) == 0.0);
+    }
+    #[test]
     fn print_pits() {
-        for (deg, rock, m) in [(5.0, 0.0, 32), (9.0, 0.35, 14), (14.0, 0.6, 14), (20.0, 0.6, 14)] {
+        for (deg, rock, m) in [(9.0, 0.35, 14), (14.0, 0.6, 14)] {
             let mut p: Vec<(f32, f32)> = (0..2).flat_map(|k| pits(&lay(&hill(deg, rock), m, [k, 7, 11, 13]).1, m * 32)).collect();
             let q = |p: &mut Vec<(f32, f32)>, f: fn(&(f32, f32)) -> f32| { p.sort_by(|a, b| f(a).total_cmp(&f(b))); [0.1, 0.5, 0.9].map(|t| p.get((p.len() as f32 * t) as usize).map_or(0.0, f)) };
             println!("{deg} deg, rock {rock}: {:.0} per km2, width {:.0?}, depth/width {:.2?}", p.len() as f32 / (2.0 * (m as f32 * 0.032).powi(2)), q(&mut p, |v| v.0), q(&mut p, |v| v.1));

@@ -4,7 +4,7 @@
 //! balance between what disturbs the ground (roots, burrows, shrub mounds, hooves) and creep that
 //! smooths it. The making rate and K are not known here, so the amplitude per octave is fitted
 //! to lidar against slope, aspect and ground (docs/research/landforms/creep.md), never read from it.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 #![allow(dead_code)]
 use super::site;
 use site::{COARSE, Ground, Relief, Site, hash, unit, zero_mean};

@@ -8,7 +8,7 @@
 //! between two cells.
 //! Along a line the depth is a saw: it jumps at a headcut and shallows downstream, never so fast that
 //! the floor would rise.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 #![allow(dead_code)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};

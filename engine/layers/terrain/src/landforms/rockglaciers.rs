@@ -7,7 +7,7 @@
 //! waves are added as complex numbers, and the height is the cosine of the sum's phase. So ridges run
 //! on, bend, fork and end, and keep one height. The fall only decides how loud each wave is: a wave
 //! turned by the fall itself sheared into scratches where the slope turns.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{Ground, Relief, Site, hash, unit, zero_mean};
 

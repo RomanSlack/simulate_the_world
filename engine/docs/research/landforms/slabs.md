@@ -95,6 +95,11 @@ measured how much of the gap that explains. Nothing below 1 m is checked: the li
 - 00:43: plates as planes without a limit. Reverted: up to 4 m of relief at 8 m on a sharp rib.
 - 00:45: the same with a 2 m limit. Kept.
 - 00:49: small steps with a third of the lap. Kept: before, they looked like a comb.
+- 01:00: plane limit 4 m, lap as before. Fit windows: relief at 4 and 8 m 0.87 and 1.22 (lidar 0.88 and 1.44, kept version
+  0.78 and 1.07), but the 90% slope 3.1 degrees too steep instead of 2.0. Not taken.
+- 01:02: plane limit 8 m, lap 2.0, tilt 0.6. Best on the fit windows (slopes within 2.5 degrees, relief 0.32 0.53 0.83 1.22 0.94) and
+  worse on the held ones: 2 m relief 0.47 and the 90% slope 3.4 degrees low, six numbers outside instead of four. Reverted. The held windows
+  bend less, so with a weak lap they get too few steps. This is the one time the held windows decided something: as a veto.
 
 ## Next
 

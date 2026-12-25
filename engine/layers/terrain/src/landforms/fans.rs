@@ -5,7 +5,7 @@
 //! are the channels: lines down the fan that fork, join and die out. What a channel cuts builds its
 //! levees, so it hardly moves the mean of its cell. A field of blunt-nosed streaks lays young rough
 //! lobes, rimmed by levees, beside older smooth ground.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
+#![allow(clippy::approx_constant, clippy::inconsistent_digit_grouping, clippy::manual_is_multiple_of, clippy::manual_range_contains, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{hash, zero_mean, Ground, Relief, Site};
 
@@ -113,11 +113,11 @@ pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
 }
 
 /// How much a place belongs to a fan: loose ground that falls 3 to 10 degrees, up to 17 on debris
-/// cones. Beds that drain more than 5 to 20 ha are left to the dry washes.
+/// cones. Beds that drain more than 3 to 12 ha are left to the dry washes.
 pub fn weight(s: &Site) -> f32 {
     let g = match s.ground { Ground::Alluvium => 1.0, Ground::Colluvium => 0.6, _ => 0.0 };
     g * smooth(0.02, 0.05, s.slope()) * (1.0 - smooth(0.18, 0.30, s.slope()))
-        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(5e4, 2e5, s.area))
+        * (1.0 - smooth(0.05, 0.2, s.rock)) * (1.0 - smooth(3e4, 1.2e5, s.area))
 }
 
 #[cfg(test)]
