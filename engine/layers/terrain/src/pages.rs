@@ -89,25 +89,37 @@ pub struct PageStore {
 }
 
 impl PageStore {
-    /// `$STW_DATA/derived/terrain/v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
+    /// `$STW_DATA/derived/terrain/v6` (`tools/wide_build.py`), else `v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
     /// terrain-0018), else `v2` (two lidar tiles, terrain-0004) on machines without v4, with
-    /// a notice. Both carry page borders across cube-face edges (`tools/reborder_pages.py`).
-    /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds such as
-    /// `rock1`, v4 with rebuilt cliffs (`tools/wasatch_rock.py`; off until ADR 0092 is accepted).
+    /// a warning that names what is missing or cut short. All carry page borders across cube-face
+    /// edges (`tools/reborder_pages.py`). `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B
+    /// renders of page builds such as `v6-rock1`, v6 with rebuilt cliffs (`tools/install_v6.sh`,
+    /// `tools/wasatch_rock.py`; off until ADR 0092 is accepted).
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES") {
             return PathBuf::from(d);
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        let v4 = data.join("derived/terrain/v4");
-        if v4.join("index.json").exists() {
-            return v4;
+        // terrain-0038: v6 is v4 with measured heights for the land around the Dive (levels 12 to 16)
+        let mut problem = None;
+        for name in ["v6", "v4", "v2"] {
+            let dir = data.join("derived/terrain").join(name);
+            match check_set(&dir, b"STWTPG01", 28 + 2 * (SIDE * SIDE) as u64) {
+                Ok(()) => {
+                    if let Some(p) = problem {
+                        warn_once(format!("terrain pages {p}; using the older {}", dir.display()));
+                    }
+                    return dir;
+                }
+                Err(e) => _ = problem.get_or_insert(e),
+            }
         }
-        eprintln!("stw-terrain: {} missing, using pages v2 (lidar only at Twin Peaks)", v4.display());
         data.join("derived/terrain/v2")
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
+        // Machines can hold different page sets: say which mountain this is.
+        eprintln!("stw-terrain: height pages from {}", root.display());
         let text = std::fs::read_to_string(root.join("index.json")).map_err(|e| format!("{}: {e}", root.display()))?;
         let index: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let mut levels = BTreeMap::new();
@@ -167,6 +179,40 @@ impl PageStore {
     /// Total bytes of sample data (mapped; resident only once touched).
     pub fn bytes(&self) -> usize {
         self.levels.values().map(|l| l.map.len() - l.start).sum()
+    }
+}
+
+/// Whether the page set in `dir` is whole: its index lists levels, and every file it names
+/// (links followed) has the magic and the size its header asks for. `page_bytes` is directory
+/// entry plus samples of one page. Reads 20 bytes per file, so a loader can fall back before
+/// opening anything. The error starts with the path at fault.
+pub(crate) fn check_set(dir: &Path, magic: &[u8; 8], page_bytes: u64) -> Result<(), String> {
+    use std::io::Read;
+    let ix = dir.join("index.json");
+    let text = std::fs::read_to_string(&ix).map_err(|e| format!("{}: {e}", ix.display()))?;
+    let index: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{} damaged ({e})", ix.display()))?;
+    let levels = index["levels"].as_array().filter(|l| !l.is_empty()).ok_or_else(|| format!("{} lists no levels", ix.display()))?;
+    for name in levels.iter().flat_map(|l| [Some(&l["file"]), l.get("overlay")]).flatten() {
+        let path = dir.join(name.as_str().ok_or_else(|| format!("{} has a level without a file", ix.display()))?);
+        let mut head = [0u8; 20];
+        let len = std::fs::File::open(&path)
+            .and_then(|mut f| f.read_exact(&mut head).and_then(|()| f.metadata()))
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .len();
+        let want = 20 + u32::from_le_bytes(head[12..16].try_into().unwrap()) as u64 * page_bytes;
+        if &head[..8] != magic || len != want {
+            return Err(format!("{} damaged or cut short ({len} bytes, expected {want})", path.display()));
+        }
+    }
+    Ok(())
+}
+
+/// One warning line on stderr, once per process for each text (several callers ask for a set).
+pub(crate) fn warn_once(text: String) {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    if !SEEN.lock().unwrap().contains(&text) {
+        eprintln!("stw: WARNING: {text}");
+        SEEN.lock().unwrap().insert(text);
     }
 }
 
@@ -279,6 +325,26 @@ mod tests {
             write("rock", level, pages, 30);
             assert!(PageStore::open(&root).is_err());
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn check_set_names_the_missing_or_cut_file() {
+        let root = std::env::temp_dir().join(format!("stw-check-set-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let check = || check_set(&root, b"STWTPG01", 28 + 2 * (SIDE * SIDE) as u64);
+        assert!(check().unwrap_err().contains("index.json: "));
+        std::fs::write(root.join("index.json"), r#"{"levels":[{"file":"a"}]}"#).unwrap();
+        assert!(check().unwrap_err().contains("/a: "));
+        let mut data = b"STWTPG01".to_vec();
+        for word in [6, 1, SIDE] {
+            data.extend(word.to_le_bytes());
+        }
+        data.resize(20 + 28 + 2 * (SIDE * SIDE) as usize, 0);
+        std::fs::write(root.join("a"), &data).unwrap();
+        assert_eq!(check(), Ok(()));
+        std::fs::write(root.join("a"), &data[..data.len() - 1]).unwrap();
+        assert!(check().unwrap_err().contains("/a damaged or cut short"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
