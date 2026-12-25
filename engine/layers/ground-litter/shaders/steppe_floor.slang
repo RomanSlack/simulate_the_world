@@ -193,7 +193,7 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     float bio = smoothstep(.12, .55, lump * k5 + .9 * patch - .5 * wide) * (1.0 - .7 * thatch);
     s.rho = lerp(s.rho, float3(.070, .064, .046) * (1.0 + .5 * k2 * crumb), .55 * bio);
     s.slope += k5 * .34 * g2 / 1.6 + k2 * (.30 + .30 * bio) * g3 + k0 * .30 * g4 + .10 * g1;
-    if (fu < 9.0)
+    if (fu < 9.0 && crust > 0.0)
     {
         // Plates are ragged and most borders never opened: a few connected cracks, not a net.
         float2 warp = float2(lump, patch) * 9.0 + g2 * 5.0 + float2(crumb, grain) * .9 * k2;

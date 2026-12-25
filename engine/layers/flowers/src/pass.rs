@@ -14,7 +14,7 @@ use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
-use crate::place::{EDGE, FIELD, FIELD_SETS, Field, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_field, build_window, field_at, place, salt, threshold, unit_to_local};
+use crate::place::{EDGE, FIELD, FIELD_SETS, Field, KeepOut, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_field, build_window, field_at, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
@@ -24,6 +24,9 @@ pub const PASS_DRAW: &str = "flowers.draw";
 /// ADR 0101: the near-vegetation surface, owned by grass, shared by flowers.
 const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 const NEAR_VEGETATION: ResourceId = ResourceId::Shared("grass.surface");
+/// The far tint alone: rgb its shade, a its cover. The resolve lays it over ground that replaces
+/// the terrain's colour (alpine, ADR 0107), which would otherwise bury it.
+pub const TINT: ResourceId = ResourceId::Shared("flowers.tint");
 const VISIBLE: ResourceId = ResourceId::Shared("flowers.visible");
 const ARGS: ResourceId = ResourceId::Shared("flowers.args");
 /// How far each visible plant leans, this frame and the last (cull writes, draw reads).
@@ -150,6 +153,7 @@ struct Shared {
     terrain: Arc<Terrain>,
     field: Arc<CommunityField>,
     lakes: Option<Arc<Region>>,
+    keep_out: Option<KeepOut>,
     frame_buf: wgpu::Buffer,
     species: wgpu::Buffer,
     plants: wgpu::Buffer,
@@ -183,7 +187,7 @@ pub struct Flowers {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<(Arc<Window>, Arc<Field>)>, old_doy: u32) -> Built {
+fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, keep_out: Option<&KeepOut>, key: Key, old: Option<(Arc<Window>, Arc<Field>)>, old_doy: u32) -> Built {
     let (face, i0, j0, doy, high) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
@@ -195,7 +199,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
     let (off, plants) = if high {
         (OffsetAnchor::enu(face, i0, j0, t.height_at_key(face, i0, j0, glam::DVec2::ZERO, 26).0), Vec::new())
     } else {
-        place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0)
+        place(t, &window, lakes, keep_out, (face, i0, j0), R1_M as f64 + 9.0)
     };
     assert!(plants.len() <= MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
@@ -211,7 +215,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
 
 impl Flowers {
     /// Adds the passes. Register after grass (whose `grass.surface` they share).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool, size: (u32, u32)) -> Self {
         let d = &gpu.device;
         let module = gpu.shader_module("stw-flowers", SPIRV);
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
@@ -243,6 +247,17 @@ impl Flowers {
         let empty = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         use wgpu::BufferUsages as U;
         let meshes = (SPECIES.len() * VARIANTS) as u64;
+        graph.import_texture(TINT, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(TINT.name()),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }));
         graph.import_buffer(VISIBLE, empty("flowers.visible", meshes * CAP_ALL * 4, U::STORAGE));
         graph.import_buffer(ARGS, empty("flowers.args", ranges.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST));
         graph.import_buffer(LEAN, empty("flowers.lean", MAX_PLANTS as u64 * 16, U::STORAGE));
@@ -284,6 +299,7 @@ impl Flowers {
             terrain,
             field,
             lakes: None,
+            keep_out: None,
             frame_buf: empty("flowers.frame", std::mem::size_of::<FrameGpu>() as u64, U::UNIFORM | U::COPY_DST),
             species: init("flowers.species", bytemuck::cast_slice(&table), U::STORAGE),
             plants: empty("flowers.plants", (MAX_PLANTS * std::mem::size_of::<Plant>()) as u64, U::STORAGE | U::COPY_DST),
@@ -312,6 +328,11 @@ impl Flowers {
             graph.set_timing_group(p, "flowers");
         }
         Self { shared }
+    }
+
+    /// Ground without flowers besides lakes, such as creeks. Set before the first frame.
+    pub fn set_keep_out(&self, f: KeepOut) {
+        self.shared.borrow_mut().keep_out = Some(f);
     }
 
     /// Lakes: no flowers root in open water.
@@ -346,7 +367,7 @@ impl Flowers {
         let snap = |x: u32| (x as u64 / step) * step + step / 2;
         let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year, high);
         if s.current.is_none() {
-            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0);
+            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), s.keep_out.as_ref(), want, None, 0);
             s.apply(gpu, b);
         }
         let done = s.pending.as_ref().and_then(|(_, started, rx)| match s.deterministic {
@@ -374,9 +395,9 @@ impl Flowers {
         let cur = s.current.as_ref().unwrap();
         if cur.key != want && s.pending.is_none() && s.failed.is_none_or(|f| f.0 != want || f.1 < BUILD_TRIES) {
             let (tx, rx) = mpsc::channel();
-            let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), (cur.window.clone(), cur.field.clone()), cur.key.3);
+            let (t, field, lakes, keep_out, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), s.keep_out.clone(), (cur.window.clone(), cur.field.clone()), cur.key.3);
             std::thread::spawn(move || {
-                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy));
+                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), keep_out.as_ref(), want, Some(old), doy));
             });
             s.pending = Some((want, s.frame, rx));
         }
@@ -521,7 +542,7 @@ impl Pass for CullPass {
     }
 }
 
-const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }];
+const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: TINT, clear: Some(wgpu::Color::TRANSPARENT) }];
 const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 /// Coverage-blended. `canopy`: also add to the canopy's coverage, the alpha of grass.surface
@@ -540,6 +561,8 @@ struct DriftPass {
 
 impl DriftPass {
     fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, shared: &Rc<RefCell<Shared>>) -> Self {
+        let mut drift = targets(true).to_vec();
+        drift.push(Some(wgpu::TextureFormat::Rgba16Float.into()));
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(PASS_DRIFT),
             layout: None,
@@ -547,7 +570,7 @@ impl DriftPass {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &targets(true) }),
+            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &drift }),
             multiview_mask: None,
             cache: None,
         });

@@ -18,4 +18,4 @@ pub mod pass;
 pub mod place;
 pub mod species;
 
-pub use pass::{FlowerFrame, Flowers, PASS_CULL, PASS_DRAW, PASS_DRIFT};
+pub use pass::{FlowerFrame, Flowers, PASS_CULL, PASS_DRAW, PASS_DRIFT, TINT};

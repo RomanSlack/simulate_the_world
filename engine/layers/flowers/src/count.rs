@@ -75,7 +75,7 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
     let t0 = std::time::Instant::now();
     let win = build_window(t, field, p.doy as f32, (k.face, w(i0), w(j0)));
     let t1 = std::time::Instant::now();
-    let (off, plants) = place(t, &win, None, (k.face, i0, j0), R1_M as f64 + 9.0);
+    let (off, plants) = place(t, &win, None, None, (k.face, i0, j0), R1_M as f64 + 9.0);
     let t2 = std::time::Instant::now();
     println!("\n== {} (day {}): {} plants placed; window {:.0} ms, placement {:.0} ms of 2 threads", p.name, p.doy, plants.len(), (t1 - t0).as_secs_f64() * 1e3, (t2 - t1).as_secs_f64() * 1e3);
     let u2l = unit_to_local(&off);

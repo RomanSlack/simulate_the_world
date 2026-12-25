@@ -175,6 +175,8 @@ pub struct ResolveParams {
     pub block_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
     pub tree_far: [[f32; 4]; 4],
+    /// The trees' fine sun map (ADR 0135).
+    pub tree_near: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
     pub roots: [[f32; 4]; 16],
@@ -237,13 +239,17 @@ pub struct SurfaceResolve {
     rock: bool,
     /// `--shrubs`: `shrubs.surface` comes from the graph (else the stand-in).
     shrubs: bool,
+    /// `season.ground` comes from the graph (else the stand-in).
+    season: bool,
+    /// With flowers: `flowers.tint` comes from the graph (else the stand-in).
+    flowers: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, season: bool, flowers: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs || !season || !flowers).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -291,19 +297,21 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs),
+            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs, season, flowers),
             trees,
             grass,
             forest,
             rock,
             shrubs,
+            season,
+            flowers,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 #[allow(clippy::too_many_arguments)]
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, season: bool, flowers: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -319,6 +327,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.push(stw_trees_broadleaf::SURFACE);
         if stw_trees_broadleaf::pass::tree_shadows() {
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
+            v.push(stw_trees_broadleaf::pass::SUN_NEAR);
             v.push(stw_trees_broadleaf::far_shadow::FAR_SHADOW);
         }
     }
@@ -330,6 +339,12 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if shrubs {
         v.push(stw_shrubs::SHRUBS_SURFACE);
+    }
+    if season {
+        v.push(stw_ecology::season::SEASON_GROUND);
+    }
+    if flowers {
+        v.push(stw_flowers::TINT);
     }
     if rock {
         v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
@@ -382,6 +397,14 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => v,
                 _ => r.view(stw_shrubs::SHRUBS_SURFACE),
             };
+            let se = match (self.season, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_ecology::season::SEASON_GROUND),
+            };
+            let ft = match (self.flowers, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_flowers::TINT),
+            };
             let (rk, ra, rn) = match (self.rock, &self.stand_in) {
                 (false, Some(v)) => (v, v, v),
                 _ => (r.view(stw_geology::ROCK), r.view(stw_geology::ROCK_ALBEDO), r.view(stw_geology::ROCK_NORMAL)),
@@ -401,6 +424,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(mn) },
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
+                    wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(ft) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(fo) },
                     wgpu::BindGroupEntry {
                         binding: 20,
@@ -412,6 +436,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::TextureView(se) },
                     wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
@@ -424,6 +449,9 @@ impl Pass for SurfaceResolve {
                     ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::pass::SUN_NEAR) { r.view(stw_trees_broadleaf::pass::SUN_NEAR) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
