@@ -312,6 +312,12 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             let below = nodes[s].parent;
             pts.push(nodes[below].p);
             radii.push((radius[s] * 1.8).min(radius[below] * 0.85).max(radius[s]));
+        } else if sp.stem_spread > 0.0 {
+            // The stems of a clump stand off its base point: carry each one down to the
+            // ground of a 35 degree slope.
+            let p = nodes[s].p;
+            pts.push(p - Vec3::Z * 0.7 * p.truncate().length());
+            radii.push(radius[s]);
         }
         let mut i = s;
         let mut wood = radii.last().copied().unwrap_or(0.0);
