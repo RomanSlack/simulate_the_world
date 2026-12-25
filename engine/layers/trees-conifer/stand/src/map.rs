@@ -369,6 +369,8 @@ pub struct GpuMap {
     /// constant, e, n, ee, en, nn).
     pub cell_i: [f32; 6],
     pub cell_j: [f32; 6],
+    /// Planet cell (level [`TREE_LEVEL`]) of the window cell (0, 0).
+    pub origin: [u32; 2],
     /// Tree count.
     pub count: usize,
     /// Anchor's height.
@@ -422,7 +424,7 @@ impl NearPlacement {
         let (e1, e0, n1, n0) = (cell(D, 0.0), cell(-D, 0.0), cell(0.0, D), cell(0.0, -D));
         let en = (cell(D, D) - cell(D, -D) - cell(-D, D) + cell(-D, -D)) / (4.0 * D * D);
         let terms = [c, (e1 - e0) / (2.0 * D), (n1 - n0) / (2.0 * D), (e1 + e0 - 2.0 * c) / (2.0 * D * D), en, (n1 + n0 - 2.0 * c) / (2.0 * D * D)];
-        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len(), h0 }
+        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), origin: [o(k.i), o(k.j)], count: w.trees.len(), h0 }
     }
 }
 
