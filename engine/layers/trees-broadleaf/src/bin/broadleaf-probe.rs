@@ -17,7 +17,7 @@ fn main() {
     println!("{} trees within {r} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
     let p0 = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians()));
-    let mut by = [0usize; 5];
+    let mut by = [0usize; SPECIES.len()];
     let mut near: Vec<(f64, f64, u8, f32)> = trees
         .iter()
         .map(|t| {
@@ -34,7 +34,7 @@ fn main() {
         println!("{d:7.1} m az {az:5.1}  {:22} {h:5.1} m", SPECIES[*s as usize].name);
     }
     // Nearest riparian trees (species 0 to 3), for picking a creek standpoint.
-    for (d, az, s, h) in near.iter().filter(|t| t.2 < 4).take(8) {
+    for (d, az, s, h) in near.iter().filter(|t| t.2 != 4).take(8) {
         let (e, n) = (d * az.to_radians().sin(), d * az.to_radians().cos());
         println!("riparian {d:7.1} m az {az:5.1}  at {:.6},{:.6}  {:22} {h:5.1} m", lat + n / 111_000.0, lon + e / (111_000.0 * lat.to_radians().cos()), SPECIES[*s as usize].name);
     }
