@@ -21,7 +21,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::near::{CONIFERS, NearPlacement, SNAG, VARIANTS, crown_dims};
+use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 
@@ -34,9 +34,9 @@ pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.60;
+const BAND_COVER: f32 = 0.48;
 /// Share of the cells of a fully stocked band that hold a tree.
-const BAND_FILL: f32 = 0.94;
+const BAND_FILL: f32 = 0.97;
 /// Tallest tree the map stores (m).
 pub const MAX_TREE_M: f32 = 28.0;
 
@@ -262,7 +262,7 @@ impl NearPlacement {
         // Cracks and pockets of the bare face between the bands: single small trees.
         let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.55;
         let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !banded && !(rooted && unit(h[2]) < 0.22) {
+        if !banded && !(rooted && unit(h[2]) < 0.35) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;

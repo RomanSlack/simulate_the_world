@@ -81,7 +81,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "Douglas fir",
         symbol: "PSMEG",
         form: MIXED_CONIFER,
-        width: 0.115,
+        width: 0.155,
         profile: 0.85,
         whorl_m: 0.45,
         per_whorl: (4, 6),
@@ -106,7 +106,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "white fir",
         symbol: "ABCO",
         form: MIXED_CONIFER,
-        width: 0.105,
+        width: 0.145,
         profile: 1.0,
         whorl_m: 0.40,
         per_whorl: (4, 5),
@@ -131,7 +131,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "subalpine fir",
         symbol: "ABLA",
         form: SPRUCE_FIR,
-        width: 0.075,
+        width: 0.108,
         profile: 1.35,
         whorl_m: 0.30,
         per_whorl: (4, 6),
@@ -156,7 +156,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "Engelmann spruce",
         symbol: "PIEN",
         form: SPRUCE_FIR,
-        width: 0.090,
+        width: 0.125,
         profile: 1.1,
         whorl_m: 0.35,
         per_whorl: (5, 7),
@@ -203,7 +203,7 @@ pub const SNAG: ConiferSpecies = ConiferSpecies {
 /// (Silvics; Bechtold 2004 gives 0.29 to 0.31 for open-grown Douglas and white fir).
 pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
     let v = (variant % VARIANTS) as usize;
-    (sp.width * [0.85, 1.0, 1.18, 1.38][v] * h, [0.26, 0.17, 0.11, 0.05][v] * h)
+    ((sp.width * [0.85, 1.0, 1.18, 1.38][v] * h).min(4.0), [0.26, 0.17, 0.11, 0.05][v] * h)
 }
 
 /// Projected spray (shoot silhouette) area per unit crown top-view area. Assumed: crown

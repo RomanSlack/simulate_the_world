@@ -127,8 +127,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det; // metres east, north
                     float a = dot(x, e), b = e.x * x.y - e.y * x.x;
                     // crown R wide at its base, a point at the top
-                    uint var = (w.y >> 24u) & 3u;
-                    float cb = CROWN_BASE[var];
+                    uint form = (w.y >> 24u) & 3u;
+                    float cb = CROWN_BASE[form];
                     float kk = R / (H * (1.0 - cb));
                     float Z = zb + H - h0 - a * g; // top over the ray at the axis
                     float ra = kk * Z;             // crown radius where the ray passes the axis
@@ -173,13 +173,16 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                                 r.s = s;
                                 r.t = t;
                                 r.n = float3(rad / rl, kk);
-                                // Boughs over the crown's face, seven around, each at its own height.
-                                float az = atan2(rad.y, rad.x) * (3.5 / PI) + 3.5;
+                                // Boughs over the crown's face, eleven around, each at its own
+                                // height, spacing and depth.
+                                float az = atan2(rad.y, rad.x) * (5.5 / PI) + 5.5;
                                 float bin = floor(az);
                                 uint3 hb = pcg3d(uint3(w.y, uint(int(bin) + 8), 3u));
-                                float fall = (1.0 - t) * H / gap + float(hb.x >> 8u) / 16777216.0 + 0.5 * abs(frac(az) - 0.5);
+                                float fall = (1.0 - t) * H / (gap * (0.7 + 0.8 * float(hb.y >> 8u) / 16777216.0))
+                                           + float(hb.x >> 8u) / 16777216.0 + 0.7 * abs(frac(az) - 0.5);
+                                float deep = float(pcg3d(uint3(w.y, uint(int(floor(fall)) + 64), uint(int(bin) + 16))).x >> 8u) / 16777216.0;
                                 float side = (frac(az) - 0.5) * 1.6;
-                                r.inside = lerp(0.6, frac(fall), res);
+                                r.inside = lerp(0.6, lerp(0.6, frac(fall), 0.25 + 0.75 * deep), res);
                                 r.n.xy += res * side * float2(-r.n.y, r.n.x);
                                 r.w = w;
                             }
