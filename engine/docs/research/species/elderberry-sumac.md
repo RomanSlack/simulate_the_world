@@ -58,7 +58,7 @@ Agent `sp-elderberry-sumac`, 2026-12-25. Form: `layers/shrubs/src/forms/elderber
 
 ## What the engine draws today
 
-Nothing of the three. `layers/shrubs/src/lib.rs` knows thicket (oak and maple), mahogany and sagebrush. Lidar shrub canopy in oak or maple country is drawn as oak crowns with lobed leaves in one green; a riparian or aspen elderberry has no form; sagebrush slopes below 1,480 m stay bare (`SAGE_ON` false). No white in June or July, no red in October or winter. Lanes read at 23:50: shrubs, sage, autumn and canyon hold no elderberry or sumac; shrubs-b2 and -b3 had not pushed a branch by then.
+Nothing of the three. `layers/shrubs/src/lib.rs` knows thicket (oak and maple), mahogany and sagebrush. Lidar shrub canopy in oak or maple country is drawn as oak crowns with lobed leaves in one green; a riparian or aspen elderberry has no form; sagebrush slopes below 1,480 m stay bare (`SAGE_ON` false). No white in June or July, no red in October or winter. Lanes searched up to 00:09: shrubs, shrubs-b2, shrubs-b3, sage, autumn and canyon hold no elderberry or sumac.
 
 ## Wiring (for `col-shrubs`)
 
