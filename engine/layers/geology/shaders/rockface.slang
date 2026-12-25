@@ -61,8 +61,8 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
         ha = first ? h : ha;
         a = first ? d : a;
     }
-    // e = (b - a) / 2 is 0 on the bisector and grows into this block; its gradient is
-    // (fa - fb) / size in the joint frame
+    // e = (b - a) / 2 is 0 on the bisector and grows into this block; it falls fastest along
+    // (fa - fb) / size in the joint frame, towards the neighbour
     float e = 0.5 * (b - a);
     float3 g = mul((fa - fb) * (256.0 / size), N);
     g -= n * dot(g, n);
@@ -74,7 +74,7 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
     r.pair = (ha.x ^ hb.x) * 0x9e3779b1u;
     r.pair ^= r.pair >> 15u;
     r.d = e / gl;
-    r.dir = -g / gl;
+    r.dir = g / gl;
     r.dh = rf_u(hn.z) - rf_u(r.h.z);
     r.round = saturate(e * 3.0);
     return r;
@@ -132,8 +132,18 @@ RfPalette rf_palette(uint lith)
         p.stretch = uint3(1u, 1u, 0u);
         p.stain = 0.6;
     }
-    p.mean = 0.86 * (0.30 * p.pale + 0.47 * p.body + 0.23 * p.iron) + 0.07 * p.varnish + 0.07 * p.crust;
+    // shares measured on the drawn face (tools/agree_rock.py), then the joints' darkening
+    p.mean = 0.93 * (0.885 * (0.10 * p.pale + 0.81 * p.body + 0.09 * p.iron) + 0.067 * p.varnish + 0.048 * p.crust);
     return p;
+}
+
+// Mean of a loose block's faces: other shares than the cliff's, since most of its colour comes
+// from `past` (fitted to the drawn faces, terrain-micro tools/agree/stones.py). A block then has
+// the end member's colour in the mean, like the cliff it fell from and the ground that carries it
+// once it is too small to draw.
+float3 rf_stone_mean(RfPalette p)
+{
+    return 0.93 * (0.10 * p.pale + 0.40 * p.body + 0.26 * p.iron + 0.14 * p.varnish + 0.10 * p.crust);
 }
 
 // What one level needs of the pixel, and what the levels add up to.
@@ -153,6 +163,10 @@ struct RfSum
 };
 struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
 
+// What the joints of a level leave of its brightness (measured per level: 0.981 to 0.995).
+static const float RF_JOINT_TONE = 0.986;
+static const float RF_VARNISHED = 0.115; // share of blocks with a varnish sheet
+
 // One level of blocks. Unrolled by the caller: as a loop over constant tables this pass took
 // 6.5 ms close to a face on the L40S.
 void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, RfView x, inout RfSum st_)
@@ -166,7 +180,8 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
     if (w <= 0.0)
     {
-        st_.tone *= 0.93;
+        st_.tone *= RF_JOINT_TONE;
+        if (l == 1u || l == 2u) st_.varnish += 0.5 * RF_VARNISHED;
         st_.shade *= 1.0 - mean_sh;
         return;
     }
@@ -196,7 +211,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     st_.nf = normalize(lerp(st_.nf, normalize(plane + 0.15 * n), w * L.face));
     st_.tone *= 1.0 + w * L.tone * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
     st_.iron += w * (l == 5u ? 0.10 : (l < 2u ? 0.17 + 0.13 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
-    if (l == 1u || l == 2u) st_.varnish += w * 0.5 * smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7));
+    if (l == 1u || l == 2u) st_.varnish += 0.5 * lerp(RF_VARNISHED, smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7)), w);
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
     // the great joints open where they run down the fall line, and stay shut across it
@@ -211,7 +226,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
     float ao = min(open, 1.0) * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
     st_.edge_wet = max(st_.edge_wet, w * min(open, 1.0) * exp(-c.d / (0.12 * S)));
-    st_.tone *= lerp(0.93, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
+    st_.tone *= lerp(RF_JOINT_TONE, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
     // the step to the next block: its shadow on this one, and the rounded or riser edge
     float dh = c.dh * L.step * (0.15 + 0.85 * down);
     float run = dot(c.dir, x.st);
@@ -300,7 +315,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float patch = 0.62 * n2.x + 0.50 * n05.x + 0.30 * grain + 0.25 * n8.x;
     // the patches average out with distance, the joints stay
     float near_patch = 0.35 + 0.65 * w2;
-    varnish = near_patch * saturate(varnish * 1.6 * smoothstep(-0.22, 0.10, patch));
+    varnish = saturate(varnish * 1.6 * lerp(0.55, smoothstep(-0.22, 0.10, patch), w2));
     col = lerp(col, pal.varnish, 0.70 * varnish);
     float w01 = qz_w(0.125, fp);
     float n01 = w01 > 0.0 ? w01 * gnoise3(i.q, 5u, qz_seed(QZ_SLOT_LICHEN)).x : 0.0;
@@ -326,8 +341,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     }
 
     RfOut o;
-    // 0.70: what a cliff's joints and steps take off its mean; a loose stone has few
-    o.refl = col * tone / (pal.mean * (stone ? 0.82 : 0.70));
+    o.refl = col * tone / (stone ? rf_stone_mean(pal) : pal.mean);
     o.n = normalize(nf + tilt);
     o.sun = shade;
     return o;

@@ -6,7 +6,7 @@ Runs the real shaders (talus.slang, rockface.slang, scree.slang) on the CPU over
   STW_AGREE_OUT=/root/agree cargo test --release -p stw-terrain-micro agree_dump -- --ignored
   python3 layers/terrain-micro/tools/agree/stones.py /root/agree
 """
-import ctypes, os, subprocess, sys
+import ctypes, os, re, subprocess, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +96,40 @@ def seen(t):
     return t @ Y, t[0] / t[1], t[2] / t[1]
 
 
+def palettes():
+    """The end colours of rf_palette per lithology, read from rockface.slang."""
+    src = src0 = open(f"{L}/geology/shaders/rockface.slang").read()
+    src = src[src.index("RfPalette rf_palette("):src.index("p.mean = ")]
+    parts = re.split(r"lith == (\d)u", src)
+    names = ("pale", "body", "iron", "varnish", "crust")
+    get = lambda t: {n: np.array([float(x) for x in v.split(",")]) for n, v in re.findall(r"p\.(\w+) = float3\(([^)]*)\)", t)}
+    base = get(parts[0])
+    out = {2: base} | {int(k): base | get(t) for k, t in zip(parts[1::2], parts[2::2])}
+    w = [float(x) for x in re.search(r"float3 rf_stone_mean.*?return ([\d.]+) \* \(([\d.]+) \* p.pale \+ ([\d.]+) \* p.body \+ ([\d.]+) \* p.iron \+ ([\d.]+) \* p.varnish \+ ([\d.]+)", src0, re.S).groups()]
+    return {k: np.stack([v[n] for n in names]) for k, v in out.items()}, w[0] * np.array(w[1:])
+
+
+def fit(tint, d, s):
+    """Shares of the palette's colours in a loose block's mean, for rf_stone_mean."""
+    pal, now = palettes()
+    a, b = [], []
+    for fp in (.01, .1, 1):
+        for lith in (2, 3, 4, 5):
+            r = faces(d, tint, 0, fp, lith, 1, s, d)[0].mean(0)
+            print(f"  fit: lith {lith} fp {fp:4}: refl {r.round(3)}")
+            a.append(pal[lith].T); b.append(r * (now @ pal[lith]))
+    a, b = np.concatenate(a), np.concatenate(b)
+    a, b = a / b[:, None], np.ones(len(b))
+    use = list(range(5))
+    while True:  # least squares with shares of 0 or more
+        w = np.linalg.lstsq(a[:, use], b, rcond=None)[0]
+        if (w >= 0).all():
+            break
+        use.pop(int(np.argmin(w)))
+    full = np.zeros(5); full[use] = w
+    print("  shares of pale, body, iron, varnish, crust:", full.round(4), "sum", full.sum().round(4), "| left over, largest", np.abs(a @ full - 1).max().round(3))
+
+
 if __name__ == "__main__":
     print("1. Reflectance over the end member (should be 1) of loose blocks and of the cliff, by footprint")
     m = 60000
@@ -103,6 +137,7 @@ if __name__ == "__main__":
     d[:, 2] = np.abs(d[:, 2])
     tint = np.stack([rng.uniform(size=m), rng.uniform(size=m), np.zeros(m), rng.uniform(.25, 1, m)], 1)
     s = sun_dir(45, 150)
+    fit(tint, d, s)
     wall = np.tile([0, -np.sin(np.radians(60)), np.cos(np.radians(60))], (m, 1))
     for lith in (2, 3, 5):
         for fp in (.003, .01, .03, .1, .3, 1, 3):
