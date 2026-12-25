@@ -582,3 +582,20 @@ At high ice, the shortest light step now reuses the local extinction and blends 
 
 2026-12-13, clouds-0035/36. The Wasatch shelf has wind-driven flanks. The proposed front_rain_edge observer query follows its leading folds at the cloud frame time. See ADR 0077 and docs/research/wasatch-storm-descent.md. L40S west walk 327 at 1080p measured clouds median 5.54 ms and p99 7.94 ms. Reference gate outstanding.
 - 2026-12-14, valley-view-0033, [proposed ADR 0081 and metrics](../../docs/decisions/0081-millcreek-distance.md). High sheets in the fine-shape profile now use full billow displacement plus signed erosion at 800, 400 and 200 m. Those transforms already run in the billow loop. Use twice the variation about one and clip negative density. Sky mean moved from 120.86 to 120.73. Retest against other days and viewing angles before accepting the change.
+
+### 2026-12-24, scout-clouds: which stage loses the cumulus shape (proposed amendment to ADR 0098)
+
+Measured on a CPU port of the density with the 2012-06-25 21 UTC `-blcu` snapshot unless noted.
+
+- **Density field: this is the loss.** At cover 0.09 the coverage octaves make 33 clouds in 40 x 40 km, and 90% of the cloudy area is in clouds over 1.6 km wide. The 8 and 4 km octaves hold 87% of the variance, so no puff setting changes this. Shallow cumulus counts fall as l^-1.70 up to 0.4 to 1.25 km and faster above (Neggers et al. 2003).
+- **Step length: not the loss.** 128 steps keep 0.97 to 0.99 of the edge gradient of 1,500 steps at 40 degrees, 0.88 at 15 degrees.
+- **Half rate:** a plain bilinear upsample keeps 0.57 to 0.62. ADR 0098's full-resolution history replaces it and was not simulated here.
+- **Light:** against a path tracer (sun only, g 0.85, 1,500 samples, 4 views) the depth and height probabilities correlate 0.53 and are 1.9x too bright on the front-lit low sun view.
+
+Changes:
+
+- `cells.rs`: a planet-fixed population of lobed balls with power-law radii, stored as a distance in the free alpha channel of the puff volume and fetched at 24 km and 4.5 km periods. It takes the place of two of the four coverage fetches. The threshold is the quantile at the local cover, so cover is kept in expectation. 1,092 clouds in the same area, cover 0.090 for a target of 0.094.
+- `dome`: height from a distance in metres, so no assumed noise gradient.
+- `march.slang`: for liquid cumulus, `0.78 HG(0.4) exp(-tau/4) + (0.011 + 0.16 z_km) / (1 + 0.03 tau)` beside single scattering. Correlation 0.70, bias 0.89 to 1.09 per view. No new fetches.
+
+Limits: counts fall faster than l^-1.70 between 100 and 800 m (slopes -2.5 to -2.7). `MESO` 0.45 weakens the 8 and 4 km contrast that coarser views show, so the change from the coarse field (footprints 250 to 500 m) needs a look on descent. The fit has one density profile and two sun heights behind it.
