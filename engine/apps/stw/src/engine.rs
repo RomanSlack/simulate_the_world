@@ -409,13 +409,17 @@ const GLOW_KEY: f64 = 0.28;
 /// White-balance gains (green 1) for a horizontal light `g`. Cameras balance automatically only
 /// down to a limit on the blue side (Canon states 3000 to 7000 K for its ambience-priority AWB):
 /// past it the gains stay at those of 7000 K daylight (linear Rec.709 0.958, 1, 1.071), so the
-/// blue hour stays blue instead of being pulled to grey with yellow ground.
+/// blue hour stays blue instead of being pulled to grey with yellow ground. They also stay near
+/// the daylight line, where red x blue is 0.97 or more: a low red sun or moon under a blue sky is
+/// off it on the magenta side, and full correction turned the haze green.
 pub fn awb_gains(g: [f64; 3]) -> [f64; 3] {
     let full = [g[1] / g[0], 1.0, g[1] / g[2]];
     let t = ((g[2] / g[1] - 1.071) / 0.25).clamp(0.0, 1.0);
     let w = t * t * (3.0 - 2.0 * t);
     let limit = [1.0 / 0.958, 1.0, 1.0 / 1.071];
-    std::array::from_fn(|c| full[c] * (limit[c] / full[c]).powf(w))
+    let k: [f64; 3] = std::array::from_fn(|c| full[c] * (limit[c] / full[c]).powf(w));
+    let tint = (0.97 / (k[0] * k[2])).sqrt().max(1.0);
+    [k[0] * tint, 1.0, k[2] * tint]
 }
 
 pub struct Exposure {
@@ -548,7 +552,9 @@ impl Exposure {
             // At sunset and later the glow is 100 times brighter than the ground. Expose for it, as
             // a photographer does: its brightest tenth stays at white after `dusk_compensation`.
             if self.glow > 0.0 && let Some(hi) = metered_luminance(h, 0.90, 0.99) {
-                self.metered = self.metered.max(self.glow * GLOW_KEY * hi * self.program.compensation_ev.exp2());
+                // Blended in stops, so the exposure has no corner where the glow takes over.
+                let g = GLOW_KEY * hi * self.program.compensation_ev.exp2();
+                self.metered *= (g / self.metered).max(1.0).powf(self.glow);
             }
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
@@ -1810,7 +1816,9 @@ impl Engine {
         // Below civil twilight the Moon can light the slopes while
         // residual sunlight still dominates the diffuse sky.
         let moon = self.celestial.moon_dir_from(cam.pos);
-        self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
+        // From 3 deg below the horizon on: the crests see it first, and the sunset table brings its
+        // beam in from zero (at 0 deg it is already 3 to 14 times starlight).
+        self.moon_key = self.moonlight && moon.dot(up) > (-3f64).to_radians().sin() && el.to_degrees() < -6. && h < 80_000.;
         let weight = twilight_weight(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
             (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
@@ -2584,7 +2592,7 @@ impl Engine {
             fov_y_deg: cam.fov_y.to_degrees(),
         };
         // The HDR meter sees the refracted disc through clouds, terrain and foliage.
-        self.optics.moon = (self.moon_key && std::env::var_os("STW_NO_DISC_GLARE").is_none())
+        self.optics.moon = (self.moon_key && moon.dot(up) > 0. && std::env::var_os("STW_NO_DISC_GLARE").is_none())
             .then_some((key.dir.to_array(), key.angular_radius));
         // Focus on the centre ray's intersection with the local ground
         // plane. Looking across the horizon takes the lens to infinity.
@@ -2892,6 +2900,15 @@ mod tests {
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
         assert_eq!(meter(&d, true), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    #[test]
+    fn white_balance_leaves_noon_alone_and_adds_no_green() {
+        let noon = awb_gains([1.0 / 0.891, 1.0, 1.0 / 1.0935]);
+        assert!((noon[0] - 0.891).abs() < 1e-9 && (noon[2] - 1.0935).abs() < 1e-9, "{noon:?}");
+        // A rising orange moon in blue twilight.
+        let k = awb_gains([1.0 / 0.9, 1.0, 1.0 / 0.9]);
+        assert!((k[0] * k[2] - 0.97).abs() < 1e-9 && (k[0] / k[2] - 1.0).abs() < 0.2, "{k:?}");
     }
 
     #[test]
