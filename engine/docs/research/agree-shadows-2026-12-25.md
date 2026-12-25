@@ -58,7 +58,7 @@ Computed with a small CPU twin of the lines named. Sun 173 W/m2 at normal incide
 
 So a band of shadows 3 to 6 times too dark, toward and away from the sun only. The same happens wherever R, B, K or a cloud already shades the ground (K and clouds only partly, since `ds` knows `sun_vis`). It is also a luminance factor, so shade past 250 m keeps the colour of sunlight, while shade before 180 m has the sky's.
 
-**2. plant-shadows: an oak's own shadow counts as a taller plant's.** `over_shrubs` takes blockers more than 1.5 to 5 m UP THE RAY. At a low sun that is not taller: 1.7 m of oak is 5 m up a 20 degree ray. `shrubs.surface` already holds that shade, and the correction scales the whole radiance. Ground already shaded by a 4 m oak gets another factor 0.77 at 65 deg, 0.65 at 45, 0.50 at 20, 0.59 at 10. The threshold should be a height: multiply d by sin(sun).
+**2. plant-shadows at d65281b1 (gone in 67ac00b0, which takes the whole correction out, so shrubs again get no shade from taller plants): an oak's own shadow counts as a taller plant's.** `over_shrubs` takes blockers more than 1.5 to 5 m UP THE RAY. At a low sun that is not taller: 1.7 m of oak is 5 m up a 20 degree ray. `shrubs.surface` already holds that shade, and the correction scales the whole radiance. Ground already shaded by a 4 m oak gets another factor 0.77 at 65 deg, 0.65 at 45, 0.50 at 20, 0.59 at 10. The threshold should be a height: multiply d by sin(sun).
 
 **3. Sunset: far conifers all turn fully lit below 1.15 degrees.** `sunlit = vis > 0.01 && le.z > 0.02`, else `lit = 1`. The explicit crowns do the opposite at the same place (`cl > 0.02 ? 1 : 0`). The sun keeps full strength until 0.5 deg (`SUN_FADE_DEG`) and H to the last of the disc. The ground's tree shadows vanish at the same moment.
 
@@ -88,3 +88,15 @@ So a band of shadows 3 to 6 times too dark, toward and away from the sun only. T
 - Hand over in one coordinate. T, R and B use light space, S and all plant ranges use camera distance: they agree only across the sun.
 - A ray-traced term already contains F, K and T for the plants it traces. Turn those off per receiver, or crowns darken two to three times.
 - Receivers to feed: `sunlight` in the resolve, `shrubs.surface`, `trees_conifer.stand`, the water passes, snow glints. The last four read `light.sun_vis` alone.
+
+## 7. State at the end of the night: nothing here was compiled, tested or rendered
+
+Faults 1 and 3 have code on `swarm/agree-shadows`, off by default (`STW_STAND_SHADE`, 0 old, 1 new, 2 new with the trees' sky share also within 180 m). No build slot came free on pods 6 and 8 between 00:07 and 01:13. By reading, 0 gives the merged picture.
+
+- The table was read from the code; line by line checks against a debug view are missing.
+- The numbers in section 4 come from a script that copies the formulas by hand. Only the test `conifer_shade_keeps_the_sky_across_the_handover` was meant to hold them, and it has not run. It checks a copy of the formulas plus two source lines, not the shader itself.
+- Not computed: the mean shaded share at 45 degrees of sun by distance for grass, shrubs and the stand's statistics. The brief asked for it.
+- Left out of the fix: ground seen through stand statistics (alpha above 0) still gets the old factor. The step from no tree sky share below 180 m to the full one at 250 m stays in mode 1: 0.18 to 0.108 at 45 degrees.
+- Faults 4, 5 and 6 have no code.
+
+To prove or reject it: `cargo test -p stw-trees-conifer-stand --test model`, build stw-app, then `bench/agree_shadows.sh OUT "0 1 2"` (four poses, never tried, they may need moving).

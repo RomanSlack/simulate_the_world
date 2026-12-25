@@ -395,3 +395,7 @@ Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest g
 What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
 
 Open: limber pine needs a species id in the map. The card generator `grow_conifer` in `near.rs` is now used only by `examples/conifer_dump.rs`. The litter on the ground belongs to `scout-understory`.
+
+### 2026-12-25, the traced trees' shadow takes the sun and the sky apart (agree-shadows, off by default)
+
+The tree map's shadow on the ground is one factor on the finished colour, and from 180 m to the edge of the trees' sun map (255 m across the sun, 255 m / sin(sun) along it) that map has already taken the sun. Computed, not rendered: shade there falls to 0.019 of lit ground at 45 degrees of sun, against 0.18 nearer and 0.108 farther. `STW_STAND_SHADE=1` publishes alpha -3 with the shares taken from the sun (r) and the sky (g), and the resolve applies them before shading; 2 also takes the sky within 180 m. Both also trace shadows below 1.15 degrees of sun, where every far conifer otherwise turns fully lit. Table: [agree-shadows](../../docs/research/agree-shadows-2026-12-25.md).
