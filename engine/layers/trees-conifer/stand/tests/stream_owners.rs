@@ -37,7 +37,8 @@ fn stand_keeps() -> Vec<bool> {
 }
 
 /// Per riparian community, km2 (level 20 cells): placed trees only, stand only, both, nobody.
-fn owners(forest: &CommunityField, trees: &CommunityField) -> BTreeMap<u32, [f64; 4]> {
+/// `everywhere`: as if the tree field had level 21 for all of it.
+fn owners(forest: &CommunityField, trees: &CommunityField, everywhere: bool) -> BTreeMap<u32, [f64; 4]> {
     let keeps = stand_keeps();
     let places: Vec<bool> = communities().iter().map(|c| c.cover_q16[0] > 0 && species::community_species(&c.name).is_some()).collect();
     let pages: BTreeSet<_> = [forest, trees].into_iter().filter_map(|f| f.state.get(&20)).flat_map(|s| s.keys.iter().copied()).collect();
@@ -50,7 +51,7 @@ fn owners(forest: &CommunityField, trees: &CommunityField) -> BTreeMap<u32, [f64
             let id = if far == 1023 { trees.stored_state(20, face, i, j) & 1023 } else { far };
             let Some(c) = communities().get(id as usize).filter(|c| c.name.contains("Riparian")) else { continue };
             // Trees need a leaf with data under the cell.
-            let leaf = (0..4).any(|k| trees.stored_state(21, face, 2 * i + (k & 1), 2 * j + (k >> 1)) & 1023 != 1023);
+            let leaf = everywhere || (0..4).any(|k| trees.stored_state(21, face, 2 * i + (k & 1), 2 * j + (k >> 1)) & 1023 != 1023);
             let kind = match (leaf && places[c.id as usize], far != 1023 && keeps[c.id as usize]) {
                 (true, false) => 0,
                 (false, true) => 1,
@@ -63,10 +64,10 @@ fn owners(forest: &CommunityField, trees: &CommunityField) -> BTreeMap<u32, [f64
     out
 }
 
-fn sums(what: &str, forest: &CommunityField, trees: &CommunityField) -> BTreeMap<String, [f64; 4]> {
+fn sums(what: &str, forest: &CommunityField, trees: &CommunityField, everywhere: bool) -> BTreeMap<String, [f64; 4]> {
     println!("{what}, groves {}: km2 placed trees only | stand only | both | nobody", stw_ecology::clones::groves_on());
     let mut out = BTreeMap::<String, [f64; 4]>::new();
-    for (id, a) in owners(forest, trees) {
+    for (id, a) in owners(forest, trees, everywhere) {
         let sum = out.entry(communities()[id as usize].name.clone()).or_default();
         (0..4).for_each(|k| sum[k] += a[k]);
     }
@@ -79,13 +80,19 @@ fn sums(what: &str, forest: &CommunityField, trees: &CommunityField) -> BTreeMap
 #[test]
 fn every_canyon_stream_has_an_owner() {
     let (Some(forest), Some(trees)) = (load("wasatch"), tree_field()) else { return };
-    let now = sums("the loaded field", &forest, &trees)[CANYON];
+    let now = sums("the loaded field", &forest, &trees, false)[CANYON];
     assert_eq!(now[3], 0.0, "km2 of canyon streams that nobody draws");
     assert!(now[0] + now[2] > 2.0, "placed trees on {:.2} km2 of canyon streams: the loaded field shrank", now[0] + now[2]);
+    // The rule of `stand_steps_back` fits a small tree field: it draws the overlap twice.
+    let doubled = "both layers draw most canyon streams: the loaded field is large, let the stand step back again";
+    assert!(now[2] < now[1], "{doubled}");
     // While the tree field is missing, the stand still has all it has with it.
-    let empty = sums("no field", &forest, &CommunityField::default())[CANYON];
+    let empty = sums("no field", &forest, &CommunityField::default(), false)[CANYON];
     assert_eq!(empty[3], 0.0);
     assert!((empty[1] - now[1] - now[2]).abs() < 1e-6);
+    // With level 21 everywhere nothing is bald, and the check above goes red.
+    let full = sums("level 21 everywhere", &forest, &trees, true)[CANYON];
+    assert!(full[3] == 0.0 && full[2] > full[1]);
 }
 
 /// Trees really stand on streams of the loaded field, none of them a giant, and the stand has the
@@ -118,4 +125,5 @@ fn canyon_streams_have_trees() {
     let over_12 = found.iter().filter(|t| t.height_m > 12.0).count();
     println!("{lat:.5}, {lon:.5}: {} of 4096 cells canyon stream, {} trees within 130 m, {over_12} over 12 m, tallest {tallest:.1} m", count(best), found.len());
     assert!(found.len() > 20, "{} trees", found.len());
+    assert!(tallest <= 14.0, "a tree of {tallest:.1} m");
 }
