@@ -389,7 +389,7 @@ impl Outcrops {
         ramp(-0.25, 0.35, noise(p, 40.0, 0x92) + 0.5 * (own - 0.5))
     }
 
-    /// Where the rock stays a smooth wall, 0 to 1: about a third of it, in bands that run along the beds.
+    /// Where the rock stays a smooth wall, 0 to 1: about half of it (1,921 of 3,600 test points), in bands that run along the beds.
     fn quiet(p: DVec3) -> f64 {
         let q = DVec3::new(0.25 * p.x, 0.25 * p.y, p.z);
         // rows of ledges cross the walls every 10 m or so

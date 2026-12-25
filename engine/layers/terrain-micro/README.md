@@ -63,6 +63,8 @@ into terrain's colour, normal and depth and into the loose rock's sun map. `STW_
 prints tiles, blocks, triangles and the state of the pool. Views with and without:
 `tools/outcrop_views.sh`. Tests: `cargo test -p stw-terrain-micro --lib outcrop`.
 
+**Not ready (2026-12-25):** two tests fail, `cells_fill_space_once` (0.8 m cells overlap, cause and fix in ADR 0177, State) and `cover_equals_the_mask`; the 40 m slab view lost its last blind verdict.
+
 Open: beyond the loose rock's sun map (40 m at eye level) blocks cast no shadow, plants and trees
 stand up to 1.5 m inside blocks, detail changes without a fade.
 
