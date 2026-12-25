@@ -588,7 +588,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // cover; what stands over 3 m there are the conifers.
             float4 gshare = geology_ground.Load(int3(px, 0));
             float gw = F.rock.x > 0.5 ? ground_weight(gshare) : 0.0;
-            bool on_rock = F.rock.x > 0.5 && (uint(geology_rock.Load(int3(px, 0)).z * 255.0 + 0.5) & 128u) != 0u;
+            bool on_rock = gw > 0.0 && (uint(geology_rock.Load(int3(px, 0)).z * 255.0 + 0.5) & 128u) != 0u;
             if (on_rock)
             {
                 tall *= 0.3;
@@ -601,6 +601,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // city (trees-conifer-0023's lesson); sage there waits for measured cover (shrubs-0007).
             float s_eco = w0 * f0.y * f0.x + (1.0 - w0) * f1.y * f1.x;
             s_eco = 1.0 - pow(1.0 - min(s_eco, 0.98), 1.0 + ZONE_CLOSE * zone);
+            if (on_rock)
+                s_lidar *= smoothstep(0.2, 0.8, gw); // the table ends softly
             float vw = saturate(cv.w);
             // the lidar measures every shrub; ecology only the shrub communities
             float s = lerp(s_eco, s_lidar, vw);
@@ -662,7 +664,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     {
                         float bare = smoothstep(0.12, 0.6, rm.f); // as the resolve
                         alb = lerp((rm.stand_on_rock ? alb : rm.a_rest) * tone, ground_colour(gshare), bare * gw);
-                        skip = rm.stand_on_rock && gw < 0.5; // rest class 1: conifer crowns over rock (the stand's)
+                        skip = rm.stand_on_rock && gw <= 0.2; // rest class 1: conifer crowns over rock (the stand's)
                     }
                     else
                         alb *= tone;

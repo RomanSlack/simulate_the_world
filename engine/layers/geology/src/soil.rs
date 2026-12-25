@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 
 use glam::DVec3;
+use rayon::prelude::*;
 use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_terrain::pages::{PAGE_CELLS, PageStore};
 
@@ -25,7 +26,7 @@ pub const N: usize = 2048;
 pub const MIPS: u32 = 7;
 const SNAP: i64 = 256;
 const SHIFT: u32 = 32 - LEVEL as u32;
-const REACH: usize = 48;
+const REACH: usize = 32;
 /// Soil production on bare rock (m / year), its depth scale (m), creep (m^2 / year) and the slope
 /// at which creep runs away. SC is above the 35 degrees of loose rubble because roots hold the
 /// soil: the lidar's soil slopes here have their 75th percentile at 36 degrees.
@@ -94,13 +95,13 @@ fn heights(p: &PageStore, w: Window) -> Vec<f32> {
 
 /// 1-2-1 tent in both directions, twice (about 10 m standard deviation): lidar noise and single blocks go.
 fn smooth(h: &[f32]) -> Vec<f32> {
-    let at = |v: &[f32], x: i64, y: i64| v[(y.clamp(0, N as i64 - 1) as usize) * N + x.clamp(0, N as i64 - 1) as usize];
-    let mut a = h.to_vec();
-    for _ in 0..2 {
-        let b: Vec<f32> = (0..N * N).map(|k| { let (x, y) = ((k % N) as i64, (k / N) as i64); 0.25 * (at(&a, x - 1, y) + at(&a, x + 1, y)) + 0.5 * a[k] }).collect();
-        a = (0..N * N).map(|k| { let (x, y) = ((k % N) as i64, (k / N) as i64); 0.25 * (at(&b, x, y - 1) + at(&b, x, y + 1)) + 0.5 * b[k] }).collect();
-    }
-    a
+    let tent = |v: &[f32], d: usize| -> Vec<f32> {
+        (0..N * N).into_par_iter().map(|k| {
+            let at = if d == 1 { k % N } else { k / N };
+            0.25 * (v[if at == 0 { k } else { k - d }] + v[if at == N - 1 { k } else { k + d }]) + 0.5 * v[k]
+        }).collect()
+    };
+    (0..2).fold(h.to_vec(), |a, _| tent(&tent(&a, 1), N))
 }
 
 /// Steady soil depth (m, 0 on bare rock, at most 2) of a surface with cells of `c` metres.
@@ -119,7 +120,7 @@ pub fn depth(h: &[f32], c: f32) -> Vec<f32> {
             e[k] += qy / c;
         }
     }
-    (0..N * N).map(|k| {
+    (0..N * N).into_par_iter().map(|k| {
         let (x, y) = (k % N, k / N);
         if x == 0 || y == 0 || x == N - 1 || y == N - 1 {
             return 0.0;
@@ -133,20 +134,19 @@ pub fn depth(h: &[f32], c: f32) -> Vec<f32> {
 
 /// Steepest lower neighbour of every cell (itself in a pit) and the slope to it.
 fn receivers(h: &[f32], c: f32) -> (Vec<u32>, Vec<f32>) {
-    let (mut to, mut slope) = ((0..(N * N) as u32).collect::<Vec<_>>(), vec![0.0f32; N * N]);
-    for y in 1..N - 1 {
-        for x in 1..N - 1 {
-            let k = y * N + x;
+    (0..N * N).into_par_iter().map(|k| {
+        let (x, y) = (k % N, k / N);
+        let mut best = (k as u32, 0.0f32);
+        if x > 0 && y > 0 && x < N - 1 && y < N - 1 {
             for (n, l) in [(k + 1, 1.0), (k - 1, 1.0), (k + N, 1.0), (k - N, 1.0), (k + N + 1, 1.414), (k + N - 1, 1.414), (k - N + 1, 1.414), (k - N - 1, 1.414)] {
                 let s = (h[k] - h[n]) / (l * c);
-                if s > slope[k] {
-                    slope[k] = s;
-                    to[k] = n as u32;
+                if s > best.1 {
+                    best = (n as u32, s);
                 }
             }
         }
-    }
-    (to, slope)
+        best
+    }).unzip()
 }
 
 /// `source` summed over what drains through each cell within [`REACH`] steps; `keep` of it passes on.
@@ -164,8 +164,62 @@ fn gather(source: &[f32], to: &[u32], keep: &[f32]) -> Vec<f32> {
     a
 }
 
-/// All mips, finest first. r sqrt(depth / 2 m); g log2(drained cells) / 10; b rubble; a sun load.
-pub fn build(p: &PageStore, w: Window) -> Vec<Texels> {
+/// Colours of gravel, bunchgrass, low shrub and brush (linear, ground_shares.slang).
+const COLOUR: [[f32; 3]; 4] = [[0.190, 0.160, 0.122], [0.112, 0.104, 0.048], [0.070, 0.068, 0.036], [0.036, 0.046, 0.019]];
+
+/// Twin of `ground_shares` for a texel t (0 to 1) without rock around.
+fn shares(t: [f32; 4], fray: f32, sharp: f32) -> [f32; 4] {
+    let sig = |x: f32| 1.0 / (1.0 + (-x * sharp).exp());
+    let x = ((2.0 * t[0] * t[0]).max(0.02) / 0.30).log2() + 1.5 * fray;
+    let moist = 1.1 * (t[1] - 0.22) - 1.5 * (t[3] - 0.62) + 0.22 * fray;
+    let gravel = sig(2.6 * (-2.1 - x) + 3.6 * (t[2] - 0.45) - 2.0 * moist);
+    let brush = sig(1.7 * (x - 0.6) + 7.0 * moist);
+    let shrub = sig(1.9 * (x + 0.9) + 4.0 * moist);
+    [gravel, (1.0 - gravel) * (1.0 - brush) * (1.0 - shrub), (1.0 - gravel) * (1.0 - brush) * shrub, (1.0 - gravel) * brush]
+}
+
+/// Mean colour and brush share of a cell over the fray (standard deviation [`FRAY_SD`]).
+fn cell_mean(t: [u8; 4]) -> [f32; 4] {
+    let t = t.map(|v| v as f32 / 255.0);
+    let mut m = [0.0; 4];
+    for (z, w) in [(0.0, 2.0 / 3.0), (3f32.sqrt(), 1.0 / 6.0), (-(3f32.sqrt()), 1.0 / 6.0)] {
+        let s = shares(t, z * FRAY_SD, 1.0);
+        for c in 0..3 {
+            m[c] += w * (0..4).map(|k| s[k] * COLOUR[k][c]).sum::<f32>();
+        }
+        m[3] += w * s[3];
+    }
+    m
+}
+
+/// Standard deviation of the shader's six octaves of value noise together.
+const FRAY_SD: f32 = 0.46;
+/// Cells per texel of the mean: 153 m.
+pub const MEAN: usize = 16;
+
+/// Mean colour x 4 and brush share over 16 x 16 cells: what the shares' colour is a ratio to.
+fn means(cells: &[[u8; 4]]) -> Texels {
+    let n = N / MEAN;
+    (0..n * n).into_par_iter().map(|k| {
+        let mut m = [0.0f32; 4];
+        for y in 0..MEAN {
+            for x in 0..MEAN {
+                let c = cell_mean(cells[(k / n * MEAN + y) * N + k % n * MEAN + x]);
+                (0..4).for_each(|i| m[i] += c[i] / (MEAN * MEAN) as f32);
+            }
+        }
+        [m[0] * 4.0, m[1] * 4.0, m[2] * 4.0, m[3]].map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+    }).collect()
+}
+
+/// What a window holds: the soil texels with their mips, finest first, and the means.
+pub struct Built {
+    pub mips: Vec<Texels>,
+    pub mean: Texels,
+}
+
+/// Texels: r sqrt(depth / 2 m); g log2(drained cells) / 10; b rubble; a sun load.
+pub fn build(p: &PageStore, w: Window) -> Built {
     let h = smooth(&heights(p, w));
     let up_at = |i: i64, j: i64| {
         let m = (1i64 << 32) - 1;
@@ -176,10 +230,9 @@ pub fn build(p: &PageStore, w: Window) -> Vec<Texels> {
     let c = ((up_at(mid + 8, mid) - up_at(mid - 8, mid)).length().midpoint((up_at(mid, mid + 8) - up_at(mid, mid - 8)).length()) / 16.0 * 6.371e6 * 20.0).round() as f32 / 20.0;
     let d = depth(&h, c);
     let (to, slope) = receivers(&h, c);
-    let area = gather(&vec![1.0; N * N], &to, &vec![1.0; N * N]);
     let shed: Vec<f32> = d.iter().zip(&slope).map(|(d, s)| if *d <= 0.0 && *s > 0.6 { 1.0 } else { 0.0 }).collect();
     let roll: Vec<f32> = slope.iter().map(|s| 0.55 + 0.41 * ((s - 0.45) / 0.35).clamp(0.0, 1.0)).collect();
-    let rubble = gather(&shed, &to, &roll);
+    let (area, rubble) = rayon::join(|| gather(&vec![1.0; N * N], &to, &vec![1.0; N * N]), || gather(&shed, &to, &roll));
     let u8_of = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     let mut out = vec![[0u8; 4]; N * N];
     const B: usize = 32; // the lattice's frame is constant over a block (300 m)
@@ -206,6 +259,7 @@ pub fn build(p: &PageStore, w: Window) -> Vec<Texels> {
             }
         }
     }
+    let mean = means(&out);
     let mut mips = vec![out];
     for m in 1..MIPS as usize {
         let (n, src) = (N >> m, &mips[m - 1]);
@@ -214,7 +268,7 @@ pub fn build(p: &PageStore, w: Window) -> Vec<Texels> {
             std::array::from_fn(|c| ([(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(i, j)| src[(y + j) * 2 * n + x + i][c] as u32).sum::<u32>() + 2).div_euclid(4) as u8)
         }).collect());
     }
-    mips
+    Built { mips, mean }
 }
 
 /// Rebuilt on a worker when the camera leaves the window's middle and swapped in a fixed number of
@@ -222,24 +276,32 @@ pub fn build(p: &PageStore, w: Window) -> Vec<Texels> {
 #[derive(Default)]
 pub struct Soil {
     pub window: Option<Window>,
-    pending: Option<(Window, u64, Receiver<Vec<Texels>>)>,
+    pending: Option<(Window, u64, Receiver<Option<Built>>)>,
     frame: u64,
+    /// The height pages could not be read: no window, and no second try.
+    failed: bool,
 }
 
-const SWAP_FRAMES: u64 = 240;
+/// The build takes one to three seconds, 600 frames at 100 FPS are six.
+const SWAP_FRAMES: u64 = 600;
 
 impl Soil {
     /// New mips to upload this frame, if any. The first window is waited for.
-    pub fn update(&mut self, root: &Path, pos: DVec3) -> Option<Vec<Texels>> {
+    pub fn update(&mut self, root: &Path, pos: DVec3) -> Option<Built> {
         self.frame += 1;
+        if self.failed {
+            return None;
+        }
         if self.pending.is_none() {
             let want = Window::around(pos, self.window);
             if self.window != Some(want) {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let root = root.to_path_buf();
-                std::thread::spawn(move || match PageStore::open(&root) {
-                    Ok(p) => drop(tx.send(build(&p, want))),
-                    Err(e) => eprintln!("stw: soil window: {e}"),
+                std::thread::spawn(move || {
+                    let t = std::time::Instant::now();
+                    let built = PageStore::open(&root).map_err(|e| eprintln!("stw: no soil window: {e}")).ok().map(|p| build(&p, want));
+                    eprintln!("stw: soil window built in {:.1} s", t.elapsed().as_secs_f32());
+                    drop(tx.send(built));
                 });
                 self.pending = Some((want, self.frame, rx));
             }
@@ -248,9 +310,12 @@ impl Soil {
             return None;
         }
         let (w, _, rx) = self.pending.take().expect("due");
-        let mips = rx.recv().ok()?;
-        self.window = Some(w);
-        Some(mips)
+        let built = rx.recv().ok().flatten();
+        self.failed = built.is_none();
+        if !self.failed {
+            self.window = Some(w);
+        }
+        built
     }
 }
 
@@ -269,6 +334,27 @@ mod tests {
         // an even slope keeps a mantle, thinner where it steepens downhill
         let even = depth(&(0..N * N).map(|k| 0.55 * 9.5 * (k / N) as f32).collect::<Vec<_>>(), 9.5);
         assert!(even[row + 1000] > 0.5);
+    }
+
+    /// The colour ratio keeps the measured mean: what a far pixel computes from the averaged
+    /// fray is the mean the ratio divides by, over random soil.
+    #[test]
+    fn far_shares_keep_the_mean_colour() {
+        let mut sum = [[0.0f32; 4]; 2];
+        for k in 0..4096u32 {
+            let h = k.wrapping_mul(0x9e37_79b9).rotate_left(13).wrapping_mul(0x85eb_ca6b);
+            let t = [(h & 255) as u8, 20 + (h >> 8 & 63) as u8, (h >> 14 & 63) as u8, 90 + (h >> 20 & 127) as u8];
+            let near = cell_mean(t);
+            let far = shares(t.map(|v| v as f32 / 255.0), 0.0, 1.0 / (1.0f32 + 0.98 * 1.274).sqrt());
+            for c in 0..3 {
+                sum[0][c] += near[c];
+                sum[1][c] += (0..4).map(|s| far[s] * COLOUR[s][c]).sum::<f32>();
+            }
+        }
+        for c in 0..3 {
+            let r = sum[1][c] / sum[0][c];
+            assert!((r - 1.0).abs() < 0.02, "channel {c}: {r}");
+        }
     }
 
     #[test]

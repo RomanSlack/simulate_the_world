@@ -6,6 +6,7 @@
 //   geology.ground_tone  rgb: colour of the shares over the colour of their 150 m mean, x 0.4 (a
 //                        ratio: the measured albedo keeps the mean); a: 0.5 + 0.5 (brush share - its mean).
 
+// twin: src/soil.rs shares(), COLOUR
 static const float3 GROUND_GRAVEL = float3(0.190, 0.160, 0.122); // quartzite rubble and thin mineral soil
 static const float3 GROUND_GRASS = float3(0.112, 0.104, 0.048);  // bunchgrass in June, between green and cured
 static const float3 GROUND_SHRUB = float3(0.070, 0.068, 0.036);  // low sagebrush, snowberry, ninebark

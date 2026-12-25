@@ -3,12 +3,11 @@
 # Usage on the pod: bench/soil_views.sh OUT_DIR "air vv014" [stw flags...]; STW_SOIL_SHARES=0 is the old ground.
 set -uo pipefail
 OUT=$(realpath -m "$1"); V=$2; shift 2; mkdir -p "$OUT"
-[ "${BUILD:-1}" = 1 ] && { cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; }
 BIN=$CARGO_TARGET_DIR/release/stw
 one() {
-  local n=$1; shift; mkdir -p "$OUT/raw-$n"
-  tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw-$n" --warm "${WARM:-120}" "$@" > "$OUT/raw-$n/log.txt" 2>&1 || { echo "FAIL $n"; tail -5 "$OUT/raw-$n/log.txt"; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw-$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw-$n/"*.ppm && echo "ok $n"
+  local n=$1 R; shift; R=/root/out-slopes-b2/$(date +%H%M%S)-$n; mkdir -p "$R"
+  tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$R" --warm "${WARM:-120}" "$@" > "$R/log.txt" 2>&1 || { echo "FAIL $n"; tail -5 "$R/log.txt"; return; }
+  python3 -c "from PIL import Image; Image.open('$R/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && { grep "soil window" "$R/log.txt"; echo "ok $n"; }
 }
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 for v in $V; do

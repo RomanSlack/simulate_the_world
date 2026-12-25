@@ -40,7 +40,7 @@ struct RockFrame
     float4 cam_ecef;        // xyz: camera ECEF (m, f32: only for the cell lookup), w: pixel angle (rad)
     uint4 dims;             // x, y: size; z: debug (1 = cover is f, no mask)
     uint4 cam_key;          // camera's finest key in f64: face, i, j, w 1 if valid
-    float4 cam_frac;        // fractions of the camera's i, j
+    float4 cam_frac;        // fractions of the camera's i, j; z weight of the soil table
     float4 jac_i;           // d i / d position at the camera (key units per metre)
     float4 jac_j;
     int4 cam_q;             // camera ECEF in 2^-8 m units (floor), materials' lattice
@@ -87,6 +87,7 @@ static const float NEAR_KEY_M = 1500.0;
 
 [[vk::binding(16, 0)]] Texture2D<float4> soil_window;     // src/soil.rs, 2048 x 2048 cells of 9.5 m with mips
 [[vk::binding(17, 0)]] SamplerState soil_sampler;
+[[vk::binding(20, 0)]] Texture2D<float4> soil_mean;       // its shares' mean colour x 4 and brush share, 153 m a texel
 [[vk::binding(18, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_ground;      // geology.ground
 [[vk::binding(19, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_ground_tone; // geology.ground_tone
 
@@ -653,12 +654,11 @@ void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
         // cells of the window, 12 fraction bits
         float2 u = (float2(int2(key.yz >> 12u) - F.soil_o.xy) + float2(key.yz & 4095u) / 4096.0);
         float edge = min(min(u.x, u.y), 2048.0 - max(u.x, u.y));
-        float w = smoothstep(96.0, 256.0, edge) * smoothstep(0.010, 0.030, 1.0 - dot(normalize(n), up));
+        float w = F.cam_frac.z * smoothstep(96.0, 256.0, edge) * smoothstep(0.010, 0.030, 1.0 - dot(normalize(n), up));
         if (w > 0.0)
         {
             float lod = clamp(log2(max(fp / 9.5, 1.0)), 0.0, 6.0);
             float4 t = soil_window.SampleLevel(soil_sampler, u / 2048.0, lod);
-            float4 m = soil_window.SampleLevel(soil_sampler, u / 2048.0, max(lod, 4.0));
             // the same field at cells of 19 m down to 0.6 m, each gone before its cells are a pixel
             float fray = 0.0, kept = 0.0;
             [unroll] for (uint k = 0u; k < 6u; k++)
@@ -668,10 +668,10 @@ void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
                     fray += keep * value_noise(key, 19u + k);
                 kept += keep * keep;
             }
-            float sharp = 1.0 / sqrt(1.0 + 1.4 * max(1.26 - kept, 0.0));
+            float sharp = 1.0 / sqrt(1.0 + 0.98 * max(1.274 - kept, 0.0)); // what the lost octaves blur
             float4 s = ground_shares(t, fray, rock, sharp);
-            float4 s0 = ground_shares(m, 0.0, rock, 0.6);
-            tone = float4(clamp(ground_colour(s) / ground_colour(s0), 0.3, 2.5) * 0.4, 0.5 + 0.5 * (s.w - s0.w));
+            float4 m = soil_mean.SampleLevel(soil_sampler, u / 2048.0, 0.0);
+            tone = float4(clamp(ground_colour(ground_shares(t, fray, 0.0, sharp)) * 4.0 / max(m.rgb, 0.02), 0.3, 2.5) * 0.4, 0.5 + 0.5 * (s.w - m.w));
             tone = lerp(float4(0.4, 0.4, 0.4, 0.5), tone, w);
             shares = s * w;
         }

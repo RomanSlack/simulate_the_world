@@ -438,6 +438,8 @@ struct Shared {
     qz_seeds: wgpu::Buffer,
     soil: wgpu::Texture,
     soil_view: wgpu::TextureView,
+    soil_mean: wgpu::Texture,
+    soil_mean_view: wgpu::TextureView,
     soil_sampler: wgpu::Sampler,
     width: u32,
     height: u32,
@@ -490,20 +492,26 @@ impl Geology {
         let masks = nonempty(&field.masks);
         let cover_base = nonempty(&field.cover_base);
         let cover = nonempty(&field.cover);
-        let soil = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("geology.soil_window"),
-            size: wgpu::Extent3d { width: soil::N as u32, height: soil::N as u32, depth_or_array_layers: 1 },
-            mip_level_count: soil::MIPS,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let window = |label: &str, side: usize, mips: u32| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 },
+                mip_level_count: mips,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let soil = window("geology.soil_window", soil::N, soil::MIPS);
+        let soil_mean = window("geology.soil_mean", soil::N / soil::MEAN, 1);
         let shared = Rc::new(Shared {
             soil_view: soil.create_view(&Default::default()),
             soil,
+            soil_mean_view: soil_mean.create_view(&Default::default()),
+            soil_mean,
             soil_sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("geology.soil_window"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -565,11 +573,15 @@ impl Geology {
     /// Writes this frame's inputs. Call before `run_frame`.
     pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3], pages: &Path) {
         let mut soil = self.soil.borrow_mut();
-        if self.shares && let Some(mips) = soil.update(pages, cam.pos) {
-            for (m, px) in mips.iter().enumerate() {
-                let n = (soil::N >> m) as u32;
+        // from high up the ground between the rocks is no longer seen, and the window would chase the camera
+        let height = stw_planet_shape::ecef_to_geodetic(cam.pos).2;
+        let table = ((20_000.0 - height) / 8_000.0).clamp(0.0, 1.0) as f32;
+        if self.shares && table > 0.0 && let Some(built) = soil.update(pages, cam.pos) {
+            let mips = built.mips.iter().enumerate().map(|(m, px)| (&self.shared.soil, m as u32, soil::N >> m, px));
+            for (texture, mip_level, n, px) in mips.chain([(&self.shared.soil_mean, 0, soil::N / soil::MEAN, &built.mean)]) {
+                let n = n as u32;
                 gpu.queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { mip_level: m as u32, ..self.shared.soil.as_image_copy() },
+                    wgpu::TexelCopyTextureInfo { mip_level, ..texture.as_image_copy() },
                     bytemuck::cast_slice(px),
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
                     wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
@@ -596,7 +608,7 @@ impl Geology {
             jac[1][k] = (0.5 * (ja - jb)) as f32;
         }
         f.cam_key = [face, ki.floor() as u32, kj.floor() as u32, ok as u32];
-        f.cam_frac = [ki.fract() as f32, kj.fract() as f32, 0.0, 0.0];
+        f.cam_frac = [ki.fract() as f32, kj.fract() as f32, table, 0.0];
         f.jac_i = jac[0];
         f.jac_j = jac[1];
         // quartzite material: the lattice and the attitude's phases at the camera, in f64
@@ -669,6 +681,7 @@ impl Pass for RockPass {
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&sh.soil_view) },
+                    wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(&sh.soil_mean_view) },
                     wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::Sampler(&sh.soil_sampler) },
                     wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
                     wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(r.view(GROUND_TONE)) },
