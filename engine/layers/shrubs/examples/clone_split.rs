@@ -2,7 +2,7 @@
 //! `cargo run --release -p stw-shrubs --example clone_split -- layers/shrubs/src/clone_split.txt`.
 use rayon::prelude::*;
 use std::fmt::Write;
-use stw_shrubs::clones::{SLAB_H, SPLIT, STAND_SHARE, node_dirs, split};
+use stw_shrubs::clones::{SLAB_H, SPLIT, STAND_SHARE, far_over_near, grow_fit, held_share, node_dirs, split};
 
 fn main() {
     let path = std::env::args().nth(1).expect("output file");
@@ -21,8 +21,15 @@ fn main() {
         })
         .collect();
     let mut out = String::new();
-    for r in rows {
+    for r in &rows {
         writeln!(out, "{:.4} {:.4} {:.4} {:.4}", r[0], r[1], r[2], r[3]).unwrap();
     }
     std::fs::write(path, out).expect("write");
+    for (i, g) in stw_shrubs::clones::GROW.iter().enumerate() {
+        println!("grow {g:.2} holds {:.3}, asked for {i}/8", held_share(o, n, seed, *g));
+    }
+    println!("full and fit {:.2?}", grow_fit(o, n, seed));
+    for r in far_over_near(&rows, o, n, seed) {
+        println!("sun, azimuth, domes/near, stand/near {r:.3?}");
+    }
 }

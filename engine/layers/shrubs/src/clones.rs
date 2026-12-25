@@ -417,6 +417,78 @@ pub fn cut_crown(q: DVec3, h: [u32; 3], off: f32, grow: f32, cum: [f32; 3], seed
     })
 }
 
+/// Share of a 800 m square of planet-fixed ground inside clones at a growth.
+pub fn held_share(origin: DVec3, n: Vec3, seed: [u32; 3], grow: f32) -> f32 {
+    let e = n.any_orthonormal_vector();
+    let m = 160i32;
+    let held = (0..m * m)
+        .filter(|k| {
+            let p = origin + ((e * (k % m) as f32 + n.cross(e) * (k / m) as f32) * 5.0).as_dvec3();
+            let (lp, sub) = lattice(p);
+            Clones::near(lp, sub, Vec3::ZERO, grow, STAND_CUM, seed).margin(Vec3::ZERO).0 > 0.0
+        })
+        .count();
+    held as f32 / (m * m) as f32
+}
+
+/// Growth that holds i / 8 of what full growth holds: what `GROW` must be.
+pub fn grow_fit(origin: DVec3, n: Vec3, seed: [u32; 3]) -> (f32, Vec<f32>) {
+    let full = held_share(origin, n, seed, 1.0);
+    let fit = (0..=8)
+        .map(|i| {
+            let (mut a, mut b) = (-1.2f32, 1.0f32);
+            for _ in 0..14 {
+                let c = 0.5 * (a + b);
+                if held_share(origin, n, seed, c) < full * i as f32 / 8.0 { a = c } else { b = c }
+            }
+            0.5 * (a + b)
+        })
+        .collect();
+    (full, fit)
+}
+
+/// Radiance (r, g) of a split under a sun of weight 1 and a sky of weight 0.25, for the measured
+/// oak canopy over cured grass.
+fn colour(s: [f32; 4], cos_sun: f32, r: [f32; 2]) -> [f32; 2] {
+    let (oak, straw) = ([0.033f32, 0.043], [0.099f32, 0.075]);
+    std::array::from_fn(|k| oak[k] / r[0] * s[0] + 0.25 * oak[k] / r[1] * s[1] + straw[k] * (cos_sun * s[2] + 0.2 * s[3]))
+}
+
+/// Mean radiance of both far forms over that of the traced crowns, on 240 m of ground at sun
+/// heights of 20, 40 and 65 degrees and two azimuths: (sun, azimuth, domes r g, stand r g).
+pub fn far_over_near(table: &[[f32; 4]], origin: DVec3, n: Vec3, seed: [u32; 3]) -> Vec<(f32, f32, [f32; 2], [f32; 2])> {
+    let e = n.any_orthonormal_vector();
+    let dir = |el: f32, az: f32| n * el.to_radians().sin() + (e * az.cos() + n.cross(e) * az.sin()) * el.to_radians().cos();
+    let reference = split_dir(table, 1.0, n, dir(70.0, 0.0), n);
+    let norm = [reference[0] / 0.94, reference[1]].map(|x| x / (1.0 - reference[3]));
+    let mut out = Vec::new();
+    for sun in [20.0f32, 40.0, 65.0] {
+        for az in [0.6f32, 2.4] {
+            let (l, v) = (dir(sun, 0.0), dir(35.0, az));
+            let (mut near, mut far) = ([0f64; 4], [0f64; 4]);
+            let m = 90i32;
+            for k in 0..m * m {
+                let p = origin + ((e * ((k % m) as f32 / m as f32 - 0.5) + n.cross(e) * ((k / m) as f32 / m as f32 - 0.5)) * 240.0).as_dvec3();
+                let (lp, sub) = lattice(p);
+                let at = At { p: lp, sub, seed };
+                let cl = Clones::near(lp, sub, Vec3::ZERO, clone_grow(0.65), STAND_CUM, seed);
+                let top = 1.17 * cl.a.iter().map(|a| a[1]).fold(0.0, f32::max);
+                let (a, b) = (trace(&cl, &at, Vec3::ZERO, n, v, l, top), trace_domes(table, &cl, &at, Vec3::ZERO, n, v, l, top));
+                for c in 0..4 {
+                    near[c] += a[c] as f64 / (m * m) as f64;
+                    far[c] += b[c] as f64 / (m * m) as f64;
+                }
+            }
+            let stand = split_dir(table, 4.0, n, l, v);
+            println!("sun {sun:2.0} az {az:.1}: near {near:.3?} domes {far:.3?} stand {stand:.3?}");
+            let sin = sun.to_radians().sin();
+            let [a, b, c] = [near.map(|x| x as f32), far.map(|x| x as f32), stand].map(|s| colour(s, sin, norm));
+            out.push((sun, az, [b[0] / a[0], b[1] / a[1]], [c[0] / a[0], c[1] / a[1]]));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,84 +498,24 @@ mod tests {
         (stw_planet_shape::geodetic_to_ecef(40.67f64.to_radians(), (-111.79f64).to_radians(), 1700.0), n.as_vec3(), crate::pass::seeds().1)
     }
 
-    /// Radiance of a split under a sun of weight 1 and a sky of weight 0.25, for the measured
-    /// oak canopy over cured grass, r and g.
-    fn colour(s: [f32; 4], cos_sun: f32, r: [f32; 2]) -> [f32; 2] {
-        let sky_g = 0.8;
-        std::array::from_fn(|k| [0.033, 0.043][k] / r[0] * s[0] + 0.25 * [0.033, 0.043][k] / r[1] * s[1] + [0.099, 0.075][k] * (cos_sun * s[2] + 0.25 * sky_g * s[3]))
-    }
-
     #[test]
     fn the_far_mean_is_the_near_mean() {
         let (o, n, seed) = site();
-        let table = split_table();
-        let e = n.any_orthonormal_vector();
-        let dir = |el: f32, az: f32| n * el.to_radians().sin() + (e * az.cos() + n.cross(e) * az.sin()) * el.to_radians().cos();
-        let reference = split_dir(&table, 1.0, n, dir(70.0, 0.0), n);
-        let norm = [reference[0] / 0.94, reference[1]].map(|x| x / (1.0 - reference[3]));
-        let mut worst = 0f32;
-        for sun in [20.0, 40.0, 65.0] {
-            for az in [0.6f32, 2.4] {
-                let (l, v) = (dir(sun, 0.0), dir(35.0, az));
-                let (mut near, mut far) = ([0f64; 4], [0f64; 4]);
-                let m = 90;
-                for k in 0..m * m {
-                    let p = o + ((e * ((k % m) as f32 / m as f32 - 0.5) + n.cross(e) * ((k / m) as f32 / m as f32 - 0.5)) * 240.0).as_dvec3();
-                    let (lp, sub) = lattice(p);
-                    let at = At { p: lp, sub, seed };
-                    let cl = Clones::near(lp, sub, Vec3::ZERO, clone_grow(0.65), STAND_CUM, seed);
-                    let top = 1.17 * cl.a.iter().map(|a| a[1]).fold(0.0, f32::max);
-                    let (a, b) = (trace(&cl, &at, Vec3::ZERO, n, v, l, top), trace_domes(&table, &cl, &at, Vec3::ZERO, n, v, l, top));
-                    (0..4).for_each(|c| {
-                        near[c] += a[c] as f64 / (m * m) as f64;
-                        far[c] += b[c] as f64 / (m * m) as f64;
-                    });
-                }
-                let stand = split_dir(&table, 4.0, n, l, v);
-                let sin = sun.to_radians().sin();
-                let [a, b, c] = [near.map(|x| x as f32), far.map(|x| x as f32), stand].map(|s| colour(s, sin, norm));
-                println!("sun {sun:2.0} az {az:.1}: near {near:.3?} domes {far:.3?} stand {stand:.3?}; domes/near {:.3} {:.3}, stand/near {:.3} {:.3}", b[0] / a[0], b[1] / a[1], c[0] / a[0], c[1] / a[1]);
-                for k in 0..2 {
-                    worst = worst.max((b[k] / a[k] - 1.0).abs()).max((c[k] / a[k] - 1.0).abs());
-                }
+        for (sun, az, domes, stand) in far_over_near(&split_table(), o, n, seed) {
+            for x in domes.iter().chain(&stand) {
+                assert!((x - 1.0).abs() < 0.05, "sun {sun} azimuth {az}: domes {domes:?} stand {stand:?}");
             }
         }
-        println!("worst {worst:.3}");
-        assert!(worst < 0.05, "far mean off by {worst}");
     }
 
     /// `GROW` gives the share of the ground it is asked for.
     #[test]
     fn clones_hold_their_share() {
         let (o, n, seed) = site();
-        let e = n.any_orthonormal_vector();
-        let share = |grow: f32| {
-            let m = 160;
-            let held = (0..m * m)
-                .filter(|k| {
-                    let p = o + ((e * (k % m) as f32 + n.cross(e) * (k / m) as f32) * 5.0).as_dvec3();
-                    let (lp, sub) = lattice(p);
-                    Clones::near(lp, sub, Vec3::ZERO, grow, STAND_CUM, seed).margin(Vec3::ZERO).0 > 0.0
-                })
-                .count();
-            held as f32 / (m * m) as f32
-        };
-        let full = share(1.0);
-        let fit: Vec<f32> = (0..=8)
-            .map(|i| {
-                let (mut a, mut b) = (-1.2f32, 1.0f32);
-                for _ in 0..14 {
-                    let c = 0.5 * (a + b);
-                    if share(c) < full * i as f32 / 8.0 { a = c } else { b = c }
-                }
-                0.5 * (a + b)
-            })
-            .collect();
-        println!("full {full:.3}, GROW {fit:.2?}");
-        for i in 0..=8 {
-            let got = share(GROW[i]);
-            println!("{i}: {got:.3} for {:.3}", full * i as f32 / 8.0);
-            assert!((got - full * i as f32 / 8.0).abs() < 0.03, "{i}: {got}");
+        let full = held_share(o, n, seed, 1.0);
+        for (i, g) in GROW.iter().enumerate() {
+            let (got, want) = (held_share(o, n, seed, *g), full * i as f32 / 8.0);
+            assert!((got - want).abs() < 0.03, "{i}: {got} for {want}; {:?}", grow_fit(o, n, seed));
         }
     }
 
