@@ -65,7 +65,7 @@ float2 crown_eddy(float4 w[WIND_ROWS], float3 root, float2 at)
 {
     float4 m = wind_map(w, root);
     float2 e = (w[7].zw - w[4].zw) + (w[7].xy - w[4].xy);
-    e = max(abs(e.x), abs(e.y)) < 0.5 ? e : float2(0.0, 0.0);
+    e = max(abs(e.x), abs(e.y)) < 0.25 ? e : float2(0.0, 0.0);
     return wind_eddy2(wind_lattice(w, 0u, 2u, m.z), m.xy + at, e, 2u).xz * (1.35 * 1.6);
 }
 
