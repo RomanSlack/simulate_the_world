@@ -2,10 +2,10 @@
 id: plant-motion-0001
 layer: plant-motion
 title: Write the layer spec (reach M1)
-status: deferred
-owner:
-branch:
-claimed_at:
+status: review
+owner: swarm-wind
+branch: swarm/wind
+claimed_at: 2026-12-24
 depends: []
 metric: maturity/plant-motion (M0 to M1)
 ---
@@ -31,3 +31,7 @@ Create `layers/plant-motion/README.md` from [layers/_TEMPLATE.md](../../layers/_
 - 3 to 8 follow-up task files created in `tasks/plant-motion/` that would take the layer to M2, each small and tied to a metric.
 - LAYERS.md row updated to M1.
 - No em-dashes.
+
+## Notes
+
+- 2026-12-24 (swarm-wind): spec written together with the first live version (ADR 0100, Proposed). Not done: the LAYERS.md row, left to the lead because the swarm lanes may not edit it.
