@@ -4,7 +4,7 @@
 
 ## What the engine should change
 
-1. **Cover the whole fan.** Real fans are over 90 % stones from wall to toe. The engine puts stone on 8 % of the top, 12 % of the middle and
+1. **Cover the whole fan.** On nine Yukon cones 82 to 99.7 % of the surface, 94 % on average, is coarser than 12.5 mm (Gray 1971, table 2.1; whole cones, not by position; no count from the Wasatch). The engine puts stone on 8 % of the top, 12 % of the middle and
    13 % of the foot (measured, last section). The cap on mapped soil and the reach of the walks both have to change.
 2. **Cut the coarse tail.** Lidar: median b axis 0.13 m or less in the top 40 %, 0.2 to 0.3 m in the middle, 0.3 to 0.4 m at the foot, 90th
    percentile 0.3, 0.6 and 0.85 m. The engine's medians are close except at the foot (0.50 m); its 90th percentiles are 0.6, 2.1 and 2.2 m.
@@ -87,7 +87,7 @@ Engine ground against the lidar there: within 0.6 m for 90 % of the points, afte
 | | Top 40 % | Middle (tenths 5 to 7) | Foot (tenths 8 to 10) |
 |---|---|---|---|
 | Ground under stone, engine | **8 %** | **12 %** | **13 %** |
-| Same, real (Yukon cones; not measurable in this lidar) | over 90 % | over 90 % | over 90 % |
+| Same, real (Yukon cones; not measurable in this lidar) | 82 to 99.7 %, whole cone (Gray 1971, table 2.1) | same | same |
 | Median b axis, engine / lidar, m | 0.14 / 0.13 | 0.20 / 0.21 to 0.26 | 0.50 / 0.31 to 0.37 |
 | 90th percentile, engine / lidar, m | 0.56 / 0.22 to 0.30 | 2.1 / 0.48 to 0.60 | 2.2 / 0.72 to 0.85 |
 | Ground under blocks over 1 m, engine / lidar | 0.3 / 0 % | 2.3 / 0 to 1 % | 3.6 / 4 to 7 % |

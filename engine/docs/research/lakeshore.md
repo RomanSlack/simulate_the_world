@@ -4,7 +4,7 @@ scout-lakeshore, 2026-12-25. Scenes and patterns only. Creek-side plants are in 
 
 **What the engine should change, strongest first**
 1. **Wet creek stones turn golden brown, not grey.** At the foot of sunlit granite, blue falls 5 to 18 times more than red (3 stones in one graded photo; an algae film is my guess at the cause). `rivers.slang:166` and `blocks.slang` darken all colours alike. Tint the foot, keep the upper edge sharp.
-2. **Wet over dry depends on the material.** Quartz sand and soil keep 0.3 to 0.55 of their reflectance when soaked and about 0.7 when damp; pale ooid sand keeps 0.9. One constant (0.58 creeks, 0.48 lakes) is right for soaked sand only.
+2. **Wet over dry depends on the material.** Soaked quartz sand keeps 0.4 to 0.65 of its reflectance, damp sand about 0.7 ([Nolet 2014](https://doi.org/10.1371/journal.pone.0112151), fig. 9; USGS splib07a). Valley soil keeps only 0.36 / 0.32 / 0.28 (R/G/B) when merely moist (Munsell moist against dry, `measured-optics.md`; no soaked value found). Pale ooid sand keeps 0.9 ([Zhang and Voss 2006](https://web3.physics.miami.edu/~voss/ken/RefPapers/056_ZV_AO_2006.pdf)). One constant (0.58 creeks, 0.48 lakes) is right for soaked sand only.
 3. **Tarn level swings 0.6 to 0.7 m and uncovers two kinds of ground:** a pale strip a few metres wide where the bank is stony (by eye), a wide green and brown flat where an inlet comes in (Lake Blanche loses 36 to 45% of its area). The engine has the level swing, not the green flat.
 4. **Great Salt Lake at the engine's 1,282.3 m:** marsh touches the water in Farmington Bay (median 60 m), but the south shore keeps 1 to 3 km of bare flat. No white salt rim: that belongs to the north arm behind the 1959 causeway.
 5. **Leave alone:** wave height by wind and fetch, bed slope of the Great Salt Lake, willow belt width, dense foam albedo. All four agree with the numbers below.
@@ -86,7 +86,7 @@ Landsat Collection 2 surface reflectance, 30 m, 2001 and 2021; levels from USGS 
 ## What the engine uses now
 | Where | Now | Against the numbers |
 |---|---|---|
-| `water-lakes/shaders/lakes.slang:488-495` (swarm/water-snow) | wet band 2 to 12 cm, keeps .48, neutral | right for soaked sand; too dark for damp ground; hue missing |
+| `water-lakes/shaders/lakes.slang:488-495` (swarm/water-snow) | wet band 2 to 12 cm, keeps .48, neutral | right for soaked sand; too dark for damp sand (Nolet 2014); too pale for moist valley soil (.36/.32/.28, `measured-optics.md`); hue missing |
 | `water-rivers/shaders/rivers.slang:165-166` | top .13 m, keeps .58, neutral | value fits; hue missing (change 1) |
 | `apps/stw/shaders/blocks.slang:169-171` (swarm/view-lake) | stones keep .48 up to .06 to .20 m, neutral | same |
 | `shore/shaders/shore.slang:587` (swarm/water-edge-b2) | keeps .50/.47/.43 R/G/B; brown film only **under** water (line 568) | direction right; let the film climb a few cm above the line on creek stones |
