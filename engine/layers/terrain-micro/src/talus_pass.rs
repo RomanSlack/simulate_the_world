@@ -102,6 +102,26 @@ struct Shared {
     state: RefCell<State>,
 }
 
+/// Settles tiles on worker threads.
+struct Settler {
+    field: Arc<Talus>,
+    tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
+    rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
+}
+
+impl Settler {
+    fn new(field: Talus) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Settler { field: Arc::new(field), tx, rx }
+    }
+    fn ask(&self, key: TileKey) {
+        let (field, tx) = (self.field.clone(), self.tx.clone());
+        rayon::spawn(move || {
+            let _ = tx.send((key, field.tile(key)));
+        });
+    }
+}
+
 /// What the app knows about the frame.
 pub struct TalusFrameInput {
     pub camera: DVec3,
@@ -118,13 +138,11 @@ pub struct TalusFrameInput {
 /// The blocks near the camera and their two passes.
 pub struct TalusGpu {
     shared: Rc<Shared>,
-    field: Arc<Talus>,
+    settler: Settler,
     frame: wgpu::Buffer,
     sun_frame: wgpu::Buffer,
     blocks: wgpu::Buffer,
     pages: wgpu::Buffer,
-    tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
-    rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
     pub deterministic: bool,
 }
 
@@ -192,8 +210,7 @@ impl TalusGpu {
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, state: RefCell::new(state) });
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
-        let (tx, rx) = mpsc::channel();
-        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+        TalusGpu { shared, settler: Settler::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, deterministic: true }
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
@@ -265,12 +282,11 @@ impl TalusGpu {
     }
 
     /// Tiles in view, or whose blocks can throw a shadow into it, nearest and largest first.
-    fn wanted(&self, around: &mut Vec<Around>, bare: &HashSet<TileKey>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
+    fn wanted(field: &Talus, around: &mut Vec<Around>, bare: &HashSet<TileKey>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
         use rayon::prelude::*;
         if around.is_empty() {
             around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }));
         }
-        let field = &*self.field;
         around.par_iter_mut().enumerate().for_each(|(k, a)| {
             if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
                 *a = Self::list(field, bare, k as u8, f);
@@ -364,23 +380,20 @@ impl TalusGpu {
             .iter()
             .map(|p| *p / p.truncate().length())
             .collect();
-        let wanted = self.wanted(&mut st.around, &st.bare, f, &planes);
+        let wanted = Self::wanted(&self.settler.field, &mut st.around, &st.bare, f, &planes);
         let mut asked = 0;
         for w in &wanted {
             if asked < BUDGET && !st.tiles.contains_key(&w.1) {
                 asked += 1;
                 st.tiles.insert(w.1, None);
-                let (field, tx, key) = (self.field.clone(), self.tx.clone(), w.1);
-                rayon::spawn(move || {
-                    let _ = tx.send((key, field.tile(key)));
-                });
+                self.settler.ask(w.1);
             }
         }
         let mut ready = Vec::new();
         for _ in 0..if self.deterministic { asked } else { 0 } {
-            ready.extend(self.rx.recv());
+            ready.extend(self.settler.rx.recv());
         }
-        ready.extend(self.rx.try_iter().take(BUDGET));
+        ready.extend(self.settler.rx.try_iter().take(BUDGET));
         // the order of arrival decides page numbers only, but keep even that fixed
         ready.sort_by_key(|r| r.0);
         let places: HashMap<TileKey, usize> = if ready.is_empty() { HashMap::new() } else { wanted.iter().enumerate().map(|(k, w)| (w.1, k)).collect() };
@@ -419,7 +432,7 @@ impl TalusGpu {
             }
             _ => true,
         });
-        self.field.trim();
+        self.settler.field.trim();
 
         // draws: one per page, the mesh by the size of the class's blocks at the tile's near edge
         let span = Self::span(f.height_m);
@@ -510,3 +523,80 @@ impl Pass for TalusPass {
 }
 
 const _: () = assert!(std::mem::size_of::<GpuBlock>() == 48 && std::mem::size_of::<Vec3>() == 12);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::talus::storey;
+
+    const PX: f64 = 0.0008;
+
+    fn frame(camera: DVec3, height_m: f64, px_angle: f64) -> TalusFrameInput {
+        TalusFrameInput { camera, view_proj: DMat4::IDENTITY, px_angle, height_m, sun_dir: DVec3::X, sun_intensity: 1.0, sky: [1.0; 4] }
+    }
+
+    /// Finest-lattice address `m` metres from the middle of a face.
+    fn at(m: f64) -> u64 {
+        ((1u64 << 31) as f64 + m / 0.00246) as u64
+    }
+
+    fn above(i: u64, j: u64, h: f64) -> DVec3 {
+        let (lat, lon) = geodetic_from_normal(finest_to_normal(1, i, j));
+        geodetic_to_ecef(lat, lon, h)
+    }
+
+    /// Tiles being settled do not hold up the frame: other parallel work goes on meanwhile.
+    #[test]
+    fn settling_does_not_block_the_frame() {
+        use rayon::prelude::*;
+        let slow: GroundFn = Arc::new(|face, i, j, _| {
+            if (i >> 11) & 63 == 0 && (j >> 11) & 63 == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            (2800.0, finest_to_normal(face, i, j))
+        });
+        let s = Settler::new(Talus::new(slow, Arc::new(|_, _, _| (1.0, 2))));
+        let n = 6 * rayon::current_num_threads() as u32;
+        let c = (at(0.0) >> (32 - tile_level(8))) as u32;
+        let t0 = std::time::Instant::now();
+        for k in 0..n {
+            s.ask((8, 1, c + 4 * k, c));
+        }
+        let x: u64 = (0..64u64).into_par_iter().map(|k| k * k).sum();
+        let waited = t0.elapsed().as_secs_f64();
+        for _ in 0..n {
+            s.rx.recv().unwrap();
+        }
+        let all = t0.elapsed().as_secs_f64();
+        assert!(x > 0 && waited < 0.25 * all, "a frame's parallel loop waited {:.0} ms of the {:.0} ms the tiles took", 1e3 * waited, 1e3 * all);
+    }
+
+    /// A camera that stands still and zooms in sees stones as far as one that arrives zoomed in.
+    #[test]
+    fn zooming_in_lists_the_tiles_further_out() {
+        let field = Talus::new(Arc::new(|face, i, j, _| (2800.0, finest_to_normal(face, i, j))), Arc::new(|_, _, _| (1.0, 2)));
+        let eye = above(at(0.0), at(0.0), 2802.0);
+        let bare = HashSet::new();
+        let mut kept = Vec::new();
+        let wide = TalusGpu::wanted(&field, &mut kept, &bare, &frame(eye, 2.0, PX), &[]).len();
+        let tele = frame(eye, 2.0, 0.25 * PX);
+        let (a, b) = (TalusGpu::wanted(&field, &mut kept, &bare, &tele, &[]).len(), TalusGpu::wanted(&field, &mut Vec::new(), &bare, &tele, &[]).len());
+        assert!(a == b, "wide {wide} tiles; zoomed in {a}, a fresh start there {b}");
+    }
+
+    /// Stones on a plateau 14 m away are there although the ground right below lies 300 m down.
+    #[test]
+    fn stones_stay_when_the_camera_passes_a_cliff_edge() {
+        let o = at(0.0);
+        let field = Talus::new(Arc::new(move |face, i, j, _| (if i < o { 2790.0 } else { 2500.0 }, finest_to_normal(face, i, j))), Arc::new(|_, _, _| (1.0, 2)));
+        let count = |m: f64, height: f64| {
+            let f = frame(above(at(m), at(0.0), 2800.0), height, PX);
+            let w = TalusGpu::wanted(&field, &mut Vec::new(), &HashSet::new(), &f, &[]);
+            w.iter().filter(|w| storey(w.1.0) == (0, 3)).count()
+        };
+        let (before, after) = (count(-3.0, 10.0), count(3.0, 300.0));
+        assert!(after as f64 > 0.8 * before as f64, "tiles of 14 to 29 cm stones in reach: {before} before the edge, {after} past it");
+        // from far above nothing is listed
+        assert_eq!(count(-3.0, 2000.0), before, "the height is only a hint");
+    }
+}

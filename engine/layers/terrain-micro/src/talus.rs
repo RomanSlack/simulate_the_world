@@ -47,6 +47,9 @@ pub type GroundFn = Arc<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3) + Send + Sync>;
 /// Rock share [0, 1] and lithology id around a finest-lattice point.
 pub type RockFn = Arc<dyn Fn(u8, u64, u64) -> (f64, u8) + Send + Sync>;
 
+/// Furthest corner of a block from its centre, in long half axes.
+const REACH_OF_HALF: f64 = 1.5;
+
 /// (layer, face, i, j) of a tile: `TILE` x `TILE` cells of the class's lattice.
 pub type TileKey = (u8, u8, u32, u32);
 
@@ -691,5 +694,91 @@ mod tests {
         let y: Vec<_> = ks.iter().rev().map(|&k| b.tile(k)).collect();
         assert!(x.iter().zip(y.iter().rev()).all(|(p, q)| p == q));
         assert!(x.iter().map(|v| v.len()).sum::<usize>() > 60, "{:?}", x.iter().map(|v| v.len()).collect::<Vec<_>>());
+    }
+
+    /// Bare rocky ground at 2800 m, flat, over all of face 1. Every lattice address asked for must exist.
+    fn flat() -> Talus {
+        let ground: GroundFn = Arc::new(|face, i, j, _| {
+            assert!(i < 1 << 32 && j < 1 << 32, "address off the face: {i} {j}");
+            (2800.0, finest_to_normal(face, i, j))
+        });
+        Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)))
+    }
+
+    /// A stone that leans has the stone it leans on beside it. It used to stay up on its edge in
+    /// the air when that neighbour had itself given way to a third.
+    #[test]
+    fn leaning_stones_have_something_to_lean_on() {
+        let t = flat();
+        let s = 32 - tile_level(6);
+        let (ti, tj) = ((at(0.0) >> s) as u32, (at(0.0) >> s) as u32);
+        let all: Vec<Block> = (0..36u32).flat_map(|k| t.tile((6, 1, ti + k % 6, tj + k / 6)).to_vec()).collect();
+        let (mut up, mut alone) = (0, 0);
+        for k in (0..36u32).filter(|k| (1..5).contains(&(k % 6)) && (1..5).contains(&(k / 6))) {
+            for b in t.tile((6, 1, ti + k % 6, tj + k / 6)).iter() {
+                let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(b.centre);
+                let n = stw_planet_shape::normal_from_geodetic(lat, lon);
+                let low = t.corners[b.kind as usize].iter().map(|c| (b.axes * (*c * b.half)).dot(n)).fold(f64::MAX, f64::min) + h - 2800.0;
+                if low > 0.0 {
+                    up += 1;
+                    let beside = all.iter().any(|o| o.seed != b.seed && o.centre.distance(b.centre) < 1.3 * (o.half.y + b.half.y));
+                    alone += !beside as u32;
+                }
+            }
+        }
+        assert!(up > 20 && alone == 0, "{alone} of {up} stones clear of the ground lean on nothing ({} stones)", all.len());
+    }
+
+    /// The search for larger blocks under a stone finds every one whose rock is there, also when
+    /// that block belongs to the next tile.
+    #[test]
+    fn blocks_of_the_next_tile_are_seen() {
+        let t = flat();
+        let (mut met, mut missed) = (0, 0);
+        for m in [4u8, 5, 6] {
+            let span = 1u64 << (32 - tile_level(m));
+            let edge = (at(0.0) / span + 1) * span;
+            let layer = m - 1;
+            for k in 0..3000i64 {
+                let i = (edge as i64 + (k % 30 - 15) * (0.2 * class_size(m) / 0.0023) as i64) as u64;
+                let j = edge + 1000 + (k as u64 / 30) * (0.45 * class_size(m) / 0.0023) as u64;
+                let (p, _, up) = t.point(1, i, j, 25);
+                let near: Vec<Block> = (0..LAYERS as u8)
+                    .filter(|&l| { let (s, c) = storey(l); s == 0 && c > layer && c <= layer + 3 || s == 0 && c == m })
+                    .flat_map(|l| {
+                        let tl = 32 - tile_level(l);
+                        (0..9u64).flat_map(|q| t.tile((l, 1, ((i >> tl) + q % 3 - 1) as u32, ((j >> tl) + q / 3 - 1) as u32)).to_vec()).collect::<Vec<_>>()
+                    })
+                    .collect();
+                let (a, b) = (t.top(&t.below(layer, 1, i, j, p, class_size(layer)), p, up, 10.0).0, t.top(&near, p, up, 10.0).0);
+                // the brute list has the ground storey only, so the search may find more, never less
+                met += (b > 0.0) as u32;
+                missed += (b > a + 1e-6) as u32;
+            }
+        }
+        assert!(met > 500 && missed == 0, "{missed} of {met} blocks above a point at a tile edge were not found");
+    }
+
+    /// No corner lies further from the centre than the culls in `top` and `below` allow for.
+    #[test]
+    fn corners_stay_within_the_reach_the_culls_assume() {
+        let t = flat();
+        let far = |k: usize| {
+            t.corners[k].iter().map(|c| (*c * DVec3::new(1.0, 0.97, 0.97 * 0.90)).length()).fold(0.0, f64::max)
+        };
+        let over: Vec<(usize, f64)> = (0..ARCHETYPES).map(|k| (k, far(k))).filter(|k| k.1 > REACH_OF_HALF).collect();
+        assert!(over.is_empty(), "kind, reach in long half axes: {over:.2?}");
+    }
+
+    /// At the rim of a cube face every address stays on the face.
+    #[test]
+    fn tiles_at_the_rim_of_a_face() {
+        let t = flat();
+        for c in 0..CLASSES as u8 {
+            let last = (1u32 << tile_level(c)) - 1;
+            for (i, j) in [(0, last / 2), (last, last / 2), (last / 2, 0), (last / 2, last), (0, 0), (last, last)] {
+                assert!(t.tile((c, 1, i, j)).iter().all(|b| (b.centre.length() - 6.37e6).abs() < 3e4));
+            }
+        }
     }
 }
