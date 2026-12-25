@@ -207,6 +207,9 @@ pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
     ((sp.width * [0.85, 1.0, 1.22, 1.85][v] * h).min(4.0), [0.26, 0.17, 0.11, 0.05][v] * h)
 }
 
+/// Share of its height a snag of each variant still stands at (its top has snapped off).
+pub const SNAG_TOP: [f32; 4] = [0.95, 0.74, 0.86, 0.6];
+
 /// Projected spray (shoot silhouette) area per unit crown top-view area. Assumed: crown
 /// needle area index about 8 (the stand's [`crate::CROWN_PATH_LAI`] = 2 per half-crown beam
 /// path at G = 0.5) and a shoot silhouette to needle area ratio (STAR) of about 0.5 for
@@ -287,7 +290,7 @@ pub fn form_height(f: &Form) -> f32 {
 /// backlit (270) together (log-mean ratio near 1 in green and blue; red barely responds, as
 /// red radiance there is mostly ground and bark). Shoot needles then come out at green 0.070,
 /// red 0.045. `STW_NEEDLE_SCALE=r,g,b` overrides for calibration renders.
-pub const NEEDLE_CALIB: [f32; 3] = [0.92, 0.42, 0.52];
+pub const NEEDLE_CALIB: [f32; 3] = [1.02, 0.47, 0.42];
 
 fn needle_calib() -> [f32; 3] {
     std::env::var("STW_NEEDLE_SCALE")
@@ -430,10 +433,11 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
         let t = z / h;
         Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * h * t * t) + Vec3::Z * z
     };
+    let top = if species as usize >= CONIFERS.len() { SNAG_TOP[(variant % VARIANTS) as usize] } else { 1.0 };
     let n_stem = 12;
     let stem = Branch {
-        pts: (0..=n_stem).map(|k| stem_at(h * k as f32 / n_stem as f32)).collect(),
-        radii: (0..=n_stem).map(|k| r_dbh * (1.3 - 1.25 * k as f32 / n_stem as f32).max(0.01) + if k == 0 { 0.4 * r_dbh } else { 0.0 }).collect(),
+        pts: (0..=n_stem).map(|k| stem_at(top * h * k as f32 / n_stem as f32)).collect(),
+        radii: (0..=n_stem).map(|k| r_dbh * (1.3 - 1.25 * top * k as f32 / n_stem as f32).max(0.01) + if k == 0 { 0.4 * r_dbh } else { 0.0 }).collect(),
     };
     let mut branches = vec![stem];
     let mut shoots: Vec<(usize, f32)> = Vec::new(); // (branch, first t carrying sprays)
@@ -453,7 +457,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     // Whorls from the crown base to the top.
     let mut z = base;
     let mut az0 = rng.range(0.0, std::f32::consts::TAU);
-    while z < h - 0.3 {
+    while z < top * h - 0.3 {
         let t = (z - base) / (h - base);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
@@ -497,8 +501,10 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
         z += sp.whorl_m * rng.range(0.8, 1.2) * (1.0 - 0.4 * t);
     }
     // Leader: the top 0.3 m.
-    branches.push(bend(stem_at(h - 0.6), Vec3::Z, 0.6, 0.015, 0.004, 0.0, 0.0, &mut rng));
-    shoots.push((branches.len() - 1, 0.0));
+    if top == 1.0 {
+        branches.push(bend(stem_at(h - 0.6), Vec3::Z, 0.6, 0.015, 0.004, 0.0, 0.0, &mut rng));
+        shoots.push((branches.len() - 1, 0.0));
+    }
 
     // Needle sprays along the shoots, to the crown's shoot area. Each spray is a crossed pair
     // of cards sharing the shoot axis (so no spray vanishes edge-on), half as many pairs.
