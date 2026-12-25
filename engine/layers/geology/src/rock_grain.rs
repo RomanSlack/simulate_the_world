@@ -160,8 +160,8 @@ pub fn rock_grain(q: &Fine, fp: f32, rock: &Rock) -> Grain {
             if l == rock.crystal {
                 for (id, g) in c.grain {
                     let m = rock.mineral[rock.upto.iter().position(|&u| (id & 255) < u).unwrap_or(3)];
-                    for x in 0..3 {
-                        o.tone[x] += k * g * (m[x] - 1.0);
+                    for (tone, c) in o.tone.iter_mut().zip(m) {
+                        *tone += k * g * (c - 1.0);
                     }
                 }
             }
@@ -302,7 +302,7 @@ mod tests {
         for i in 0..20_000 {
             let mut q = at(i);
             let a = (i % 3) as usize;
-            q.p[a] = q.p[a] >> 4 << 4 | (i as i32 / 3 % 4) * 4;
+            q.p[a] = (q.p[a] >> 4 << 4) | ((i as i32 / 3 % 4) * 4);
             q.sub[a] = 0.0;
             let mut d = [0.0; 3];
             d[a] = -1e-4;
@@ -326,8 +326,8 @@ mod tests {
                 let (mut t, mut h, mut s2) = ([0.0f64; 3], 0.0f64, 0.0f64);
                 for i in 0..n {
                     let g = rock_grain(&at(i), fp, &r);
-                    for x in 0..3 {
-                        t[x] += f64::from(g.tone[x]) / f64::from(n);
+                    for (t, c) in t.iter_mut().zip(g.tone) {
+                        *t += f64::from(c) / f64::from(n);
                     }
                     h += f64::from(g.h) / f64::from(n);
                     s2 += g.grad.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>() * 2.0 / 3.0 / f64::from(n);
