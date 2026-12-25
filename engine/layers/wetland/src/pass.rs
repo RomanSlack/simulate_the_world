@@ -98,6 +98,8 @@ pub struct Wetland {
     grid: [i32; 2],
     placed: RefCell<Option<Placed>>,
     pending: RefCell<Option<(Placed, mpsc::Receiver<Plants>)>>,
+    /// On (default): after 40 m of travel the frame waits for the new plants. Off (live): never.
+    pub deterministic: bool,
 }
 
 const GEO_COLOR: &[ColorTarget] = &[
@@ -251,7 +253,7 @@ impl Wetland {
             plants: shade_plants,
         });
         graph.add_pass(Box::new(GeometryPass { shared: shared.clone(), terrain_depth, reads: Box::leak(Box::new([terrain_depth])), bind: None }));
-        Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default() }
+        Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default(), deterministic: true }
     }
 
     fn add_shade(&self, graph: &mut FrameGraph, name: &'static str) {
@@ -326,7 +328,7 @@ impl Wetland {
             });
             *pending = Some((Placed { at: (e, n, hc), h0, origin }, rx));
         }
-        let must = self.placed.borrow().as_ref().is_none_or(|p| far(p) > 40.0);
+        let must = self.placed.borrow().as_ref().is_none_or(|p| self.deterministic && far(p) > 40.0);
         let Some((_, rx)) = pending.as_ref() else { return };
         let got = if must { rx.recv().ok() } else { rx.try_recv().ok() };
         let Some(p) = got else { return };

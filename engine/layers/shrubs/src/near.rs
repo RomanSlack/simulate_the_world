@@ -297,6 +297,8 @@ struct NearState {
     list: Placed,
     draws: Vec<(u32, std::ops::Range<u32>)>,
     casters: Vec<(u32, std::ops::Range<u32>)>,
+    /// `set_frame` has run before.
+    started: bool,
 }
 
 struct Shared {
@@ -311,6 +313,9 @@ struct Shared {
 pub struct NearShrubs {
     shared: Rc<Shared>,
     place: Arc<NearPlacement>,
+    /// On (default): a placement is applied a fixed number of frames after it starts, and at once
+    /// after a cut. Off (live): when it is ready; the frame never waits.
+    pub deterministic: bool,
 }
 
 impl NearShrubs {
@@ -353,13 +358,13 @@ impl NearShrubs {
         let frame = buf("shrubs.near.frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let sun_frame = buf("shrubs.near.sun_frame", std::mem::size_of::<NearFrame>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let inst = buf("shrubs.near.instances", ((MAX_NEAR + MAX_CASTERS) * std::mem::size_of::<NearShrub>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
-        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() });
+        let state = RefCell::new(NearState { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new(), started: false });
         let shared = Rc::new(Shared { pipe: mk(false), sun_pipe: sun_map.then(|| mk(true)), frame, sun_frame, inst, state });
         if sun_map {
             graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: true, bind: None }));
         }
         graph.add_pass(Box::new(NearPass { shared: shared.clone(), sun: false, bind: None }));
-        Self { shared, place: Arc::new(place) }
+        Self { shared, place: Arc::new(place), deterministic: true }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {
@@ -368,6 +373,7 @@ impl NearShrubs {
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
         st.draws.clear();
         st.casters.clear();
+        let first = !std::mem::replace(&mut st.started, true);
         let below = (self.place.height)(lat.to_degrees(), lon.to_degrees());
         if h - below > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
@@ -377,11 +383,21 @@ impl NearShrubs {
         st.frame += 1;
         let r = outer + REPLACE_M;
         let now = st.frame;
-        if let Some((_, c, rx)) = st.pending.take_if(|p| now >= p.0 + APPLY_AFTER_FRAMES) {
-            st.list = rx.recv().expect("shrubs.near placement");
-            st.centre = c;
+        let done = st.pending.as_ref().and_then(|(at, c, rx)| {
+            let list = if !self.deterministic {
+                match rx.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("shrubs.near placement"),
+                    r => r.ok(),
+                }
+            } else {
+                (now >= at + APPLY_AFTER_FRAMES).then(|| rx.recv().expect("shrubs.near placement"))
+            };
+            list.map(|l| (*c, l))
+        });
+        if let Some((c, list)) = done {
+            (st.centre, st.list, st.pending) = (c, list, None);
         }
-        if (centre - st.centre).length() > 4.0 * REPLACE_M {
+        if (first || self.deterministic) && (centre - st.centre).length() > 4.0 * REPLACE_M {
             // first frame or a cut: block
             st.pending = None;
             let t = std::time::Instant::now();

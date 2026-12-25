@@ -768,13 +768,13 @@ pub struct Engine {
     /// water-rivers-0004 rivers when `--rivers`, using the same clock as waves.
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
     /// wetland-0001: marsh and carved banks, with `--rivers` (`STW_WETLAND=0` turns it off).
-    wetland: Option<stw_wetland::Wetland>,
+    pub wetland: Option<stw_wetland::Wetland>,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
     pub shrubs: Option<stw_shrubs::Shrubs>,
     /// Their crowns near the camera as leaves (ADR 0095), with `--trees`.
-    near_shrubs: Option<stw_shrubs::near::NearShrubs>,
+    pub near_shrubs: Option<stw_shrubs::near::NearShrubs>,
     /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
     pub flowers: Option<stw_flowers::Flowers>,
     /// micro-plant-0002: the blade the camera zooms into (B5, B6).
