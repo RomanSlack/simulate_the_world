@@ -28,3 +28,8 @@ stw-water-rivers = { path = "../water-rivers" }
 
 [lints]
 workspace = true
+
+[features]
+# The landform files also build alone (`rustc --test`); inside the crate they share one `site`.
+default = ["in_crate"]
+in_crate = []
