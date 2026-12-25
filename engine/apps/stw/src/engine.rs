@@ -343,6 +343,12 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
     metered_luminance(hist, 0.05, 0.95)
 }
 
+/// Exposure of a daylit Earth from orbit. Metering a clear disc against space opens up
+/// until the ocean (6% reflectance with the air above it) turns pale grey; a photographer
+/// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
+/// found 15.3 about a stop too dark (terrain-0038).
+pub const ORBIT_EV100: f64 = 14.6;
+
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
 /// aperture-priority handheld program, smoothed in log space.
@@ -425,12 +431,14 @@ impl Exposure {
     }
 
     /// Lock the daylight exposure above the planet, where black space dominates
-    /// the histogram. Hand back to the continuously adapting meter on descent.
-    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64) {
-        let u = ((distance_m - 1.0e6) / 2.0e6).clamp(0.0, 1.0);
+    /// the histogram. Hand back to the continuously adapting meter on descent, in log
+    /// distance (the frame fills with haze-lit ground by degrees). `day` 0 keeps the meter.
+    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64, day: f64) {
+        let u = ((distance_m / 1.5e5).ln() / 20f64.ln()).clamp(0.0, 1.0);
+        let u = u * u * (3.0 - 2.0 * u) * day;
         self.fixed = (u > 0.0).then(|| {
             let metered = self.program.settings_for(self.log_l.exp()).ev100();
-            let stops = metered + u * u * (3.0 - 2.0 * u) * (ev - metered);
+            let stops = metered + u * (ev - metered);
             CameraSettings { f_number: 8.0, shutter_s: 64.0 / stops.exp2(), iso: 100.0 }
         });
     }
@@ -1405,6 +1413,13 @@ impl Engine {
             .filter(|l| l.cover > 0. && l.water_path_g_m2 > 0.)
             .max_by(|a, b| (a.cover * a.water_path_g_m2).total_cmp(&(b.cover * b.water_path_g_m2)))
             .map_or(6000., |l| l.top_m + 250.)
+    }
+
+    /// The orbital exposure at `pos` (`ev`, default [`ORBIT_EV100`]), on the day side only.
+    pub fn meter_orbit(&mut self, ev: Option<f64>, pos: DVec3, distance_m: f64) {
+        let sin_el = self.celestial.sun_dir_from(pos).dot(pos.normalize());
+        let day = ((sin_el + 0.05) / 0.25).clamp(0.0, 1.0);
+        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, day * day * (3.0 - 2.0 * day));
     }
 
     /// Reject delayed meter samples from before a time jump.

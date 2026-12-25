@@ -353,7 +353,7 @@ Flight 55 vs 50 on 83 intermediate Axiom frames reduced detail gap from 1.551 to
 
 `--path olympus-orbit` is a 58 s continuous WGS84 descent from 11,800 km range and a 381 degree circuit ending 398 m from the target. In a headless recording, `--utc 2012-06-25T08:00 --time-lapse 2012-06-26T00:15,24` advances the world clock from night to late afternoon local time in 24 path seconds and eases it to a stop. The explicit weather snapshot drifts at playback speed. This is a lighting study. It does not replay 16 hours of weather.
 
-`--orbit-ev 14.55` holds the camera exposure above 3,000 km and smoothly hands it back to metering between 3,000 and 1,000 km. This avoids the meter blowing out the sunlit part of Earth against black space. Leave off `--exif` when using this flag.
+On the day side the camera holds a set exposure from orbit (EV100 14.6, `--orbit-ev EV100` changes it) and hands it back to metering between 3,000 and 150 km. This keeps the meter from blowing out the sunlit Earth against black space. `--exif` replaces it.
 
 Replay of `gallery/live/olympus-orbit-v14.mp4` on the L40S. Set `STW_CANOPY_TILES` to the directory with the Olympus study's measured lidar tiles (including 433_4501) first.
 

@@ -94,6 +94,7 @@ struct Args {
     clock_rate: f64,
     time_lapse: Option<TimeLapse>,
     orbit_ev: Option<f64>,
+    exif: bool,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
@@ -283,6 +284,7 @@ fn parse_args() -> Args {
             assert!(end > start && seconds.is_finite() && seconds > 0.0);
             TimeLapse { start, end, seconds }
         }),
+        exif: has("--exif"),
         orbit_ev: val("--orbit-ev").map(|ev| {
             assert!(!has("--exif"), "--orbit-ev needs auto exposure below orbit");
             ev.parse().expect("--orbit-ev EV100")
@@ -1047,8 +1049,8 @@ impl Run {
                 self.engine.clock_rate = (self.clock.t - previous) / sim_dt;
             }
         }
-        if let Some(ev) = self.args.orbit_ev {
-            self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
+        if !self.args.exif {
+            self.engine.meter_orbit(self.args.orbit_ev, cs.position, cs.d_raw_m);
         }
         self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
@@ -2146,12 +2148,14 @@ mod tests {
     #[test]
     fn orbit_exposure_releases_the_meter() {
         let mut camera = super::engine::Exposure::new(3000.0);
-        camera.meter_orbit(14.8, 4.0e6);
+        camera.meter_orbit(14.8, 4.0e6, 1.0);
         assert!((camera.fixed.unwrap().ev100() - 14.8).abs() < 1e-8);
         let normal = camera.program.settings_for(3000.0).ev100();
-        camera.meter_orbit(14.8, 2.0e6);
+        camera.meter_orbit(14.8, (1.5e5f64 * 3.0e6).sqrt(), 1.0);
         assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
-        camera.meter_orbit(14.8, 1.0e6);
+        camera.meter_orbit(14.8, 1.5e5, 1.0);
+        assert!(camera.fixed.is_none());
+        camera.meter_orbit(14.8, 4.0e6, 0.0); // night side: metered
         assert!(camera.fixed.is_none());
     }
 
