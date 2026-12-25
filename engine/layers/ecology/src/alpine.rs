@@ -216,10 +216,15 @@ impl Mix {
     }
 }
 
-/// Snow score that must be exceeded for snow to last to a day of the year: broad fields in mid
-/// June, hollows under cliffs in late July, nothing in September.
+/// Snow score that must be exceeded for snow to lie on a day of the year: broad fields in June,
+/// hollows under cliffs in late July, nothing in September, building up again from October to
+/// New Year. Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    (0.72 + 0.46 * ((day - 166.0) / 75.0).clamp(-0.6, 1.5)) as f32
+    const YEAR: [(f64, f64); 6] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.72), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    let d = (day - 1.0).rem_euclid(365.0) + 1.0;
+    let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
+    let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
+    (v0 + (v1 - v0) * (d - d0) / (d1 - d0)) as f32
 }
 
 /// Value noise of `alp_noise` (shaders/alpine.slang) at an ECEF point in 2^-8 m units.
@@ -414,7 +419,7 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wood: &(dyn Fn(f64, f6
 const WILLOW_LAT: f64 = 1.0 / 25_000.0;
 const WILLOW_LON: f64 = 1.0 / 19_000.0;
 
-/// Knee to head high willow on wet turf and along standing water, within `radius_m` of
+/// Knee to head high willow on wet turf (trees-broadleaf `shore` owns the belt at the water), within `radius_m` of
 /// (lat, lon) degrees. `mix(lat, lon, h, slope cosine)` is [`Field::mix`] there.
 pub fn willows(
     height: &(dyn Fn(f64, f64) -> f64 + Sync),
@@ -446,16 +451,10 @@ pub fn willows(
                     return None;
                 }
                 let own = la.to_radians().cos();
-                let ring: [(bool, f64); 8] = std::array::from_fn(|k| {
-                    let (s, c) = (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
-                    let (a, b) = (la + 6.0 * s / M_PER_DEG, lo + 6.0 * c / (M_PER_DEG * own));
-                    let r = height(a, b);
-                    (wet(a, b, r), r)
-                });
-                let shore = ring.iter().any(|r| r.0);
-                let slope = (ring[0].1 - ring[4].1).hypot(ring[2].1 - ring[6].1) / 12.0;
+                let (dn, de) = (6.0 / M_PER_DEG, 6.0 / (M_PER_DEG * own));
+                let slope = (height(la, lo + de) - height(la, lo - de)).hypot(height(la + dn, lo) - height(la - dn, lo)) / 12.0;
                 let m = mix(la, lo, h, (1.0 / (1.0 + slope * slope).sqrt()) as f32);
-                let odds = (1.0 - m.bare()) * (0.55 * smooth(0.62, 0.95, m.lush) + if shore { 0.45 } else { 0.0 }) * smooth(0.45, 0.62, stand);
+                let odds = (1.0 - m.bare()) * 0.55 * smooth(0.62, 0.95, m.lush) * smooth(0.45, 0.62, stand);
                 let seed = hash(i, j, 405);
                 (unit(seed) < odds).then(|| IslandTree { lat: la, lon: lo, h, height_m: 0.6 + 1.5 * unit(hash(i, j, 406)) * stand, seed, kind: Kind::Willow })
             })
@@ -518,6 +517,15 @@ mod tests {
         assert_eq!(x, y);
         let tall = |h0: f64| islands(&move |_, _| h0, &|_, _| 1.0, &dry, 40.57, -111.62, 10.0).len();
         assert_eq!(tall(3_400.0), 0);
+    }
+
+    #[test]
+    fn snow_season_has_no_jump() {
+        for d in 1..=365 {
+            let step = snow_threshold(d as f64 + 1.0) - snow_threshold(d as f64);
+            assert!(step.abs() < 0.02, "day {d}: {step}");
+        }
+        assert!(snow_threshold(330.0) < snow_threshold(241.0) && snow_threshold(166.0) < snow_threshold(202.0));
     }
 
     #[test]

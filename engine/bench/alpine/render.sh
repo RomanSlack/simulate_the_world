@@ -12,15 +12,15 @@ import json, sys
 V = json.load(open("bench/alpine/views.json"))
 v, *more = [V[x] for x in sys.argv[1].split(",")]
 p = v["pose"]
-assert all(m["pose"]["fov_v_deg"] == p["fov_v_deg"] and m["size"] == v["size"] and m["utc"][:12] == v["utc"][:12] for m in more), "one run: same lens and hour"
+assert all(m["utc"][:12] == v["utc"][:12] and m["size"] == v["size"] for m in more), "one run: same hour and size"
 import os
 q = float(os.environ.get("SCALE", "1"))
 W, H = (int(x * q) for x in v["size"])
 print(f'--stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f}\n--eye {p["hag"]:.2f}\n'
       f'--fov {p["fov_v_deg"]:.4f}\n--size {W}x{H}\n--utc {v["utc"]}'
       + (f'\n--aod {v["aod550"]}' if "aod550" in v else '')
-      + f'\n--shots {",".join(str(2000 * k) for k in range(len(more) + 1))}'
-      + ('\n--also ' + ";".join(",".join(str(m["pose"][k]) for k in ("lat", "lon", "heading_true", "pitch", "hag")) for m in more) if more else ''))
+      + f'\n--shots {",".join(str(1000 * k + 500) for k in range(len(more) + 1))}'
+      + '\n--stops ' + ";".join(",".join(str(x["pose"][k]) for k in ("lat", "lon", "heading_true", "pitch", "hag", "fov_v_deg")) for x in [v, *more]))
 PY
 )
 given=" $* "

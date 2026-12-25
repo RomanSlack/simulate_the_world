@@ -18,7 +18,7 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 
 // ---- app.surface_resolve: material-resolve placeholder ----
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
-[[vk::binding(35, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
+[[vk::binding(38, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
 #include "alpine.slang"
 
 struct ResolveParams

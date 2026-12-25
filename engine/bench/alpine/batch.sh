@@ -1,6 +1,6 @@
 #!/bin/bash
 # Render several bench/alpine views in one pod session: bench/alpine/batch.sh NAME VIEW[,VIEW...]... [-- extra stw flags]
-# Views joined by commas (same lens and hour) share one run and one GPU slot.
+# Views joined by commas (same hour) share one run and one GPU slot.
 # Outputs out/alpine/NAME/VIEW.jpg. One build, three renders at a time, shared GPU lock (no timing claims).
 set -uo pipefail
 NAME=$1; shift; VIEWS=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do VIEWS+=("$1"); shift; done; [ "${1:-}" = "--" ] && shift
@@ -15,7 +15,7 @@ import os, sys
 from PIL import Image
 out, v = sys.argv[1:]
 for k, x in enumerate(v.split(",")):
-    f = f"{out}/{v}/shot-{2000 * k:05}.ppm"
+    f = f"{out}/{v}/shot-{1000 * k + 500:05}.ppm"
     Image.open(f).save(f"{out}/{x}.jpg", quality=92); os.remove(f)
 PY
 }
