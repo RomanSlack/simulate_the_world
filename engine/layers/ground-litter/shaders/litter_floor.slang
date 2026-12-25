@@ -161,6 +161,28 @@ void lf_lay(inout LitterAcc s, float a, float occ, float m, float mo, float3 rho
     s.tilt = lerp(s.tilt, tilt, a * keep);
 }
 
+// `n` layers of an element finer than the pixel: lf_lay with keep = 0, without drawing it.
+void lf_lay_mean(inout LitterAcc s, uint n, float m, float mo, float3 mean)
+{
+    float left = 1.0 - m - 0.55 * max(mo - m, 0.0);
+    [unroll(6)] for (uint k = 0u; k < n; k++)
+    {
+        s.v = s.v * left + mean * m;
+        s.mv = s.mv * left + mean * m;
+        s.c = lerp(s.c, 1.0, m);
+        s.mc = lerp(s.mc, 1.0, m);
+    }
+}
+
+// Noise that a pixel no longer resolves (keep 0) is its mean.
+float3 lf_noise_k(uint2 u, float2 sub, uint shift, uint salt, float keep)
+{
+    float3 r = float3(0.5, 0.0, 0.0);
+    if (keep > 0.0)
+        r = lf_noise(u, sub, shift, salt);
+    return r;
+}
+
 // What the floor averages to: cover, and the reflectance of the covered part.
 float4 litter_mean(LitterIn i)
 {
@@ -187,11 +209,11 @@ LitterOut litter_floor(LitterIn i)
     // Element layers may hide this much between them; the matted, broken litter below has the rest.
     float budget = pow(1.0 - C, 0.7);
 
-    float3 n0 = lf_noise(i.u, i.sub, 9u, 11u);
-    float3 n1 = lf_noise(i.u, i.sub, 6u, 12u);
-    float3 n2 = lf_noise(i.u, i.sub, 4u, 13u);
-    float3 n3 = lf_noise(i.u, i.sub, 1u, 14u);
     float k0 = lf_keep(512.0, i.foot), k1 = lf_keep(64.0, i.foot), k2 = lf_keep(16.0, i.foot), k3 = lf_keep(2.5, i.foot);
+    float3 n0 = lf_noise(i.u, i.sub, 9u, 11u);
+    float3 n1 = lf_noise_k(i.u, i.sub, 6u, 12u, k1);
+    float3 n2 = lf_noise_k(i.u, i.sub, 4u, 13u, k2);
+    float3 n3 = lf_noise_k(i.u, i.sub, 1u, 14u, k3);
 
     // leaves: layers of one leaf per cell, in cells just wider than the leaf
     uint ls = i.leaf_len > 25.0 ? 6u : 5u;
@@ -239,7 +261,9 @@ LitterOut litter_floor(LitterIn i)
 
     // a strand is cut off at its slot; what it loses, and its shadow, from tools/needle_area.py
     float nk = lf_keep(2.6, i.foot), narrow = 1.0 - 0.055 * min(i.foot * i.foot, 5.0);
-    if (nm > 1e-4)
+    if (nm > 1e-4 && nk <= 0.0)
+        lf_lay_mean(s, 6u, nm, nm * 1.75, i.needle_rgb);
+    else if (nm > 1e-4)
         [unroll] for (uint k = 0u; k < 6u; k++)
         {
             LitterCell c = lf_cell(i.u, i.sub, k, ns, 0x6e6564u);
@@ -269,7 +293,9 @@ LitterOut litter_floor(LitterIn i)
         }
 
     float lk = lf_keep((form == 4u ? 0.6 : 0.85) * R, i.foot);
-    if (lm > 1e-4)
+    if (lm > 1e-4 && lk <= 0.0)
+        lf_lay_mean(s, 5u, lm, lm * rim, i.leaf_rgb);
+    else if (lm > 1e-4)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
             LitterCell c = lf_cell(i.u, i.sub, k + 1u, ls, 0x6c6561u);
@@ -292,8 +318,9 @@ LitterOut litter_floor(LitterIn i)
             // some have rotted dark and brown, some fell yesterday; the divisor is the mean of the product
             float age = lf_byte(h.y, 2u);
             static const float3 FADE = float3(0.10, 0.28, 0.20);
-            float blot = lf_noise(uint2(int2(e * 6.0 + 64.0)), frac(e * 6.0 + 64.0), 1u, h.y).x;
-            float tone = (0.30 + 1.40 * age) * (1.0 + 0.35 * (vein - veins)) * (1.0 + 0.5 * (blot - 0.5) * saturate(1.5 - 6.0 * i.foot / r));
+            float bk = saturate(1.5 - 6.0 * i.foot / r);
+            float blot = lf_noise_k(uint2(int2(e * 6.0 + 64.0)), frac(e * 6.0 + 64.0), 1u, h.y, bk).x;
+            float tone = (0.30 + 1.40 * age) * (1.0 + 0.35 * (vein - veins)) * (1.0 + 0.5 * (blot - 0.5) * bk);
             float3 rho = i.leaf_rgb * tone * lerp(1.0 - FADE, 1.0 + FADE, age) / (1.0 + 0.2333 * FADE);
             float2 tilt = float2(-d.y, d.x) * (e.y * curl * 1.1) + d * (e.x * curl * 0.6) + (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.45;
             lf_lay(s, drawn, max(dark, drawn), lm, lm * rim, rho, i.leaf_rgb, lf_back(c, tilt), lk);
@@ -304,28 +331,34 @@ LitterOut litter_floor(LitterIn i)
     {
         bool thick = k < 2u;
         uint ts = thick ? 7u : 6u;
-        LitterCell c = lf_cell(i.u, i.sub, k + 2u, ts, 0x747767u);
-        uint4 h = c.h;
-        float2 q = c.q;
-        float tc = c.size;
         float hw = thick ? 3.0 : 0.9;
-        float area = 4.0 * hw * 0.36 / tc;
         float want = min(i.twigs, 0.25) * (thick ? 0.325 : 0.175);
         float m = min(4.0 * hw * 0.36 / (1.11 * float(1u << ts)), want);
-        float a = lf_byte(h.x, 0u) * 6.2831853;
-        float2 d = float2(cos(a), sin(a));
-        float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
-        float t = e.x / (0.36 * tc);
-        e.y += (lf_byte(h.x, 1u) - 0.5) * 0.12 * tc * (t * t - 0.4) + (lf_byte(h.x, 2u) - 0.5) * 0.025 * tc * sin(5.0 * t);
-        float wide = hw * (0.55 + 0.9 * lf_byte(h.x, 3u)) * (1.0 - 0.35 * t);
-        float p = step(lf_byte(h.y, 0u) * 0.998, m / area) * step(abs(t), 1.0);
-        float drawn = lf_band(e.y, wide, i.foot) * p;
-        float dark = lf_band(e.y + 0.5 * wide, 2.0 * wide, i.foot) * p;
-        float bark = 0.62 + 0.76 * lf_byte(h.y, 1u) + 0.5 * (lf_noise(uint2(int2(e * float2(1.0, 4.0)) + 4096), frac(e * float2(1.0, 4.0)), 2u, 77u).x - 0.5) * k3;
-        float round = clamp(e.y / wide, -1.0, 1.0);
-        bark *= 1.3 - 0.9 * round * round; // darker to the sides, mean 1
-        float2 tilt = float2(-d.y, d.x) * round * 0.9;
-        lf_lay(s, drawn, max(dark, drawn), m, m * 1.55, LITTER_TWIG * bark, LITTER_TWIG, lf_back(c, tilt), lf_keep(4.0 * hw, i.foot));
+        float tk = lf_keep(4.0 * hw, i.foot);
+        if (tk <= 0.0)
+            lf_lay_mean(s, 1u, m, m * 1.55, LITTER_TWIG);
+        else
+        {
+            LitterCell c = lf_cell(i.u, i.sub, k + 2u, ts, 0x747767u);
+            uint4 h = c.h;
+            float2 q = c.q;
+            float tc = c.size;
+            float area = 4.0 * hw * 0.36 / tc;
+            float a = lf_byte(h.x, 0u) * 6.2831853;
+            float2 d = float2(cos(a), sin(a));
+            float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
+            float t = e.x / (0.36 * tc);
+            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.12 * tc * (t * t - 0.4) + (lf_byte(h.x, 2u) - 0.5) * 0.025 * tc * sin(5.0 * t);
+            float wide = hw * (0.55 + 0.9 * lf_byte(h.x, 3u)) * (1.0 - 0.35 * t);
+            float p = step(lf_byte(h.y, 0u) * 0.998, m / area) * step(abs(t), 1.0);
+            float drawn = lf_band(e.y, wide, i.foot) * p;
+            float dark = lf_band(e.y + 0.5 * wide, 2.0 * wide, i.foot) * p;
+            float bark = 0.62 + 0.76 * lf_byte(h.y, 1u) + 0.5 * (lf_noise_k(uint2(int2(e * float2(1.0, 4.0)) + 4096), frac(e * float2(1.0, 4.0)), 2u, 77u, k3).x - 0.5) * k3;
+            float round = clamp(e.y / wide, -1.0, 1.0);
+            bark *= 1.3 - 0.9 * round * round; // darker to the sides, mean 1
+            float2 tilt = float2(-d.y, d.x) * round * 0.9;
+            lf_lay(s, drawn, max(dark, drawn), m, m * 1.55, LITTER_TWIG * bark, LITTER_TWIG, lf_back(c, tilt), tk);
+        }
     }
 
     // colour returns to the target mean
@@ -350,8 +383,10 @@ float litter_trail(uint2 u, float2 sub, float h, float n_up, float foot_m)
     float steep = smoothstep(0.14, 0.26, s) * (1.0 - smoothstep(0.75, 1.0, s));
     if (steep <= 0.0)
         return 0.0;
-    float wander = (lf_noise(u, sub, 13u, 31u).x - 0.5) * 5.0 + (lf_noise(u, sub, 11u, 32u).x - 0.5) * 1.2;
     float there = smoothstep(0.52, 0.62, lf_noise(u, sub, 14u, 33u).x);
+    if (there <= 0.0)
+        return 0.0;
+    float wander = (lf_noise(u, sub, 13u, 31u).x - 0.5) * 5.0 + (lf_noise(u, sub, 11u, 32u).x - 0.5) * 1.2;
     float x = (h + wander) / 7.0;
     float d = abs(frac(x) - 0.5) * 7.0 / max(s, 0.1); // metres along the slope from the tread
     float w = 0.17 + 0.06 * (lf_noise(u, sub, 8u, 34u).x - 0.5);
