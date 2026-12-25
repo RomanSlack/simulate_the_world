@@ -37,8 +37,10 @@ def run(name, pitch, extra):
     cmd = ["tools/gpu-lock", "--shared", "timeout", "600", binary, "--headless", "--no-hud", "--size", "1280x720", "--shots", "0", "--warm", "60",
            "--shots-dir", d, "--stand", f"{lat},{lon},{HEAD},{-pitch}", "--utc", "2017-07-21T15:30", "--exif", "8,0.004,100", "--wb", "d65",
            "--grass", "--materials", "analytic", "--poses", ";".join(poses)] + extra + flags
-    with open(f"{d}/log.txt", "w") as f:
-        rc = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
+    rc = 0
+    if not os.path.exists(f"{d}/d{DIST[-1]}-shot-00000.view.json"):  # finished frames are kept: a rerun only evaluates
+        with open(f"{d}/log.txt", "w") as f:
+            rc = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
     if rc:
         print("FAIL", name, open(f"{d}/log.txt").read()[-400:])
         return {}

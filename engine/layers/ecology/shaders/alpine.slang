@@ -264,8 +264,8 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     rho_t = lerp(max(rho_t, 0.006), soil, worn);
     // forbs in flower: patches of one kind, single heads near, their mean far
     float bloom = smoothstep(0.05, 0.45, n13.w + 0.5 * n11.w) * lush * (1.0 - worn);
-    // `flowers` draws them to 3.2 km (plants, then flowers.drift); this is only what lies beyond
-    if ((A.q.w & 4) != 0) bloom *= smoothstep(3200.0, 4200.0, length(p));
+    // not under the real plants; beyond them this is the only bloom, the resolve lays alpine ground over flowers.drift
+    bloom *= 1.0 - stand;
     {
         uint kind = alp_hash(q >> 12, 21u) & 3u;
         float3 petal = kind == 0u ? float3(0.55, 0.36, 0.02) : kind == 1u ? float3(0.52, 0.50, 0.44) : kind == 2u ? float3(0.13, 0.11, 0.38) : float3(0.50, 0.09, 0.03);
