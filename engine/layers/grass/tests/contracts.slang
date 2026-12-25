@@ -32,7 +32,7 @@ BladeOut corner(uint bucket, uint blade, uint seg, uint level, uint side, uint i
 // Width (m) the element covers here, thin-line opacity and seed heads included.
 float covered_width(BladeOut o, float fp)
 {
-    float half_w = abs(o.ext.x);
+    float half_w = abs(o.ext.x), tone = 1.0;
     if (half_w <= 0.0 || o.aa <= 0.0) return 0.0;
     float whole = 2.0 * half_w / max(abs(o.misc.z), 1.0) * saturate(o.aa);
     bool wisp = o.ext.z > 7.5;
@@ -42,7 +42,7 @@ float covered_width(BladeOut o, float fp)
     {
         BladeOut q = o;
         q.ext.x = half_w * ((float(k) + .5) / 16.0 - 1.0);
-        float a = wisp ? wisp_cover(q, fp, .1).x * c_fade(o) : saturate(o.aa) * stalk_cover(q, fp);
+        float a = wisp ? wisp_cover(q, fp, .1).x * c_fade(o) : saturate(o.aa) * stalk_cover(q, fp, tone);
         sum += !wisp && a < .08 ? 0.0 : a;
     }
     float cut = sum * half_w / 16.0;
