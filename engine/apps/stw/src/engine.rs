@@ -2812,4 +2812,51 @@ mod live_weather_tests {
         for _ in 0..240 { w.advance(1. / 30.); }
         assert!(w.mix.is_none());
     }
+
+    /// ADR 0013: exposure follows the meter by `1 - exp(-t / tau)` in stops, so it never jumps,
+    /// never overshoots, and lands in the same place at any frame rate.
+    #[test]
+    fn exposure_eases_to_the_light_and_never_jumps() {
+        let frame = |l: f64| {
+            let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+            h[hist_bin(l)] = 1000;
+            h
+        };
+        let ends = |fps: f64, from: f64, to: f64| {
+            let mut e = Exposure::new(from);
+            e.update(Some(&frame(from)), 1. / fps);
+            let (start, goal) = (e.pre_exposure().log2(), Exposure::new(meter(&frame(to)).unwrap()).pre_exposure().log2());
+            let (mut last, mut at_tau) = (start, start);
+            for i in 1..=(3. * fps) as usize {
+                e.update(Some(&frame(to)), 1. / fps);
+                let now = e.pre_exposure().log2();
+                let most = (goal - last).abs() * (1. - (-1. / fps / e.tau_s).exp()) + 1e-9;
+                assert!((now - last).abs() <= most, "{from} to {to} cd/m2 at {fps} Hz: {} stops in frame {i}, law {most}", now - last);
+                assert!((now - last) * (goal - start) >= 0., "exposure turned back");
+                last = now;
+                if i == (e.tau_s * fps).round() as usize { at_tau = now; }
+            }
+            assert!((last - goal).abs() < 0.01, "{from} to {to}: {last} for {goal}");
+            (at_tau - start) / (goal - start)
+        };
+        for (from, to) in [(200., 9000.), (9000., 200.), (3000., 30.)] {
+            let (slow, fast) = (ends(30., from, to), ends(240., from, to));
+            assert!((slow - 0.632).abs() < 0.01 && (fast - slow).abs() < 0.01, "{from} to {to}: {slow} and {fast} of the way after tau");
+        }
+    }
+
+    /// ADR 0023: what the picture shows moves the exposure and never the white balance.
+    #[test]
+    fn white_balance_ignores_the_picture() {
+        let gains = |l: f64| {
+            let mut e = Exposure::new(500.);
+            (e.awb, e.white_balance) = (true, [0.9, 1.0, 1.07]);
+            let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+            h[hist_bin(l)] = 1000;
+            for _ in 0..60 { e.update(Some(&h), 1. / 60.); }
+            match &e.observer { Observer::Camera(c) => c.white_balance, Observer::Eye(_) => panic!("daylight") }
+        };
+        assert_eq!(gains(20.), [0.9, 1.0, 1.07]);
+        assert_eq!(gains(20.), gains(12_000.));
+    }
 }
