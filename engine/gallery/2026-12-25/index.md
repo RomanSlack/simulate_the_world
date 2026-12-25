@@ -50,3 +50,4 @@
 - `night-11-moonrise.jpg`: live engine, moonrise in full darkness on November 1 2012, 01:36 to 02:16 UTC. The Moon now lights the clouds and crests from 3 deg below the horizon on; before, it was switched on at 0 deg.
 - `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
 - `night-13-final-series-lake-snow-dusk.jpg`: live engine, Great Salt Lake and fresh snow just after sunset, and the owner pose from sun +2 to -15 deg.
+- `night-14-dusk-darker-than-day.jpg`: live engine, tip against swarm/night at sun -2.8, -5.9 (west) and +0.3 deg (dawn). Dusk stays darker than day, the sky no longer burns out, and trees behind the mountains get no sun.

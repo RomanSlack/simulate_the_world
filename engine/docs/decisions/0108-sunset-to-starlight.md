@@ -31,5 +31,5 @@ The sun set for the whole frame at the camera's nadir, so grass stayed orange af
 ## Consequences
 
 - Decision 4 against measurement (`examples/twilight_table`, clean air): illuminance on level ground is 1.3 to 1.9 times the USNO curve (Janiczek and DeYoung 1987) from sun -5 to -12 deg, where it was 1.5 times to 0.27 times. The remaining colour error of the overhead sky is open (`scout-skylight`).
-- The 1.5 EV of decision 6 is a choice. The auto-key fit of Krawczyk et al. 2005 falls by 2 stops from 1000 to 1 cd/m^2.
+- Decision 6 follows the auto-key fit of Krawczyk et al. 2005 against its value at 1000 cd/m^2 (0.7 stops at 10 cd/m^2, 2 at 1), weighted from sun 3 deg to -1 deg, so shade by day keeps the plain meter. Stopping at 1.5 EV is a choice.
 - A 15 s shutter does not smear moving things: the engine does not simulate long-exposure motion.
