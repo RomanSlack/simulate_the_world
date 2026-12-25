@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use crate::stats::{pct, round4};
 
 pub const LOCK_PATH: &str = "/tmp/stw-gpu.lock";
+/// Queue of `tools/gpu-lock`: a shared run passes it before it takes the lock, so whoever
+/// waits for the lock while holding it keeps new shared runs out.
+const GATE_PATH: &str = "/tmp/stw-gpu.gate";
 /// Rule 3: warm means P0 and at least this graphics clock.
 pub const WARM_MHZ: f64 = 2500.0;
 /// Rule 6: CPU timings count only at or below this 1-minute load average.
@@ -68,7 +71,15 @@ fn lock_owner() -> String {
     std::fs::read_to_string(format!("{LOCK_PATH}.owner")).unwrap_or_else(|_| "unknown".into()).trim().to_string()
 }
 
-/// Takes the exclusive GPU lock, waiting if needed (the same flock as `tools/gpu-lock`).
+/// Waits for the exclusive lock at the gate, as `tools/gpu-lock` does. Without the gate a
+/// steady stream of shared runs always overlaps and the lock never comes free.
+fn wait_exclusive(lock: &File, gate: &Path) -> std::io::Result<()> {
+    let gate = std::fs::OpenOptions::new().create(true).append(true).open(gate)?;
+    gate.lock()?;
+    lock.lock()
+}
+
+/// Takes the exclusive GPU lock, waiting if needed (the same flocks as `tools/gpu-lock`).
 /// If an ancestor already holds it exclusively (run under `tools/gpu-lock`), uses that.
 /// Under `tools/gpu-lock --shared` the lock cannot be upgraded, so timings are refused.
 pub fn acquire_lock(skip: bool, what: &str) -> Lock {
@@ -98,7 +109,7 @@ pub fn acquire_lock(skip: bool, what: &str) -> Lock {
             }
             eprintln!("bench: waiting for the GPU lock (holder: {})", lock_owner());
             let t = Instant::now();
-            if let Err(e) = file.lock() {
+            if let Err(e) = wait_exclusive(&file, Path::new(GATE_PATH)) {
                 return Lock::NotHeld(format!("lock failed: {e}"));
             }
             let wait_s = t.elapsed().as_secs_f64();
@@ -448,4 +459,37 @@ pub fn utc_now() -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// While the bench waits for its turn, a new shared run must queue behind it.
+    #[test]
+    fn a_waiting_bench_blocks_new_shared_runs() {
+        let dir = std::env::temp_dir().join(format!("stw-bench-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = |n: &str| std::fs::OpenOptions::new().create(true).append(true).open(dir.join(n)).unwrap();
+        let running = open("lock");
+        running.lock_shared().unwrap();
+        let (lock, gate) = (open("lock"), dir.join("gate"));
+        let bench = std::thread::spawn(move || wait_exclusive(&lock, &gate).map(|()| lock));
+        let newcomer = open("gate");
+        let mut blocked = false;
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            blocked = newcomer.try_lock().is_err();
+            if blocked {
+                break;
+            }
+            newcomer.unlock().unwrap();
+        }
+        drop(running);
+        assert!(blocked, "a new shared run could overtake the waiting bench");
+        let held = bench.join().unwrap().unwrap();
+        assert!(open("lock").try_lock_shared().is_err());
+        drop(held);
+        newcomer.lock().unwrap(); // the gate is free again
+    }
 }

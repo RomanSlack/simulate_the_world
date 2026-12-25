@@ -381,7 +381,12 @@ fn vis_mismatch(gpu: &GpuContext, scale: u32, dir: &Path) -> Value {
 
 /// Layer physics tests (`layers/<id>/tests/physics.rs`), when the layer has them.
 fn layer_physics_tests(layer: &str, phys: &mut serde_json::Map<String, Value>) -> Value {
-    let test = repo_root().join("layers").join(layer).join("tests/physics.rs");
+    let dir = repo_root().join("layers").join(layer);
+    // A misspelt layer has no tests either: that is not a pass.
+    if layer != "none" && !dir.is_dir() {
+        return json!(format!("error: no layer {layer:?} in layers/"));
+    }
+    let test = dir.join("tests/physics.rs");
     if !test.is_file() {
         return json!("none: layer has no tests/physics.rs");
     }
@@ -428,12 +433,14 @@ fn new_run(tag: &str) -> Run {
 
 fn cmd_poses() -> i32 {
     let m = manifest::load();
+    let mut all_ok = true;
     for e in &m.path {
         let path = e.load_path();
         let all: Vec<u64> = (0..manifest::played_frames(&path)).collect();
         let a = hash_hex(pose_hash_of(&path, &all));
         let d = hash_hex(pose_hash_of(&path, &e.determinism_frames));
         let ok = a == e.pose_hash_all && d == e.pose_hash_det;
+        all_ok &= ok;
         println!("{:<24} all {a}  det {d}  {}", e.name, if ok { "matches paths.toml" } else { "DIFFERS from paths.toml" });
     }
     for e in &dive::load_manifest().path {
@@ -441,9 +448,10 @@ fn cmd_poses() -> i32 {
         let d = hash_hex(pose_hash_of(&path, &e.determinism_frames));
         let segs: Vec<String> = path.segments.iter().map(|s| format!("{} {}", s.name, segment_frames(&path, &s.name).len())).collect();
         let ok = e.pose_hash_det.as_deref() == Some(d.as_str());
+        all_ok &= ok;
         println!("engine {:<26} frames {} ({})  det {d}  {}", e.name, manifest::played_frames(&path), segs.join(", "), if ok { "matches engine.toml" } else { "DIFFERS from engine.toml" });
     }
-    0
+    if all_ok { 0 } else { 1 }
 }
 
 fn cmd_bench(o: &Opts) -> i32 {
@@ -685,6 +693,12 @@ fn cmd_bench(o: &Opts) -> i32 {
     }
 }
 
+/// The desired-leaf selection repeats and no pose came back empty: a frame that draws no
+/// terrain repeats perfectly too, and is the fastest frame of all.
+fn selection_ok(rows: &[Value]) -> bool {
+    !rows.is_empty() && rows.iter().all(|r| r["leaf_hash"] == r["leaf_hash_repeat"] && r["leaves"] != json!(0) && r["drawn"] != json!(0))
+}
+
 /// Engine timing groups over `recs`: per group p50/p95/p99 over all frames, the worst
 /// band's p99, and the group's budget line (the app's HUD table, `group_budget`).
 fn group_table(recs: &[&FrameRec]) -> Value {
@@ -801,14 +815,14 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         let leaves_repeat = rows.iter().all(|r| r["leaf_hash"] == r["leaf_hash_repeat"]);
         let drawn_repeat = rows.iter().all(|r| r["drawn_hash"] == r["drawn_hash_repeat"]);
         let fold = |k: usize| hash_hex(det::fold(&a.iter().map(|x| if k == 0 { x.0 } else { x.1 }).collect::<Vec<_>>()));
-        let pass = pose_ok && leaves_repeat;
+        let pass = pose_ok && selection_ok(&rows);
         det_pass &= pass;
         det_paths.insert(e.name.clone(), json!({
             "frames": e.determinism_frames, "hold_frames": e.hold_frames,
             "pose_hash": pose, "pose_expected": e.pose_hash_det,
             "leaf_hash": fold(0), "drawn_hash": fold(1),
             "leaves_repeat": leaves_repeat, "drawn_repeat": drawn_repeat, "per_frame": rows,
-            "gated": "pose hash vs pin, and the desired-leaf hash render to render; drawn hash recorded (depends on residency)",
+            "gated": "pose hash vs pin, the desired-leaf hash render to render, and no empty selection; drawn hash recorded (depends on residency)",
             "pass": pass, "wall_s": round4(t_det.elapsed().as_secs_f64()),
         }));
 
@@ -1079,6 +1093,11 @@ fn cmd_idle_detect(o: &Opts) -> i32 {
 /// the reference GPU or on llvmpipe (`--software`), one JSON line per path. No timings,
 /// so no exclusive lock (wrap reference-GPU runs in `tools/gpu-lock --shared`).
 fn cmd_det(o: &Opts) -> i32 {
+    let man = manifest::load();
+    if let Some(p) = o.path.as_ref().filter(|p| man.path.iter().all(|e| e.name != **p)) {
+        eprintln!("bench det: no path named {p:?} in bench/paths/paths.toml");
+        return 2;
+    }
     let desc = if o.software { ContextDesc::software() } else { ContextDesc::reference() };
     let gpu = match GpuContext::new(&desc) {
         Ok(g) => g,
@@ -1087,7 +1106,6 @@ fn cmd_det(o: &Opts) -> i32 {
             return 2;
         }
     };
-    let man = manifest::load();
     let pins = ImagePins::load();
     let mut all_pass = true;
     for e in man.path.iter().filter(|e| o.path.as_ref().is_none_or(|p| *p == e.name)) {
@@ -1207,6 +1225,13 @@ fn run_ok(c: &mut std::process::Command) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
+/// Unpacks a `git archive` with the current time on every file (`-m`), not the commit's: the
+/// revisions share one target directory and cargo only rebuilds files newer than its last build,
+/// so an older revision built second would come out as the first one's binary (A against A).
+fn unpack(archive: &Path, src: &Path) -> Result<String, String> {
+    run_ok(std::process::Command::new("tar").arg("-xmf").arg(archive).arg("-C").arg(src))
+}
+
 /// Builds the bench at a git revision (cached by commit) and returns its binary and
 /// bench directory. Uses its own target dir so it never overwrites the caller's build.
 fn build_rev(rev: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -1224,7 +1249,7 @@ fn build_rev(rev: &str) -> Result<(PathBuf, PathBuf), String> {
         let nested = run_ok(Command::new("git").args(["cat-file", "-e", &format!("{sha}:engine/Cargo.toml")]).current_dir(&root));
         let cwd = if nested.is_ok() { root } else { root.join("..") };
         run_ok(Command::new("git").args(["archive", "--format=tar", "-o"]).arg(&archive).arg(&sha).current_dir(cwd))?;
-        run_ok(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&src))?;
+        unpack(&archive, &src)?;
         let _ = std::fs::remove_file(&archive);
         let target = data_dir().join("cargo-target/bench-revs");
         let st = Command::new("cargo")
@@ -1624,5 +1649,44 @@ mod tests {
         assert!(!physics_ok(&json!("pass"), &m(false)));
         assert!(!physics_ok(&json!("fail"), &m(true)));
         assert!(!physics_ok(&json!("error: no cargo"), &m(true)));
+    }
+
+    #[test]
+    fn a_misspelt_layer_fails_the_gate() {
+        let mut phys = Default::default();
+        assert!(physics_ok(&layer_physics_tests("none", &mut phys), &phys));
+        assert!(!physics_ok(&layer_physics_tests("terain", &mut phys), &phys));
+    }
+
+    #[test]
+    fn an_empty_frame_is_not_deterministic() {
+        let row = |a: &str, b: &str, n: usize| json!({"leaf_hash": a, "leaf_hash_repeat": b, "leaves": n, "drawn": n});
+        assert!(selection_ok(&[row("x", "x", 9)]));
+        assert!(!selection_ok(&[row("x", "y", 9)]));
+        assert!(!selection_ok(&[row("x", "x", 9), row("z", "z", 0)]));
+        assert!(!selection_ok(&[]));
+    }
+
+    #[test]
+    fn det_on_an_unknown_path_is_an_error() {
+        assert_eq!(cmd_det(&parse("bench det --software --path no-such-path").unwrap()), 2);
+    }
+
+    /// `bench compare OLD NEW` exports both revisions; cargo must see every file as new.
+    #[test]
+    fn unpacked_revisions_do_not_keep_the_commit_time() {
+        let dir = std::env::temp_dir().join(format!("stw-bench-unpack-{}", std::process::id()));
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        for d in [&a, &b] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(a.join("lib.rs"), "x").unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        OpenOptions::new().write(true).open(a.join("lib.rs")).unwrap().set_modified(old).unwrap();
+        let tar = dir.join("a.tar");
+        run_ok(std::process::Command::new("tar").arg("-cf").arg(&tar).arg("-C").arg(&a).arg("lib.rs")).unwrap();
+        unpack(&tar, &b).unwrap();
+        let age = std::fs::metadata(b.join("lib.rs")).unwrap().modified().unwrap().elapsed().unwrap();
+        assert!(age.as_secs() < 3600, "extracted file is {} s old", age.as_secs());
     }
 }

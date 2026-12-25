@@ -283,7 +283,19 @@ fn to_rec(t: &FrameTimings, m: &Meta) -> FrameRec {
     }
 }
 
-/// Plays `warm` frames (cycled) until the clocks have been warm for 1 s (rule 3), then
+/// Rule 3: warm-up ends only after a whole pass over the `len` warm frames, as soon as the
+/// clocks are warm (`Some(true)`) or, cold, after the timeout (`Some(false)`). Ending inside a
+/// pass would start scoring far from the last lead frame (a jump, with its streaming burst), and
+/// a pass that alone outlasts the timeout is not a cold clock.
+fn warm_end(played: usize, len: usize, elapsed_s: f64, warm: impl FnOnce() -> bool) -> Option<bool> {
+    if !played.is_multiple_of(len) {
+        return None;
+    }
+    let w = warm();
+    (w || elapsed_s >= WARM_TIMEOUT_S).then_some(w)
+}
+
+/// Plays `warm` frames (whole passes) until the clocks have been warm for 1 s (rule 3), then
 /// every block back to back. `starve_ms` sleeps the CPU that long per measured frame
 /// (the idle-detection test). Records go to `out` as they arrive.
 #[allow(clippy::too_many_arguments)]
@@ -303,19 +315,17 @@ pub fn play(
 
     // Warm-up (unscored).
     let t_warm = Instant::now();
-    let mut warm_ok = false;
     let mut i = 0usize;
-    while t_warm.elapsed() < Duration::from_secs_f64(WARM_TIMEOUT_S) {
+    let warm_ok = loop {
         let n = warm[i % warm.len()];
         let (_, r, _) = scene.submit(gpu, path, n, 0.0);
         pending.push_back(Pending { graph_frame: r.frame_index, meta: None });
         collect_timings(scene, &mut pending, &mut frames, out, path, blocks);
         i += 1;
-        if i >= warm.len() && sampler.warm_for_1s() {
-            warm_ok = true;
-            break;
+        if let Some(ok) = warm_end(i, warm.len(), t_warm.elapsed().as_secs_f64(), || sampler.warm_for_1s()) {
+            break ok;
         }
-    }
+    };
     let warm_s = t_warm.elapsed().as_secs_f64();
 
     let now = || sampler.now();
@@ -424,4 +434,22 @@ pub fn pass_stats(recs: &[&FrameRec]) -> Value {
         m.insert(name.to_string(), json!({"p50": round4(pct(&v, 0.5)), "p95": round4(pct(&v, 0.95)), "p99": round4(pct(&v, 0.99))}));
     }
     Value::Object(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first scored frame follows the last lead frame, however slow the scene is.
+    #[test]
+    fn warm_up_ends_after_a_whole_pass() {
+        // Clocks warm since frame 50: the 1,300 warm and lead frames are still played out.
+        let end = |ms: f64, warm: bool| (1..).find_map(|i| warm_end(i, 1300, i as f64 * ms * 1e-3, || warm).map(|w| (i, w))).unwrap();
+        assert_eq!(end(5.0, true), (1300, true));
+        // 11 ms per frame: one pass takes 14.3 s, longer than the timeout. Warm all the same.
+        assert_eq!(end(11.0, true), (1300, true));
+        // Warm only during the second pass, and never.
+        assert_eq!((1..).find_map(|i| warm_end(i, 1300, 0.0, || i > 1400).map(|w| (i, w))), Some((2600, true)));
+        assert_eq!(end(5.0, false), (2600, false));
+    }
 }
