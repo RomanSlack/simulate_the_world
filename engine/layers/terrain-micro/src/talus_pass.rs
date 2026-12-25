@@ -1,0 +1,408 @@
+//! `terrain_micro.talus`: draws the blocks of [`crate::talus`] into terrain's colour, normal and
+//! depth before the terrain depth is copied, and once more from the sun into
+//! `terrain_micro.talus_sun` for the shadows they cast on the ground and on each other.
+//!
+//! Tiles of every size class within the distance where that class still covers a few pixels are
+//! settled on worker threads as they come into view. Live runs show them when ready; headless
+//! runs wait for the tiles they asked for, so a frame does not depend on timing.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, mpsc};
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DMat4, DVec3, DVec4, Vec3};
+use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_to_key};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+
+use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
+use crate::talus::{Block, CLASSES, GroundFn, RockFn, Talus, TileKey, class_size, tile_level};
+
+pub const TALUS_PASS: &str = "terrain_micro.talus";
+pub const TALUS_SUN_PASS: &str = "terrain_micro.talus_sun";
+pub const TALUS_SUN: ResourceId = ResourceId::Shared("terrain_micro.talus_sun");
+const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/talus.spv"));
+
+/// Blocks per draw page, and pages in the pool.
+const PAGE: usize = 256;
+const PAGES: usize = 6144;
+const SHADOW_N: u32 = 2048;
+/// Blocks are gone below this many pixels across (`PX_GONE` in talus.slang).
+const PX_GONE: f64 = 2.5;
+const FAR_M: f64 = 3500.0;
+/// New tiles requested per frame.
+const BUDGET: usize = 48;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GpuBlock {
+    p: [f32; 3],
+    seed: u32,
+    q: [f32; 4],
+    half: [f32; 3],
+    kind: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct TalusFrame {
+    vp: [[f32; 4]; 4],
+    sun: [f32; 4],
+    sky: [f32; 4],
+    up: [f32; 4],
+}
+
+struct Tile {
+    pages: Vec<(u32, u32)>, // page, blocks in it
+    origin: DVec3,
+    radius: f64,
+    last: u64,
+}
+
+struct Draw {
+    lod: usize,
+    first: u32,
+    count: u32,
+}
+
+struct State {
+    tiles: HashMap<TileKey, Option<Tile>>, // None: asked for
+    free: Vec<u32>,
+    frame: u64,
+    draws: Vec<Draw>,
+    sun_draws: Vec<Draw>,
+    full: bool,
+}
+
+struct Shared {
+    pipe: wgpu::RenderPipeline,
+    sun_pipe: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    sun_bind: wgpu::BindGroup,
+    state: RefCell<State>,
+}
+
+/// What the app knows about the frame.
+pub struct TalusFrameInput {
+    pub camera: DVec3,
+    /// Camera-relative position to clip.
+    pub view_proj: DMat4,
+    pub px_angle: f64,
+    pub height_m: f64,
+    pub sun_dir: DVec3,
+    /// Terrain's `Look`: sun intensity, sky rgb and ambient.
+    pub sun_intensity: f32,
+    pub sky: [f32; 4],
+}
+
+/// The blocks near the camera and their two passes.
+pub struct TalusGpu {
+    shared: Rc<Shared>,
+    field: Arc<Talus>,
+    frame: wgpu::Buffer,
+    sun_frame: wgpu::Buffer,
+    blocks: wgpu::Buffer,
+    pages: wgpu::Buffer,
+    tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
+    rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
+    pub deterministic: bool,
+}
+
+fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+
+impl TalusGpu {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: GroundFn, rock: RockFn, color: wgpu::TextureFormat, normal: wgpu::TextureFormat) -> Self {
+        use wgpu::BufferUsages as B;
+        let d = &gpu.device;
+        let module = gpu.shader_module(TALUS_PASS, SPIRV);
+        let t = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        let make = |sun: bool| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(if sun { TALUS_SUN_PASS } else { TALUS_PASS }),
+                layout: None,
+                vertex: wgpu::VertexState { module: &module, entry_point: Some(if sun { "vs_talus_sun" } else { "vs_talus" }), compilation_options: Default::default(), buffers: &[] },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: (!sun).then_some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_talus"),
+                    compilation_options: Default::default(),
+                    targets: &[t(color), t(normal)],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let (pipe, sun_pipe) = (make(false), make(true));
+        let verts: Vec<_> = (0..ARCHETYPES).flat_map(|k| (0..LOD_TRIS.len()).flat_map(move |l| mesh(k, l))).collect();
+        let vbuf = buffer(gpu, "terrain_micro.talus_verts", std::mem::size_of_val(&verts[..]) as u64, B::STORAGE);
+        gpu.queue.write_buffer(&vbuf, 0, bytemuck::cast_slice(&verts));
+        let frame = buffer(gpu, "terrain_micro.talus_frame", std::mem::size_of::<TalusFrame>() as u64, B::UNIFORM);
+        let sun_frame = buffer(gpu, "terrain_micro.talus_sun_frame", std::mem::size_of::<TalusFrame>() as u64, B::UNIFORM);
+        let blocks = buffer(gpu, "terrain_micro.talus_blocks", (PAGES * PAGE * std::mem::size_of::<GpuBlock>()) as u64, B::STORAGE);
+        let pages = buffer(gpu, "terrain_micro.talus_pages", (PAGES * 16) as u64, B::STORAGE);
+        let bind = |pipe: &wgpu::RenderPipeline, frame: &wgpu::Buffer| {
+            d.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(TALUS_PASS),
+                layout: &pipe.get_bind_group_layout(0),
+                entries: &[frame, &blocks, &vbuf, &pages].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect::<Vec<_>>(),
+            })
+        };
+        graph.import_texture(TALUS_SUN, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(TALUS_SUN.name()),
+            size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }));
+        let state = State { tiles: HashMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false };
+        let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, state: RefCell::new(state) });
+        graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
+        graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
+        let (tx, rx) = mpsc::channel();
+        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+    }
+
+    /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
+    fn span(height: f64) -> f64 {
+        (40.0 * 2f64.powi((height.max(1.0) / 3.0).log2().ceil().clamp(0.0, 5.0) as i32)).min(1200.0)
+    }
+
+    /// Camera-relative position to the sun map's clip space (reversed Z), as the resolve reads it.
+    pub fn sun_projection(&self, camera: DVec3, sun: DVec3, height: f64) -> DMat4 {
+        let s = Self::span(height);
+        let x = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
+        // whole texels, so a moving camera does not make the edges crawl
+        let texel = s / SHADOW_N as f64;
+        let row = |v: DVec3| {
+            let q = camera.dot(v) / texel;
+            (v * (2.0 / s)).extend((q - q.round()) * texel * 2.0 / s)
+        };
+        DMat4::from_cols(row(x), row(sun.cross(x)), (sun / (2.0 * s)).extend(0.5), DVec4::W).transpose()
+    }
+
+    fn wanted(&self, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey, DVec3, f64)> {
+        let up = DVec3::new(f.camera.x, f.camera.y, f.camera.z * 1.006_739_50).normalize();
+        let (lat, lon) = geodetic_from_normal(up);
+        let foot = geodetic_to_ecef(lat, lon, 0.0);
+        let alt = (f.camera - foot).dot(up);
+        let mut out = Vec::new();
+        for class in 0..CLASSES as u8 {
+            let level = tile_level(class);
+            let far = (2.0 * class_size(class) / (PX_GONE * f.px_angle)).min(FAR_M);
+            if f.height_m > far {
+                continue;
+            }
+            let (c, _) = normal_to_key(up, level as u8);
+            let (ds, dt, _) = cell_metrics(c);
+            let (ri, rj) = ((far / ds).ceil() as i64 + 1, (far / dt).ceil() as i64 + 1);
+            let step = 1u64 << (32 - level);
+            let max = 1i64 << level;
+            for a in -ri..=ri {
+                for b in -rj..=rj {
+                    let (i, j) = (c.i as i64 + a, c.j as i64 + b);
+                    if i < 0 || j < 0 || i >= max || j >= max {
+                        continue;
+                    }
+                    let (la, lo) = geodetic_from_normal(finest_to_normal(c.face, i as u64 * step + step / 2, j as u64 * step + step / 2));
+                    let flat = geodetic_to_ecef(la, lo, alt) - f.camera;
+                    let r = 0.75 * ds.max(dt) + 3.0 * class_size(class);
+                    if flat.length() - r > far {
+                        continue;
+                    }
+                    let (h, _) = (self.field.ground())(c.face, i as u64 * step + step / 2, j as u64 * step + step / 2, level.clamp(14, 23) as u8);
+                    let origin = geodetic_to_ecef(la, lo, h);
+                    let rel = origin - f.camera;
+                    // the tile's relief: at most about 60 deg of slope across it
+                    let r = r * 1.6;
+                    let dist = (rel.length() - r).max(0.0);
+                    if dist > far || !planes.iter().all(|p| p.truncate().dot(rel) + p.w >= -r) {
+                        continue;
+                    }
+                    out.push((dist, (class, c.face, i as u32, j as u32), origin, r));
+                }
+            }
+        }
+        // what covers most of the screen first
+        let rank = |t: &(f64, TileKey, DVec3, f64)| (t.0 + 1.0) / class_size(t.1.0).sqrt();
+        out.sort_by(|a, b| rank(a).total_cmp(&rank(b)).then(a.1.cmp(&b.1)));
+        out
+    }
+
+    fn insert(&self, gpu: &GpuContext, st: &mut State, key: TileKey, blocks: &[Block], origin: DVec3, radius: f64) {
+        let mut tile = Tile { pages: Vec::new(), origin, radius, last: st.frame };
+        for chunk in blocks.chunks(PAGE) {
+            let Some(page) = st.free.pop() else {
+                st.full = true;
+                break;
+            };
+            let data: Vec<GpuBlock> = chunk
+                .iter()
+                .map(|b| GpuBlock {
+                    p: (b.centre - origin).as_vec3().to_array(),
+                    seed: b.seed,
+                    q: glam::DQuat::from_mat3(&b.axes).as_quat().to_array(),
+                    half: b.half.as_vec3().to_array(),
+                    kind: b.kind as u32 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
+                })
+                .collect();
+            gpu.queue.write_buffer(&self.blocks, page as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&data));
+            tile.pages.push((page, chunk.len() as u32));
+        }
+        st.tiles.insert(key, Some(tile));
+    }
+
+    pub fn set_frame(&self, gpu: &GpuContext, f: &TalusFrameInput) {
+        let mut guard = self.shared.state.borrow_mut();
+        let st = &mut *guard;
+        st.frame += 1;
+        let m = f.view_proj.transpose();
+        let planes: Vec<DVec4> = [m.w_axis + m.x_axis, m.w_axis - m.x_axis, m.w_axis + m.y_axis, m.w_axis - m.y_axis]
+            .iter()
+            .map(|p| *p / p.truncate().length())
+            .collect();
+        let wanted = self.wanted(f, &planes);
+        let places: HashMap<TileKey, (DVec3, f64)> = wanted.iter().map(|w| (w.1, (w.2, w.3))).collect();
+        let mut asked = 0;
+        for w in &wanted {
+            if asked < BUDGET && !st.tiles.contains_key(&w.1) {
+                asked += 1;
+                st.tiles.insert(w.1, None);
+                let (field, tx, key) = (self.field.clone(), self.tx.clone(), w.1);
+                rayon::spawn(move || {
+                    let _ = tx.send((key, field.tile(key)));
+                });
+            }
+        }
+        let mut ready = Vec::new();
+        for _ in 0..if self.deterministic { asked } else { 0 } {
+            ready.extend(self.rx.recv());
+        }
+        ready.extend(self.rx.try_iter().take(BUDGET));
+        // the order of arrival decides page numbers only, but keep even that fixed
+        ready.sort_by_key(|r| r.0);
+        for (key, blocks) in &ready {
+            match places.get(key) {
+                Some(&(o, r)) => self.insert(gpu, st, *key, blocks, o, r),
+                None => {
+                    st.tiles.remove(key);
+                }
+            }
+        }
+        // give back what has been out of view for a while, at once when the pool runs low
+        let patience = if st.free.len() < PAGES / 8 { 2 } else { 600 };
+        let (now, free) = (st.frame, &mut st.free);
+        for w in &wanted {
+            if let Some(Some(t)) = st.tiles.get_mut(&w.1) {
+                t.last = now;
+            }
+        }
+        st.tiles.retain(|_, t| match t {
+            Some(t) if now > t.last + patience => {
+                free.extend(t.pages.iter().map(|p| p.0));
+                false
+            }
+            _ => true,
+        });
+        self.field.trim();
+
+        // draws: one per page, the mesh by the size of the class's blocks at the tile's near edge
+        let span = Self::span(f.height_m);
+        let sun_clip = self.sun_projection(f.camera, f.sun_dir, f.height_m);
+        let mut offsets = vec![[0f32; 4]; PAGES];
+        st.draws.clear();
+        st.sun_draws.clear();
+        let mut keys: Vec<_> = st.tiles.iter().filter_map(|(k, t)| t.as_ref().map(|t| (*k, t))).collect();
+        keys.sort_by_key(|k| k.0);
+        for (k, t) in keys {
+            let rel = t.origin - f.camera;
+            let near = (rel.length() - t.radius).max(0.3);
+            let px = 1.4 * class_size(k.0) / (near * f.px_angle);
+            let lod = if px > 130.0 { 0 } else if px > 26.0 { 1 } else if px > 9.0 { 2 } else { 3 };
+            let seen = near * f.px_angle * PX_GONE < 2.0 * class_size(k.0) && planes.iter().all(|p| p.truncate().dot(rel) + p.w >= -t.radius);
+            let uv = sun_clip * rel.extend(1.0);
+            let shades = f.sun_dir.dot(rel.normalize_or_zero()).is_finite() && uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * t.radius / span;
+            for &(page, count) in &t.pages {
+                offsets[page as usize] = rel.as_vec3().extend(0.0).to_array();
+                let first = page * PAGE as u32;
+                if seen {
+                    st.draws.push(Draw { lod, first, count });
+                }
+                if shades && class_size(k.0) > 1.2 * span / SHADOW_N as f64 {
+                    st.sun_draws.push(Draw { lod: lod.max(1), first, count });
+                }
+            }
+        }
+        gpu.queue.write_buffer(&self.pages, 0, bytemuck::cast_slice(&offsets));
+        let up = f.camera.normalize().as_vec3().extend(f.px_angle as f32).to_array();
+        let sun = f.sun_dir.as_vec3().extend(f.sun_intensity).to_array();
+        let mut u = TalusFrame { vp: f.view_proj.as_mat4().to_cols_array_2d(), sun, sky: f.sky, up };
+        gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&u));
+        u.vp = sun_clip.as_mat4().to_cols_array_2d();
+        gpu.queue.write_buffer(&self.sun_frame, 0, bytemuck::bytes_of(&u));
+        if std::env::var_os("STW_TALUS_LOG").is_some() && (st.frame.is_power_of_two() || st.frame.is_multiple_of(100)) {
+            let n: u32 = st.draws.iter().map(|d| d.count).sum();
+            let tris: u64 = st.draws.iter().map(|d| d.count as u64 * LOD_TRIS[d.lod] as u64).sum();
+            let mut per = [0u32; CLASSES];
+            for (k, t) in &st.tiles {
+                per[k.0 as usize] += t.as_ref().map_or(0, |t| t.pages.iter().map(|p| p.1).sum());
+            }
+            eprintln!("talus: frame {} wanted {} asked {asked} tiles {} free {} blocks {n} tris {:.2} M draws {} sun {} per class {per:?}{}", st.frame, wanted.len(), st.tiles.len(), st.free.len(), tris as f64 / 1e6, st.draws.len(), st.sun_draws.len(), if st.full { " POOL FULL" } else { "" });
+        }
+    }
+}
+
+struct TalusPass {
+    shared: Rc<Shared>,
+    sun: bool,
+}
+
+impl Pass for TalusPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: if self.sun { TALUS_SUN_PASS } else { TALUS_PASS },
+            kind: PassKind::Raster(if self.sun {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: TALUS_SUN, clear: Some(0.0) }) }
+            } else {
+                RasterTargets {
+                    color: &[
+                        ColorTarget { id: ResourceId::Shared("terrain.color"), clear: None },
+                        ColorTarget { id: ResourceId::Shared("terrain.normal"), clear: None },
+                    ],
+                    depth: Some(DepthTarget { id: ResourceId::Shared("terrain.depth"), clear: None }),
+                }
+            }),
+            reads: &[],
+            writes: &[],
+            max_dispatches: PAGES as u32,
+        }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let s = &self.shared;
+        let st = s.state.borrow();
+        let mut r = ctx.raster();
+        r.set_pipeline(if self.sun { &s.sun_pipe } else { &s.pipe });
+        r.set_bind_group(0, if self.sun { &s.sun_bind } else { &s.bind }, &[]);
+        for d in if self.sun { &st.sun_draws } else { &st.draws } {
+            let base = 3 * LOD_TRIS[..d.lod].iter().sum::<usize>() as u32;
+            r.draw(base..base + 3 * LOD_TRIS[d.lod] as u32, d.first..d.first + d.count);
+        }
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<GpuBlock>() == 48 && std::mem::size_of::<Vec3>() == 12);

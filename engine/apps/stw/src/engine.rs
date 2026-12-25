@@ -733,6 +733,8 @@ pub struct Engine {
     pub materials: Option<stw_materials::Materials>,
     /// geology-0001 rock placement when `--rock`.
     pub geology: Option<stw_geology::Geology>,
+    /// Loose rock as geometry (ADR 0112) with `--rock`; `STW_TALUS=0` for A/B.
+    pub talus: Option<stw_terrain_micro::TalusGpu>,
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
     pub rock_debug: u32,
@@ -889,6 +891,19 @@ impl Engine {
         let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
+        // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
+        let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
+        let talus = match &rock_field {
+            Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
+                let (t, f) = (terrain.clone(), f.clone());
+                Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
+                    Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+            }
+            _ => None,
+        };
+        for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
+            if talus.is_some() { graph.set_timing_group(p, "talus"); }
+        }
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -1111,9 +1126,9 @@ impl Engine {
         });
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let mut runoff_field = None;
-        let geology = if d.rock {
+        let geology = if let Some(field) = rock_field {
             let dir = stw_geology::RockField::default_dir();
-            match stw_geology::RockField::open(&dir) {
+            match field {
                 Ok(field) => {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
@@ -1190,7 +1205,7 @@ impl Engine {
                 crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
             _ => Vec::new(),
         };
-        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
+        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_deref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(r), Some(b)) = (&rivers, &blocks) {
             r.set_obstacles(gpu, b.obstacles());
@@ -1347,6 +1362,7 @@ impl Engine {
             } else { LiveWeather::default() },
             materials,
             geology,
+            talus,
             rock_debug: 0,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
@@ -1728,6 +1744,17 @@ impl Engine {
         if let Some(blocks) = &self.blocks {
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
+        if let Some(t) = &self.talus {
+            t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
+                camera: cam.pos,
+                view_proj: vp,
+                px_angle: near_view.px_angle,
+                height_m: cs.d_raw_m.max(0.0),
+                sun_dir: look.sun,
+                sun_intensity: look.sun_intensity,
+                sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
+            });
+        }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
             gpu,
@@ -1798,7 +1825,7 @@ impl Engine {
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
-            sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
+            sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32],
             camera: v4(cam.pos),
             // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
             substrate: (cam.pos - if self.substrate < 0.0 {
@@ -1819,7 +1846,11 @@ impl Engine {
             } else {
                 [0.0; 4]
             },
-            block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
+            block_sun: match (&self.blocks, &self.talus) {
+                (Some(b), _) => b.projection(cam.pos, sun).to_cols_array_2d(),
+                (_, Some(t)) => t.sun_projection(cam.pos, sun, cs.d_raw_m.max(0.0)).as_mat4().to_cols_array_2d(),
+                _ => [[0.0; 4]; 4],
+            },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
