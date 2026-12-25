@@ -176,15 +176,16 @@ pub fn default_dir() -> PathBuf {
 fn read_bytes(dir: &Path, name: &str, len: usize) -> Result<Vec<u8>, String> {
     let v = std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
     if v.len() != len {
-        return Err(format!("{name}: {} bytes, expected {len}", v.len()));
+        return Err(format!("{}: cut short or damaged, {} bytes, expected {len}", dir.join(name).display(), v.len()));
     }
     Ok(v)
 }
 
 impl Region {
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(dir.join("region.json")).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let path = dir.join("region.json");
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         if j["format"].as_str() != Some(FORMAT) {
             return Err(format!("region.json: format {:?}, expected {FORMAT}", j["format"]));
         }
@@ -237,8 +238,9 @@ pub fn body_from_json(b: &serde_json::Value, dir: &Path) -> Result<LakeBody, Str
     let anomaly: Vec<f64> = b["monthly_anomaly_m"].as_array().ok_or("body: no monthly_anomaly_m")?.iter().filter_map(|x| x.as_f64()).collect();
     let grid = match b["level_grid"].as_str() {
         Some(file) => {
-            let t = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
-            Some(LevelGrid::from_json(&serde_json::from_str(&t).map_err(|e| e.to_string())?)?)
+            let t = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{}: {e}", dir.join(file).display()))?;
+            let named = |e: String| format!("{}: {e}", dir.join(file).display());
+            Some(LevelGrid::from_json(&serde_json::from_str(&t).map_err(|e| named(e.to_string()))?).map_err(named)?)
         }
         None => None,
     };
