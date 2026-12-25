@@ -9,8 +9,8 @@
 struct Frame
 {
     float4x4 view_proj;
-    float4 enu_e;
-    float4 enu_n;
+    float4 enu_e; // w: how far past the left and right edge (clip units) a shoot may start
+    float4 enu_n; // w: past the upper and lower one
     float4 enu_u;
     float4 sun;   // xyz: direction (ENU); w: radians per pixel
     float4 sun_w;
@@ -168,6 +168,13 @@ VOut shoot_vertex(uint vid, float4 ipos, float2 irot, uint iseed, uint tree, uin
     // Shoots join end to end, so their length follows the tree's scale.
     float slen = len * scale;
     float3 eye = caster ? fr.sun.xyz : -normalize(ipos.xyz + base + axis * 0.5 * slen);
+    if (!caster)
+    {
+        // Nothing of a shoot reaches further than 3 m from its still place, in any wind.
+        float4 c = mul(fr.view_proj, float4(ecef(ipos.xyz + base), 1.0));
+        if (any(abs(c.xy) - c.w > float2(fr.enu_e.w, fr.enu_n.w)))
+            return o;
+    }
     float dist = length(ipos.xyz + base);
     float px = dist * fr.sun.w;
 

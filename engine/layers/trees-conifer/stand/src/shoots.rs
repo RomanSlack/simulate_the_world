@@ -970,10 +970,12 @@ impl Shoots {
         self.shared.trees.set(feet.len() as u32);
         let v4 = |v: DVec3, w: f32| [v.x as f32, v.y as f32, v.z as f32, w];
         let sun = enu.transpose() * f.sun_dir;
+        // 3 m in the clip units of `|x| - w` (and y).
+        let reach = |i: usize| 3.0 * (row(i).truncate().length() + row(3).truncate().length()) as f32;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(enu.x_axis, 0.0),
-            enu_n: v4(enu.y_axis, 0.0),
+            enu_e: v4(enu.x_axis, reach(0)),
+            enu_n: v4(enu.y_axis, reach(1)),
             enu_u: v4(enu.z_axis, 0.0),
             sun: v4(sun, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
