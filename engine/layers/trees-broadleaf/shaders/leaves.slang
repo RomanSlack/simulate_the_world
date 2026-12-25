@@ -190,6 +190,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     return o;
 }
 
+#include "../../lighting-gi/shaders/foliage_light.slang"
+
 float3 ground_bounce(float3 n)
 {
     float3 rho = lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w);
@@ -244,6 +246,8 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 r = s.refl.rgb + s.trans.rgb;
     float3 inner = fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * r * r * 0.5;
     sky += ground_bounce(n) * refl * (0.25 + 0.75 * i.light.y) * 0.7;
+    // Sky light that met other leaves first (ADR 0115): most in the shaded crown.
+    sky *= foliage_gain(r, float3(0.0, 0.0, 0.0), i.light.y);
     direct += inner;
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);

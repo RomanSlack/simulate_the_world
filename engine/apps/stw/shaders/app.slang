@@ -400,9 +400,9 @@ float4 resolve_surface(VsOut i)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
-            // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
+            // leaves.slang, albedo about 0.17 x 0.7): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);
-            float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
+            float3 bounce = 0.06 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
             float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
             return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
@@ -1071,13 +1071,14 @@ float4 resolve_surface(VsOut i)
 float ambient_share(int2 px, float3 p)
 {
     float v = rp.scale.w > 0.5 ? resolved_sun : 1.0;
-    float plant = 0.0, lit = 0.5;
+    float plant = 0.0, lit = 0.5, amount = 1.0;
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0);
     if (tr.a >= 1.0)
     {
         plant = 1.0;
         lit = tr.a - 1.0;
+        amount = 0.35; // the crown's own optical depth already holds most of it
     }
     else
     {
@@ -1090,8 +1091,10 @@ float ambient_share(int2 px, float3 p)
         lit = lerp(lit, saturate(gb.b / max(1.0 - gb.r, 1e-3)), gb.a);
         lit = lerp(lit, saturate(gb.g / max(gb.r, 1e-3)), gb.r);
         plant = gb.r > 0.5 ? 1.0 : 0.0;
+        // Far tufts carry the stand's mean; only clump-scale shade is left to add.
+        amount = lerp(1.0, 0.3, gb.r * smoothstep(12.0, 60.0, length(p)));
     }
-    return 2.0 * plant + (1.0 - lit) / max(1.0 - lit + lit * v, 1e-4);
+    return 2.0 * plant + amount * (1.0 - lit) / max(1.0 - lit + lit * v, 1e-4);
 }
 
 [shader("fragment")]
