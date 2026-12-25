@@ -18,7 +18,7 @@ Little Cottonwood Canyon and the ridge north of it. Windows of 64 m, the best qu
 - **Bed:** no steps, no gravel texture, only faint flutes down the fall. At 8 m lag the correlation is 0.85 along
   the fall and 0.33 across it. Most of these windows were found by a search for smooth hollows, so they say how
   smooth a scoured bed is, not how smooth every hollow is.
-- **Hollows are not smooth as such.** Over 32 degrees, places bent by more than 0.006 per m across the fall are
+- **Hollows are not smooth as such.** On 32 to 38 degrees, places bent by more than 0.006 per m across the fall are
   twice as rough as flat ones (octave 1: 0.22 against 0.10 m). Those are gullies in rock. Only 3 to 5% of the
   hollow cells pass as a scoured bed.
 - **Runout:** winding channels with a levee on one or both sides, about 1 m of relief, 10 to 25 m apart (read off
@@ -43,13 +43,13 @@ Stamps in 3 x 3 cells of levels 17 to 22, drawn out along the fall. `bed(s)` run
   rounder and lower.
 - Runout: a winding channel between two levees at two sizes, with mean zero across, and higher lumps.
 - `loose`: what stands above the mean on the runout. `d50` 0.1 m. Both are estimates.
-- Cost of `raw`: 54 hashes, 11 square roots at most, no trigonometry on the bed's fine levels. 1.9 us a call on pod 8
+- Cost of `raw`, counted: 54 hashes, 15 square roots, 18 sines, 6 powers of two. 1.9 us a call on pod 8
   at load 37, 3 to 4.5 us at load 110. `relief` alone calls it 65 times.
 
 `weight`: gathering hollow (curvature across 0.001 to 0.013 per m, or 5,000 to 20,000 m2 above), slope 0.36 to 0.90,
 cliffs above, above 1,700 to 2,200 m; for the runout slope 0.11 to 0.50 under cliffs, on water threads or less than
 20 to 50 m above the channel. Aspect counts for 30% at most (estimate): smooth hollows are 0.54 of all facing north and
-0.30 facing south, but the best known paths here face south. Land with weight over 0.4 is 4 to 21% smoother (octave 1)
+0.30 facing south, but the best known paths here face south. Land with weight over 0.4 is 6 to 19% smoother (octave 1)
 than land of the same slope with weight under 0.05: the right sign, weak proof.
 
 ## Against the lidar
