@@ -64,7 +64,7 @@ static const float CL_CU_BILLOW_AMP = 0.2;
 static const float3 CL_PUFF_AMP0 = float3(320.0, 170.0, 80.0);
 static const float3 CL_PUFF_AMP1 = float3(36.0, 17.0, 8.0);
 static const float3 CL_PUFF_AMP2 = float3(4.0, 2.0, 0.0);
-static const float CL_PUFF_MAX = 430.0;
+static const float CL_PUFF_MAX = 300.0;
 // The cumulus population (cells.rs): dome per fetch, mesoscale contrast, stored distance.
 static const float2 CL_CELL_DOME = float2(1500.0, 450.0);
 static const float CL_MESO = 0.45;
@@ -361,13 +361,13 @@ float cl_cumulus_sigma(float reach, float puff, float coarse, float hz, float fp
 }
 
 // density.rs sheet_sigma (high layer).
-float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau)
+float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float fp, float tau, float thin)
 {
     float hh = 0.5 * min(z1 - z0, 2000.0);
-    float half_t = min(0.84 * hh, 250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e));
+    float half_t = min(0.84 * hh, lerp(250.0 + 0.56 * hh * cl_smoothstep(0.0, 0.8, e), 150.0, thin));
     float center = z0 + hh + clamp(lift_m, half_t - hh, hh - half_t);
     float ramp = min(max(100.0, 1.5 * fp), half_t);
-    float mask = cl_smoothstep(-0.1, 0.1, e);
+    float mask = cl_smoothstep(-0.05, 0.05, e);
     return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
@@ -448,7 +448,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
             float thin = 1.0 - cl_smoothstep(0.5, 0.9, L.cc);
             float path = lerp(L.tau, CL_CIRRUS_TAU * (1.0 - exp(-L.tau / CL_CIRRUS_TAU)), thin);
             cu = path * lerp(1.0, cl_smoothstep(-0.08, 0.55, ex), thin)
-               * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0);
+               * cl_sheet_sigma(ex, 400.0 * bend, h, L.z0, L.z1, fp, 1.0, thin);
             if (cu > 0.0)
             {
                 // Project the shear onto a common plane. The three filtered
