@@ -587,9 +587,9 @@ fn cover_texture(gpu: &GpuContext, c: Option<&stw_ecology::landcover::LandCover>
     t.create_view(&Default::default())
 }
 
-/// `STW_STEPPE`: 0 no steppe, 1 marched per pixel (ADR 0103), 2 drawn as plants (ADR 0168).
+/// `STW_STEPPE`: 2 (default) drawn as plants (ADR 0168; marched where trees are off), 1 marched per pixel (ADR 0103), 0 no steppe.
 fn steppe_mode() -> u32 {
-    std::env::var("STW_STEPPE").map_or(1, |v| v.parse::<u32>().unwrap_or(1))
+    std::env::var("STW_STEPPE").map_or(2, |v| v.parse::<u32>().unwrap_or(2))
 }
 
 /// The cube-face lattice (finest units, `core-coords` `CellKey` level 32) linearised at the

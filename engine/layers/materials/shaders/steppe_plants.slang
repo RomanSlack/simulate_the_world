@@ -284,7 +284,7 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
     }
     float nl = dot(nrm, sun);
     float3 direct = F.steppe_sun_w.rgb * refl * (lit * (max(nl, 0.0) + thru * max(-nl, 0.0)) + 0.03);
-    float3 amb = F.steppe_sky_w.rgb + F.steppe_sun_w.rgb * (BOUNCE * max(sun.z, 0.0));
+    float3 amb = F.steppe_sky_w.rgb + F.steppe_sun_w.rgb * bounce_at(max(sun.z, 0.0));
     float3 shade = direct + amb * refl * (sky * (0.7 + 0.3 * nrm.z));
     float3 yy = float3(0.25, 0.6, 0.15);
     // a fifth less than the whole: a cloud that hides the sun lights the plants itself, as grass has it

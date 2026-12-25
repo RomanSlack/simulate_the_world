@@ -189,6 +189,11 @@ static const float SOIL_SKY = 0.75;
 // Light off the sunlit ground reaching a plant, per unit of sun on level ground. The resolve takes this
 // much out of a tree's ambient light under a cloud (app.slang, trees_surface), so it has to be in it.
 static const float BOUNCE = 0.172;
+// The same per unit of full sun: upright neighbours stay lit when the sun is low, level ground does not.
+float bounce_at(float sl)
+{
+    return BOUNCE * lerp(0.45, 1.0, sl);
+}
 // Big sagebrush in the photos is greyer and browner than ADR 0103's ratio, and wet ground less green.
 static const float3 SAGE_CAST = float3(1.07, 1.00, 0.91);
 static const float DRAWN_GREEN = 0.6;

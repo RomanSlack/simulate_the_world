@@ -328,14 +328,14 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
         open_s = lerp(open_s, 1.0 - 0.85 * hit_s, fine);
         open_t = lerp(open_t, 1.0 - 0.6 * hit_t, fine);
     }
-    float3 ground_c = soil * (ws * max(dot(n, l), 0.05) * open_s * open_t + wk * SOIL_SKY) / den;
+    float3 ground_c = soil * (ws * max(dot(n, l), 0.05) * open_s * open_t + wk * SOIL_SKY + ws * (0.5 * bounce_at(sl) * (1.0 - open_s * open_t))) / den; // last: off the lit plants around
 
     // crowns as Lambert spheres seen at the phase angle, in the drawn plants' light
     float ca = clamp(-dot(v, l), -1.0, 1.0);
     float phase = 0.6667 * (sqrt(1.0 - ca * ca) + (3.14159 - acos(ca)) * ca) / 3.14159;
     float g = max(-dot(v, n), 0.004);
     float2 lc = crown_light(g, sl, phase), lt = tuft_light(g, sl, phase);
-    float3 amb = wk + ws * (BOUNCE * sl);
+    float3 amb = wk + ws * bounce_at(sl);
     float3 crown_c = sage * SAGE_CAST * float3(0.92, 0.945, 0.89) * (ws * lc.x + amb * lc.y) / den; // times the plants' mean tone
     float3 tuft_c = straw * float3(0.90, 0.92, 0.89) * (ws * lt.x + amb * lt.y) / den;
 
