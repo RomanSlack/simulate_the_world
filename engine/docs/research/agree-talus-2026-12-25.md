@@ -62,11 +62,29 @@ Still open: such a block has no face pattern, and any block takes the rock type 
 With `--rivers` no talus, scree or lake rim was drawn anywhere: `engine.rs` made the loose rock only when there were no creek
 stones, because both shared one sun map. Cover fell from up to 0.9 to 0 by a flag. Changed so that both are drawn.
 
-### 4. Cover and light when a size class is dropped
+### 4. Light of the painted scree against the bare slope it fades into
 
-Being computed; see the next version.
+30 degree slope, cover 0.9, luminance over that of the smooth slope with the same albedo. "Front" is the sun behind the viewer.
+Shadows between the stones are not in it (the pass has none).
 
-### 5. Colours of the generators at one place
+| Pixel on the ground | sun 20 front | 45 front | 65 front | 65 behind | 45 behind | 20 behind |
+|---|---|---|---|---|---|---|
+| 3 cm | 0.88 | 0.86 | 0.85 | 0.85 | 0.96 | 1.71 |
+| 10 cm | 0.90 | 0.88 | 0.88 | 0.88 | 0.97 | 1.64 |
+| 30 cm | 0.88 | 0.85 | 0.84 | 0.84 | 0.97 | 1.75 |
+| 1 m | 0.92 | 0.91 | 0.91 | 0.91 | 0.98 | 1.52 |
+| 3 m | 0.98 | 0.99 | 0.99 | 0.99 | 0.98 | 1.11 |
+
+The tone of the stones has mean 1.00 (0.93 before boulders 88a8fc6f), so all of this comes from the tilted faces. At cover 0.6 it is
+0.89 to 0.95, at 0.3 it is 0.95 to 0.98. **Step over the limit:** where the map ends (1.7 to 2.1 km) a fan with cover 0.9 gets 8 to 9 %
+brighter in front light. With the sun low behind the slope the smooth ground is in its own shade and stones catch the light; that
+is right for real stones, but it ends at the same rim. Not repaired, handed to boulders: a correction must follow the sun, one constant would only move the error.
+
+### 5. Cover and light when a size class of blocks is dropped
+
+Being computed; needs the compiled generator.
+
+### 6. Colours of the generators at one place
 
 By hand from the constants, dry stones:
 
