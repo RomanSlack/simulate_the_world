@@ -10,7 +10,7 @@ use glam::{DVec3, Mat4};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::field::SnowField;
-use crate::lay;
+use crate::{depth, lay};
 use crate::{DRIFT_CELL_M, DRIFT_FADE_M, DRIFT_N, MOUND_DEPTH, TAIL_DEPTH, TAIL_K, TAIL_MAX_M, INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/snow.spv"));
@@ -281,6 +281,8 @@ type LayBaked = (LayKey, Vec<Vec<Vec<u8>>>);
 /// first bake of a scene blocks (a still must not depend on timing); later ones run on a worker.
 struct LayField {
     ground: Option<std::sync::Arc<lay::Ground>>,
+    /// The measured field: set, the texture holds thickness and cover in place of ranks (`crate::depth`).
+    pack: Option<std::sync::Arc<SnowField>>,
     texture: wgpu::Texture,
     held: Option<LayKey>,
     work: Option<std::thread::JoinHandle<LayBaked>>,
@@ -291,9 +293,17 @@ struct LayField {
 /// Days per season step: the sun's path and the melt share move little within one.
 const LAY_DAYS: i32 = 8;
 
-fn bake_lay(ground: &lay::Ground, key: LayKey, winds: Vec<(f32, f32)>) -> LayBaked {
+fn bake_lay(ground: &lay::Ground, pack: Option<&SnowField>, key: LayKey, winds: Vec<(f32, f32)>) -> LayBaked {
     let t0 = std::time::Instant::now();
-    let season = lay::Season::new(f64::from(key.1 * LAY_DAYS), winds);
+    let day = f64::from(key.1 * LAY_DAYS);
+    let season = lay::Season::new(day, winds);
+    if let Some(f) = pack {
+        let of = |la: f64, lo: f64| { let s = f.sample(la, lo); (s.depth_m, s.f_ground) };
+        let grids: Vec<_> = (0..3).map(|k| depth::bake(ground, &of, key.0, lay::N, lay::CELL_M[k], day, &season)).collect();
+        let share = |l: &depth::Depth| l.cover.iter().sum::<f32>() / l.cover.len() as f32;
+        eprintln!("stw: snow thickness at {:?}, melt {:.2}, cover {:.3} {:.3} {:.3}: {:.1} s", lay::anchor_deg(key.0), season.melt, share(&grids[0]), share(&grids[1]), share(&grids[2]), t0.elapsed().as_secs_f64());
+        return (key, grids.iter().map(|l| depth::encode(l, lay::MIPS)).collect());
+    }
     let grids = (0..3).map(|k| lay::encode(&lay::bake_level(ground, key.0, lay::N, lay::CELL_M[k], lay::BAKED_W[k], &season), lay::MIPS)).collect();
     eprintln!("stw: snow lay field at {:?}, melt {:.2}: {:.1} s", lay::anchor_deg(key.0), season.melt, t0.elapsed().as_secs_f64());
     (key, grids)
@@ -321,7 +331,11 @@ impl SnowIce {
     /// hollows and sun instead of isotropic noise. `STW_SNOW_LAY=0` keeps the old cover (A/B).
     pub fn set_ground(&self, ground: std::sync::Arc<lay::Ground>) {
         if std::env::var("STW_SNOW_LAY").as_deref() != Ok("0") {
-            self.lay.borrow_mut().ground = Some(ground);
+            let mut l = self.lay.borrow_mut();
+            l.ground = Some(ground);
+            if std::env::var("STW_SNOW_DEPTH").as_deref() == Ok("1") {
+                l.pack = Some(std::sync::Arc::new(self.field.clone()));
+            }
         }
     }
 
@@ -439,7 +453,7 @@ impl SnowIce {
         });
         graph.add_pass(Box::new(BedPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(SnowPass { shared: shared.clone(), bind: None }));
-        SnowIce { shared, field, octaves: Octaves::new(), tracks: Default::default(), bed: [[0.; 4]; 2], weather: [0.; 4], lay: LayField { ground: None, texture: lay_tex, held: None, work: None, block: true }.into() }
+        SnowIce { shared, field, octaves: Octaves::new(), tracks: Default::default(), bed: [[0.; 4]; 2], weather: [0.; 4], lay: LayField { ground: None, pack: None, texture: lay_tex, held: None, work: None, block: true }.into() }
     }
 
     /// Snap the sampling grid to a regional tangent frame. The
@@ -562,15 +576,15 @@ impl SnowIce {
         let day = (275 * mo as i32) / 9 - 2 * i32::from(mo > 2) + d as i32 - 30;
         let want = (lay::anchor(lat.to_degrees(), lon.to_degrees()), day / LAY_DAYS);
         if std::mem::take(&mut l.block) && l.held != Some(want) {
-            let b = bake_lay(&*ground, want, modes.to_vec());
+            let b = bake_lay(&*ground, l.pack.as_deref(), want, modes.to_vec());
             l.upload(gpu, b);
         } else if l.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = l.work.take().unwrap().join() {
                 l.upload(gpu, b);
             }
         } else if l.work.is_none() && l.held != Some(want) && cam.length() < 6.45e6 {
-            let winds = modes.to_vec();
-            l.work = Some(std::thread::spawn(move || bake_lay(&*ground, want, winds)));
+            let (winds, pack) = (modes.to_vec(), l.pack.clone());
+            l.work = Some(std::thread::spawn(move || bake_lay(&*ground, pack.as_deref(), want, winds)));
         }
         let Some((a, step)) = l.held else { return };
         let (la, lo) = lay::anchor_deg(a);
@@ -587,7 +601,7 @@ impl SnowIce {
         let [x, y, z] = lay::CELL_M.map(|c| c as f32);
         u.lay_cell = [x, y, z, lay::DUST_WINTER + (lay::DUST_MELT - lay::DUST_WINTER) * melt];
         let [x, y, z] = lay::BAKED_W.map(|w| w as f32);
-        u.lay_oct = [x, y, z, 0.0];
+        u.lay_oct = [x, y, z, f32::from(u8::from(l.pack.is_some()))];
     }
 }
 

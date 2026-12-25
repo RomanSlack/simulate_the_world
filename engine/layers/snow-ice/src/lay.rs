@@ -34,7 +34,7 @@ const Q: usize = 33;
 /// Encoding: rank z = (r - 0.5) x Z_SPAN, lost standard deviation = g x S_SPAN.
 pub const Z_SPAN: f32 = 7.0;
 pub const S_SPAN: f32 = 1.5;
-const M_PER_DEG: f64 = 111_195.0;
+pub(crate) const M_PER_DEG: f64 = 111_195.0;
 /// Upwind search distance (m).
 const SX_M: f32 = 200.0;
 
@@ -73,7 +73,7 @@ pub fn anchor_deg(a: (i32, i32)) -> (f64, f64) {
     (a.0 as f64 * ANCHOR_DEG, a.1 as f64 * ANCHOR_DEG)
 }
 
-fn ramp(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn ramp(a: f32, b: f32, x: f32) -> f32 {
     ((x - a) / (b - a)).clamp(0.0, 1.0)
 }
 
@@ -83,7 +83,7 @@ pub fn probit(p: f32) -> f32 {
 }
 
 /// Box mean of radius `r` cells, edges clamped.
-fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
+pub(crate) fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
     let line = |get: &dyn Fn(usize) -> f32| -> Vec<f32> {
         let mut sum: f64 = (0..=2 * r).map(|k| get(k.saturating_sub(r).min(n - 1)) as f64).sum();
         (0..n)
@@ -99,10 +99,10 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
     (0..n * n).into_par_iter().map(|k| cols[(k % n) * n + k / n]).collect()
 }
 
-struct Grid<'a> {
-    h: &'a [f32],
-    n: usize,
-    cell: f32,
+pub(crate) struct Grid<'a> {
+    pub(crate) h: &'a [f32],
+    pub(crate) n: usize,
+    pub(crate) cell: f32,
 }
 
 impl Grid<'_> {
@@ -112,14 +112,14 @@ impl Grid<'_> {
     }
 
     /// Slope (d/d east, d/d north).
-    fn grad(&self, x: usize, y: usize) -> (f32, f32) {
+    pub(crate) fn grad(&self, x: usize, y: usize) -> (f32, f32) {
         let n = self.n;
         let (x0, x1, y0, y1) = (x.saturating_sub(1), (x + 1).min(n - 1), y.saturating_sub(1), (y + 1).min(n - 1));
         ((self.h[y * n + x1] - self.h[y * n + x0]) / ((x1 - x0) as f32 * self.cell), (self.h[y1 * n + x] - self.h[y0 * n + x]) / ((y1 - y0) as f32 * self.cell))
     }
 
     /// Winstral's Sx: the largest slope up to the ground upwind, three azimuths 20 deg apart.
-    fn sx(&self, x: usize, y: usize, toward_deg: f32) -> f32 {
+    pub(crate) fn sx(&self, x: usize, y: usize, toward_deg: f32) -> f32 {
         let h0 = self.h[y * self.n + x];
         let mut sum = 0.0;
         for da in [-20.0f32, 0.0, 20.0] {
@@ -135,7 +135,7 @@ impl Grid<'_> {
     }
 
     /// Direct beam over the day relative to flat open ground.
-    fn dose(&self, x: usize, y: usize, suns: &[([f32; 3], f32)]) -> f32 {
+    pub(crate) fn dose(&self, x: usize, y: usize, suns: &[([f32; 3], f32)]) -> f32 {
         let (gx, gy) = self.grad(x, y);
         let inv = (1.0 + gx * gx + gy * gy).sqrt().recip();
         let h0 = self.h[y * self.n + x];
@@ -160,7 +160,7 @@ impl Grid<'_> {
     }
 }
 
-fn suns(lat: f64, decl: f64) -> Vec<([f32; 3], f32)> {
+pub(crate) fn suns(lat: f64, decl: f64) -> Vec<([f32; 3], f32)> {
     (-7..=7)
         .filter_map(|k| {
             let ha = f64::from(k) * std::f64::consts::PI / 12.0;

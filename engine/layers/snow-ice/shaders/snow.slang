@@ -63,7 +63,7 @@ struct SnowFrame
     float4 lay_e;    // xyz: anchor east; w: 1 / cells per side
     float4 lay_n;    // xyz: anchor north; w: melt season (0 to 1)
     float4 lay_cell; // xyz: cell size of the three grids (m); w: dust load of old snow
-    float4 lay_oct;  // xyz: finest noise octave baked into each grid
+    float4 lay_oct;  // xyz: finest noise octave baked into each grid; w: 1 when lay_map holds thickness (src/depth.rs)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -183,6 +183,41 @@ Lay lay_at(float3 p, float foot)
             o.steep += w * t.b;
             o.dose += w * t.a * 2.0;
             o.baked += w * F.lay_oct[k];
+            o.w += w;
+        }
+    }
+    return o;
+}
+
+// Snow thickness on the terrain (src/depth.rs), same grids: r sqrt(thickness / 8 m), g cover,
+// b cosine of the slope, a sun dose / 2. Mips are area means of thickness and cover.
+struct SnowPack
+{
+    float w;     // 1 where the field is known
+    float d;     // thickness (m)
+    float cover; // share of the footprint where the snow is over the ground's roughness
+    float cosine;
+    float dose;
+    float top;   // coarsest noise octave left to the shader (two cells)
+};
+
+SnowPack pack_at(float3 p, float foot)
+{
+    SnowPack o = (SnowPack)0;
+    float3 q = F.lay_rel.xyz + p;
+    float2 x = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz)) * F.lay_e.w;
+    [unroll] for (uint k = 0u; k < 3u; ++k)
+    {
+        float2 uv = x / F.lay_cell[k];
+        float w = (1.0 - o.w) * (1.0 - smoothstep(0.43, 0.49, max(abs(uv.x), abs(uv.y)))) * F.lay_rel.w;
+        if (w > 0.0)
+        {
+            float4 t = lay_map.SampleLevel(lin, float3(uv + 0.5, float(k)), log2(max(foot / F.lay_cell[k], 1.0)));
+            o.d += w * t.r * t.r * 8.0; // depth::D_MAX
+            o.cover += w * t.g;
+            o.cosine += w * t.b;
+            o.dose += w * t.a * 2.0;
+            o.top += w * (log2(F.lay_cell[k]) + 9.0);
             o.w += w;
         }
     }
@@ -398,6 +433,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         n_snow = normalize(n - grad);
     }
     float eventWet = 0.0;
+    float stormDepth = 0.0;
     float caught = 0.0;
     if (F.domain.w > 0.0)
     {
@@ -418,6 +454,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         f_ground += (1.0 - f_ground) * share;
         age = lerp(age,pack.z,share);
         depth4 += h * 0.25;
+        stormDepth = h;
     }
 
     float skyAccess = 1.0, sunAccess = 1.0;
@@ -466,7 +503,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
     // Below one cell the pixel's own normal finds ledges; beyond it the baked share holds
     // the cliffs a coarse normal has averaged away.
-    Lay lay = lay_at(p, foot);
+    bool thick = F.lay_oct.w > 0.5;
+    Lay lay = (Lay)0;
+    if (!thick)
+        lay = lay_at(p, foot);
     steep = lerp(steep, max(steep, lay.steep), lay.w * smoothstep(1.0, 6.0, foot));
     // Fresh snow clings to cracks and ledges; settled snow has left the faces.
     float settled = smoothstep(1.0, 8.0, age);
@@ -580,6 +620,101 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             s = lerp(f_eff, fine, keep);
         }
     }
+    float wetRing = 0.0;
+    if (thick && f_ground > 0.0 || thick && F.lay_n.w > 0.0)
+    {
+        SnowPack pk = pack_at(p, foot);
+        if (pk.w > 0.0)
+        {
+            // Roughness the snow has to bury (depth::roughness), and the storm's own fall on it.
+            float rough = lerp(0.03, 0.30, saturate((0.77 - pk.cosine) / 0.13));
+            float cover = clamp(pk.cover, 0.0, 0.9995);
+            cover = clamp(1.0 - (1.0 - cover) * (1.0 - tanh(stormDepth * smoothstep(0.55, 0.77, pk.cosine) / rough)), 0.0005, 0.9995);
+            // Ground roughness as a height: r = rough atanh(u), u uniform from the octaves below
+            // two cells. Snow shows where its thickness is over r. On walls the ground lies in
+            // level ledges, and flatter spots inside a cell hold first.
+            float wall = smoothstep(0.80, 0.66, pk.cosine);
+            LatticePoint3 lw = lp;
+            if (wall > 0.0)
+            {
+                float3 q = F.lay_rel.xyz + p;
+                float2 qh = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz));
+                float h = dot(q, cross(F.lay_e.xyz, F.lay_n.xyz)) + dot(qh, qh) / (2.0 * 6374000.0);
+                lw.p = (lp.p >> 2) + int3(0, 0, int(round(h * 256.0)));
+                lw.sub = 0.0;
+            }
+            float mixRms = rsqrt(wall * wall + (1.0 - wall) * (1.0 - wall));
+            uint no = uint(F.misc.w);
+            float z = 0.0, all = 0.0, kept = 0.0;
+            for (uint o = 0u; o < no; o++)
+            {
+                uint w = F.oct[o].w;
+                float amp = asfloat(F.off[o].w) * saturate(pk.top + 1.0 - float(w));
+                float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
+                all += amp * amp;
+                if (amp * m > 0.0)
+                {
+                    OctaveSeed3 os;
+                    os.s = F.oct[o].xyz;
+                    os.off = F.off[o].xyz;
+                    float g = 0.0;
+                    if (wall > 0.0)
+                        g += wall * gnoise3(lw, w, os).x;
+                    if (wall < 1.0)
+                        g += (1.0 - wall) * gnoise3(lp, w, os).x;
+                    z += amp * m * mixRms * F.alb_aged.w * g;
+                    kept += amp * amp * m * m;
+                }
+            }
+            z *= rsqrt(max(all, 1e-9));
+            kept /= max(all, 1e-9);
+            z -= wall * 2.5 * (dot(n, up) - pk.cosine) * (1.0 - smoothstep(1.0, 4.0, foot));
+            float zc = atanh(2.0 * cover - 1.0) / 0.851;
+            float fine = phi((zc - z) / sqrt(1.0 - kept + 0.0016));
+            // Thickness here, and how much of the ground shows through it: light dies out in a
+            // centimetre or two of snow.
+            float u01 = clamp(phi(z), 0.0, 0.999);
+            float t = rough * (atanh(cover) - atanh(u01));
+            float veil = 1.0 - exp(-max(t + 0.004, 0.0) / 0.010);
+            float sharp = smoothstep(0.3, 0.9, kept);
+            float si = fine * lerp(1.0, veil, sharp);
+            thin = exp(-max(t, 0.0) / 0.05) * sharp;
+            // Plants: the fitted share F also counts what stands out of the snow. Near the eye
+            // the grass is drawn, so its part is left out there.
+            float open = max(tanh(max(4.0 * depth4, 1e-4) / 0.03), 0.02);
+            float plants = saturate(1.0 - f_ground / open) * smoothstep(0.66, 0.80, pk.cosine);
+            plants *= F.egrid.x > 0.5 ? smoothstep(30.0, 160.0, dist) : 1.0;
+            if (plants > 0.0 && f_ground > 0.0)
+            {
+                LatticePoint3 lv = lp;
+                lv.p += int3(F.relief_off.yzx);
+                float v = 0.0, va = 0.0, vk = 0.0;
+                for (uint o = 0u; o < no; o++)
+                {
+                    uint w = F.oct[o].w;
+                    if (w >= 8u && w <= 11u)
+                    {
+                        float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
+                        va += 1.0;
+                        vk += m * m;
+                        if (m > 0.0)
+                        {
+                            OctaveSeed3 os;
+                            os.s = F.oct[o].xyz;
+                            os.off = F.off[o].xyz;
+                            v += m * F.alb_aged.w * gnoise3(lv, w, os).x;
+                        }
+                    }
+                }
+                float zv = atanh(2.0 * clamp(1.0 - plants, 0.001, 0.999) - 1.0) / 0.851;
+                si *= phi((zv - v / sqrt(va)) / sqrt(1.0 - vk / va + 0.04));
+            }
+            wetRing = 0.35 * max(settled, F.lay_n.w) * pk.w * sharp * (1.0 - fine) * exp(min(t, 0.0) / 0.02);
+            s = lerp(s, si * smoothstep(0.0, 0.17, dot(n, up)), pk.w);
+            lay.w = pk.w;
+            lay.dose = pk.dose;
+        }
+    }
     float s_ground = s;
     s *= vis;
 
@@ -674,7 +809,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float k = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), level - float(l0));
         lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * saturate(sun_vis.Load(int3(px, 0))));
     }
-    out_snow.Store(id.xy, float4(s * lit, s));
+    // Meltwater darkens the ground beside a melting edge: opacity without colour.
+    out_snow.Store(id.xy, float4(s * lit, s + (1.0 - s) * wetRing));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.

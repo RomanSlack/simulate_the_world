@@ -9,6 +9,7 @@
 //! - CPU twins of the sub-data cover ([`cover_fine`], [`Octaves`]) and the albedo
 //!   ([`albedo`]) for tests.
 
+pub mod depth;
 pub mod field;
 pub mod lay;
 pub mod storm;
