@@ -29,7 +29,7 @@ pub const ZONE_M: (f32, f32) = (2_760.0, 2_920.0);
 /// that have ground above the second range within [`ICE_REACH_M`] (the last glacial snowline of
 /// the Wasatch lay near 2,700 to 2,900 m). Lake Blanche (2,686 m, under Sundial Peak) is one;
 /// nothing around Mount Olympus reaches the source height.
-const ICE_FLOOR_M: (f32, f32) = (2_560.0, 2_660.0);
+pub const ICE_FLOOR_M: (f32, f32) = (2_560.0, 2_660.0);
 const ICE_SOURCE_M: (f32, f32) = (2_960.0, 3_060.0);
 const ICE_REACH_M: f64 = 1_500.0;
 
@@ -61,10 +61,35 @@ fn blur(src: &[f32], n: usize, r: usize) -> Vec<f32> {
             })
             .collect()
     };
-    let rows: Vec<f32> = (0..n).into_par_iter().flat_map_iter(|y| line(&|x| src[y * n + x])).collect();
-    let cols: Vec<f32> = (0..n).into_par_iter().flat_map_iter(|x| line(&|y| rows[y * n + x])).collect();
-    let mut out = vec![0.0; n * n];
-    out.par_chunks_mut(n).enumerate().for_each(|(y, o)| (0..n).for_each(|x| o[x] = cols[x * n + y]));
+    let mut rows = vec![0.0; n * n];
+    rows.par_chunks_mut(n).enumerate().for_each(|(y, o)| o.copy_from_slice(&line(&|x| src[y * n + x])));
+    // Columns in strips of 64, row by row: one column at a time takes a cache miss per cell (the
+    // rows lie 8 kB apart). The same sums in the same order.
+    const W: usize = 64;
+    let strips: Vec<Vec<f32>> = (0..n.div_ceil(W))
+        .into_par_iter()
+        .map(|s| {
+            let row = |y: usize| &rows[y * n + s * W..y * n + ((s + 1) * W).min(n)];
+            let mut sum = [0.0f64; W];
+            (0..=2 * r).for_each(|k| sum.iter_mut().zip(row(k.saturating_sub(r))).for_each(|(a, v)| *a += *v as f64));
+            let mut out = Vec::with_capacity(n * W);
+            for y in 0..n {
+                let (add, sub) = (row((y + r + 1).min(n - 1)), row(y.saturating_sub(r)));
+                for ((a, p), m) in sum.iter_mut().zip(add).zip(sub) {
+                    out.push((*a / (2 * r + 1) as f64) as f32);
+                    *a += *p as f64 - *m as f64;
+                }
+            }
+            out
+        })
+        .collect();
+    let mut out = rows;
+    out.par_chunks_mut(n).enumerate().for_each(|(y, o)| {
+        o.chunks_mut(W).zip(&strips).for_each(|(o, s)| {
+            let w = o.len();
+            o.copy_from_slice(&s[y * w..(y + 1) * w]);
+        });
+    });
     out
 }
 
@@ -170,7 +195,7 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             plants(la, lo)
         })
         .collect();
-    let sward = blur(&(0..n * n).map(|k| coarse[(k / n / p) * (n / p) + k % n / p]).collect::<Vec<_>>(), n, cells(20.0));
+    let sward = blur(&(0..n * n).into_par_iter().map(|k| coarse[(k / n / p) * (n / p) + k % n / p]).collect::<Vec<_>>(), n, cells(20.0));
     // Bedrock breaks the surface at the grid's own scale; turf and scree lie smooth.
     let bend: Vec<f32> = (0..n * n)
         .into_par_iter()
@@ -238,12 +263,13 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
         .collect();
     let mut out = Vec::new();
     for layer in 0..2 {
-        let mut m: Vec<[u8; 4]> = cells.iter().map(|c| std::array::from_fn(|i| c[layer * 4 + i])).collect();
+        let mut m: Vec<[u8; 4]> = cells.par_iter().map(|c| std::array::from_fn(|i| c[layer * 4 + i])).collect();
         let mut w = n;
         for _ in 0..MIPS {
-            out.extend(m.iter().flatten());
+            out.extend_from_slice(m.as_flattened());
             let half = w / 2;
             m = (0..half * half)
+                .into_par_iter()
                 .map(|k| {
                     let (x, y) = (k % half * 2, k / half * 2);
                     std::array::from_fn(|c| {
