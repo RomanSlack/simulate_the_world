@@ -203,7 +203,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         dbh_over_h: 0.0182,
         stems: (1, 1),
         card_m: 0.50,
-        needle_m: 0.022,
+        needle_m: 0.024,
         bark: [0.16, 0.12, 0.10],
         furrow: 0.45,
         tint: [0.97, 1.0, 1.1],
