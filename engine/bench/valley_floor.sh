@@ -20,6 +20,7 @@ one() {
       || { echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
     # a full GPU gives a black frame and exit code 0
     grep -q "wgpu error" "$OUT/raw/$n/log.txt" || break
+    cp "$OUT/raw/$n/log.txt" "$OUT/raw/$n/fail$try.txt"
     [ "$try" = 3 ] && { echo "FAIL $n: $(grep -m1 'wgpu error' "$OUT/raw/$n/log.txt")"; rm -f "$OUT/raw/$n/"*.ppm; return; }
     sleep 8
   done
