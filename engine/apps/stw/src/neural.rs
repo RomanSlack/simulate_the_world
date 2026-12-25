@@ -68,8 +68,7 @@ impl Recon {
         if !w.is_multiple_of(4) || !h.is_multiple_of(4) {
             return Err(format!("STW_NEURAL: {w} x {h} is not a multiple of 4"));
         }
-        let spv = std::env::var_os("STW_NEURAL_SPV").map(|p| std::fs::read(p).expect("STW_NEURAL_SPV")); // TEMPORARY, bring-up only
-        let module = gpu.shader_module("neural", spv.as_deref().unwrap_or(include_bytes!(concat!(env!("OUT_DIR"), "/neural.spv"))));
+        let module = gpu.shader_module("neural", include_bytes!(concat!(env!("OUT_DIR"), "/neural.spv")));
         let d = &gpu.device;
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
         let tex = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };

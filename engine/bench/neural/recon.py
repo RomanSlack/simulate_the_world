@@ -351,13 +351,13 @@ REFKEY = lambda s: torch.from_numpy(true_frame(s)).to(DEV).permute(2, 0, 1)[None
 def tune(a):
     seqs = load(a.data, False)[::3]
     done = {json.loads(l)["key"] for l in open(a.out)} if Path(a.out).exists() else set()
-    for a0 in (0.05, 0.1):
-        for a1 in (0.1, 0.2, 0.4):
-            for gamma in (1.0, 1.5, 2.5):
-                key = f"{a0},{a1},{gamma}"
+    for a0, vmax in ((0.05, 24.0), (0.1, 24.0), (0.1, 8.0), (0.1, 3.0)):
+        for a1 in (0.1, 0.2, 0.4) if vmax == 24 else (0.4, 0.7):
+            for gamma in (1.0, 1.5, 2.5) if vmax == 24 else (1.0,):
+                key = f"{a0},{a1},{gamma}" + ("" if vmax == 24 else f",{vmax}")
                 if key in done:
                     continue
-                r = [(scores(o, REFKEY(s)), f) for s in seqs for o, _, f in [run_seq(s, lambda g, h, st: (taa(g, h, a0, a1, gamma), st))]]
+                r = [(scores(o, REFKEY(s)), f) for s in seqs for o, _, f in [run_seq(s, lambda g, h, st: (taa(g, h, a0, a1, gamma, vmax), st))]]
                 rec = {"key": key, **{k: float(np.mean([x[0][k] for x in r])) for k in r[0][0]}, "flicker": float(np.mean([x[1] for x in r]))}
                 with open(a.out, "a") as f:
                     f.write(json.dumps(rec) + "\n")

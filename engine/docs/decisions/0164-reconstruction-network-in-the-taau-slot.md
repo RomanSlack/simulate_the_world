@@ -10,7 +10,7 @@
 
 Direction 1 of `docs/research/08-ai-and-hardware-acceleration-direction.md` proposes to learn such rules from our own converged frames.
 
-## Decision (proposed)
+## Decision (proposed: keep it as an experiment behind a flag, do not adopt)
 
 1. **What it does.** A 17,484 parameter convolutional network (70 KB as f32) predicts 11 weights per pixel. The output pixel is the softmax-weighted mean of the nine jittered samples around it, the reprojected history, and the same history clipped as `render.taau` does. It starts training from `render.taau`'s own weights. It cannot produce a colour that is not a mix of what the engine drew: reconstruction, not generation.
 2. **Inputs** are the ones `render.taau` already reads: `color.hdr`, `vis.depth`, `vis.motion`, the cameras and the history, plus a per-pixel count of samples held by the history. Normals and albedo are not used: no single pass publishes them for terrain, plants and water together.
@@ -19,16 +19,46 @@ Direction 1 of `docs/research/08-ai-and-hardware-acceleration-direction.md` prop
 5. **Weights** are data, not source. They are rebuilt with the commands below (seed 164) and are not in git until a human accepts this ADR.
 
 ```sh
-STW_REMOTE_WT=/root/wt tools/remote bench/neural/capture.sh /root/neural/data2
-python3 bench/neural/recon.py train /root/neural/data2 /root/neural/run-s --minutes 5   # resumes from last.pt
-python3 bench/neural/recon.py eval  /root/neural/data2 /root/neural/run-s/last.pt /root/neural/eval-s
+STW_REMOTE_WT=/root/wt tools/remote bench/neural/capture.sh /root/neural/data4
+python3 bench/neural/recon.py train /root/neural/data4 /root/neural/run5 --minutes 5   # twice: it resumes from last.pt
+python3 bench/neural/recon.py eval  /root/neural/data4 /root/neural/run5/last.pt /root/neural/eval5 --tuned 0.1,0.7,1.0,3.0
 ```
 
 Training is not bit-reproducible: it runs for a time, not a step count, on a shared GPU. The weights file is therefore the thing to version, with its hash.
 
-## Results
 
-See the end of this file.
+## Results (2026-12-25, pod 3)
+
+**Recommendation: do not adopt the network now. Try two new numbers for `render.taau` first.** Retuning brings most of the gain for no GPU time.
+
+31 training moves (owner, ownerground, near1, valleytrees, vv014) and 15 held-out moves (near2: 280 m away, another heading; lowsun: the owner's place with another heading and light; blancheshore: another place). Scores are for the last frame of each move, in display levels (0 to 255), leaving out a border whose history the replay cannot see. "Flicker" is the change between two frames that reprojection does not explain, in levels. It also rewards blur, so read it together with "sharp" (edge strength against the reference, 1 is equal).
+
+| Held out, 15 moves | PSNR dB | error | sharp | flicker | GPU time |
+|---|---|---|---|---|---|
+| this frame alone, filtered | 35.6 | 2.95 | 0.82 | 4.59 | |
+| `render.taau` today (0.1, 0.4, 1.0, 24) | 34.5 | 3.42 | 0.60 | 1.40 | 0.07 ms |
+| `render.taau` retuned (0.1, 0.7, 1.0, 3) | 36.4 | 2.69 | 0.72 | 2.31 | same pass |
+| network | 36.7 | 2.57 | 0.77 | 2.71 | 4.1 ms |
+| network, temporal loss 0.8 | 36.5 | 2.66 | 0.76 | 2.08 | 4.1 ms |
+
+| PSNR / flicker by move | today | retuned | network | network, temporal 0.8 |
+|---|---|---|---|---|
+| walk, strafe, pan, turn (8) | 33.9 / 0.96 | 36.5 / 2.34 | 36.6 / 2.32 | 36.6 / 1.87 |
+| 4 frames after stopping (3) | 32.9 / 0.89 | 35.5 / 1.76 | 35.5 / 2.00 | 35.0 / 1.49 |
+| 4 frames after a cut (3) | 35.0 / 3.48 | 35.1 / 3.48 | 36.0 / 5.01 | 35.6 / 3.64 |
+| rest (1) | 42.9 / 0.19 | 42.9 / 0.19 | 43.4 / 1.09 | 43.8 / 0.80 |
+
+- **`render.taau` smears while walking.** Its error is then larger than that of the single frame. The weight of the new frame reaches 0.4 only at 24 px per frame; a walk moves far less over most of the picture (reasoned, not measured), so it stays near 0.1 and the history is resampled about ten times. The retune (`STW_TAA=0.1,0.7,1.0,3.0`) was chosen on every third training move, not on the held-out ones. It is the corner of the small grid, so the best value may lie further out.
+- **Blind review** (6 pairs of still crops, two held-out walks, judged against the 64-sample frame): network over today 2 of 2, retuned over today 2 of 2, network against retuned 1 to 1. The reviewers asked for frames in motion, which they did not get.
+- **What the network adds over the retune** is about 1 dB in the first frames after a cut, and less flicker while moving with the stronger temporal loss. At rest it flickers 4 to 6 times more than `render.taau`.
+- **Cost.** 3,040 multiply-adds per pixel, p50 4.11 ms for `neural.recon` against 0.067 ms for `render.taau`, both on a shared RTX 4090, so indicative only. The slot has 0.3 ms. Not measured on the 4070 SUPER. The compute shader reads its weights as f32 from a storage buffer; half floats and cooperative vectors are the path to a real budget.
+- **The shader is right.** The engine's result equals the torch network to 0.005 levels mean, 0.044 p99 (`recon.py parity`, one cut at the owner pose). The torch copy of `render.taau` equals the engine to 0.03 to 0.09 levels mean.
+
+Limits: one season and dry weather, a 960 x 540 window in the lower middle of 1080p, about 10 minutes of training (15 for the second model), 24 of the 31 training moves in its first half. Flicker has no reference value: nobody measured what the converged frames themselves would score.
+
+**A trap for the next reader.** The first data set was worthless: the pass that copies the input only read `color.hdr`, the frame graph runs pure readers after all writers, and so the "input" was the TAA result. The network then copied one candidate and equalled TAA to every digit. `recon.py check` now fails on that.
+
+Weights, logs, scores: `$STW_DATA/neural/2026-12-25/` (652 KB). sha256 of `run5-weights.bin` (network) `c4ee0849...`, `run6-weights.bin` (temporal 0.8) `aee9e352...`.
 
 ## Alternatives considered
 
