@@ -352,7 +352,8 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float dev = sqrt(max(s.bent * (1.0 - mu * mu), 1e-6));
     float z = mu / dev;
     float lit = max(mu * (1.0 - s.bent) / (1.0 + exp(-1.702 * z)) + 0.3989 * dev * exp(-0.5 * z * z), 0.0);
-    o.n = normalize(nn + i.sun * max(lit - mu, 0.0));
-    o.sun = shade * lit / max(dot(o.n, i.sun), 1e-3);
+    // only where facets are lit: a face turned away keeps its normal, which the sky light reads
+    o.n = normalize(nn + i.sun * (max(lit - mu, 0.0) * saturate(lit / 0.02)));
+    o.sun = shade * min(lit / max(dot(o.n, i.sun), 1e-3), 1.0);
     return o;
 }

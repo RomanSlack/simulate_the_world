@@ -8,6 +8,7 @@ and the spread between pixels. Near is the truth.
 
 Usage: agree_rock.py [--quick] [--check] [--shaders DIR]   DIR holds another rockface.slang to test
 --check runs quartzite only and exits 1 when light steps by more than 5 % (9 % lit from behind) or a colour ratio by 3 %.
+It also fails when a face turned away from the sun is over 8 % off the plain face, or a sun share is above 1.05.
 Needs slangc ($SLANGC or $STW_DATA/tools/slang) and g++."""
 import argparse, ctypes as C, json, multiprocessing as mp, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -143,7 +144,8 @@ def case(job):
                far_turn=float(far[:, 1, 1].mean() / max(sun @ n, 1e-3)), near_turn=float(near[:, 1, 1].mean() / max(sun @ n, 1e-3)),
                far_bend=float(far[:, 1, 2].mean()), near_bend=float(near[:, 1, 2].mean()),
                far_lit=float(fl), near_lit=float(nl), far_spread=float(lit.std() / fl), near_spread=float(spread),
-               far_dark=float((lit < 0.5 * np.median(lit)).mean()))
+               far_dark=float((lit < 0.5 * np.median(lit)).mean()),
+               away=float(far[:, 1, 0].mean()) if sun @ n < -0.35 else None, peak=float(far[:, 0, 3].max()))
     return out
 
 
@@ -188,15 +190,16 @@ def main():
     with mp.get_context("fork").Pool(int(os.environ.get("JOBS", "8"))) as pool:
         rows = pool.map(case, jobs, chunksize=1)
     bad = 0
-    print("rock      face  sun      dist  footprint | reflectance r g b: drawn, near mean | sun share | turn n.s | light drawn / near | spread drawn, near | dark share")
+    print("rock      face  sun      dist  footprint | reflectance r g b: drawn, near mean | sun share | turn n.s | light drawn / near | spread drawn, near | dark share, highest sun share, light of a shaded face over the plain one")
     for r in rows:
         k = r["far_lit"] / r["near_lit"]
         f, m = np.array(r["far_rgb"]), np.array(r["near_rgb"])
         tint = max(abs(f[0] / f[1] / (m[0] / m[1]) - 1), abs(f[2] / f[1] / (m[2] / m[1]) - 1))
         fail = abs(k - 1) > (0.09 if a.check and r["side"] == "back" else 0.05) or tint > 0.03
+        fail = fail or r["peak"] > 1.05 or (r["away"] is not None and abs(r["away"] - 1) > 0.08)  # shaded face against the plain one: relief alone gives 0.96 to 1.07, the fault of 5e9d695f 1.13 to 1.19
         bad += fail
         print(f"{r['lith']:9} {r['face']:5} {r['el']} {r['side']:5} {r['dist']:6.0f} {r['fp']:7.3f} | {f[0]:.3f} {f[1]:.3f} {f[2]:.3f}, {m[0]:.3f} {m[1]:.3f} {m[2]:.3f} | "
-              f"{r['far_sun']:.3f} {r['near_sun']:.3f} | {r['far_turn']:.3f} {r['near_turn']:.3f} | {k:.3f} | {r['far_spread']:.3f} {r['near_spread']:.3f} | {r['far_dark']:.3f} {'STEP' if fail else ''}")
+              f"{r['far_sun']:.3f} {r['near_sun']:.3f} | {r['far_turn']:.3f} {r['near_turn']:.3f} | {k:.3f} | {r['far_spread']:.3f} {r['near_spread']:.3f} | {r['far_dark']:.3f} {r['peak']:.2f} {'' if r['away'] is None else format(r['away'], '.3f')} {'STEP' if fail else ''}")
     if a.json:
         Path(a.json).write_text(json.dumps(rows))
     print(f"{bad} of {len(rows)} rows step")
