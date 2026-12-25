@@ -454,7 +454,7 @@ bool beside_blade(int2 px, uint2 size, out int2 q)
     [loop] for (int j = 1; j < 12 && !found; ++j)
     {
         float a = float(j) * 2.399963;
-        int2 c = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+        int2 c = clamp(px + int2(round(float2(cos(a), .25 * sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
         if (grass_surface.Load(int3(c, 0)).r <= 0.0)
         {
             q = c;
