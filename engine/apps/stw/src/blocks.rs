@@ -579,6 +579,13 @@ impl Blocks {
         }
     }
 
+    /// Forgets which set is in place, so a still of a list waits for its own stones as if alone.
+    pub fn restart(&mut self) {
+        if let Some(s) = &mut self.stream {
+            (s.at, s.job) = (None, None);
+        }
+    }
+
     /// Move the working set with the camera. A worker builds each set and the old one stays
     /// until the new one is there. A fixed run waits for the first, so a still has its stones.
     /// Returns the new set's flow map.

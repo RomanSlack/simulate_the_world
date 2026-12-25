@@ -1642,6 +1642,9 @@ impl Engine {
     pub fn restart_scene(&mut self) {
         self.reset_light_history();
         self.exposure.eye_active = false;
+        if let Some(b) = &mut self.blocks {
+            b.restart();
+        }
         self.sun_cache = None;
         self.albedo_cache = None;
         self.wind_epoch = None;
