@@ -410,6 +410,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let count = (sp.crown_lai * crown_area / one) as usize;
     let leafy: Vec<usize> = (0..n).filter(|&i| tips[i] <= 5 && nodes[i].parent != usize::MAX && nodes[i].p.z > 0.05 * h).collect();
     let shoot_len = (1.1 * step + 0.2).min(0.75);
+    let shoot_m = 1.3 * shoot_len;
     // (position, blade direction, normal, size)
     let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
     // Vigour differs from twig to twig, so the foliage breaks into clusters.
@@ -420,7 +421,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         for _ in 0..7 {
             let dir = (nodes[i].d + rng.unit() * 0.8).normalize();
             let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
-            raw.push((a + dir * (0.5 * shoot_len), dir, frame(dir).0, 0.0));
+            raw.push((a + dir * (0.5 * shoot_m), dir, frame(dir).0, 0.0));
         }
     };
     for (&i, &w) in leafy.iter().zip(&vigour) {
@@ -437,7 +438,11 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             let len = shoot_len * rng.range(0.5, 1.3);
             let (u, v) = frame(dir);
             let phase = rng.range(0.0, tau);
-            raw.push((a + dir * (0.5 * len), dir, u, 0.0));
+            // The twig ends where its sagging leaves end. All twigs are drawn as long as the
+            // longest shoot, so the shorter ones reach back into the wood.
+            let hung = dir * len + Vec3::NEG_Z * (len * (0.25 + 0.35 * hb.hang.max(0.0)));
+            let along = hung.normalize();
+            raw.push((a + hung - along * (0.5 * shoot_m), along, frame(along).0, 0.0));
             for j in 0..per as u32 {
                 let t = (j as f32 + rng.f()) / per;
                 let ang = phase + j as f32 * 2.4;
@@ -504,7 +509,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         leaves,
         origin: lo,
         extent,
-        shoot_m: shoot_len,
+        shoot_m,
     }
 }
 

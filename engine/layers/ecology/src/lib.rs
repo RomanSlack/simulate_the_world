@@ -20,6 +20,7 @@ pub mod alpine;
 pub mod clones;
 pub mod field;
 pub mod gpu;
+pub mod landcover;
 pub mod pages;
 pub mod pyramid;
 pub mod table;

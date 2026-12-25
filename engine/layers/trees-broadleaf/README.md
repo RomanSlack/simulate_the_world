@@ -341,7 +341,8 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Near leaves (every leaf drawn, 5 to 12 pixels long and up) get a curved outline with a stalk, cut in `leaves_near_fs`. Blind: new, side and backlit. A fan shape 1.3 times larger split the reviews, a sharp deltoid lost both. Draw cost +0.03 to 0.09 ms (L40S, shared, minimum of 60 frames).
 - Aspen, maple, birch and chokecherry keep the closed layout (`shell`). As separate masses, 1 aspen shape in 5 had 48% of its leaves on the bare stem (`single_leaders_have_a_bare_stem`).
 - Far shadow heights are now over a plane fitted through the trees' feet. Half floats summed at 500 m above zero gave up to 1.9 m of error (p99, simulated); near zero it is 0.04 m.
-- Open, from the critic: few visible twigs, so outer leaves float. Bark furrows are shallow. Long side limbs are bare and even in width.
+- Twigs end where their sagging leaves end and turn to the camera. The worst gap from a leaf to its nearest twig went from 0.31 to 0.13 m (cottonwood v0), but only the turn made twigs visible: flat ribbons vanished edge on. Blind: new, side (clearly at full size) and backlit (modestly). [Before and after](../../gallery/2026-12-25/valley-trees-05-twigs.jpg). No measurable draw cost.
+- Open, from the critic: twigs are straight and some run parallel. Leaves sit singly, not in bunches. Bark furrows are shallow. Long side limbs are bare and even in width.
 
 ### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
 
