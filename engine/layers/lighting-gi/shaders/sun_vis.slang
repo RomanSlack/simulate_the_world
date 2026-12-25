@@ -873,7 +873,7 @@ FsOut fs_sun(VsOut i)
     {
         o.sun_vis = 1.0;
         o.resolved_scale = 0.0;
-        o.sky_vis = float4(0.5, 0.5, 1.0, 0.0);
+        o.sky_vis = float4(0.5, 1.0, 1.0, 0.0);
         return o;
     }
     float footprint = length(p) * su.view.x;
@@ -958,6 +958,11 @@ FsOut fs_sun(VsOut i)
         float2 uv = float2(dot(p, su.cloud_u.xyz) + su.cloud_u.w, dot(p, su.cloud_v.xyz) + su.cloud_v.w);
         vcloud = cloud_map.SampleLevel(cloud_sampler, uv, 0.0);
     }
+    // y: the cloud transmittance alone, for light that reaches the pixel by way of nearby
+    // sunlit surfaces (it knows the cloud's shadow, not this pixel's own occluders). The
+    // occluders' sun cosine (w) is scaled by it here.
+    o.sky_vis.y = vcloud;
+    o.sky_vis.w *= vcloud;
 
     float v = min(vc, min(vm, vh)) * vcloud;
     switch (su.flags.w)
