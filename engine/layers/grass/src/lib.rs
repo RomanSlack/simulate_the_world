@@ -968,7 +968,7 @@ impl Pass for PlacePass {
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
-            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 16])];
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 7, 8, 16])];
             self.bind = Some((ctx.generation, b));
         }
         let half = {
