@@ -5,6 +5,7 @@
 // No `continue` or `break` in loops (they hung the L40S, docs/STATUS.md).
 
 #include "../../weather/shaders/crown.slang"
+#include "aspen.slang"
 
 struct Frame
 {
@@ -86,7 +87,14 @@ VOut tree_vs(VIn i)
     float2 rot = i.iarch == 0xffffffffu ? float2(1.0, 0.0) : i.irot;
     float3 local = i.pos;
     float spread = length(rot);
-    if (spread > 1.001)
+    // A thinned aspen stem (pass.rs) is wider as a whole, as leaves.slang draws its leaves.
+    bool thinned = spread > 1.001 && i.iarch != 0xffffffffu && uint(archs[i.iarch].crown_r.w) == SP_ASPEN;
+    if (thinned)
+    {
+        rot /= spread;
+        local.xy *= spread;
+    }
+    if (spread > 1.001 && !thinned)
     {
         // Grow the outer branches while keeping the bole at its original diameter.
         rot /= spread;
@@ -94,7 +102,7 @@ VOut tree_vs(VIn i)
     }
     // Each crown favours one open side. Vary the pitch of its limbs and
     // the lean of the bole together across mesh levels and shadow casters.
-    if (spread > 1.001)
+    if (spread > 1.001 && !thinned)
     {
         float2 bias = float2(i.iseed & 255u, (i.iseed >> 8) & 255u) / 255.0 - .5;
         float pitch = float((i.iseed >> 16) & 255u) / 255.0;
@@ -752,6 +760,18 @@ FsOut bark_fs(VOut i)
     float depth = .32 + .68*s.bark.w;
     float split = plate.x * (.8 + .38 * weather) + .76*chip.x;
     float relief = depth * (.0017 * plate.y - .004 * split + .00125 * grain);
+    bool white = s.bark.w < 0.0;
+    float4 aspen = float4(0.0, 0.0, 0.0, 0.0);
+    if (white)
+    {
+        float r = max(float(i.meta) * 0.001 * i.scale, 0.002);
+        float n1 = wood_noise(p * float3(5.0, 5.0, 2.2), i.seed + 5u);
+        float n2 = fp < 0.03 ? wood_noise(p * float3(55.0, 55.0, 30.0), i.seed + 9u) : 0.0;
+        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, i.seed);
+        relief = aspen.w;
+        split = 0.0;
+        grain = n2;
+    }
     // Screen derivatives of physical height mapped back to a surface gradient.
     float3 a1 = cross(dy, n), axis_y = cross(n, dx);
     float det = dot(dx, a1);
@@ -760,6 +780,13 @@ FsOut bark_fs(VOut i)
     float wood = .90 + .20 * h01(i.seed + 3u);
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
+    if (white)
+    {
+        alb = aspen.rgb * wood;
+        // Dead stems weather grey and lose their bark in plates.
+        if (dead_stem(i.seed, i.scale))
+            alb = lerp(alb * float3(0.66, 0.66, 0.65), float3(0.15, 0.135, 0.115), smoothstep(0.05, 0.22, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
+    }
     bool bare = snag(i.seed);
     if (bare)
     {
