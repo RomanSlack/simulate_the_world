@@ -207,6 +207,14 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
+        // Toward the handover (110 to 160 m) fewer, larger leaves shade each other too little: the
+        // crown's level and hue go over to shrubs.surface's canopy (ADR 0122).
+        if (kind == 0u)
+        {
+            float3 canopy = lerp(float3(1.0, 1.0, 1.0), float3(0.66, 0.62, 0.66), smoothstep(35.0, 130.0, length(pos_h.xyz)));
+            o.refl *= canopy;
+            o.trans *= canopy;
+        }
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top

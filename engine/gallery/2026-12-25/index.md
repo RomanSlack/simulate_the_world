@@ -80,3 +80,7 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `view-foothills-02-front-vv009.jpg`: the foothill front from the vv009 camera with a 9 degree lens, before and after the first version of ADR 0122 (redder canopy than the one kept). Live engine, RTX 4090. Blind review picked the new one; still about twice the photo's contrast.
+- `view-foothills-03-oak-slope-300m.jpg`: Gambel oak slope from about 300 m (40.6680, -111.7960, heading 105, pitch -14, eye 260 m), July 6. Top: before ADR 0122. Bottom: openings of dry grass instead of lime and white, clones that hold together. The bottom one also has other lanes' merges of the last half hour (more conifers). Live engine, RTX 4090.
+- `view-foothills-04-near-handover.jpg`: 60 m over the same slope, before and after: near leaf crowns no longer glow mint in front of the hillside. Live engine, RTX 4090. Blind review: clear win.
+- `view-foothills-05-round-oak.jpg`: Gambel oak from about 300 m, crop, before and after: rounded crowns instead of flat torn flakes (half the leaf relief, ADR 0122). Live engine, RTX PRO 4500. Blind review: new, modestly at 300 m, narrowly at 60 m.

@@ -50,8 +50,9 @@ pub const OCT_W: std::ops::RangeInclusive<u32> = 9..=14;
 /// Amplitude grows as wavelength^OCT_EXPONENT. Four 1 km NEON REDB canopy height tiles (1 m,
 /// 2026-07, canopy over 0.5 m) fit 0.35 when the noise carries the whole pattern (squared log
 /// error over 4 to 64 m bands 1.0, against 1.7 at 0 and 7.4 at -0.35). Here the terrain shift
-/// below adds coarse clumping of its own, so the noise is flat (ADR 0122, UNVERIFIED as a sum).
-pub const OCT_EXPONENT: f32 = 0.0;
+/// below adds coarse clumping of its own, so the noise is flatter (ADR 0122, UNVERIFIED as a sum;
+/// at 0 the clones broke into equal crumbs at 300 m).
+pub const OCT_EXPONENT: f32 = 0.2;
 /// RMS of procgen-core's gnoise3 (the stand's measured value).
 pub const GNOISE3_RMS: f32 = 0.3046;
 /// Patch edge half-width in units of the normalized noise.
