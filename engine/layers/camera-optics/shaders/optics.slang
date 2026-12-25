@@ -471,8 +471,15 @@ void finish(uint3 id : SV_DispatchThreadID)
             // DoRF curves are normalised to their own measured range, so their irradiance
             // scale is free: anchored so the meter's 10.4% of saturation lands on the ISO
             // 12232 standard output (18% grey at 118 of 255): x = 1.4677 c.
-            float3 xn = pow(min(max(c, 0.0) * 1.4677, 1.0), float3(n, n, n));
+            // The curve alone burns out 2.7 stops over the metered level, a third of a sunlit white
+            // card. From 0.8 of white up, a shoulder keeps what lies above (unclipped, as raw
+            // converters recover highlights): same value and slope at 0.8, then 0.2 of the way
+            // to white left after exp(-1.02 stops). Below 0.8 nothing changes.
+            float3 x = max(e / fwc, 0.0) * 1.4677;
+            float3 xn = pow(x, float3(n, n, n));
             c = xn / (xn + kn) * (1.0 + kn);
+            float3 roll = 1.0 - 0.2 * exp(-1.02 * log2(max(x, 0.437) / 0.437));
+            c = float3(c.r > 0.8 ? roll.r : c.r, c.g > 0.8 ? roll.g : c.g, c.b > 0.8 ? roll.b : c.b);
             if (P.wb.w > 0.5)
             {
                 float3 y = shadow_chroma(float3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b)));
