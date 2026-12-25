@@ -393,6 +393,7 @@ impl Rivers {
             }
         }
         self.segments = run_on;
+        let mut steps = 0.0f64;
         for w in plan.course.windows(2) {
             let mut s = model;
             s.a = [w[0].e as f32, w[0].n as f32, w[1].e as f32, w[1].n as f32];
@@ -404,7 +405,8 @@ impl Rivers {
             let f2 = f64::from(s.c[1] * s.c[1]);
             let wave = (std::f64::consts::TAU * f64::from(s.b[3]) * f2 / (1.0 + f2 / 3.0)).max(0.05);
             s.d[2] = (w[0].chain / wave).rem_euclid(4096.0) as f32;
-            s.d[3] = (w[0].chain / (12.0 * f64::from(s.b[2]))).rem_euclid(4096.0) as f32;
+            s.d[3] = steps.rem_euclid(4096.0) as f32;
+            steps += (w[1].chain - w[0].chain) / (12.0 * f64::from(s.b[2]));
             self.segments.push(s);
         }
         self.index();
@@ -571,5 +573,18 @@ mod tests {
         }
         eprintln!("{:.0} km of baked creek in flat steps", flat / 1000.0);
         assert_eq!(cut, 0.0);
+    }
+
+    /// The step coordinate runs on from one piece of the new river to the next. Chainage over
+    /// the local spacing jumped by whole cycles, since the width changes along the way.
+    #[test]
+    fn steps_run_on_along_the_new_river() {
+        let r = small_bake();
+        let course: Vec<_> = r.segments.iter().filter(|s| s.half_width() > CUT_BANK_HW).collect();
+        for w in course.windows(2) {
+            let len = (w[0].a[2] - w[0].a[0]).hypot(w[0].a[3] - w[0].a[1]);
+            let gap = w[1].d[3] - w[0].d[3] - len / (12.0 * w[0].half_width());
+            assert!((gap + 2048.0).rem_euclid(4096.0) - 2048.0 < 0.01 && (gap + 2048.0).rem_euclid(4096.0) - 2048.0 > -0.01, "{gap} cycles at {:.0} m", w[1].d[0]);
+        }
     }
 }
