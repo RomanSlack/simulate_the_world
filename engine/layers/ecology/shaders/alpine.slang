@@ -215,6 +215,11 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float3 soil = float3(0.125, 0.092, 0.064) * (1.0 + 0.35 * n5.w + 0.35 * n3.w);
     float3 rho_t = leaf;
     float3 n_t = -(0.10 * n9.xyz + 0.16 * n7.xyz + 0.12 * n5.xyz);
+    // Where the grass and flower layers stand as plants (whole to 34 m, gone at 58 m) the ground
+    // between them is the shaded floor, not a second painted sward: leaf mould and moss.
+    float stand = (A.q.w & 4) != 0 ? 0.0 : 1.0 - smoothstep(34.0, 58.0, length(p));
+    rho_t = lerp(rho_t, lerp(leaf, soil, 0.5) * (1.0 + 0.45 * n3.w + 0.40 * n1.w), stand);
+    n_t -= stand * (0.30 * n3.xyz + 0.25 * n1.xyz);
     // Plants as cushions of three sizes (1 m, 25 cm, 6 cm), each with its own colour and a
     // dark gap round it; the gap's share of the mean is given back to the crowns.
     if (slab + talus < 0.995)
@@ -222,7 +227,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
         [unroll] for (int k = 0; k < 3; ++k)
         {
             uint tw = 8u - 2u * uint(k);
-            float keep = alp_keep(float(1u << tw) / 256.0, fp);
+            float keep = alp_keep(float(1u << tw) / 256.0, fp) * (1.0 - (k == 0 ? 0.6 : 1.0) * stand);
             if (keep > 0.0)
             {
                 float tone;
@@ -251,6 +256,8 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     rho_t = lerp(max(rho_t, 0.006), soil, worn);
     // forbs in flower: patches of one kind, single heads near, their mean far
     float bloom = smoothstep(0.05, 0.45, n13.w + 0.5 * n11.w) * lush * (1.0 - worn);
+    // `flowers` draws them to 3.2 km (plants, then flowers.drift); this is only what lies beyond
+    if ((A.q.w & 4) == 0) bloom *= smoothstep(3200.0, 4200.0, length(p));
     {
         uint kind = alp_hash(q >> 12, 21u) & 3u;
         float3 petal = kind == 0u ? float3(0.55, 0.36, 0.02) : kind == 1u ? float3(0.52, 0.50, 0.44) : kind == 2u ? float3(0.13, 0.11, 0.38) : float3(0.50, 0.09, 0.03);

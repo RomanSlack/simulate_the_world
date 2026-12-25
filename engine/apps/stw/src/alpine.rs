@@ -145,7 +145,7 @@ impl Alpine {
             v(d, cam.dot(d).rem_euclid(4096.0))
         });
         Frame {
-            q: [fl.x as i32, fl.y as i32, fl.z as i32, 1],
+            q: [fl.x as i32, fl.y as i32, fl.z as i32, if std::env::var_os("STW_TURF_OLD").is_some() { 5 } else { 1 }],
             sub: v(units - fl, alpine::snow_threshold(day as f64) as f64),
             rel: v(cam - origin, 1.0 / (N as f64 * STEP_M)),
             east: v(east, 0.0),

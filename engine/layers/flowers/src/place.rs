@@ -80,8 +80,26 @@ pub struct Window {
     pub texels: Vec<[u8; 4]>,
 }
 
+/// The community map holds the potential vegetation: basin meadows count as the aspen or spruce-fir
+/// that could stand there. Where the 30 m July albedo shows open plants instead of crowns, their
+/// share is meadow. Colours are the July medians around Cecret Lake (ecology `alpine.rs`): crowns
+/// green 0.055 and as red as green, sward 0.084 or greener than red; below about 2,700 m aspen and
+/// oak are as green as a meadow, so nothing changes there.
+fn open_ground(share: &mut [f32; NUM_HABITATS], [r, g, _]: [f32; 3], h: f32) {
+    use crate::species::{Habitat, smoothstep};
+    let crowns = ((0.084 - g) / 0.029).clamp(0.0, 1.0) * (1.0 - smoothstep(1.0, 1.22, g / r.max(1e-3)));
+    let plants = ((0.18 - r) / 0.12).clamp(0.0, 1.0);
+    let open = (plants - crowns).max(0.0) * smoothstep(2_680.0, 2_780.0, h);
+    for k in [Habitat::Aspen, Habitat::Forest] {
+        let s = share[k as usize] * open;
+        share[k as usize] -= s;
+        share[Habitat::Meadow as usize] += s;
+    }
+}
+
 pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj): (u8, i64, i64)) -> Window {
     let hab: Vec<Option<usize>> = stw_ecology::communities().iter().map(|c| habitat(&c.name).map(|h| h as usize)).collect();
+    let old = std::env::var_os("STW_MEADOW_OLD").is_some();
     let n = (WINDOW * WINDOW) as usize;
     let rows: Vec<[u8; 4 * WINDOW_LAYERS]> = (0..n)
         .into_par_iter()
@@ -100,6 +118,9 @@ pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj
             let mut out = [0u8; 4 * WINDOW_LAYERS];
             if share.iter().any(|&s| s > 0.0) {
                 let h = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).0.round() as f32;
+                if let Some((rgb, _)) = t.albedo.as_ref().filter(|_| !old).and_then(|a| a.at_normal(stw_planet_shape::finest_to_normal(face, i as u64, j as u64), 32)) {
+                    open_ground(&mut share, rgb, h);
+                }
                 for (s, o) in SPECIES.iter().zip(&mut out) {
                     let w: f32 = share.iter().zip(&s.habitat).map(|(a, b)| a * b).sum();
                     *o = (255.0 * w * elevation(s, h) * bloom(s, doy, h)).round().min(255.0) as u8;
