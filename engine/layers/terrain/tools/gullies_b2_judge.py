@@ -109,7 +109,7 @@ def judge(out, names):
         gap, run = np.array([d["gap"] for d in v]), np.array([d["run"] for d in v])
         ok = np.isfinite(gap)
         rank = lambda a: np.argsort(np.argsort(a))
-        fit = np.polyfit(np.log(run[ok]), np.log(gap[ok]), 1)[0]
+        fit = np.polyfit(np.log(run[ok]), np.log(gap[ok]), 1)[0] if ok.sum() > 2 and np.ptp(run[ok]) else float("nan")
         lid = np.array([d["gap"] for d in al["lidar"]])
         both = ok & np.isfinite(lid)
         print(f"{k:9} joined {j / max(j + x, 1):.3f} of {j + x} ({o} leave, {sum(d['inpit'] for d in v)} pits)   spacing ~ run^{fit:.2f}, rank correlation {np.corrcoef(rank(run[ok]), rank(gap[ok]))[0, 1]:.2f}; spacing off {np.median(np.abs(np.log2(gap[both] / lid[both]))):.2f} octaves")

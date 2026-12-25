@@ -15,10 +15,10 @@ const LEVELS: u32 = 3;
 const REACH: f32 = 0.6;
 const JITTER: f32 = 0.4;
 /// Depth of a channel over the node spacing, first level, at `strength` 1.
-const DEPTH: f32 = 0.30;
-const GAIN: f32 = 0.6;
+const DEPTH: f32 = 0.50;
+const GAIN: f32 = 0.45;
 /// Greatest depth, share of the drop of the ground over one node spacing.
-const STEEPEST: f32 = 0.6;
+const STEEPEST: f32 = 0.75;
 /// Rounding of the channel bed, share of the reach.
 const ROUND: f32 = 0.12;
 
@@ -89,7 +89,7 @@ fn tree(s: &Site, seed: [u32; 4], level: u32, g: [f32; 2]) -> (f32, [f32; 2]) {
             let dist = c[0].hypot(c[1]) / reach;
             if dist >= 1.0 { continue; }
             let r = (dist * dist + ROUND * ROUND).sqrt();
-            let deep = |w: u32| 0.6 + 0.8 * ((w >> 20) as f32 / 4095.0);
+            let deep = |w: u32| 0.9 + 0.2 * ((w >> 20) as f32 / 4095.0);
             let own = share * (deep(w) * (1.0 - u) + deep(word(nx, ny)) * u);
             let z = own * (1.0 - r).max(0.0);
             // The valley deepens toward the channel: its slope points there.
@@ -124,14 +124,17 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let strength = strength(s);
     if strength <= 0.0 { return 0.0; }
     let size = s.metric[0][0].hypot(s.metric[0][1]) * (18.0 - TOP as f32).exp2();
-    // Gullies come in stands, and first in hollows.
-    let stand = 0.3 + 1.4 * smooth(0.35, 0.65, slow(s, seed) + 6.0 * (s.curv[1].abs() - 0.008).min(0.03));
+    // Gullies come in stands, first in hollows. The range is small on purpose: a channel that runs out of its
+    // stand ends in the slope (on a plane 0.70 of the channels join without stands, 0.31 with a range of 1 to 19).
+    let stand = 0.5 + 1.0 * smooth(0.2, 0.8, slow(s, seed) + 6.0 * (s.curv[1].abs() - 0.008).min(0.03));
     for k in 0..LEVELS {
         let (v, dv) = tree(s, seed, TOP + k, g);
         let size = size * (-(k as f32)).exp2();
         // A gully needs a run of slope above it: near the crest only the small ones have begun.
         let begun = smooth(1.0, 10.0, s.area / 32.0 / size);
-        let amp = DEPTH * size * GAIN.powi(k as i32) * strength * stand * open * begun;
+        // In a sharp hollow the fall turns within one node cell: valleys from both sides would dam it.
+        let room = 1.0 - smooth(0.6, 2.0, s.curv[1] * size / s.slope());
+        let amp = DEPTH * size * GAIN.powi(k as i32) * strength * stand * open * begun * room;
         // A bed must keep falling: its depth may change by no more than the ground drops from node to node.
         let amp = amp / (1.0 + amp / (STEEPEST * size * s.slope()));
         h -= amp * (v - 0.4);
