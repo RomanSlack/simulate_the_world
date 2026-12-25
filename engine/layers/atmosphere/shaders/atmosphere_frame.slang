@@ -127,6 +127,17 @@ float ap_boundary(uint i, uint n, uint na, float t0, float t_low, float t1, bool
     return t_low + (t1 - t_low) * u * u * u;
 }
 
+// Column (km x relative density, per component) of the piece of a view ray from height
+// h0 to h1 (km), dt km long, with height monotonic along it. Height is close to linear
+// along a piece (curvature 1/R), so the column is dt / (h1 - h0) times the vertical column
+// between the heights, exact for any layering (atmosphere-0006); nearly level pieces (rare:
+// a tangent) take the densities at the mid height.
+float3 ap_piece_column(float dt, float h0, float h1, float3 c0, float3 c1)
+{
+    float dh = h1 - h0;
+    return abs(dh) > 0.01 ? (c1 - c0) * (dt / dh) : dt * medium_densities(atmo, 0.5 * (h0 + h1));
+}
+
 // Aerial perspective along the view ray `dir` from t0 to t1 (km from the camera), n
 // segments (ap_boundary; uniform unless `dense`) sampled at their midpoints, the integrand
 // of the sky-view LUT (delta-M weights for the in-scatter, true extinction for `thr`).
@@ -148,15 +159,35 @@ void ap_integrate_parts(float3 dir, float t0, float t1, uint n, bool dense, inou
     float ph_r = rayleigh_phase(nu);
     float3 fwd = atmo.misc.xyz;
     float ta = t0;
+    // From space each segment takes its mean density: the aerosol layers have hard edges (35 km),
+    // and the density at a midpoint, in or out of a layer, drew stripes along the limb.
+    bool space = h >= atmo.radii.y - atmo.radii.x;
+    float ha = space ? height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t0)) : 0.0;
+    float hl = space ? height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t_low)) : 0.0;
+    float3 ca = space ? medium_column(atmo, ha) : float3(0.0, 0.0, 0.0);
+    float3 cl = space ? medium_column(atmo, hl) : float3(0.0, 0.0, 0.0);
     for (uint s = 1; s <= n; s++)
     {
         float tb = ap_boundary(s, n, na, t0, t_low, t1, dense && dense_here);
         float dt = tb - ta;
         float t = 0.5 * (ta + tb);
-        ta = tb;
         float hs = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t));
         float mu_s = clamp((r * mu_s0 + t * nu) / (atmo.radii.x + hs), -1.0, 1.0);
-        Medium m = sample_medium(atmo, hs);
+        Medium m;
+        if (space)
+        {
+            float hb = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, tb));
+            float3 cb = medium_column(atmo, hb);
+            float3 col = t_low > ta && t_low < tb
+                ? ap_piece_column(t_low - ta, ha, hl, ca, cl) + ap_piece_column(tb - t_low, hl, hb, cl, cb)
+                : ap_piece_column(dt, ha, hb, ca, cb);
+            m = medium_of(atmo, col / max(dt, 1e-6));
+            ha = hb;
+            ca = cb;
+        }
+        else
+            m = sample_medium(atmo, hs);
+        ta = tb;
         float3 ts = sun_transmittance_dm_h(hs, mu_s);
         float3 ms = multiscatter_h(hs, mu_s);
         float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
@@ -183,17 +214,6 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
     float3 mie = float3(0.0, 0.0, 0.0);
     ap_integrate_parts(dir, t0, t1, n, dense, l, mie, thr, thr_dm);
     l += mie * mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz));
-}
-
-// Column (km x relative density, per component) of the piece of a view ray from height
-// h0 to h1 (km), dt km long, with height monotonic along it. Height is close to linear
-// along a piece (curvature 1/R), so the column is dt / (h1 - h0) times the vertical column
-// between the heights, exact for any layering (atmosphere-0006); nearly level pieces (rare:
-// a tangent) take the densities at the mid height.
-float3 ap_piece_column(float dt, float h0, float h1, float3 c0, float3 c1)
-{
-    float dh = h1 - h0;
-    return abs(dh) > 0.01 ? (c1 - c0) * (dt / dh) : dt * medium_densities(atmo, 0.5 * (h0 + h1));
 }
 
 // Transmittance (true extinction) along `dir` from t0 to t1 km, n segments (ap_boundary),

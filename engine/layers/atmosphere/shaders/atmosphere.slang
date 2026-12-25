@@ -70,14 +70,18 @@ float3 medium_column(AtmosphereGpu a, float h)
     return a.column[i].xyz + float3(exp(p0.xy) * g, oz);
 }
 
-Medium sample_medium(AtmosphereGpu a, float h)
+Medium medium_of(AtmosphereGpu a, float3 d)
 {
-    float3 d = medium_densities(a, h);
     Medium m;
     m.sca_ray = a.rayleigh.xyz * d.x * a.band_ray.xyz;
     m.sca_mie = a.mie_sca.xyz * d.y * a.band_mie.xyz;
     m.extinction = a.rayleigh.xyz * d.x + a.mie_ext.xyz * d.y + a.ozone.xyz * d.z;
     return m;
+}
+
+Medium sample_medium(AtmosphereGpu a, float h)
+{
+    return medium_of(a, medium_densities(a, h));
 }
 
 float3 extinction_at(AtmosphereGpu a, float h)
