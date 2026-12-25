@@ -1196,7 +1196,7 @@ float ambient_share(int2 px, float3 p)
     float plant = 0.0, lit = 0.5, amount = 1.0;
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0);
-    if (tr.a >= 1.0)
+    if (tr.a >= 1.0 && gb.r < 0.5) // else a blade in front owns the pixel, as in resolve_surface
     {
         plant = 1.0;
         lit = tr.a - 1.0;
