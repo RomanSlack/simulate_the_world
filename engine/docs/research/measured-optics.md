@@ -191,7 +191,7 @@ So a crown seen from above has G/R about 1.1 to 1.3. A 30 m conifer cell reads 1
 
 ## Audit of the engine's constants (2026-12-24)
 
-Factor is the engine's value over the measured one. Lab error is the shift of a and b (negative a: too green; negative b: too blue). Values are those at the start of the night of 2026-12-24 unless the note says otherwise; the state column was checked against every lane's branch at 22:40 the same night. A leaf standing in for another species is marked by its table id, so treat 10 to 20% there as noise.
+Factor is the engine's value over the measured one. Lab error is the shift of a and b (negative a: too green; negative b: too blue). Values are those at the start of the night of 2026-12-24 unless the note says otherwise; the state column was checked against every lane's branch at 22:35 the same night. A leaf standing in for another species is marked by its table id, so treat 10 to 20% there as noise.
 
 | layer (lane) | constant | engine | measured (id) | factor R / G / B | G/R | Lab error a, b | state |
 |---|---|---|---|---|---|---|---|
