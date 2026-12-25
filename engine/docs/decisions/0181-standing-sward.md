@@ -31,6 +31,6 @@ Tufts over the skyline against the sky are not drawn by the layer (it writes no 
 
 ## What is known and what is not (2026-12-25)
 
-Known: as a replacement for the far tufts the layer lost 5 of 5 blind reviews. Under 80 % of them, with tuft heights varied by .62 to 1.38, it won 2 of 2 by a hair (owner-lowsun, owner). Steps between 10 m bands are still 4 to 19 % from 30 to 80 m in low sun.
+Known: as a replacement for the far tufts the layer lost 5 of 5 blind reviews. Under 80 % of them, with tuft heights varied by .62 to 1.38, it won 3 of 3 narrowly (owner-lowsun, owner, valley-trees). In valley-trees the reviewer finds the old one a little better on the line itself, the fault this ADR is about. Steps between 10 m bands are still 4 to 19 % from 30 to 80 m in low sun.
 
-Not known: time per pass, flicker on a walk, views from the air, valley-trees, and whether the varied heights alone would win without the layer. That last test comes first: it adds no pass. The layer stays off (`STW_SWARD=1` turns it on) until these are answered.
+Not known: time per pass, flicker on a walk, views from the air, and whether the varied heights alone would win without the layer. That last test comes first: it adds no pass. The layer stays off (`STW_SWARD=1` turns it on) until these are answered.

@@ -264,7 +264,7 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - Blades are drawn far to near (`order.slang`, from lanes perf and scout-antialias). They blend by coverage and write depth, so near first cut dark pits into the tufts behind.
   - A thin blade writes depth, so every later lookup by depth is at the blade, not at the ground seen through it. For snow that gave white cones (open seed heads over bare ground). The resolve now takes the snow of the nearest pixel without a blade. Any new pass that adds ground cover from `vis.depth` needs the same care.
 - 2026-12-25, swarm grass-b3, [proposed ADR 0181](../../docs/decisions/0181-standing-sward.md), off by default (`STW_SWARD=1`). A layer with depth past 22 m. [Low sun](../../gallery/2026-12-25/grass-b3-01-owner-lowsun.jpg), [owner](../../gallery/2026-12-25/grass-b3-02-owner.jpg).
-  - Instead of the far tufts it lost 5 of 5 blind reviews. Under 80 % of them, with varied tuft heights, it won 2 of 2 by a hair.
+  - Instead of the far tufts it lost 5 of 5 blind reviews. Under 80 % of them, with varied tuft heights, it won 3 of 3 narrowly. In valley-trees the reviewer still finds the old one a little better on the line itself.
   - Brightness steps between 10 m bands stay at 4 to 19 % from 30 to 80 m in low sun (target 3 %).
-  - Open: time per pass, flicker on a walk, crate tests, clippy, views from the air, valley-trees, and the height variation on its own without the layer.
+  - Open: time per pass, flicker on a walk, crate tests, clippy, views from the air, and the height variation on its own without the layer.
   - `tools/try_shader.sh` renders a changed `grass.slang` in a copy of a built `stw`, without cargo.
