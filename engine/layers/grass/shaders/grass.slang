@@ -1554,14 +1554,15 @@ float stalk_cover(BladeOut i, float f)
 }
 
 // Blades of a resolved wisp: (coverage, tone). Each runs straight from the foot to its own height
-// and spread; stalks end in a slim head. Constant trip count, no early exit.
+// and spread; stalks end in a slim head. 12 leaves or 5 stalks, no early exit.
 float2 wisp_cover(BladeOut i, float f, float ft)
 {
     bool stalk = i.ext.z > 8.5;
     float x = i.ext.x / max(i.ext.y, 1e-4);
     float t = i.leaf.x;
     float clear = 1.0, tone = 0.0, sum = 1e-4;
-    [loop] for (uint j = 0u; j < 12u; ++j)
+    uint n = stalk ? 5u : 12u;
+    [loop] for (uint j = 0u; j < n; ++j)
     {
         uint4 h = hash4(asuint(i.leaf.y), j, 0x77a1u, 0x3c5eu);
         float top = stalk ? .55 + .45 * hashf(h.x) : .30 + .70 * hashf(h.x);
@@ -1570,7 +1571,7 @@ float2 wisp_cover(BladeOut i, float f, float ft)
         float u = t / top;
         float half_w = stalk ? (u > .80 ? .0022 : .0010) : .0030 * (1.0 - .85 * u * u);
         float bow = foot + (tip - foot) * (stalk ? u : u * u);
-        float on = (stalk && j > 4u) ? 0.0 : saturate((top - t) / ft + .5);
+        float on = saturate((top - t) / ft + .5);
         float c = strip_cover((x - bow) * i.ext.y, half_w, f) * on;
         clear *= 1.0 - c;
         tone += c * (.62 + .76 * hashf(h.w));
