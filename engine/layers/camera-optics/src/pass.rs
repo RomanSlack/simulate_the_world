@@ -26,6 +26,12 @@ pub const COLOR_DISPLAY: ResourceId = ResourceId::Shared("color.display");
 const HIST: ResourceId = ResourceId::Shared("camera_optics.histogram");
 const LINEAR: ResourceId = ResourceId::Transient("camera_optics.linear");
 const BLUR_TMP: ResourceId = ResourceId::Transient("camera_optics.blur_tmp");
+const GLARE_LO: ResourceId = ResourceId::Transient("camera_optics.glare_lo");
+const GLARE: ResourceId = ResourceId::Transient("camera_optics.glare");
+/// Full-resolution pixels per texel of the veiling-glare grid (camera-optics-0015).
+pub const GLARE_DOWNSAMPLE: u32 = 32;
+/// Core radius of the glare spread function, in glare-grid texels (32 px).
+pub const GLARE_CORE_TEXELS: f32 = 1.0;
 
 /// SPIR-V of `shaders/optics.slang`.
 pub const OPTICS_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/optics.spv"));
@@ -57,6 +63,27 @@ pub struct CameraObserver {
     pub seed: u32,
     /// Response curve from sensor signal (fraction of saturation) to display value.
     pub response: CameraResponse,
+    /// Lateral chromatic aberration (camera-optics-0015, `--lateral-ca R,B`): magnification of the
+    /// R and B images against G, as a fraction (+0.0005 = R 0.5 px larger at 1,000 px from the
+    /// centre). [0, 0] = none.
+    pub lateral_ca: [f64; 2],
+    /// Radial distortion k1 (camera-optics-0015), r = 1 at the half-diagonal, barrel < 0; the
+    /// image is scaled so the corners stay in frame. 0 = rectilinear.
+    pub distortion: f64,
+    /// Veiling glare (camera-optics-0015, `--glare G`): fraction of the light the lens scatters
+    /// into the wide glare spread function (k(d) ~ (d^2 + r0^2)^-1.25). 0 = none.
+    pub veiling_glare: f64,
+    /// Chroma PSF sigma, output px (camera-optics-0015, `--chroma-psf S`): demosaic and 4:2:0
+    /// chroma subsampling make colour softer than luma. 0 = colour as sharp as luma.
+    pub chroma_sigma_px: f64,
+    /// In-camera sharpening (camera-optics-0015, `--sharpen A`): 3-tap [-a, 1 + 2a, -a] per axis
+    /// after the lens PSF core. 0 = none.
+    pub sharpen: f64,
+    /// Camera-processed sensor noise (camera-optics-0015, `--noise-nr B|off`): the white
+    /// per-photosite noise through the demosaic's 5-tap cross (0.5, 4 x 0.125) and the JPEG
+    /// engine's chroma noise reduction, which keeps fraction B of the chroma noise. 0 = white,
+    /// independent per channel (before 0015).
+    pub noise_chroma: f64,
     /// Cinematic look (camera-optics-0014): replaces `response` and `shadow_chroma` when set.
     /// For shots to post only; never used in a score against photographs. `None` = the
     /// photo-matched camera, byte-identical to the output before the look existed.
@@ -90,17 +117,57 @@ pub struct Look {
     /// preset, which keeps golden-hour warmth. Scene AWB neutralises it (clouds-0015:
     /// bright-cloud R/B 1.39 at D65 against 1.18 with AWB at 20:15 MDT).
     pub wb_adaptation: f32,
+    /// Grade choice (camera-optics-0015, photo look): split-tone strength, shadows towards blue and
+    /// highlights towards warm in display-encoded values (1 = watershed post.frag's amounts).
+    pub split_tone: f32,
+    /// Grade choice: saturation around luma after the curve and split tone (1 = none).
+    pub post_saturation: f32,
+    /// Grade choice: local-contrast ("clarity") sharpening added to the camera's own, per axis.
+    pub clarity: f32,
+    /// Lens choices the look makes on top of the camera (physical models, chosen for the look):
+    /// veiling glare fraction added, lensfun `pa` vignetting k1 (replaces the camera's when not
+    /// 0), radial distortion k1 (barrel < 0, replaces the camera's when not 0).
+    pub extra_glare: f32,
+    pub vignette_k1: f32,
+    pub distortion: f32,
 }
 
 impl Look {
     /// AgX base: the tone curve alone, no grade.
-    pub const AGX: Look = Look { exposure_stops: 0.0, grade_power: 1.0, grade_saturation: 1.0, dither: true, highlight: [0.0, 1.0, 0.0], wb_adaptation: 1.0 };
+    pub const AGX: Look = Look {
+        exposure_stops: 0.0,
+        grade_power: 1.0,
+        grade_saturation: 1.0,
+        dither: true,
+        highlight: [0.0, 1.0, 0.0],
+        wb_adaptation: 1.0,
+        split_tone: 0.0,
+        post_saturation: 1.0,
+        clarity: 0.0,
+        extra_glare: 0.0,
+        vignette_k1: 0.0,
+        distortion: 0.0,
+    };
     /// AgX graded back to the photo-matched camera's chroma (+1 stop, power 1.5, saturation
     /// 1.5) with a highlight shoulder from 1.5 to 4 stops over grey that brings cumulus back
     /// near white (camera-optics-0014-2, `tools/co14_look_tune.py`; cloud p95 L* within 2 of
     /// the look-off camera on the owner view at 15:00 and 20:30 and on vv014, shadows untouched).
     pub const CINEMATIC: Look =
-        Look { exposure_stops: 1.0, grade_power: 1.5, grade_saturation: 1.5, dither: true, highlight: [1.5, 4.0, 1.0], wb_adaptation: 1.0 };
+        Look { exposure_stops: 1.0, grade_power: 1.5, grade_saturation: 1.5, highlight: [1.5, 4.0, 1.0], ..Look::AGX };
+    /// A landscape photographer's grade (camera-optics-0015, `--look photo`), after the
+    /// ingredients of github.com/Leonxlnx/watershed `post.frag`. Physical parts: the cinematic
+    /// look's AgX curve and shoulder, more veiling glare from the lens PSF (in place of a
+    /// multi-level bloom), a wide-open lens's vignetting and a slight barrel distortion. Grade
+    /// choices (not camera measurements): split tone, saturation x1.05, 1-px clarity.
+    pub const PHOTO: Look = Look {
+        split_tone: 1.0,
+        post_saturation: 1.05,
+        clarity: 0.14,
+        extra_glare: 0.06,
+        vignette_k1: -0.29,
+        distortion: -0.0085,
+        ..Look::CINEMATIC
+    };
 }
 
 /// AgX middle grey and log2 range (three.js `AgXToneMapping`: 2^-10 to 2^6.5 times 0.18).
@@ -172,9 +239,14 @@ pub enum CameraResponse {
     /// Held out (36 scenes): darker than `DorfDigitalMedian` (frame L* 42 vs 51, as the
     /// phone JPEGs), highlights rolled off. A global stand-in for HDR+'s local tone mapping.
     PhoneHdrPlus,
-    /// Measured camera rendering (camera-optics-0003): population median of 35 daylight raw
-    /// files (up to 2 per camera model) on raw.pixls.us against each camera's embedded JPEG, same
-    /// form as `PhoneHdrPlus` with [`CAMERA_CURVE`] and [`CAMERA_SATURATION`].
+    /// Measured camera rendering (camera-optics-0016, the default for viewing): population median
+    /// of 92 daylight raw files from interchangeable-lens and large-sensor cameras (raw.pixls.us and
+    /// Nikon D80-era bodies) against each camera's own JPEG: per-channel curve [`CAMERA_CURVE`] of
+    /// the signal over the metered level, then the chroma gain by hue [`CAMERA_CHROMA`]. Held out
+    /// (50 scenes, each at its best exposure; at the metered one total dE is no better, 9.8 against
+    /// 9.6): dE 3.5 against 4.6 for `DorfDigitalMedian`, chroma 1.03x the
+    /// JPEGs' against 1.12x. Highlights roll off to white 4 stops over the meter instead of
+    /// clipping 2.7 stops over it.
     CameraMedian,
 }
 
@@ -188,11 +260,15 @@ pub const PHONE_CURVE: [f32; 15] =
 /// [`CameraResponse::PhoneHdrPlus`] saturation: scale of (rgb - Y) in linear display values
 /// that matches the JPEGs' mean CIELAB chroma after the curve (median of the training scenes).
 pub const PHONE_SATURATION: f32 = 1.481;
-/// [`CameraResponse::CameraMedian`] tone curve, as [`PHONE_CURVE`].
+/// [`CameraResponse::CameraMedian`] tone curve, as [`PHONE_CURVE`] (`tools/camera_fit.py`;
+/// scenes lined up in exposure before the median; from 4 stops up the shoulder is extrapolated).
 pub const CAMERA_CURVE: [f32; 15] =
-    [0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697, 0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906];
-/// [`CameraResponse::CameraMedian`] saturation.
-pub const CAMERA_SATURATION: f32 = 0.984;
+    [0.0001, 0.00019, 0.00038, 0.00077, 0.00154, 0.00308, 0.00662, 0.01809, 0.0569, 0.16271, 0.36418, 0.64667, 0.90339, 0.98068, 0.99614];
+/// [`CameraResponse::CameraMedian`] chroma gain by hue angle h of the encoded picture (HSV-like:
+/// red 0, green 120, blue 240): `a + b cos h + c sin h + d cos 2h + e sin 2h`. Real cameras keep
+/// foliage green at 0.84 of what the bare curve makes of it, skin and soil at 1.00, blue
+/// sky at 1.13. Must match `optics.slang` `camera_colour`.
+pub const CAMERA_CHROMA: [f32; 5] = [0.982, 0.05, -0.102, -0.052, 0.065];
 
 /// Deep-shadow chroma of camera JPEGs relative to their midtones (camera-optics-0013): knots
 /// (display L*, factor). Measured on 93 daylight raw.pixls.us scenes (`tools/dark_chroma.py`):
@@ -227,8 +303,108 @@ pub fn shadow_chroma_factor(l: f32) -> f32 {
 
 impl CameraObserver {
     pub fn new(settings: CameraSettings) -> Self {
-        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_vignetting: None, shadow_chroma: true, lens_sigma_px: 0.0, seed: 1, response: CameraResponse::StandIn, look: None }
+        Self {
+            settings,
+            white_balance: [1.0; 3],
+            full_well_iso100: 30_000.0,
+            read_noise_e: 3.0,
+            vignetting: true,
+            lens_vignetting: None,
+            shadow_chroma: true,
+            lens_sigma_px: 0.0,
+            seed: 1,
+            response: CameraResponse::StandIn,
+            lateral_ca: [0.0; 2],
+            chroma_sigma_px: 0.0,
+            distortion: 0.0,
+            veiling_glare: 0.0,
+            sharpen: 0.0,
+            noise_chroma: 0.0,
+            look: None,
+        }
     }
+
+    /// The photo signature of a real camera (camera-optics-0015), measured on the reference photos:
+    /// see [`PhotoCamera`]. Leaves exposure, response, white balance and vignetting as they are.
+    pub fn with_photo_signature(self, p: &PhotoCamera) -> Self {
+        Self {
+            lens_sigma_px: p.lens_sigma_px,
+            chroma_sigma_px: p.chroma_sigma_px,
+            lateral_ca: p.lateral_ca,
+            veiling_glare: p.veiling_glare,
+            sharpen: p.sharpen,
+            noise_chroma: p.noise_chroma,
+            full_well_iso100: p.full_well_iso100,
+            read_noise_e: p.read_noise_e,
+            lens_vignetting: self.lens_vignetting.or(p.lens_falloff),
+            ..self
+        }
+    }
+}
+
+/// A real camera's photo signature (camera-optics-0015): lens PSF core, lateral chromatic
+/// aberration, veiling glare, in-camera sharpening, camera-processed noise and residual lens falloff.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhotoCamera {
+    pub lens_sigma_px: f64,
+    pub chroma_sigma_px: f64,
+    pub lateral_ca: [f64; 2],
+    pub veiling_glare: f64,
+    pub sharpen: f64,
+    pub noise_chroma: f64,
+    pub full_well_iso100: f64,
+    pub read_noise_e: f64,
+    /// Residual lens falloff of the camera's JPEG, lensfun `pa` k1, k2, k3 (r = 1 at the
+    /// half-diagonal). Used when the observer has no measured lens of its own; replaces cos^4.
+    pub lens_falloff: Option<[f64; 3]>,
+}
+
+impl PhotoCamera {
+    /// No photo signature: a perfect lens, white noise of the original sensor (before 0015).
+    pub const CLEAN: PhotoCamera = PhotoCamera {
+        lens_sigma_px: 0.0,
+        chroma_sigma_px: 0.0,
+        lateral_ca: [0.0, 0.0],
+        veiling_glare: 0.0,
+        sharpen: 0.0,
+        noise_chroma: 0.0,
+        full_well_iso100: 30_000.0,
+        read_noise_e: 3.0,
+        lens_falloff: None,
+    };
+    /// Measured on the reference photos (camera-optics-0015, `tools/photo_pairs.py`; README log):
+    /// - lens PSF core sigma 1.0 px: ridgeline 10-90% edge widths of 2.8 px (vv009) and 3.5 px
+    ///   (vv001 at 1920 px wide) against 1.4 px in the render, Gaussian sigma = width / 2.56,
+    ///   subtracted in quadrature (0.95 and 1.25 px);
+    /// - processed noise, chroma share 0.15: photo sky noise keeps 0.22 to 0.32 of its luma noise
+    ///   in chroma (render 0.87 to 0.93; 0.47 to 0.51 with a share of 0.3, as blue sky has more
+    ///   shot noise in B than in G) and falls 1.6 to 2.8 stops from mid to high frequencies
+    ///   (render: flat; 1.7 to 2.3 with the demosaic cross);
+    /// - residual lens falloff 1 - 0.25 r^2 (0.75 in the corners, 0.4 stop): log(photo / render)
+    ///   on shared sky pixels fits -0.36 r^2 (vv009, Sony H300), -0.08 (vv001, H2 at tele) and
+    ///   -0.48 (vv014, D80 kit at 55 mm f/5.6). A fixed residual, not cos^n: the cameras correct
+    ///   their optical falloff, and cos^6 fitted at 12 to 24 deg FOV darkened the owner view's
+    ///   corners by 3 stops (gallery 1503, first version);
+    /// - chroma PSF sigma 1.5 px: the photos' finest chroma band is 0.14x their luma band
+    ///   (log -2.0) against 0.42x in the render (log -0.86); 1.5 px brings the render to -1.1 to
+    ///   -2.3 (`tools/photo_signature.py`, csoft). The strongest single photo-vs-render cue with
+    ///   the chroma noise share;
+    /// - no lateral CA (0 within 0.3 px at the corner on vv001, vv003, vv005, vv009, vv014: the
+    ///   cameras correct it in the JPEG; the estimator recovers a synthetic 1.5 px), no sharpening, no extra glare: not found in the photos (see README log).
+    ///
+    /// The lens PSF core stays off by default (`--lens-psf 1` turns it on): those photos are resized
+    /// or soft originals, and a sharp camera at 1920 px resolves the pixel. Lead decision on PR 18.
+    pub const MEASURED: PhotoCamera = PhotoCamera {
+        lens_sigma_px: 0.0,
+        chroma_sigma_px: 1.5,
+        lateral_ca: [0.0, 0.0],
+        veiling_glare: 0.0,
+        sharpen: 0.0,
+        noise_chroma: 0.15,
+        full_well_iso100: 30_000.0,
+        read_noise_e: 3.0,
+        lens_falloff: Some([-0.25, 0.0, 0.0]),
+    };
 }
 
 /// A source of veiling glare for the eye (the Sun or Moon disc, a bright star).
@@ -317,6 +493,10 @@ struct OpticsParams {
     look_hl: [f32; 4],
     moon: [f32; 4],
     focus: [f32; 4],
+    optic: [f32; 4],
+    engine: [f32; 4],
+    grade: [f32; 4],
+    glare_dims: [u32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -339,6 +519,11 @@ fn blur_radius(sigma: f64) -> (f64, u32) {
     if sigma < 0.3 { (sigma, 0) } else { (sigma, ((3.0 * sigma).ceil() as u32).min(24)) }
 }
 
+/// Glare grid size for a frame.
+fn glare_dims(w: u32, h: u32) -> (u32, u32) {
+    (w.div_ceil(GLARE_DOWNSAMPLE), h.div_ceil(GLARE_DOWNSAMPLE))
+}
+
 fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, frame: u64) -> OpticsParams {
     let tan_half = (0.5 * view.fov_y_deg.to_radians()).tan();
     let mut p = OpticsParams {
@@ -353,8 +538,25 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
     match obs {
         Observer::Camera(c) => {
             let (sigma, r) = blur_radius(c.lens_sigma_px);
+            let sigma = if r == 0 { 0.0 } else { sigma };
+            // the chroma PSF widens the kernel (its own taps; luma keeps the lens sigma)
+            let rc = if c.chroma_sigma_px >= 0.3 { blur_radius(c.chroma_sigma_px).1 } else { 0 };
+            let r = r.max(rc);
+            let look = c.look.unwrap_or(Look::AGX); // AGX has no lens choices: the camera's own
+            let sharpen = c.sharpen + look.clarity as f64;
+            // sharpening needs one tap beyond the Gaussian (or 1 alone)
+            let r = if sharpen != 0.0 { r + 1 } else { r };
             p.misc = [c.seed, r, 0, 0];
             p.scale = [(1.0 / pre_exposure) as f32, (KM_PHOTOPIC / c.settings.saturation_luminance()) as f32, sigma as f32, 0.0];
+            p.grade[2] = if rc > 0 { c.chroma_sigma_px as f32 } else { 0.0 };
+            let glare = c.veiling_glare + look.extra_glare as f64;
+            let distortion = if look.distortion != 0.0 { look.distortion as f64 } else { c.distortion };
+            p.optic = [distortion as f32, c.lateral_ca[0] as f32, c.lateral_ca[1] as f32, glare.clamp(0.0, 0.5) as f32];
+            // k(d) = (d^2 + r0^2)^-1.25 integrates to 4 pi / sqrt(r0) over the plane
+            let norm = GLARE_CORE_TEXELS.sqrt() / (4.0 * std::f32::consts::PI);
+            p.engine = [sharpen as f32, c.noise_chroma as f32, norm, GLARE_CORE_TEXELS];
+            let (gw, gh) = glare_dims(w, h);
+            p.glare_dims = [gw, gh, GLARE_DOWNSAMPLE, 0];
             let fwc = c.full_well_iso100 * 100.0 / c.settings.iso;
             let resp = match c.response {
                 CameraResponse::StandIn => 0.0,
@@ -368,13 +570,17 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
                 None => c.white_balance,
             };
             p.wb = v4(wb, if c.shadow_chroma { 1.0 } else { 0.0 });
-            if let Some(k) = c.lens_vignetting {
+            if look.vignette_k1 != 0.0 {
+                p.lens = [look.vignette_k1, 0.0, 0.0, 1.0];
+            } else if let Some(k) = c.lens_vignetting {
                 p.lens = v4(k, 1.0);
             }
             if let Some(l) = c.look {
                 p.misc[3] = 1;
                 p.look = [l.grade_power, l.grade_saturation, if l.dither { 1.0 } else { 0.0 }, l.exposure_stops];
                 p.look_hl = [l.highlight[0], l.highlight[1], l.highlight[2], 0.0];
+                p.grade[0] = l.split_tone;
+                p.grade[1] = l.post_saturation;
             }
         }
         Observer::Eye(e) => {
@@ -410,7 +616,7 @@ struct Shared {
     readback: Vec<(wgpu::Buffer, Arc<AtomicU8>, AtomicU64)>,
     /// Slot written by this frame's readback copy, mapped in `after_frame`.
     pending: Mutex<Option<usize>>,
-    pipelines: [wgpu::ComputePipeline; 5],
+    pipelines: [wgpu::ComputePipeline; 7],
     /// This frame: `.observe` runs the `direct` entry point; it also meters (no Moon).
     direct: AtomicBool,
     direct_meters: AtomicBool,
@@ -419,6 +625,8 @@ struct Shared {
     depth: bool,
     width: u32,
     height: u32,
+    /// Veiling glare on this frame (camera with `veiling_glare` > 0): the glare passes dispatch.
+    glare_on: std::sync::atomic::AtomicBool,
 }
 
 /// Owns the observer passes and the CPU side of metering.
@@ -459,7 +667,7 @@ impl CameraOptics {
                 cache: None,
             })
         };
-        let pipelines = [pipe("meter"), pipe(if depth { "observe_focus" } else { "observe" }), pipe("blur_h"), pipe("finish"), pipe("direct")];
+        let pipelines = [pipe("meter"), pipe(if depth { "observe_focus" } else { "observe" }), pipe("blur_h"), pipe("finish"), pipe("glare_down"), pipe("glare_conv"), pipe("direct")];
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera_optics.params"),
             size: std::mem::size_of::<OpticsParams>() as u64,
@@ -509,6 +717,14 @@ impl CameraOptics {
         };
         graph.declare_transient(LINEAR, tex.clone());
         graph.declare_transient(BLUR_TMP, tex);
+        let (gw, gh) = glare_dims(width, height);
+        let glare_tex = TransientDesc::Texture {
+            size: wgpu::Extent3d { width: gw, height: gh, depth_or_array_layers: 1 },
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        };
+        graph.declare_transient(GLARE_LO, glare_tex.clone());
+        graph.declare_transient(GLARE, glare_tex);
         let shared = Arc::new(Shared {
             uniforms,
             readback,
@@ -520,8 +736,9 @@ impl CameraOptics {
             width,
             height,
             depth,
+            glare_on: AtomicBool::new(false),
         });
-        for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::BlurH, Stage::Finish] {
+        for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::GlareDown, Stage::GlareConv, Stage::BlurH, Stage::Finish] {
             graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), generation: 0, binds: Vec::new() }));
         }
         let direct = std::env::var("STW_POST_DIRECT").as_deref() != Ok("0");
@@ -556,9 +773,10 @@ impl CameraOptics {
         if let Some((dir, radius)) = self.moon {
             p.moon = v4(dir, radius);
         }
-        let direct = self.direct && p.misc[1] == 0 && p.focus[2] == 0.0;
+        let direct = self.direct && p.misc[1] == 0 && p.focus[2] == 0.0 && p.optic == [0.0; 4];
         self.shared.direct.store(direct, Ordering::Relaxed);
         self.shared.direct_meters.store(direct && p.moon[3] <= 0.0, Ordering::Relaxed);
+        self.shared.glare_on.store(p.dims[2] == 0 && p.optic[3] > 0.0, Ordering::SeqCst);
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&p));
     }
 
@@ -604,6 +822,8 @@ enum Stage {
     Meter,
     MeterReadback,
     Observe,
+    GlareDown,
+    GlareConv,
     BlurH,
     Finish,
 }
@@ -624,8 +844,10 @@ impl Pass for OpticsPass {
             Stage::MeterReadback => ("camera_optics.meter_readback", PassKind::Copy, &[HIST], &[]),
             Stage::Observe if self.shared.depth => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST, VIS_DEPTH], &[LINEAR, HIST, COLOR_DISPLAY]),
             Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST], &[LINEAR, HIST, COLOR_DISPLAY]),
+            Stage::GlareDown => ("camera_optics.glare_down", PassKind::Compute, &[LINEAR], &[GLARE_LO]),
+            Stage::GlareConv => ("camera_optics.glare_conv", PassKind::Compute, &[GLARE_LO], &[GLARE]),
             Stage::BlurH => ("camera_optics.blur_h", PassKind::Compute, &[LINEAR], &[BLUR_TMP]),
-            Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP, LINEAR], &[COLOR_DISPLAY]),
+            Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP, LINEAR, GLARE], &[COLOR_DISPLAY]),
         };
         PassDesc { name, kind, reads, writes, max_dispatches: 1 }
     }
@@ -649,13 +871,16 @@ impl Pass for OpticsPass {
                 }
                 return;
             }
+            Stage::GlareDown | Stage::GlareConv if !sh.glare_on.load(Ordering::SeqCst) => return,
             _ => {}
         }
         let direct = sh.direct.load(Ordering::Relaxed);
         let pipe = match self.stage {
             Stage::Meter if sh.direct_meters.load(Ordering::Relaxed) => return,
             Stage::BlurH | Stage::Finish if direct => return,
-            Stage::Observe if direct => 4,
+            Stage::Observe if direct => 6,
+            Stage::GlareDown => 4,
+            Stage::GlareConv => 5,
             Stage::Meter => 0,
             Stage::Observe => 1,
             Stage::BlurH => 2,
@@ -672,17 +897,20 @@ impl Pass for OpticsPass {
             let r = ctx.resources;
             let u = wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() };
             let tv = |binding, id| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(r.view(id)) };
-            let hdr = || match taa {
-                Some(t) => wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&t.views()[t.newest()]) },
-                None => tv(1, COLOR_HDR),
+            let hdr = |binding| match taa {
+                Some(t) => wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(&t.views()[t.newest()]) },
+                None => tv(binding, COLOR_HDR),
             };
             let hist = || wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) };
             let mut entries = match pipe {
-                0 => vec![u, hdr(), hist()],
-                1 => vec![u, hdr(), hist(), tv(3, LINEAR)],
+                0 => vec![u, hdr(1), hist()],
+                1 => vec![u, hdr(1), hist(), tv(3, LINEAR)],
                 2 => vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)],
-                4 => vec![u, hdr(), hist(), tv(6, COLOR_DISPLAY)],
-                _ => vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(8, LINEAR)],
+                4 => vec![u, tv(10, LINEAR), tv(11, GLARE_LO)],
+                5 => vec![u, tv(10, GLARE_LO), tv(11, GLARE)],
+                // finish_pixel names the glare grid (9); a direct frame has no glare, so any texture will do
+                6 => vec![u, hdr(1), hist(), tv(6, COLOR_DISPLAY), hdr(9)],
+                _ => vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(8, LINEAR), tv(9, GLARE)],
             };
             let depth;
             if pipe == 1 && sh.depth {
@@ -697,11 +925,16 @@ impl Pass for OpticsPass {
             self.binds.push((key, bg));
         }
         let bind = &self.binds.iter().find(|b| b.0 == key).unwrap().1;
-        let g = if matches!(pipe, 0 | 4) { 16 } else { 8 };
+        let g = match pipe {
+            0 | 6 => 16,
+            4 | 5 => 1, // one workgroup per glare texel
+            _ => 8,
+        };
+        let (w, h) = if matches!(pipe, 4 | 5) { glare_dims(sh.width, sh.height) } else { (sh.width, sh.height) };
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipelines[pipe]);
         c.set_bind_group(0, bind, &[]);
-        c.dispatch_workgroups(sh.width.div_ceil(g), sh.height.div_ceil(g), 1);
+        c.dispatch_workgroups(w.div_ceil(g), h.div_ceil(g), 1);
     }
 }
 
@@ -742,6 +975,27 @@ mod tests {
         assert!(cine < base && cine > 0.5 * base, "{base} {cine}");
     }
 
+    /// The clean camera (scoring, ADR 0035) writes the same parameters as before camera-optics-0015:
+    /// no lens geometry, glare, sharpening or processed noise, and the blur radius of `lens_sigma_px`.
+    #[test]
+    fn clean_camera_params_are_unchanged() {
+        let s = CameraSettings { f_number: 8.0, shutter_s: 0.004, iso: 100.0 };
+        let view = ViewParams { forward: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], fov_y_deg: 45.0 };
+        let cam = CameraObserver::new(s).with_photo_signature(&PhotoCamera::CLEAN);
+        assert_eq!(cam, CameraObserver::new(s));
+        let p = params(&Observer::Camera(cam), &view, 1.0, 1920, 1080, 7);
+        assert_eq!(p.optic, [0.0; 4]);
+        assert_eq!([p.engine[0], p.engine[1]], [0.0, 0.0]);
+        assert_eq!(p.misc[1], 0);
+        assert_eq!((p.sensor[2], p.lens[3]), (1.0, 0.0)); // cos^4 as before
+        // the measured camera: blur, processed noise, cos^6, glare passes off
+        let m = params(&Observer::Camera(CameraObserver { vignetting: false, ..CameraObserver::new(s) }.with_photo_signature(&PhotoCamera::MEASURED)), &view, 1.0, 1920, 1080, 7);
+        assert_eq!((m.misc[1], m.scale[2], m.grade[2], m.engine[1], m.lens, m.optic[3]), (5, 0.0, 1.5, 0.15, [-0.25, 0.0, 0.0, 1.0], 0.0));
+        // the photo look adds glare, clarity (one more tap), its lens falloff and distortion
+        let l = params(&Observer::Camera(CameraObserver { look: Some(Look::PHOTO), ..CameraObserver::new(s) }), &view, 1.0, 1920, 1080, 7);
+        assert!(l.optic[3] > 0.0 && l.optic[0] < 0.0 && l.misc[1] == 1 && l.lens[3] == 1.0 && l.grade[1] == 1.05);
+    }
+
     #[test]
     fn shadow_chroma_leaves_midtones_and_rises_monotonically() {
         assert_eq!(shadow_chroma_factor(0.0), 1.0);
@@ -757,6 +1011,16 @@ mod tests {
             assert!(f >= prev);
             prev = f;
         }
+    }
+
+    #[test]
+    fn camera_chroma_calms_green_and_keeps_sky() {
+        let gain = |deg: f32| {
+            let (s, c) = deg.to_radians().sin_cos();
+            let k = CAMERA_CHROMA;
+            k[0] + k[1] * c + k[2] * s + k[3] * (c * c - s * s) + k[4] * 2.0 * s * c
+        };
+        assert!((gain(120.0) - 0.84).abs() < 0.01 && (gain(240.0) - 1.13).abs() < 0.01 && (gain(30.0) - 1.00).abs() < 0.01);
     }
 
     #[test]

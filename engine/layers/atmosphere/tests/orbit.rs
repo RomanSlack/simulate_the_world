@@ -7,7 +7,7 @@
 use glam::DVec3;
 use rayon::prelude::*;
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_lut_layer};
+use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_multiscatter};
 use stw_atmosphere::model::{Luts, Model, sky_radiance};
 use stw_atmosphere::sky_pass::{ORBIT_SKY_STEPS, SharedSkyState, probe_sky, standalone_graph};
 use stw_render_core::{FrameGraph, GpuContext};
@@ -132,8 +132,8 @@ fn orbit_march_matches_cpu() {
     run(&gpu, &mut g, &sky, height, sun, [1.0; 3]);
     let luts = Luts {
         transmittance: read_lut(&gpu, g.resources().texture(TRANSMITTANCE_LUT)),
-        multiscatter: read_lut(&gpu, g.resources().texture(MULTISCATTER_LUT)),
-        multiscatter_albedo: read_lut_layer(&gpu, g.resources().texture(MULTISCATTER_LUT), 1),
+        multiscatter: read_multiscatter(&gpu, g.resources().texture(MULTISCATTER_LUT), 0),
+        multiscatter_albedo: read_multiscatter(&gpu, g.resources().texture(MULTISCATTER_LUT), 1),
     };
     let rc = m.bottom + height;
     let mut dirs = Vec::new();
@@ -230,8 +230,8 @@ fn lut_switch_delta() {
             y.push(probe(&gpu, &g, &sky, &dirs).iter().map(|c| luma(*c)).collect::<Vec<f64>>());
             luts.get_or_insert_with(|| Luts {
                 transmittance: read_lut(&gpu, g.resources().texture(TRANSMITTANCE_LUT)),
-                multiscatter: read_lut(&gpu, g.resources().texture(MULTISCATTER_LUT)),
-                multiscatter_albedo: read_lut_layer(&gpu, g.resources().texture(MULTISCATTER_LUT), 1),
+                multiscatter: read_multiscatter(&gpu, g.resources().texture(MULTISCATTER_LUT), 0),
+                multiscatter_albedo: read_multiscatter(&gpu, g.resources().texture(MULTISCATTER_LUT), 1),
             });
         }
         let luts = luts.unwrap();
