@@ -739,7 +739,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // river's edge keep its share, 0.23 m of full cover a bank (tests/cpu, banks of 1 in 4).
     // coverage (1 - coverage) k sums to that over an edge as well as over a river inside a pixel.
     float strip = min(0.23, 0.27 * s.half_width) * max(6.0 / river_footprint_extents(fp, axis).y, 1.0 / max(s.half_width, 0.1));
-    wet = max(wet, smoothstep(0.1, 0.4, foot) * min(0.6, s.coverage * strip));
+    wet = min(0.9, wet + smoothstep(0.1, 0.4, foot) * s.coverage * strip); // wet_bank fades the other way
     float a = s.coverage * (1.0 - bed_w) + (1.0 - s.coverage) * wet;
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);

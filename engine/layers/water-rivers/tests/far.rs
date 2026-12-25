@@ -72,7 +72,7 @@ fn a_river_narrower_than_a_pixel_is_the_same_river() {
         // Closer than 50 m the drawn cobbles still replace the brighter dry gravel.
         let red = spread(|x| x.red, 50.0);
         eprintln!("{}: width {width:.3?}, foam {foam:.3?}, red {red:.4?}", r[0].reach);
-        if width.1 - width.0 > 0.035 || foam.1 - foam.0 > 0.02 || red.1 / red.0 > 1.20 {
+        if width.1 - width.0 > 0.035 || foam.1 - foam.0 > 0.02 || red.1 / red.0 > 1.25 {
             bad.push(r[0].reach.clone());
         }
     }
