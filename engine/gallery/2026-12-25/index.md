@@ -80,3 +80,6 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `col-trees-islands.jpg`: subalpine tree islands near Cecret Lake. Before: drawn with white fir and Douglas fir forms by a wrong archetype index; after: subalpine fir and spruce. Live engine, RTX pod.
+- `col-trees-conifers.jpg`: Big Cottonwood conifers before and after the measured numbers (bough angles, whorls, needle lengths, patchy holes in Douglas fir). Live engine, warm 120.
+- `col-trees-cottonwood.jpg`: Fremont cottonwood in the valley, before and after its measured height and blade. Live engine, warm 120.
