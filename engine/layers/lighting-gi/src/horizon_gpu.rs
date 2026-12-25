@@ -9,9 +9,7 @@
 //! **Residency need.** A horizon page of level L reads level L - n within K cells of
 //! level L - n around the page for every n down to the level where K/2 cells exceed
 //! `MAX_DIST_M` ([`needed_pages`]); missing pages fall back to coarser ones (lower
-//! accuracy, never a hole).
-
-use std::collections::HashMap;
+//! accuracy, never a hole). Which page lies where is kept by [`crate::horizon_pool`].
 
 use bytemuck::{Pod, Zeroable};
 use stw_planet_shape::WGS84;
@@ -19,12 +17,17 @@ use stw_planet_shape::offset::AnchorGpu;
 use stw_render_core::GpuContext;
 
 use crate::horizon::*;
+use crate::horizon_pool::{Pool, runs};
 
 /// u32 words of one data page in the pool (68 x 68 u16).
 pub const PAGE_WORDS: usize = (PAGE_SIDE * PAGE_SIDE / 2) as usize;
 /// Output words per horizon texel (16 sectors x u16).
 pub const TEXEL_WORDS: usize = SECTORS / 2;
-const EMPTY: u32 = u32::MAX;
+/// Bytes one data page sends: its words and its record in `dir`.
+pub const PAGE_BYTES: usize = PAGE_WORDS * 4 + 16;
+/// Data pages staged per frame at most (96 cost 2.0 to 2.4 ms of CPU at startup on the L40S and
+/// 59 about 1.6 ms, lighting-gi-0011): 0.45 MB. What does not fit waits, nearest first.
+pub const UPLOADS_PER_FRAME: usize = 48;
 
 /// `HzJob` in the shader. 416 bytes.
 #[repr(C)]
@@ -135,7 +138,11 @@ pub struct HorizonGpu {
     items: wgpu::Buffer,
     pub out: wgpu::Buffer,
     params: wgpu::Buffer,
-    slots: HashMap<PageId, u32>,
+    pool: Pool,
+    /// Pages staged for the next `flush`: slot, words, record.
+    staged: Vec<(u32, Vec<u32>, [f32; 4])>,
+    /// What `flush` writes once and copies from.
+    arriving: wgpu::Buffer,
     pub page_slots: u32,
     table_len: u32,
     pub max_jobs: u32,
@@ -148,6 +155,15 @@ fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) 
         label: Some(label),
         size: size.max(16),
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | extra,
+        mapped_at_creation: false,
+    })
+}
+
+fn arriving(gpu: &GpuContext, size: usize) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("lighting.horizon.arriving"),
+        size: size as u64,
+        usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }
@@ -213,7 +229,9 @@ impl HorizonGpu {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            slots: HashMap::new(),
+            pool: Pool::new(page_slots),
+            staged: Vec::new(),
+            arriving: arriving(gpu, UPLOADS_PER_FRAME * PAGE_BYTES + 16 * 1024),
             page_slots,
             table_len,
             max_jobs,
@@ -223,16 +241,22 @@ impl HorizonGpu {
     }
 
     pub fn resident(&self) -> usize {
-        self.slots.len()
+        self.pool.len()
     }
 
     pub fn has(&self, id: PageId) -> bool {
-        self.slots.contains_key(&id)
+        self.pool.has(id)
+    }
+
+    /// Whether the page is resident; if so it stays for all of frame `now`.
+    pub fn touch(&mut self, id: PageId, now: u64) -> bool {
+        self.pool.touch(id, now)
     }
 
     /// Forgets every resident page (the buffers are overwritten by later uploads).
     pub fn clear_pages(&mut self) {
-        self.slots.clear();
+        self.pool.clear();
+        self.staged.clear();
     }
 
     /// The data page pool as `lighting.sun`'s near-terrain march reads it: (pages, dir,
@@ -250,37 +274,71 @@ impl HorizonGpu {
     /// Stamp new pages with the one-based sun frame. Zero is fully resident
     /// for offline generators and history-free measurements.
     pub fn upload_at(&mut self, gpu: &GpuContext, src: &impl HeightPages, ids: &[PageId], born: u32) -> Result<usize, String> {
-        let mut n = 0;
-        for &id in ids {
-            if self.slots.contains_key(&id) {
-                continue;
-            }
-            let slot = self.slots.len() as u32;
-            if slot >= self.page_slots {
-                return Err(format!("horizon page pool full ({} slots)", self.page_slots));
-            }
-            let p = src.page(id).ok_or_else(|| format!("{id:?} missing"))?;
-            let words: Vec<u32> = p.q.chunks(2).map(|c| c[0] as u32 | ((c[1] as u32) << 16)).collect();
+        let new = ids.iter().filter(|&&p| !self.has(p)).count();
+        if self.resident() + new > self.page_slots as usize {
+            return Err(format!("horizon page pool full ({} slots)", self.page_slots));
+        }
+        let n = self.stage(src, ids, born as u64)?;
+        for (slot, words, dir) in self.staged.drain(..) {
             gpu.queue.write_buffer(&self.pages, slot as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
+            gpu.queue.write_buffer(&self.dir, slot as u64 * 16, bytemuck::cast_slice(&dir));
+        }
+        self.pool.take_changes();
+        gpu.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(self.pool.table()));
+        Ok(n)
+    }
+
+    /// Takes the new pages of `ids` into the pool, in order, for the next [`Self::flush`]. In a
+    /// full pool the pages asked for longest ago give way, never one touched in frame `now`; what
+    /// finds no room is left out. Returns how many came in.
+    pub fn stage(&mut self, src: &impl HeightPages, ids: &[PageId], now: u64) -> Result<usize, String> {
+        if let Some(id) = ids.iter().find(|&&p| src.page(p).is_none()) {
+            return Err(format!("{id:?} missing"));
+        }
+        let new = self.pool.admit(ids, now);
+        for &(id, slot) in &new {
+            let p = src.page(id).unwrap();
+            let words: Vec<u32> = p.q.chunks(2).map(|c| c[0] as u32 | ((c[1] as u32) << 16)).collect();
             // (offset, scale, max over every sample incl. the border, birth frame): the bilinear
             // surface inside the page never exceeds it (lighting.sun's near-terrain skip).
             let qmax = p.q.iter().copied().max().unwrap_or(0) as f32;
-            gpu.queue.write_buffer(&self.dir, slot as u64 * 16, bytemuck::cast_slice(&[p.offset, p.scale, p.offset + p.scale * qmax, born as f32]));
-            self.slots.insert(id, slot);
-            n += 1;
+            self.staged.push((slot, words, [p.offset, p.scale, p.offset + p.scale * qmax, now as u32 as f32]));
         }
-        let mut table = vec![[EMPTY, 0, 0, 0]; self.table_len as usize];
-        let mask = self.table_len - 1;
-        for (id, &slot) in &self.slots {
-            let k0 = id.pi | ((id.face as u32) << 24) | ((id.level as u32) << 27);
-            let mut i = hash2(k0, id.pj) & mask;
-            while table[i as usize][0] != EMPTY {
-                i = (i + 1) & mask;
+        Ok(new.len())
+    }
+
+    /// Records the staged pages and the changed table entries: one write into a buffer of their
+    /// own (a `write_buffer` per page is a staging allocation each), then copies into place.
+    pub fn flush(&mut self, gpu: &GpuContext, enc: &mut wgpu::CommandEncoder) {
+        let changes = self.pool.take_changes();
+        if changes.is_empty() {
+            return;
+        }
+        self.staged.sort_unstable_by_key(|p| p.0);
+        let slots = runs(self.staged.iter().map(|p| p.0));
+        let entries: usize = changes.iter().map(|r| r.len()).sum();
+        let size = (self.staged.len() * PAGE_BYTES + entries * 16) as u64;
+        if self.arriving.size() < size {
+            self.arriving = arriving(gpu, size.next_power_of_two() as usize);
+        }
+        let mut data = gpu.queue.write_buffer_with(&self.arriving, 0, wgpu::BufferSize::new(size).unwrap()).expect("horizon page staging");
+        let (mut at, mut from) = (0usize, 0u64);
+        let mut put = |b: &[u8]| {
+            data.slice(at..at + b.len()).copy_from_slice(b);
+            at += b.len();
+        };
+        self.staged.iter().for_each(|p| put(bytemuck::cast_slice(&p.1)));
+        self.staged.iter().for_each(|p| put(bytemuck::cast_slice(&p.2)));
+        changes.iter().for_each(|r| put(bytemuck::cast_slice(&self.pool.table()[r.start as usize..r.end as usize])));
+        drop(data);
+        for (list, buf, each) in [(&slots, &self.pages, PAGE_WORDS as u64 * 4), (&slots, &self.dir, 16), (&changes, &self.table, 16)] {
+            for r in list {
+                let len = r.len() as u64 * each;
+                enc.copy_buffer_to_buffer(&self.arriving, from, buf, r.start as u64 * each, len);
+                from += len;
             }
-            table[i as usize] = [k0, id.pj, slot, 0];
         }
-        gpu.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
-        Ok(n)
+        self.staged.clear();
     }
 
     fn params(&self, gpu: &GpuContext, jobs: u32, items: u32, mode: u32, levels: [u32; 2], kp: &KernelParams) {
@@ -427,12 +485,4 @@ pub fn unpack_texel(words: &[u32]) -> [f64; SECTORS] {
 
 fn e(b: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding: b, resource: buf.as_entire_binding() }
-}
-
-fn hash2(a: u32, b: u32) -> u32 {
-    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h
 }

@@ -7,7 +7,7 @@
 //! above the ground (at least 2.4 km, level 18 at most). Pages are listed finest first, so the first page
 //! containing a point wins. At most one page is generated per frame (coarse levels first,
 //! so coverage arrives before detail) and its data pages are uploaded over earlier frames,
-//! `MAX_UPLOADS` at a time: steady flight costs one page job on frames that cross a page.
+//! `UPLOADS_PER_FRAME` at a time: steady flight costs one page job on frames that cross a page.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use glam::{DMat2, DMat4, DVec2, DVec3, DVec4};
 use stw_lighting_gi::horizon::{HeightPages, KernelParams, PAGE_CELLS, PageData, PageFrame, PageId, surface_height};
-use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, job, needed_pages};
+use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, UPLOADS_PER_FRAME, job, needed_pages};
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
 use stw_lighting_gi::sun::HorizonPageDesc;
 use stw_planet_shape::{WGS84, enu_basis, finest_to_normal, normal_to_key};
@@ -59,11 +59,12 @@ fn near_grid() -> (u32, u32) {
 fn fade_frames() -> u64 {
     std::env::var("STW_HZ_FADE").ok().and_then(|v| v.parse().ok()).unwrap_or(30).max(1)
 }
-/// Data pages resident for the generator (9.2 KB each); the pool is cleared when full.
+/// Data pages resident for the generator (9.2 KB each); when full, the longest unused give way.
 const DATA_SLOTS: u32 = 6_144;
-/// Data pages uploaded per frame at most (96 cost 2.0 to 2.4 ms of CPU at startup on the
-/// L40S and 59 about 1.6 ms, lighting-gi-0011; 48 keeps a frame well under 2 ms).
-const MAX_UPLOADS: usize = 48;
+/// `STW_HZ_POOL=0` (A/B): a full pool forgets every page, and each page is a write of its own.
+fn keep_pool() -> bool {
+    std::env::var("STW_HZ_POOL").as_deref() != Ok("0")
+}
 /// Near-terrain march (lighting-gi-0010): screen grid of CPU rays that find the visible
 /// ground, cast NEAR_RAYS_PER_FRAME per frame (lighting-gi-0011: the whole 32 x 20 grid in
 /// one frame took 45 ms on the L40S and hitched turns, and a ray to the 80 km limit about
@@ -149,6 +150,7 @@ pub struct HorizonFeed {
     near_hits: Vec<(f64, PageId)>,
     /// A complete near plan exists (lighting-gi-0016: the first one is used while it grows).
     plan_done: bool,
+    keep: bool,
 }
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
@@ -217,6 +219,7 @@ impl HorizonFeed {
             near_next: 0,
             near_hits: Vec::new(),
             plan_done: false,
+            keep: keep_pool(),
             targets: Vec::new(),
             target_hits: Vec::new(),
         }))
@@ -280,25 +283,22 @@ impl HorizonFeed {
                 .copied()
                 .collect();
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
-            let mut budget = MAX_UPLOADS;
+            let mut budget = UPLOADS_PER_FRAME;
             for id in order.into_iter().take(pages_per_frame()) {
                 let f = page_frame(&src, id);
                 let need = needed_pages(id, f.cell_m, &self.kp, &exists);
-                let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
-                if self.hz.resident() + missing.len() > self.hz.page_slots as usize {
+                let mut missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.touch(*p, frame)).collect();
+                if !self.keep && self.hz.resident() + missing.len() > self.hz.page_slots as usize {
                     if !self.sweep_jobs.is_empty() {
                         break; // never clear the pool under this frame's earlier jobs
                     }
                     self.hz.clear_pages();
+                    missing = need;
                 }
-                let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
-                let batch = &missing[..missing.len().min(budget)];
-                if !batch.is_empty() {
-                    let n = self.hz.upload_at(gpu, &src, batch, frame as u32).unwrap_or(0);
-                    st.uploads += n as u32;
-                    budget -= batch.len();
-                }
-                if batch.len() < missing.len() {
+                let n = self.upload(gpu, &src, &missing[..missing.len().min(budget)]);
+                st.uploads += n as u32;
+                budget -= n;
+                if n < missing.len() {
                     break;
                 }
                 let Some(slot) = self.free_slot(frame) else { break };
@@ -322,16 +322,16 @@ impl HorizonFeed {
             let f = page_frame(&src, id);
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
             let need = needed_pages(id, f.cell_m, &self.kp, &exists);
-            let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
-            if self.hz.resident() + missing.len() > self.hz.page_slots as usize {
+            // Touched pages outlive the few frames of the page's job: the pool gives up its
+            // oldest first, at most `UPLOADS_PER_FRAME` a frame.
+            let mut missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.touch(*p, frame)).collect();
+            if !self.keep && self.hz.resident() + missing.len() > self.hz.page_slots as usize {
                 self.hz.clear_pages();
+                missing = need;
             }
-            let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
-            let batch = &missing[..missing.len().min(MAX_UPLOADS)];
-            if !batch.is_empty() {
-                st.uploads = self.hz.upload_at(gpu, &src, batch, frame as u32).unwrap_or(0) as u32;
-            }
-            if batch.len() == missing.len()
+            let n = self.upload(gpu, &src, &missing[..missing.len().min(UPLOADS_PER_FRAME)]);
+            st.uploads = n as u32;
+            if n == missing.len()
                 && let Some(slot) = self.free_slot(frame)
             {
                 let j = job(&f, slot);
@@ -387,17 +387,14 @@ impl HorizonFeed {
                 self.targets = t;
                 self.near_next = 0;
             }
-            let missing: Vec<PageId> = self.near.iter().copied().filter(|p| !self.hz.has(*p)).collect();
-            let budget = MAX_UPLOADS.saturating_sub(st.uploads as usize);
-            if self.hz.resident() + missing.len().min(budget) > self.hz.page_slots as usize {
+            let missing: Vec<PageId> = self.near.iter().copied().filter(|p| !self.hz.touch(*p, frame)).collect();
+            let batch = &missing[..missing.len().min(UPLOADS_PER_FRAME.saturating_sub(st.uploads as usize))];
+            if !self.keep && self.hz.resident() + batch.len() > self.hz.page_slots as usize {
                 self.hz.clear_pages();
                 // the page in progress lost its data: start it again (its slot is unused)
                 self.in_gen = None;
             }
-            let batch = &missing[..missing.len().min(budget)];
-            if !batch.is_empty() {
-                st.uploads += self.hz.upload_at(gpu, &src, batch, frame as u32).unwrap_or(0) as u32;
-            }
+            st.uploads += self.upload(gpu, &src, batch) as u32;
             st.near_wanted = self.near.len() as u32;
             st.near_resident = self.near.iter().filter(|p| self.hz.has(**p)).count() as u32;
             st.near_finest = self.near.iter().map(|p| p.level).max().unwrap_or(0);
@@ -421,6 +418,14 @@ impl HorizonFeed {
         st.descs = descs.len() as u32;
         self.stats = st;
         descs
+    }
+
+    /// Sends `batch`, or as much of it as finds room beside the pages in use; how many went.
+    fn upload(&mut self, gpu: &stw_render_core::GpuContext, src: &Pages, batch: &[PageId]) -> usize {
+        if batch.is_empty() {
+            return 0;
+        }
+        if self.keep { self.hz.stage(src, batch, self.frame) } else { self.hz.upload_at(gpu, src, batch, self.frame as u32) }.unwrap_or(0)
     }
 
     /// A free output slot, else the least recently wanted page's (never one wanted now).
@@ -604,6 +609,7 @@ impl Pass for HorizonPass {
     fn record(&mut self, ctx: &mut PassContext) {
         let mut f = self.0.borrow_mut();
         let gpu = ctx.gpu;
+        f.hz.flush(gpu, ctx.encoder());
         if !f.sweep_jobs.is_empty() {
             let jobs = std::mem::take(&mut f.sweep_jobs);
             f.hz.dispatch_page_levels(gpu, ctx.encoder(), &jobs, 0, 0, &f.kp, None);

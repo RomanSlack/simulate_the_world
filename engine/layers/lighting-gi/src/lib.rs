@@ -18,6 +18,7 @@
 pub mod atomics;
 pub mod horizon;
 pub mod horizon_gpu;
+pub mod horizon_pool;
 pub mod samples;
 pub mod sun;
 pub mod sun_scenes;
