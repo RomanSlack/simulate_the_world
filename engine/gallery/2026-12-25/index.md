@@ -84,6 +84,7 @@
 - `alpine-08-flowers-off-slab.jpg`: Cecret Lake, photo pose ab060. Wildflowers now root in soil only, not on polished slab. The greener willows come from lane view-lake. Live engine, headless.
 - `alpine-09-distant-summits.jpg`: over Albion Basin. The summits beyond 4 km now carry alpine ground (32 m ring, out to 11 to 16 km). Other lanes' trees also changed between the two. Live engine, headless.
 - `alpine-10-wall-beds.jpg`: Cecret Lake, crops of photo poses ab055 (top) and ab015 (bottom). Beds of 12 and 48 m now run through the whole wall, and walls are a quarter darker. A blind critic picked the new rock in both. The conifers changed in another lane. Live engine, headless.
+- `alpine-11-merged-tip.jpg`: the merged build a2e64de6 at Lake Blanche (25 June) and Cecret Lake (photo pose ab031, 21 July 2023). Live engine, headless.
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
 - `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
 # 2026-12-25
