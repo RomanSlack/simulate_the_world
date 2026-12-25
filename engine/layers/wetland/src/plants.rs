@@ -8,6 +8,8 @@ use stw_water_rivers::planform::hash01;
 use crate::field::{TILE_M, WetField, noise};
 
 const TILE: f64 = 8.0;
+/// Tiles per side of a block that is drawn or skipped as a whole.
+const BLOCK: i64 = 2;
 /// Shoots per m^2 of a closed cattail stand (Typha latifolia, 20 to 50 in natural stands).
 const SHOOTS: f64 = 32.0;
 const SEDGES: f64 = 15.0;
@@ -37,6 +39,30 @@ pub struct Plants {
     pub near: Vec<Plant>,
     pub mid: Vec<Plant>,
     pub far: Vec<Plant>,
+    /// The blocks of each list in order, rows of the plane from west to east.
+    pub runs: [Vec<Run>; 3],
+}
+
+/// Neighbouring plants of one list, and the sphere their roots stand in.
+#[derive(Clone, Copy, Debug)]
+pub struct Run {
+    pub first: u32,
+    pub count: u32,
+    /// Plane position from the 256 m tile origin, height above `h0`.
+    pub at: [f64; 3],
+    pub radius: f64,
+}
+
+fn run(first: usize, p: &[Plant]) -> Run {
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for q in p {
+        for a in 0..3 {
+            lo[a] = lo[a].min(f64::from(q.pos[a]));
+            hi[a] = hi[a].max(f64::from(q.pos[a]));
+        }
+    }
+    let half = [0, 1, 2].map(|a| 0.5 * (hi[a] - lo[a]));
+    Run { first: first as u32, count: p.len() as u32, at: [0, 1, 2].map(|a| 0.5 * (hi[a] + lo[a])), radius: half[0].hypot(half[1]).hypot(half[2]) }
 }
 
 pub fn build(field: &WetField, e: f64, n: f64, h0: f64, eye: f64) -> Plants {
@@ -44,9 +70,13 @@ pub fn build(field: &WetField, e: f64, n: f64, h0: f64, eye: f64) -> Plants {
     let r = (SHOOT_RANGE_M / TILE).ceil() as i64;
     let (ci, cj) = ((e / TILE).floor() as i64, (n / TILE).floor() as i64);
     let above = field.at(e, n).map_or(0.0, |w| (eye - f64::from(w.ground)).max(0.0));
-    let cells: Vec<(i64, i64)> = (-r..=r).flat_map(|j| (-r..=r).map(move |i| (ci + i, cj + j))).collect();
+    let cells: Vec<(i64, i64)> = (-r..=r)
+        .step_by(BLOCK as usize)
+        .flat_map(|j| (-r..=r).step_by(BLOCK as usize).flat_map(move |i| (0..BLOCK * BLOCK).map(move |k| (ci + i + k % BLOCK, cj + j + k / BLOCK))))
+        .collect();
     let parts: Vec<[Vec<Plant>; 3]> = cells
-        .par_chunks(256)
+        .par_chunks((BLOCK * BLOCK) as usize)
+        .with_min_len(64)
         .map(|chunk| {
             let mut out: [Vec<Plant>; 3] = Default::default();
             for &(i, j) in chunk {
@@ -101,15 +131,25 @@ pub fn build(field: &WetField, e: f64, n: f64, h0: f64, eye: f64) -> Plants {
             out
         })
         .collect();
-    let mut all = Plants { near: vec![], mid: vec![], far: vec![] };
-    for [a, b, c] in parts {
-        all.near.extend(a);
-        all.mid.extend(b);
-        all.far.extend(c);
-    }
+    let mut parts = parts;
     let d2 = |p: &Plant| (origin[0] + f64::from(p.pos[0]) - e).powi(2) + (origin[1] + f64::from(p.pos[1]) - n).powi(2);
-    if all.near.len() + all.mid.len() + all.far.len() > MAX_PLANTS {
-        all.far.par_sort_unstable_by(|a, b| d2(a).total_cmp(&d2(b)));
+    let near: usize = parts.iter().map(|p| p[0].len() + p[1].len()).sum();
+    let mut far: Vec<f64> = parts.iter().flat_map(|p| &p[2]).map(d2).collect();
+    if near + far.len() > MAX_PLANTS {
+        // Only the far end of the marsh thins out.
+        eprintln!("stw: WARNING wetland: {} plants, {MAX_PLANTS} fit; the farthest are not drawn", near + far.len());
+        let fit = MAX_PLANTS.saturating_sub(near).min(far.len() - 1);
+        let cut = *far.select_nth_unstable_by(fit, f64::total_cmp).1;
+        parts.par_iter_mut().for_each(|p| p[2].retain(|q| d2(q) < cut));
+    }
+    let mut all = Plants { near: vec![], mid: vec![], far: vec![], runs: Default::default() };
+    for p in parts {
+        for ((list, runs), new) in [&mut all.near, &mut all.mid, &mut all.far].into_iter().zip(&mut all.runs).zip(p) {
+            if !new.is_empty() {
+                runs.push(run(list.len(), &new));
+                list.extend(new);
+            }
+        }
     }
     all
 }

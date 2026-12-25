@@ -12,7 +12,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_water_rivers::planform::Plane;
 
 use crate::field::{N, TILE_M, WetField};
-use crate::plants::{self, MAX_PLANTS, Plant, Plants};
+use crate::plants::{self, MAX_PLANTS, Plant, Plants, Run};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wetland.spv"));
 pub const GEOMETRY: &str = "wetland.geometry";
@@ -24,8 +24,33 @@ const G_ALBEDO: ResourceId = ResourceId::Shared("wetland.albedo");
 const G_NORMAL: ResourceId = ResourceId::Shared("wetland.normal");
 const G_DEPTH: ResourceId = ResourceId::Shared("wetland.depth");
 const ATLAS_COLS: usize = 32;
-/// Vertices per plant: blades x segments x 6 of vs_near, vs_mid and vs_far.
-const VERTS: [u32; 3] = [11 * 7 * 6, 9 * 3 * 6, 5 * 2 * 6];
+/// Blades and segments per plant of vs_near, vs_mid and vs_far.
+const BLADES: [(u32, u32); 3] = [(11, 7), (9, 3), (5, 2)];
+/// How far a blade reaches past its plant's root (m): the tallest is 2.8 m, bent by the wind.
+const REACH_M: f64 = 3.2;
+
+/// Two triangles per quad over rows of two vertices, blade by blade.
+fn strip((blades, seg): (u32, u32)) -> impl Iterator<Item = u16> {
+    (0..blades * seg).flat_map(move |q| {
+        let v = q / seg * (2 * seg + 2) + q % seg * 2;
+        [0, 1, 3, 0, 3, 2].map(|c| (v + c) as u16)
+    })
+}
+
+/// The part of `runs` whose blocks can reach into the view, as (first instance, count) with
+/// neighbours joined. `planes`: inward side planes of the camera-relative view.
+fn visible(runs: &[Run], planes: &[glam::DVec4; 4], center: impl Fn(&Run) -> DVec3, out: &mut Vec<(u32, u32)>) {
+    out.clear();
+    for b in runs {
+        let c = center(b).extend(1.0);
+        if planes.iter().all(|p| p.dot(c) > -(b.radius + REACH_M)) {
+            match out.last_mut() {
+                Some(l) if l.0 + l.1 == b.first => l.1 += b.count,
+                _ => out.push((b.first, b.count)),
+            }
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -77,6 +102,10 @@ struct Shared {
     atmo_layout: wgpu::BindGroupLayout,
     cut: wgpu::RenderPipeline,
     blades: [wgpu::RenderPipeline; 3],
+    /// The same with six vertices per quad, for STW_WETLAND_FAST=0.
+    blades0: [wgpu::RenderPipeline; 3],
+    fast: bool,
+    strips: wgpu::Buffer,
     ground: wgpu::RenderPipeline,
     plants: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
@@ -87,6 +116,8 @@ struct Shared {
     lin: wgpu::Sampler,
     instances: wgpu::Buffer,
     ranges: Cell<[(u32, u32); 3]>,
+    /// What of `ranges` is in view this frame.
+    draws: RefCell<[Vec<(u32, u32)>; 3]>,
     /// The camera can see wet ground this frame.
     active: Cell<bool>,
 }
@@ -97,6 +128,7 @@ pub struct Wetland {
     plane: Plane,
     grid: [i32; 2],
     placed: RefCell<Option<Placed>>,
+    runs: RefCell<[Vec<Run>; 3]>,
     pending: RefCell<Option<(Placed, mpsc::Receiver<Plants>)>>,
 }
 
@@ -196,6 +228,7 @@ impl Wetland {
         use wgpu::CompareFunction::{Always, Greater};
         let cut = make("vs_full", "fs_cut", true, Always);
         let blades = ["vs_near", "vs_mid", "vs_far"].map(|v| make(v, "fs_blade", true, Greater));
+        let blades0 = ["vs_near0", "vs_mid0", "vs_far0"].map(|v| make(v, "fs_blade", true, Greater));
         let ground = make("vs_full", "fs_ground", false, Always);
         let shade_plants = make("vs_full", "fs_plants", false, Always);
 
@@ -241,6 +274,10 @@ impl Wetland {
             frame: dev.create_buffer(&wgpu::BufferDescriptor { label: Some("wetland.frame"), size: std::mem::size_of::<FrameU>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
             instances: dev.create_buffer(&wgpu::BufferDescriptor { label: Some("wetland.plants"), size: (MAX_PLANTS * std::mem::size_of::<Plant>()) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
             ranges: Default::default(),
+            draws: Default::default(),
+            blades0,
+            fast: std::env::var("STW_WETLAND_FAST").as_deref() != Ok("0"),
+            strips: dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("wetland.strips"), contents: bytemuck::cast_slice(&BLADES.into_iter().flat_map(strip).collect::<Vec<u16>>()), usage: wgpu::BufferUsages::INDEX }),
             active: Cell::new(false),
             geo_layout,
             shade_layout,
@@ -251,7 +288,7 @@ impl Wetland {
             plants: shade_plants,
         });
         graph.add_pass(Box::new(GeometryPass { shared: shared.clone(), terrain_depth, reads: Box::leak(Box::new([terrain_depth])), bind: None }));
-        Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), pending: Default::default() }
+        Wetland { shared, field, plane, grid: [ATLAS_COLS as i32, rows as i32], placed: Default::default(), runs: Default::default(), pending: Default::default() }
     }
 
     fn add_shade(&self, graph: &mut FrameGraph, name: &'static str) {
@@ -305,10 +342,29 @@ impl Wetland {
             tile: [tile.0 as i32, tile.1 as i32, self.field.i0, self.field.j0],
             grid: [self.field.cols as i32, self.field.rows as i32, self.grid[0], self.grid[1]],
             wind: [f.wind.dot(east) as f32, f.wind.dot(north) as f32, (origin.0 - tile.0 * TILE_M) as f32, (origin.1 - tile.1 * TILE_M) as f32],
-            sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, 0.0],
+            sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, self.shared.fast as u32 as f32],
             lake: f.lake.map_or([0.0; 4], |l| [(l[0] - hc) as f32, ((l[1] - l[0]) / 1000.0) as f32, ((l[2] - l[0]) / 1000.0) as f32, 1.0]),
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
+        // Blocks of plants outside the view are not drawn.
+        let m = f.view_proj.transpose();
+        let planes = [m.w_axis + m.x_axis, m.w_axis - m.x_axis, m.w_axis + m.y_axis, m.w_axis - m.y_axis].map(|p| p / p.truncate().length());
+        let (de, dn, dh) = (origin.0 - e, origin.1 - n, h0 - hc);
+        let center = |b: &Run| {
+            // Twin of `from_plane`.
+            let (x, y) = (b.at[0] + de, b.at[1] + dn);
+            let a = east * x + north * y;
+            a + axis * ((b.at[2] + dh - (x * x + y * y) / (2.0 * (rn + hc)) - a.dot(up)) / axis.dot(up))
+        };
+        let mut draws = self.shared.draws.borrow_mut();
+        for ((out, runs), range) in draws.iter_mut().zip(self.runs.borrow().iter()).zip(self.shared.ranges.get()) {
+            if self.shared.fast {
+                visible(runs, &planes, center, out);
+            } else {
+                out.clear();
+                out.push(range);
+            }
+        }
     }
 
     /// Chooses the plants around the camera: at once the first time and after a jump, on a
@@ -333,20 +389,21 @@ impl Wetland {
         let (at, _) = pending.take().unwrap();
         let mut first = 0usize;
         let mut ranges = [(0u32, 0u32); 3];
-        for (range, set) in ranges.iter_mut().zip([&p.near, &p.mid, &p.far]) {
+        let mut runs = p.runs.clone();
+        for ((range, set), runs) in ranges.iter_mut().zip([&p.near, &p.mid, &p.far]).zip(&mut runs) {
             let count = set.len().min(MAX_PLANTS - first);
             if count > 0 {
                 gpu.queue.write_buffer(&self.shared.instances, (first * std::mem::size_of::<Plant>()) as u64, bytemuck::cast_slice(&set[..count]));
             }
+            for b in runs.iter_mut() {
+                b.count = b.count.min((count as u32).saturating_sub(b.first));
+                b.first += first as u32;
+            }
             *range = (first as u32, count as u32);
             first += count;
         }
-        let all = p.near.len() + p.mid.len() + p.far.len();
-        if all > MAX_PLANTS {
-            // Near plants go first, so only the far end of the marsh thins out.
-            eprintln!("stw: WARNING wetland: {all} plants, {MAX_PLANTS} fit; the farthest are not drawn");
-        }
         self.shared.ranges.set(ranges);
+        *self.runs.borrow_mut() = runs;
         *self.placed.borrow_mut() = Some(at);
     }
 }
@@ -402,11 +459,19 @@ impl Pass for GeometryPass {
         r.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         r.set_pipeline(&sh.cut);
         r.draw(0..3, 0..1);
-        for ((pipe, (first, count)), verts) in sh.blades.iter().zip(sh.ranges.get()).zip(VERTS) {
-            if count > 0 {
-                r.set_pipeline(pipe);
-                r.draw(0..verts, first..first + count);
+        r.set_index_buffer(sh.strips.slice(..), wgpu::IndexFormat::Uint16);
+        let mut at = 0;
+        for (k, runs) in sh.draws.borrow().iter().enumerate() {
+            let len = BLADES[k].0 * BLADES[k].1 * 6;
+            r.set_pipeline(if sh.fast { &sh.blades[k] } else { &sh.blades0[k] });
+            for &(first, count) in runs.iter().filter(|r| r.1 > 0) {
+                if sh.fast {
+                    r.draw_indexed(at..at + len, 0, first..first + count);
+                } else {
+                    r.draw(0..len, first..first + count);
+                }
             }
+            at += len;
         }
     }
 }
@@ -444,5 +509,31 @@ impl Pass for ShadePass {
         r.set_bind_group(0, bg, &[]);
         r.set_bind_group(1, atmo, &[]);
         r.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_index_every_blade_row() {
+        for (blades, seg) in BLADES {
+            let v: Vec<u16> = strip((blades, seg)).collect();
+            assert_eq!(v.len() as u32, blades * seg * 6);
+            assert_eq!(u32::from(*v.iter().max().unwrap()), blades * (2 * seg + 2) - 1);
+        }
+    }
+
+    #[test]
+    fn blocks_behind_the_camera_are_left_out() {
+        let proj = DMat4::perspective_infinite_reverse_rh(1.0, 1.5, 0.1);
+        let m = proj.transpose();
+        let planes = [m.w_axis + m.x_axis, m.w_axis - m.x_axis, m.w_axis + m.y_axis, m.w_axis - m.y_axis].map(|p| p / p.truncate().length());
+        let run = |first, z| Run { first, count: 10, at: [0.0, 0.0, z], radius: 11.0 };
+        let mut out = vec![];
+        // Looking along -z: ahead, ahead, around the camera, far behind, ahead.
+        visible(&[run(0, -50.0), run(10, -90.0), run(20, 5.0), run(30, 60.0), run(40, -30.0)], &planes, |b| DVec3::from(b.at), &mut out);
+        assert_eq!(out, [(0, 30), (40, 10)]);
     }
 }

@@ -24,7 +24,7 @@ struct WetFrame
     int4 tile;      // camera tile, grid origin
     int4 grid;      // columns, rows, atlas columns, atlas rows
     float4 wind;    // plane m/s, plant origin from the camera's tile
-    float4 sun_q;   // horizontal unit direction to the sun (plane), cot of its elevation, 0
+    float4 sun_q;   // horizontal unit direction to the sun (plane), cot of its elevation, 1: skip work that cannot show
     float4 lake;    // Great Salt Lake level at the camera, its slope in the plane, 1 if known
 };
 
@@ -47,6 +47,9 @@ static const float C_WATER = 2.0;
 static const float C_PLANT = 3.0;  // part: height in the stand / 2.4 m
 
 static const float STAND_M = 2.0;
+
+// STW_WETLAND_FAST=0 does the work whose result is thrown away as well (cost-wetland).
+bool fast() { return wf.sun_q.w > 0.5; }
 
 // ------------------------------------------------------------------ plane and field
 
@@ -142,8 +145,13 @@ float carve(Wet w, float2 q, float ground, float foot)
     float rise = ground - w.river;
     float river;
     // Slumps, root wads and small gullies.
-    float lump = (0.55 * wave_f(q, 7, 21u, foot).x + 0.24 * wave_f(q, 9, 22u, foot).x) * cut
-        + 0.9 * wave_f(q, 5, 23u, foot).x * (1.0 - cut);
+    // A wave stays within 1.21, so lumps move the bank by less than 1.1 m.
+    bool bank = !fast() || (w.sd > -1.0 && w.sd < run + 1.1);
+    float lump = 0.0;
+    if (bank && (cut > 0.0 || !fast()))
+        lump += (0.55 * wave_f(q, 7, 21u, foot).x + 0.24 * wave_f(q, 9, 22u, foot).x) * cut;
+    if (bank && (cut < 1.0 || !fast()))
+        lump += 0.9 * wave_f(q, 5, 23u, foot).x * (1.0 - cut);
     float sd = w.sd + lump * smoothstep(-1.0, 0.5, w.sd);
     if (sd > 0.0)
     {
@@ -158,7 +166,8 @@ float carve(Wet w, float2 q, float ground, float foot)
                                 : w.still_h - min(-w.still * 0.09, 0.8);
     float z = min(river, still);
     float near = 1.0 - smoothstep(ground - 0.2, ground, z);
-    z += near * (0.035 * wave_f(q, 9, 31u, foot).x + 0.014 * wave_f(q, 11, 32u, foot).x);
+    if (near > 0.0 || !fast())
+        z += near * (0.035 * wave_f(q, 9, 31u, foot).x + 0.014 * wave_f(q, 11, 32u, foot).x);
     return min(ground, z);
 }
 
@@ -299,7 +308,7 @@ GOut fs_cut(FsOut i)
         bool go = true;
         float last = 0.0;
         [loop]
-        for (int k = 0; k < 40; k++)
+        for (int k = 0; k < 40 && (go || !fast()); k++)
         {
             if (go)
             {
@@ -317,8 +326,7 @@ GOut fs_cut(FsOut i)
         }
         // The last step may have gone into the bank: close in on its face.
         float hi = t;
-        [ForceUnroll]
-        for (int b = 0; b < 6; b++)
+        for (int b = 0; b < 6 && (t > 0.0 || !fast()); b++)
         {
             float mid = 0.5 * (last + hi), reach;
             if (clearance(q + dq * mid, off, foot, reach) < 0.0)
@@ -329,12 +337,16 @@ GOut fs_cut(FsOut i)
         t = hi;
     }
     float3 at = q + dq * t;
-    Wet s;
-    if (!field_at(at.xy, s))
-        discard;
+    Wet s = w;
     float g = s.ground + off;
+    if (t > 0.0 || !fast())
+    {
+        if (!field_at(at.xy, s))
+            discard;
+        g = s.ground + off;
+        z = carve(s, at.xy, g, foot);
+    }
     float e = max(0.03, 1.2 * foot);
-    z = carve(s, at.xy, g, foot);
     bool water = s.still < 0.0 && s.sd > 0.5 && s.still_h > z;
     float above = min(s.sd < 25.0 ? z - s.river : 9.0, s.still < 25.0 ? z - s.still_h : 9.0);
     if (foot >= 0.35)
@@ -350,6 +362,17 @@ GOut fs_cut(FsOut i)
     float zx = carve(sx, at.xy + float2(e, 0.0), sx.ground + off, foot);
     float zy = carve(sy, at.xy + float2(0.0, e), sy.ground + off, foot);
     float2 grad = float2(zx - z, zy - z) / e;
+    if (fast() && !water && s.sd > 2.1 * bank_run(s) && s.still > 6.2 && max(s.marsh, 0.8 * s.meadow) < 0.066)
+    {
+        // Same bounds as `weight` below, with the noise at its limit: the terrain keeps its colour.
+        bool sunk = at.z < q.z - 0.002;
+        o.albedo = 0.0;
+        o.normal = float4(wf.axis.xyz * (1.0 - 0.5 * smoothstep(0.1, 0.5, length(q - at))), C_GROUND);
+        float4 cp = mul(wf.view_proj, float4(sunk ? from_plane(at) : p, 1.0));
+        o.depth = sunk ? saturate(cp.z / cp.w) : d;
+        o.depth_copy = o.depth;
+        return o;
+    }
 
     // Material: wet mud at the waterline, silt above it, strata in the cut bank.
     float3 n1 = wave_f(at.xy, 7, 41u, foot), n2 = wave_f(at.xy, 10, 42u, foot), n3 = wave_f(at.xy, 12, 43u, foot);
@@ -430,12 +453,11 @@ struct PlantOut
 
 PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
 {
-    static const uint2 QUAD[6] = { uint2(0, 0), uint2(1, 0), uint2(1, 1), uint2(0, 0), uint2(1, 1), uint2(0, 1) };
     PlantOut o = (PlantOut)0;
     Plant pl = plants[iid];
-    uint leaf = vid / (6u * SEG);
-    uint seg = (vid / 6u) % SEG;
-    uint2 c = QUAD[vid % 6u];
+    // Two vertices per row; pass.rs `strip` joins the rows with an index buffer.
+    uint leaf = vid / (2u * SEG + 2u);
+    uint row = (vid / 2u) % (SEG + 1u);
     uint seed = pl.id.x;
     uint kind = pl.id.y & 15u;
     bool dead = pl.id.y >= 16u;
@@ -453,8 +475,8 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float r0 = h01(seed, 1u + leaf * 8u), r1 = h01(seed, 2u + leaf * 8u), r2 = h01(seed, 3u + leaf * 8u), r3 = h01(seed, 4u + leaf * 8u);
     float a0 = h01(seed, 1001u) * 6.2831853;
     float tilt = h01(seed, 1002u), tilt_az = h01(seed, 1003u) * 6.2831853;
-    float t = float(seg + c.y) / float(SEG);
-    float u = float(c.x) * 2.0 - 1.0;
+    float t = float(row) / float(SEG);
+    float u = float(vid & 1u) * 2.0 - 1.0;
 
     // Blade frame: azimuth, length, lean, droop, half width.
     float az, len, lean, droop, wide, fold = 0.0, fold_t = 1.0;
@@ -549,7 +571,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
     float3 pos = base + foot_xy.x * E + foot_xy.y * N;
     float t0 = start;
     float3 tang = U;
-    uint steps = seg + c.y;
+    uint steps = row;
     float range = start > 0.0 ? 0.115 : 1.0;
     if (start > 0.0)
     {
@@ -599,6 +621,18 @@ PlantOut vs_near(uint v : SV_VulkanVertexID, uint i : SV_VulkanInstanceID) { ret
 PlantOut vs_mid(uint v : SV_VulkanVertexID, uint i : SV_VulkanInstanceID) { return blade(v, i, 9u, 3u); }
 [shader("vertex")]
 PlantOut vs_far(uint v : SV_VulkanVertexID, uint i : SV_VulkanInstanceID) { return blade(v, i, 5u, 2u); }
+// STW_WETLAND_FAST=0: six vertices per quad, none shared.
+uint unshared(uint v, uint SEG)
+{
+    static const uint QUAD[6] = { 0u, 1u, 3u, 0u, 3u, 2u };
+    return v / (6u * SEG) * (2u * SEG + 2u) + 2u * ((v / 6u) % SEG) + QUAD[v % 6u];
+}
+[shader("vertex")]
+PlantOut vs_near0(uint v : SV_VulkanVertexID, uint i : SV_VulkanInstanceID) { return blade(unshared(v, 7u), i, 11u, 7u); }
+[shader("vertex")]
+PlantOut vs_mid0(uint v : SV_VulkanVertexID, uint i : SV_VulkanInstanceID) { return blade(unshared(v, 3u), i, 9u, 3u); }
+[shader("vertex")]
+PlantOut vs_far0(uint v : SV_VulkanVertexID, uint i : SV_VulkanInstanceID) { return blade(unshared(v, 2u), i, 5u, 2u); }
 
 struct POut
 {
@@ -701,7 +735,7 @@ float3 mirror(float3 rel, float3 r, float3 sky, float2 size)
     float3 result = sky;
     bool go = true;
     [loop]
-    for (int k = 0; k < 40; k++)
+    for (int k = 0; k < 40 && (go || !fast()); k++)
     {
         if (go)
         {
@@ -781,49 +815,27 @@ float3 shade_water(float3 rel, float3 q, float3 bed, float part, float vis, floa
     return l;
 }
 
-// The stand where single plants are no longer drawn: mean cover, lumps and their shading.
-float4 canopy(float3 rel, float3 q, float vis, bool ground)
-{
-    float dist = length(rel);
-    float start = smoothstep(45.0, 170.0, dist);
-    float low = smoothstep(18.0, 60.0, dist);
-    if (low <= 0.0)
-        return 0.0;
-    Wet s;
-    if (!field_at(q.xy, s) || s.ground - q.z > 1.0 || (q.z - s.ground > 0.7 && !ground))
-        return 0.0;
-    float foot = dist * wf.east.w;
-    float3 v = normalize(-rel);
-    float mu = max(dot(v, wf.up.xyz), 0.05);
-    float3 a = wave_f(q.xy, 5, 81u, foot), b = wave_f(q.xy, 7, 82u, foot), c = wave_f(q.xy, 8, 83u, foot);
-    float3 d = wave_f(q.xy, 10, 84u, foot);
-    float lump = 0.4 * wave_f(q.xy, 4, 86u, foot).x + 0.3 * a.x + 0.35 * b.x + 0.35 * c.x + 0.3 * d.x;
-    float marsh = saturate(s.marsh * (1.0 + 0.5 * lump));
-    float cov_m = (1.0 - exp(-3.2 * marsh / (0.35 + 0.65 * mu))) * start;
-    float cov_s = 0.88 * saturate(s.meadow * (1.0 + 0.6 * lump)) * low;
-    float cov = max(cov_m, cov_s);
-    if (cov <= 0.003)
-        return 0.0;
-    float tall = cov_m / max(cov_m + cov_s, 1e-4);
-    // Last year's straw stands in patches between this year's green.
-    float old = saturate(0.30 + 0.55 * a.x + 0.35 * wave_f(q.xy, 3, 85u, foot).x);
-    float3 alb = lerp(float3(0.072, 0.089, 0.039), float3(0.132, 0.106, 0.060), old);
-    alb = lerp(float3(0.092, 0.098, 0.047) * (1.0 + 0.2 * a.x), alb, tall);
-    alb *= 1.2 * (1.0 + 0.55 * lump);
-    float2 g = lerp(0.12, 0.42, tall) * (a.yz + 0.7 * b.yz + 0.35 * c.yz + 0.10 * d.yz);
-    float3 n = normalize(wf.up.xyz - g.x * wf.east.xyz - g.y * wf.north.xyz);
-    float open = lerp(1.0, stand_sun(q.xy, 1.2), 0.6 * tall) * vis;
-    float3 e = sun_radiance(rel) * open * saturate(dot(n, wf.sun.xyz)) + sky_irradiance(n);
-    return float4(alb / 3.14159265 * e, cov);
-}
-
-struct Pixel { float3 rel; float3 q; float4 ga; float4 gn; float vis; bool own; bool same; float2 size; };
+struct Pixel { float3 rel; float3 q; float4 ga; float4 gn; float drop; bool own; bool same; float2 size; int2 px; };
 
 // Sun on ground cut below the terrain. The shadow maps hold the uncut plain, which would
 // shade all of it: take the light on the plain around it (clouds, ridges) instead, and the
 // bank's own shadow from the field.
 float cut_vis(int2 px, float3 rel, float3 q, float2 size)
 {
+    float lit = 1.0;
+    // Heights in the field's own terms: the terrain differs from it by up to a metre or two.
+    Wet o;
+    float z0 = field_at(q.xy, o) ? max(carve(o, q.xy, o.ground, 0.5), min(q.z, max(o.river, o.still < 0.0 ? o.still_h : o.river))) : q.z;
+    [ForceUnroll]
+    for (int j = 1; j <= 5; j++)
+    {
+        float run = 0.5 * float(j * j) * 0.4;
+        Wet s;
+        if (field_at(q.xy + wf.sun_q.xy * run, s))
+            lit = min(lit, smoothstep(-0.15, 0.10, z0 + run / max(wf.sun_q.z, 0.02) - carve(s, q.xy + wf.sun_q.xy * run, s.ground, 0.5)));
+    }
+    if (fast() && lit <= 0.0)
+        return 0.0;
     float scale = 1.0 / (max(length(rel), 1.0) * wf.east.w);
     float sum = 0.0, n = 0.0;
     [ForceUnroll]
@@ -838,18 +850,6 @@ float cut_vis(int2 px, float3 rel, float3 q, float2 size)
         n += plain ? 1.0 : 0.0;
     }
     float open = n > 0.0 ? sum / n : 1.0;
-    float lit = 1.0;
-    // Heights in the field's own terms: the terrain differs from it by up to a metre or two.
-    Wet o;
-    float z0 = field_at(q.xy, o) ? max(carve(o, q.xy, o.ground, 0.5), min(q.z, max(o.river, o.still < 0.0 ? o.still_h : o.river))) : q.z;
-    [ForceUnroll]
-    for (int j = 1; j <= 5; j++)
-    {
-        float run = 0.5 * float(j * j) * 0.4;
-        Wet s;
-        if (field_at(q.xy + wf.sun_q.xy * run, s))
-            lit = min(lit, smoothstep(-0.15, 0.10, z0 + run / max(wf.sun_q.z, 0.02) - carve(s, q.xy + wf.sun_q.xy * run, s.ground, 0.5)));
-    }
     return open * lit;
 }
 
@@ -875,31 +875,79 @@ Pixel load_pixel(float2 at)
     o.own = o.gn.w > 0.5 && o.same;
     if (!mapped && !o.own)
         discard;
-    o.vis = wf.sun.w > 0.5 ? saturate(sun_vis.Load(px)) : 1.0;
+    o.px = px.xy;
     float drop = mapped ? smoothstep(0.04, 0.16, s.ground - o.q.z) : 0.0;
     if (o.own && o.gn.w < C_PLANT)
         drop = max(drop, 2.0 - 2.0 * length(o.gn.xyz));
     o.gn.xyz = normalize(o.gn.xyz + float3(0.0, 0.0, 1e-6));
-    if (o.own && drop > 0.0 && wf.sun.w > 0.5)
-        o.vis = lerp(o.vis, cut_vis(px.xy, o.rel, o.q, o.size), saturate(drop));
+    o.drop = o.own ? saturate(drop) : 0.0;
     return o;
+}
+
+float pixel_vis(Pixel p)
+{
+    if (wf.sun.w <= 0.5)
+        return 1.0;
+    float vis = saturate(sun_vis.Load(int3(p.px, 0)));
+    return p.drop > 0.0 ? lerp(vis, cut_vis(p.px, p.rel, p.q, p.size), p.drop) : vis;
+}
+
+// The stand where single plants are no longer drawn: mean cover, lumps and their shading.
+float4 canopy(Pixel p)
+{
+    float3 rel = p.rel, q = p.q;
+    bool ground = p.same;
+    float dist = length(rel);
+    float start = smoothstep(45.0, 170.0, dist);
+    float low = smoothstep(18.0, 60.0, dist);
+    if (low <= 0.0)
+        return 0.0;
+    Wet s;
+    if (!field_at(q.xy, s) || s.ground - q.z > 1.0 || (q.z - s.ground > 0.7 && !ground))
+        return 0.0;
+    if (fast() && max(s.marsh * start, s.meadow) <= 0.0)
+        return 0.0;
+    float foot = dist * wf.east.w;
+    float3 v = normalize(-rel);
+    float mu = max(dot(v, wf.up.xyz), 0.05);
+    float3 a = wave_f(q.xy, 5, 81u, foot), b = wave_f(q.xy, 7, 82u, foot), c = wave_f(q.xy, 8, 83u, foot);
+    float3 d = wave_f(q.xy, 10, 84u, foot);
+    float lump = 0.4 * wave_f(q.xy, 4, 86u, foot).x + 0.3 * a.x + 0.35 * b.x + 0.35 * c.x + 0.3 * d.x;
+    float marsh = saturate(s.marsh * (1.0 + 0.5 * lump));
+    float cov_m = (1.0 - exp(-3.2 * marsh / (0.35 + 0.65 * mu))) * start;
+    float cov_s = 0.88 * saturate(s.meadow * (1.0 + 0.6 * lump)) * low;
+    float cov = max(cov_m, cov_s);
+    if (cov <= 0.003)
+        return 0.0;
+    float tall = cov_m / max(cov_m + cov_s, 1e-4);
+    // Last year's straw stands in patches between this year's green.
+    float old = saturate(0.30 + 0.55 * a.x + 0.35 * wave_f(q.xy, 3, 85u, foot).x);
+    float3 alb = lerp(float3(0.072, 0.089, 0.039), float3(0.132, 0.106, 0.060), old);
+    alb = lerp(float3(0.092, 0.098, 0.047) * (1.0 + 0.2 * a.x), alb, tall);
+    alb *= 1.2 * (1.0 + 0.55 * lump);
+    float2 g = lerp(0.12, 0.42, tall) * (a.yz + 0.7 * b.yz + 0.35 * c.yz + 0.10 * d.yz);
+    float3 n = normalize(wf.up.xyz - g.x * wf.east.xyz - g.y * wf.north.xyz);
+    float open = lerp(1.0, stand_sun(q.xy, 1.2), 0.6 * tall) * pixel_vis(p);
+    float3 e = sun_radiance(rel) * open * saturate(dot(n, wf.sun.xyz)) + sky_irradiance(n);
+    return float4(alb / 3.14159265 * e, cov);
 }
 
 [shader("fragment")]
 float4 fs_ground(FsOut i) : SV_Target0
 {
     Pixel p = load_pixel(i.pos.xy);
-    if (!p.own)
+    if (!p.own || (fast() && p.ga.a <= 0.0))
         discard;
+    float vis = pixel_vis(p);
     float code = floor(p.gn.w);
     float part = (p.gn.w - code) / 0.99;
     float3 l;
     if (code >= C_PLANT)
-        l = shade_plant(p.rel, p.q, p.ga.rgb, p.gn.xyz, part, p.vis);
+        l = shade_plant(p.rel, p.q, p.ga.rgb, p.gn.xyz, part, vis);
     else if (code >= C_WATER)
-        l = shade_water(p.rel, p.q, p.ga.rgb, part, p.vis, p.size);
+        l = shade_water(p.rel, p.q, p.ga.rgb, part, vis, p.size);
     else
-        l = shade_ground(p.rel, p.q, p.ga.rgb, p.gn.xyz, part, p.vis);
+        l = shade_ground(p.rel, p.q, p.ga.rgb, p.gn.xyz, part, vis);
     return float4(l * wf.cam.w * p.ga.a, p.ga.a);
 }
 
@@ -908,8 +956,8 @@ float4 fs_plants(FsOut i) : SV_Target0
 {
     Pixel p = load_pixel(i.pos.xy);
     if (p.own && p.gn.w >= C_PLANT)
-        return float4(shade_plant(p.rel, p.q, p.ga.rgb, p.gn.xyz, (p.gn.w - C_PLANT) / 0.99, p.vis) * wf.cam.w, 1.0);
-    float4 c = canopy(p.rel, p.q, p.vis, p.same);
+        return float4(shade_plant(p.rel, p.q, p.ga.rgb, p.gn.xyz, (p.gn.w - C_PLANT) / 0.99, pixel_vis(p)) * wf.cam.w, 1.0);
+    float4 c = canopy(p);
     if (c.a <= 0.0)
         discard;
     return float4(c.rgb * wf.cam.w * c.a, c.a);
