@@ -24,9 +24,13 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
    stands if its centre is deep enough under the hill. The surface is the first standing
    block met from above, so faces are planar and tops are ledges. Smaller blocks have fallen
    from it. Shattered and sound zones alternate, and faces that are quiet in the survey stay slabs.
-4. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
+4. **Options, off by default.** `--ledges` puts benches along the gently dipping joint.
+   `--rock-field` allows cliffs only where geology measured bare rock. Together they won
+   narrowly at Twin Peaks and lost narrowly at vv014.
+5. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
    get the mean of the change.
-5. **Selection.** `v4` stays the default until a human accepts this ADR; `STW_TERRAIN_PAGES` selects `rock1`.
+6. **Selection.** `v4` stays the default until a human accepts this ADR; `STW_TERRAIN_PAGES` selects `rock1`.
+   The app prints which. `layers/terrain/tools/rock1.sha256` names the one build that every machine should hold.
 
 ## Alternatives considered
 
