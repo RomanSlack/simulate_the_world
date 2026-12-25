@@ -710,14 +710,20 @@ mod tests {
     #[test]
     fn forms_match() {
         use crate::forms::*;
-        let forms = [douglas_fir::KIND, white_fir::KIND, subalpine_fir::KIND, engelmann_spruce::KIND];
-        for (e, f) in CONIFERS.iter().zip(&forms) {
-            assert_eq!(e.symbol, f.symbol);
-            assert_eq!((e.profile, e.base, e.whorl_m, e.per_whorl), (f.profile, f.base, f.whorl_m, f.per_whorl), "{}", e.name);
-            assert_eq!((e.angle_top, e.angle_base, e.missing, e.needle_m), (f.angle_top, f.angle_base, f.missing, f.needle_m), "{}", e.name);
-            assert!((e.dbh_over_h - f.dbh_over_h).abs() < 0.0005, "{}", e.name);
-            assert!(e.symbol == "PIEN" || e.width == f.width, "{}", e.name);
+        macro_rules! same {
+            ($k:expr, $f:expr) => {
+                let (e, f) = (&CONIFERS[$k], &$f);
+                assert_eq!(e.symbol, f.symbol);
+                assert_eq!((e.profile, e.base, e.whorl_m, e.per_whorl), (f.profile, f.base, f.whorl_m, f.per_whorl), "{}", e.name);
+                assert_eq!((e.angle_top, e.angle_base, e.missing, e.needle_m), (f.angle_top, f.angle_base, f.missing, f.needle_m), "{}", e.name);
+                assert!((e.dbh_over_h - f.dbh_over_h).abs() < 0.0005, "{}", e.name);
+                assert!(e.symbol == "PIEN" || e.width == f.width, "{}", e.name);
+            };
         }
+        same!(0, douglas_fir::KIND);
+        same!(1, white_fir::KIND);
+        same!(2, subalpine_fir::KIND);
+        same!(3, engelmann_spruce::KIND);
     }
 
     #[test]
