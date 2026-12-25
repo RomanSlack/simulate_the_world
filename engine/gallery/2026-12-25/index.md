@@ -101,3 +101,6 @@
 - `valley-trees-08-individuals.jpg`: live engine, L40S, cottonwoods before and after each shape got its own history (veteran, leaning, young, suckering).
 - `valley-trees-09-slopes.jpg`: live engine, L40S, vv014 and olympus-air enlarged 3 times, before and after canyon species replaced valley cottonwoods on mountain streams.
 - `wind-06-ridge-hollow.jpg`: live engine, one row of pixels over 2 s on a grassy ridge and in a hollow 700 m away, wind 5,-3, before and after exposure reaches every gust and the grass trembles with the wind speed.
+- `col-trees-islands.jpg`: subalpine tree islands near Cecret Lake. Before: drawn with white fir and Douglas fir forms by a wrong archetype index; after: subalpine fir and spruce. Live engine, RTX pod.
+- `col-trees-conifers.jpg`: Big Cottonwood conifers before and after the measured numbers (bough angles, whorls, needle lengths, patchy holes in Douglas fir). Live engine, warm 120.
+- `col-trees-cottonwood.jpg`: Fremont cottonwood in the valley, before and after its measured height and blade. Live engine, warm 120.

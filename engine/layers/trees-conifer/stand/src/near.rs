@@ -88,16 +88,16 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         base: [0.42, 0.20, 0.08, 0.03],
         whorl_m: 0.45,
         per_whorl: (4, 6),
-        angle_top: 35.0,
-        angle_base: -12.0,
+        angle_top: 42.0,
+        angle_base: 2.0,
         droop: 0.10,
         upturn: 0.5,
         pendent: 0.25,
-        missing: (0.22, 0.06),
+        missing: (0.46, 0.06),
         stubs: 0.35,
         dbh_over_h: 0.018,
         card_m: 0.60,
-        needle_m: 0.025,
+        needle_m: 0.022,
         bark: [0.15, 0.11, 0.08],
         furrow: 0.9,
         tint: [1.0, 1.0, 1.0],
@@ -110,12 +110,12 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "ABCO",
         form: MIXED_CONIFER,
         width: (0.391, 0.58),
-        profile: (0.137, 0.745),
+        profile: (0.205, 0.766),
         base: [0.30, 0.10, 0.04, 0.02],
-        whorl_m: 0.40,
+        whorl_m: 0.23,
         per_whorl: (4, 5),
-        angle_top: 30.0,
-        angle_base: -2.0,
+        angle_top: 45.0,
+        angle_base: -5.0,
         droop: 0.04,
         upturn: 0.3,
         pendent: 0.0,
@@ -123,7 +123,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         stubs: 0.5,
         dbh_over_h: 0.020,
         card_m: 0.65,
-        needle_m: 0.055,
+        needle_m: 0.052,
         bark: [0.19, 0.18, 0.17],
         furrow: 0.35,
         tint: [1.06, 1.0, 1.25],
@@ -140,8 +140,8 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         base: [0.30, 0.15, 0.06, 0.02],
         whorl_m: 0.30,
         per_whorl: (4, 6),
-        angle_top: 30.0,
-        angle_base: -20.0,
+        angle_top: 32.0,
+        angle_base: -10.0,
         droop: 0.16,
         upturn: 0.15,
         pendent: 0.1,
@@ -149,7 +149,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         stubs: 0.9,
         dbh_over_h: 0.0157,
         card_m: 0.50,
-        needle_m: 0.032,
+        needle_m: 0.018,
         bark: [0.21, 0.20, 0.19],
         furrow: 0.15,
         tint: [0.95, 1.0, 1.05],
@@ -162,12 +162,12 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "PIEN",
         form: SPRUCE_FIR,
         width: (0.565, 0.49),
-        profile: (0.137, 0.745),
+        profile: (0.16, 0.66),
         base: [0.26, 0.10, 0.04, 0.02],
         whorl_m: 0.35,
         per_whorl: (5, 7),
-        angle_top: 25.0,
-        angle_base: -25.0,
+        angle_top: 42.0,
+        angle_base: -30.0,
         droop: 0.12,
         upturn: 0.35,
         pendent: 0.7,
@@ -175,7 +175,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         stubs: 0.7,
         dbh_over_h: 0.0182,
         card_m: 0.50,
-        needle_m: 0.022,
+        needle_m: 0.024,
         bark: [0.16, 0.12, 0.10],
         furrow: 0.45,
         tint: [0.97, 1.0, 1.1],
@@ -704,6 +704,27 @@ mod tests {
     use super::*;
     use crate::CROWN_CELL_M;
     use stw_procgen_core::noise::pcg3d;
+
+    /// The engine's conifers carry the measured numbers of the species' forms
+    /// (docs/research/species/). Spruce keeps its older width until a blind pair decides.
+    #[test]
+    fn forms_match() {
+        use crate::forms::*;
+        macro_rules! same {
+            ($k:expr, $f:expr) => {
+                let (e, f) = (&CONIFERS[$k], &$f);
+                assert_eq!(e.symbol, f.symbol);
+                assert_eq!((e.profile, e.base, e.whorl_m, e.per_whorl), (f.profile, f.base, f.whorl_m, f.per_whorl), "{}", e.name);
+                assert_eq!((e.angle_top, e.angle_base, e.missing, e.needle_m), (f.angle_top, f.angle_base, f.missing, f.needle_m), "{}", e.name);
+                assert!((e.dbh_over_h - f.dbh_over_h).abs() < 0.0005, "{}", e.name);
+                assert!(e.symbol == "PIEN" || e.width == f.width, "{}", e.name);
+            };
+        }
+        same!(0, douglas_fir::KIND);
+        same!(1, white_fir::KIND);
+        same!(2, subalpine_fir::KIND);
+        same!(3, engelmann_spruce::KIND);
+    }
 
     #[test]
     fn crown_cell_comes_back_from_the_base() {
