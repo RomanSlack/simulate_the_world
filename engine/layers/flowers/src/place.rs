@@ -16,7 +16,7 @@ use crate::species::{NUM_HABITATS, SPECIES, bloom, elevation, habitat};
 /// Bloom window: texels per side and finest-unit shift (35 m texels, about 9 km across).
 pub const WINDOW: u32 = 256;
 pub const WINDOW_SHIFT: u32 = 14;
-pub const WINDOW_LAYERS: usize = 3;
+pub const WINDOW_LAYERS: usize = 4;
 /// Placement cell, finest units (power of two).
 pub const CELL: i64 = 128;
 /// Height grid around the anchor: texels per side, finest units per texel (0.55 m).
@@ -222,6 +222,9 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                     return None;
                 }
                 let l = u2l * DVec2::new(fi as f64, fj as f64);
+                if l.length() > radius_m {
+                    return None;
+                }
                 let scale = 0.50 + 0.92 * r(g[0]);
                 Some(Plant {
                     pos: [l.x as f32, l.y as f32, (z - h_ref) as f32 - 0.012, scale],
