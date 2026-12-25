@@ -153,7 +153,8 @@ Measured on Olympus (600 ha, `tools/rib_aspect.py`; rock seen in the 1 m image o
 | field x kept | 4.0 | 5.4 | 13.2 | 19.1 | 27.1 | 20.0 | 8.0 | 4.7 | 11.5 |
 
 - **The field does not know the direction**: 37 against 38 percent. So the mean per 38 m cell follows the image, not `f`: over 4,538 cells bias +0.171 to -0.005, rms 0.268 to 0.094.
-- **North cliffs are uncertain**: half of the north ground over 50 deg is in shadow; its rock share is 7 percent (lit) to 34 (upper bound), the function gives 5.
+- **North cliffs are uncertain**: half of the north ground over 50 deg is in shadow; its rock share is 7 percent (lit) to 34 (upper bound), the function gives 5. Past the measured slopes it is extrapolation: a vertical north wall keeps under 1 percent, which is probably wrong. Limit it before it becomes the default.
+- **State:** the shader compiles (slangc). The Rust side and `tests/rib_aspect.rs` have never been compiled: the build stop of 01:15 came first. Their assertions hold in a Python copy that reads the constants from both files.
 - The cell mean holds for normals over 0.5 to 12 m (0.115 to 0.117 against 0.116), so near and far agree.
 - One mountain only, 1,728 to 2,792 m over the ellipsoid; above that it fades to the plain field over 200 m, which is a guess.
 - **Found in ADR 0120's near pattern (calculated, `STW_RIB_ASPECT` off):** its noise fades out from about 0.5 m of footprint, the constant 20 deg shift stays, so between 1.5 and 4.8 m it keeps 4 to 11 percent of the rock instead of 40, and 40 again beyond 10 m. This may be the pale rib lost at vv009. `beds_cover` blends to the mean instead; the default path does not use that yet.

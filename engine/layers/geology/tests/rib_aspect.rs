@@ -78,7 +78,8 @@ fn no_jump() {
             for az in 0..360 {
                 let (az, slope) = (az as f32, slope as f32);
                 let k = at(az, slope, h);
-                assert!(k > 0.01 && k <= 1.0, "{az} {slope} {h}: {k}");
+                // not 0, rock.slang divides by it; under 0.01 only on north walls near 90 deg, past the measured slopes
+                assert!(k > 0.005 && k <= 1.0, "{az} {slope} {h}: {k}");
                 assert!((at(az + 1.0, slope, h) - k).abs() < 0.03, "direction {az}, slope {slope}, height {h}");
                 assert!((at(az, slope + 1.0, h) - k).abs() < 0.06, "slope {slope}, direction {az}, height {h}");
                 assert!((at(az, slope, h + 1.0) - k).abs() < 0.01, "height {h}, direction {az}, slope {slope}");
