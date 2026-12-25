@@ -55,7 +55,7 @@ Papers above. No measured gust series from the valley yet.
 ## Open questions
 
 - The mean is uniform beyond 350 m, and gust size does not follow the vegetation height.
-- The field jumps in the first second of a storm event: the mean wind steps from the breeze to the storm's and its integral changes source. After the storm its last wind persists, so there is no second jump. Easing the mean in is up to `weather`. A mean that drifts must be integrated, never multiplied by the clock.
+- At the start of a storm event the mean wind eases from the breeze to the storm's over `clamp(3600 / speed, 2, 60)` s and the pattern travels on by the integral of that mean (`Storm::wind_after`, wind-0002). After the storm its last wind persists, so there is no second jump. Falling snow still uses the storm's own travel, so in that first minute it does not match the gusts. A mean that drifts must be integrated, never multiplied by the clock.
 - The map also has a seam at 180 degrees longitude.
 - Snow and rain in the air should read these gusts too. Lakes take the gusts but keep their own mean wind from the climatology, so the two directions can differ.
 
