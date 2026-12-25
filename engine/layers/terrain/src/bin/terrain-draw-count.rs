@@ -281,23 +281,30 @@ fn main() {
         let mut seen = vec![0u32; sel.len()];
         owner.iter().filter(|o| **o != u32::MAX).for_each(|&o| seen[o as usize] += 1);
         let visible = seen.iter().filter(|n| **n > 0).count();
-        // clusters behind the frame's own depth over their whole screen box (occlusion bound)
-        let boxed = pr
-            .par_iter()
-            .filter(|p| {
-                if p.v.iter().any(|v| v[0].is_nan()) {
-                    return false;
-                }
-                let (mut a, mut z) = ([f32::MAX, f32::MAX, f32::MIN, f32::MIN], 0.0f32);
-                for v in &p.v {
-                    a = [a[0].min(v[0]), a[1].min(v[1]), a[2].max(v[0]), a[3].max(v[1])];
-                    z = z.max(v[2]);
-                }
-                let (x0, x1) = ((a[0].floor().max(0.0)) as usize, (a[2].ceil().min(w as f32 - 1.0)).max(0.0) as usize);
-                let (y0, y1) = ((a[1].floor().max(0.0)) as usize, (a[3].ceil().min(h as f32 - 1.0)).max(0.0) as usize);
-                (y0..=y1).all(|y| (x0..=x1).all(|x| depth[y * w as usize + x] > z))
-            })
-            .count();
+        // is a tile behind `depth` over its whole screen box; `hiz`: over the at most 2 x 2 texels of the
+        // depth pyramid level that hold the box
+        let behind = |p: &Proj, depth: &[f32], hiz: bool| {
+            if p.v.iter().any(|v| v[0].is_nan()) {
+                return false;
+            }
+            let (mut a, mut z) = ([f32::MAX, f32::MAX, f32::MIN, f32::MIN], 0.0f32);
+            for v in &p.v {
+                a = [a[0].min(v[0]), a[1].min(v[1]), a[2].max(v[0]), a[3].max(v[1])];
+                z = z.max(v[2]);
+            }
+            let (mut x0, mut x1) = ((a[0].floor().max(0.0)) as usize, (a[2].ceil().min(w as f32 - 1.0)).max(0.0) as usize);
+            let (mut y0, mut y1) = ((a[1].floor().max(0.0)) as usize, (a[3].ceil().min(h as f32 - 1.0)).max(0.0) as usize);
+            if x0 > x1 || y0 > y1 {
+                return false;
+            }
+            if hiz {
+                let t = (x1 - x0 + 1).max(y1 - y0 + 1).next_power_of_two();
+                (x0, x1) = (x0 / t * t, ((x1 / t + 1) * t).min(w as usize) - 1);
+                (y0, y1) = (y0 / t * t, ((y1 / t + 1) * t).min(h as usize) - 1);
+            }
+            (y0..=y1).all(|y| (x0..=x1).all(|x| depth[y * w as usize + x] > z))
+        };
+        let boxed = pr.par_iter().filter(|p| behind(p, &depth, false)).count();
         let n = sel.len();
         println!("== {name} {w}x{h}: {n} clusters ({} visited, {} frustum, {} horizon), ground covers {:.1}% of the screen", st.visited, st.culled_frustum, st.culled_horizon, 100.0 * covered / (w * h) as f64);
         println!("  clusters per level {:?}", st.per_level.iter().enumerate().filter(|(_, c)| **c > 0).collect::<Vec<_>>());
@@ -316,5 +323,12 @@ fn main() {
         let (s, d2, _) = raster(&pr, &near, &two, true, w as i32, h as i32);
         let diff = d2.iter().zip(&depth).filter(|(a, b)| a != b).count();
         println!("  distance, cull, two skirt sides: {:.2} depth tests, {:.2} pixels, {:.2} quad invocations per covered pixel; {diff} pixels differ in depth", s.tested as f64 / covered, s.px as f64 / covered, s.quads as f64 * 4.0 / covered);
+        // not in the engine yet: draw the nearest tiles, test the rest against their depth
+        for share in [4, 2] {
+            let (first, rest) = near.split_at(near.len() / share);
+            let (_, d, _) = raster(&pr, first, &two, true, w as i32, h as i32);
+            let gone = rest.par_iter().filter(|&&k| behind(&pr[k as usize], &d, true)).count();
+            println!("  nearest 1/{share} drawn first, the rest tested against its depth pyramid: {:.0}% of all tiles dropped", 100.0 * gone as f64 / n as f64);
+        }
     }
 }
