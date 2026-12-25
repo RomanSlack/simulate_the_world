@@ -100,6 +100,8 @@ All tests of the six forms pass on pod 7 with `rustc --test` (subalpine fir 9, E
 | white fir | profile, whorl_m, per_whorl, angle_top, angle_base, needle_refl | height_m, width, missing, dbh_over_h, needle_m, needles_per_m, needle_trans, cone_m |
 | Douglas-fir | profile, per_whorl, angle_top, needle_refl | height_m, width, whorl_m, angle_base (only 2 to 2.6), missing, dbh_over_h, needle_m, needles_per_m, needle_trans, cone_m |
 
+Limber pine and the junipers were not finished: the pod was too busy, their runs were stopped after 6 and 2 minutes.
+
 So the tests hold the **functions** (tree, boughs, groups) to the table, but much of `KIND`, which is what the collector copies, is held by nothing. Read by eye, `KIND` equals its table in every field the table names. `forms_match` in `near.rs` then holds the engine to `KIND` for crown numbers, not for `habit`, colours or cones: that is how the two exponents slipped through.
 
 Tests that compare a form with its own output, and so prove consistency only: mean areas of subalpine fir groups, `MEAN_AREA`, `MEAN_FILL` and the fitted far colour of Douglas-fir, `far()` of limber pine, `TOP_FILL` of the junipers, `hang_share` of the spruce. Their authors say so in most cases.
