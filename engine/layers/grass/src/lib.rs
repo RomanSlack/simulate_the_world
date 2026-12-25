@@ -196,6 +196,8 @@ pub struct GrassFrame<'a> {
     pub woodland: Woodland,
     /// ECEF grid projection and 8 by 8 speed fractions (ADR 0075).
     pub shelter: [[f32; 4]; 18],
+    /// Share of the leaves green in late June that have cured since (proposed ADR 0130).
+    pub cured: f32,
 }
 
 /// Tunables that are not data (README "LOD").
@@ -240,6 +242,9 @@ struct Shared {
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
+    /// `GrassFrame::cured` the species and profile buffers hold, and the profiles' cell area.
+    cured: f32,
+    cell_area: f64,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
     /// STW_GRASS_AA=0 restores opaque v11 blades.
@@ -380,8 +385,8 @@ impl Grass {
         });
         let species = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grass.species"),
-            contents: bytemuck::cast_slice(&species::species_gpu()),
-            usage: wgpu::BufferUsages::STORAGE,
+            contents: bytemuck::cast_slice(&species::species_gpu(0.0)),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         let profiles = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("grass.profiles"),
@@ -444,6 +449,8 @@ impl Grass {
                 ..Default::default()
             }),
             species,
+            cured: 0.0,
+            cell_area: 0.0,
             profiles,
             anchor: None,
             comm_profile,
@@ -566,6 +573,11 @@ impl Grass {
             }));
             s.pending_norm = Some((want_norm, frame, rx));
         }
+        if s.cured != f.cured {
+            s.cured = f.cured;
+            gpu.queue.write_buffer(&s.species, 0, bytemuck::cast_slice(&species::species_gpu(s.cured)));
+            gpu.queue.write_buffer(&s.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(s.cell_area, s.cured)));
+        }
         let (nci, ncj) = s.norm_at.map_or((nci, ncj), |n| (n.1, n.2));
         s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
         if s.stats.rebuild_ms > 5.0 && s.frame > 1 {
@@ -618,7 +630,7 @@ impl Grass {
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
             wind: [0.6, -0.8, 0.0, 0.0], // fixed growth lean
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32 - 1500.0 * s.cured],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
@@ -866,7 +878,8 @@ impl Shared {
             let (cx, cy, ang) = stw_planet_shape::cell_metrics(stw_planet_shape::CellKey::new(face, CLUMP_LEVEL, (i0 >> 6) as u32, (j0 >> 6) as u32));
             cx * cy * ang.sin()
         };
-        gpu.queue.write_buffer(&self.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(cell_area)));
+        self.cell_area = cell_area;
+        gpu.queue.write_buffer(&self.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(cell_area, self.cured)));
         self.anchor = Some(Anchor { face, i0, j0, off });
         self.stats.rebuilt = true;
         self.stats.rebuilds += 1;

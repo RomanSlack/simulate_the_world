@@ -63,7 +63,7 @@ struct Species
 {
     float4 green;     // rgb: green leaf reflectance; w: green leaf transmittance (green channel scale)
     float4 cured;     // rgb: cured leaf reflectance; w: cured share of leaves (late June)
-    float4 head;      // rgb: seed head / culm reflectance; w: culm share of blades
+    float4 head;      // rgb: seed head / culm reflectance; w: share of the late June green dried since
     float4 shape;     // (leaf length m, culm length m, blade width m, basal radius m)
     float4 lean;      // (lean min rad, lean max rad, tip droop factor, crown radius m)
     uint4 count;      // (leaves per clump, culms per clump, involute, seed head type)
@@ -77,7 +77,7 @@ struct Profile
     float4 ground;    // rgb: interspace ground reflectance; w: clump density per m^2
     float4 canopy;    // rgb: mean visible clump reflectance; w: clump fill (porosity factor)
     float4 geom;      // (mean crown radius m, mean height m, mean transmittance, 0)
-    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves); w: 0
+    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves); w: share of the late June green dried since
 };
 
 struct Clump
@@ -870,7 +870,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
-    float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
+    float cured = saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25) * drift_tint(cure_bias), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
@@ -985,7 +985,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         lean0 = lerp(S.lean.x, S.lean.y, r5);
         float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE; // cured vs green patches
         // Whole tussocks differ: some fully alive, some cured, some mixed (mean shift about 0).
-        bool cured = r7 < saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55*delay);
+        bool cured = r7 < saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55*delay);
         // Dead leaves of earlier years stay in the crown, bleached grey, and lie outward as a
         // skirt of thatch over the bare ground (reference photos c25124556, c67168535).
         bool dead = r9 < weathered_share(age);
@@ -1112,6 +1112,21 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                 w *= .74;
             }
         }
+    }
+    // Autumn (proposed ADR 0130): forbs dry brown and curl, young shrubs turn and shed.
+    // Each plant and leaf has its own day; the silver mats keep their colour.
+    float dried = S.head.w;
+    if (forest && !twig && !(sage && forb == 2u) && dried > 0.0)
+    {
+        float turn = smoothstep(0.0, 0.42, dried * 1.5 - 0.72 * hashf(c.info.y ^ 0x51f15eedu) - 0.30 * r7);
+        float3 dry = shrub ? lerp(float3(.235,.128,.030), float3(.150,.058,.026), hashf(c.info.y ^ 0x2545f491u))
+                           : lerp(float3(.205,.142,.074), float3(.118,.070,.036), r8);
+        refl = lerp(refl, dry * (.72 + .56*r2), turn);
+        if (r6 < (shrub ? .72 : .38) * smoothstep(.55, 1.0, dried) * turn) return o;
+        len *= 1.0 - .22*turn;
+        w *= 1.0 - .48*turn;
+        lean0 += .42 * turn * r5;
+        trans *= 1.0 - .30*turn;
     }
     // Flexible leaves bow more than hollow stalks. The remaining
     // seed head catches more snow than the narrow stem beneath it.
@@ -2124,7 +2139,7 @@ float4 canopy_main(FsIn i, out float share)
             // Strong drifts belong to the bench. Far mountain slopes keep the calmer patches: at
             // full strength they turned rust red on Olympus (b10, 2026-12-24).
             float calm = q == 0u ? smoothstep(300.0, 900.0, d) : q == 4u ? 1.0 : smoothstep(150.0, 600.0, d);
-            float cb = cure_bias * lerp(1.0, .67, calm);
+            float cb = cure_bias * lerp(1.0, .67, calm) * (1.0 - .9 * P.cure.w);
             float3 rho = max(P.canopy.rgb + P.cure.rgb * cb, 0.) * lerp(drift_tint(cb), float3(1.0), calm);
             rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
             float lean = P.geom.w;
