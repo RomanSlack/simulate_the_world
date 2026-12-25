@@ -39,9 +39,9 @@ use stw_planet_shape::{
 };
 
 /// `WIND_ROWS` in `shaders/wind.slang`.
-pub const ROWS: usize = 27;
+pub const ROWS: usize = 28;
 /// Rows of the shared field's uniform (`shaders/wind.slang`, ADR 0100): nine for the gusts,
-/// then a [`Shelter`]-shaped grid of terrain exposure.
+/// then a [`Shelter`]-shaped grid of terrain exposure and the map of the next latitude band.
 pub type FieldRows = [[f32; 4]; ROWS];
 
 /// The field at one instant: mean wind and its integral since the clock's zero (m, east and
@@ -53,8 +53,9 @@ pub struct Instant {
 }
 
 /// Uniform rows of the field seen from `camera` now, and the same field at `before` (last
-/// frame) for motion vectors. Lattice cells are reduced in f64: a map (equirectangular, true
-/// to scale at the camera) fixes them to the planet, the wind's integral carries them.
+/// frame) for motion vectors. Lattice cells are reduced in f64: a map (equirectangular, one per
+/// degree of latitude) fixes them to the planet, the wind's integral carries them. A plant
+/// always reads the map of its own band, whichever band the camera is in.
 pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Shelter, now: Instant, before: Instant) -> FieldRows {
     const A: f64 = 6_378_137.;
     const E2: f64 = 0.006_694_379_990_14;
@@ -64,13 +65,21 @@ pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Shelter, 
     let n = A / (1. - E2 * lat.sin().powi(2)).sqrt();
     let (a, b) = polar_radius_and_height(camera, lat, n);
     let m = n * (1. - E2) / (1. - E2 * lat.sin().powi(2));
-    let band = lat.to_degrees().floor().to_radians().cos();
+    let degree = lat.to_degrees();
+    let north = degree.fract().rem_euclid(1.) >= 0.5;
+    let parallel = degree.floor() + f64::from(u8::from(north));
+    let [band, next] = [0., if north { 1. } else { -1. }].map(|k| (degree.floor() + k).to_radians().cos().max(0.01));
     let map = [lon * A * band, lat * A];
     let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
     let scale = [A * band / a.max(1.), A / (m + b)];
     let speed = wind[0].hypot(wind[1]);
     let mut rows = [[0.; 4]; ROWS];
-    rows[9..].copy_from_slice(exposure);
+    rows[9..27].copy_from_slice(exposure);
+    rows[8][3] = (parallel.to_radians() * A - map[1]) as f32;
+    for k in 0..3 {
+        rows[27][k] = (lon * A * (next - band) / CELL[k]).rem_euclid(4096.) as f32;
+    }
+    rows[27][3] = (next / band) as f32;
     rows[0] = (east * scale[0]).as_vec3().extend(wind[0]).to_array();
     rows[1] = (up.cross(east) * scale[1]).as_vec3().extend(wind[1]).to_array();
     for (f, at) in [now, before].iter().enumerate() {
@@ -271,6 +280,33 @@ mod tests {
         let later = Instant { time_s: now.time_s + 1., travel_m: [now.travel_m[0] + 5., now.travel_m[1] - 3.] };
         let shift = coord((cam, up), later, 0)[0] - coord((cam, up), now, 0)[0];
         assert!((shift + 5. / 74.).abs() < 1e-3, "{shift}");
+    }
+
+    /// The camera walks over a whole parallel: a plant on either side keeps its lattice
+    /// coordinate (audit-plants: the pattern used to jump 141 km at 41 N).
+    #[test]
+    fn crossing_a_parallel_keeps_the_pattern() {
+        let lon = -1.953_f64;
+        let edge = 41_f64.to_radians();
+        let at = |lat| (geodetic_to_ecef(lat, lon, 1300.), stw_planet_shape::normal_from_geodetic(lat, lon));
+        let now = Instant { time_s: 1.4e9, travel_m: [7.0e9, -4.2e9] };
+        // `lattice` and `wind_map` of shaders/wind.slang.
+        let coord = |cam: (DVec3, DVec3), plant: DVec3, k: usize| -> f64 {
+            let r = field_rows(cam.0, cam.1, [5., -3.], &OPEN, now, now);
+            let d = (plant - cam.0).as_vec3();
+            let [x, y] = std::array::from_fn(|c| Vec3::from_slice(&r[c][..3]).dot(d));
+            let over = if r[8][3] > 0. { y > r[8][3] } else { y <= r[8][3] };
+            let (shift, ratio) = if over { (r[27][k], r[27][3]) } else { (0., 1.) };
+            (f64::from(r[2 + k][2]) + f64::from(r[2 + k][0] + x * ratio / [74., 27., 9.][k]) + f64::from(shift)).rem_euclid(4096.)
+        };
+        for side in [-1., 1.] {
+            let plant = at(edge + side * 2e-5).0; // about 130 m from the parallel
+            for k in 0..3 {
+                let a = coord(at(edge - 1e-6), plant, k);
+                let b = coord(at(edge + 1e-6), plant, k);
+                assert!((a - b).abs() < 5e-3, "side {side} octave {k}: {a} vs {b}");
+            }
+        }
     }
 
     #[test]

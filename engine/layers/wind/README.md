@@ -30,7 +30,7 @@ Mean wind (m/s east, north) resolved by the app: `STW_WIND`, else the weather ev
 
 ## Outputs (contract)
 
-- Rust: `stw_wind::field_rows` builds `FieldRows` (27 rows of 4 floats) once per frame; `Heights::exposure` and `Heights::field` give the terrain grids.
+- Rust: `stw_wind::field_rows` builds `FieldRows` (28 rows of 4 floats) once per frame; `Heights::exposure` and `Heights::field` give the terrain grids.
 - Slang: `#include "../../wind/shaders/wind.slang"`, put `float4 wind_field[WIND_ROWS]` in the uniform, call `wind_velocity(rows, p, 0, lag)` with `p` in camera-relative ECEF metres. Pass 1 for the last frame. `wind_beat` gives oscillations whose phase survives the clock's wrap.
 - Guarantees: the same second shows the same gust in every run, a paused clock moves nothing, and zero wind returns zero.
 

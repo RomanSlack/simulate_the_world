@@ -27,7 +27,7 @@ ADR 0074 gave plants one mean wind times a pulse shared by the whole world (9.5 
 
 ## Consequences
 
-Any layer can move with the wind by including one file and one uniform of 27 rows. Two evaluations per vertex (this frame and the last). Shrub crowns are ray-traced in a compute pass and do not write `vis.motion` yet. Airborne snow and rain still pulse with ADR 0074's harmonics and share only the mean wind.
+Any layer can move with the wind by including one file and one uniform of 28 rows. Two evaluations per vertex (this frame and the last). Shrub crowns are ray-traced in a compute pass and do not write `vis.motion` yet. Airborne snow and rain still pulse with ADR 0074's harmonics and share only the mean wind.
 
 ## How we would know we were wrong
 

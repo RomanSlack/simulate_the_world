@@ -6,16 +6,17 @@
 //     2..4  this frame's lattice of eddy size k at the camera: xy fraction, zw integer cell
 //     5..7  the same for the previous frame (motion vectors)
 //     8     x, y: world clock this and the previous frame (s, wrapped at WIND_CLOCK),
-//           z: mean speed (m/s), w: unused
+//           z: mean speed (m/s), w: metres north to the nearest whole parallel
 //     9..26 terrain exposure around the camera, laid out as shelter.slang's grid: two rows
 //           projecting relative ECEF onto 8 by 8 cells of about 150 m, then the cells
+//     27    beyond that parallel: xyz lattice shift per eddy size (cells), w east scale
 //
 // Three sizes of eddy travel downwind, each at its own share of the mean speed, so a gust front
 // crosses the meadow while its detail changes. Cells come from integer hashing only.
 #ifndef STW_WIND
 #define STW_WIND
 
-static const uint WIND_ROWS = 27u;
+static const uint WIND_ROWS = 28u;
 static const float WIND_CLOCK = 512.0;
 static const float WIND_TAU = 6.2831853;
 static const float3 WIND_INV_CELL = float3(1.0 / 74.0, 1.0 / 27.0, 1.0 / 9.0); // cells (m)
@@ -78,6 +79,22 @@ float wind_exposure(float4 w[WIND_ROWS], float3 p)
     return lerp(1.0, lerp(lerp(z.x, z.y, f.x), lerp(z.z, z.w, f.x), f.y), weight);
 }
 
+// Map metres of `p` from the camera (xy), 1 beyond the nearest whole parallel (z), and the
+// strength of gusts (w). The map changes at each parallel, so gusts fade out just there.
+float4 wind_map(float4 w[WIND_ROWS], float3 p)
+{
+    float2 d = float2(dot(w[0].xyz, p), dot(w[1].xyz, p));
+    float y = w[8].w;
+    bool over = y > 0.0 ? d.y > y : d.y <= y;
+    return float4(over ? d.x * w[27].w : d.x, d.y, over ? 1.0 : 0.0, smoothstep(0.0, 60.0, abs(d.y - y)));
+}
+float4 wind_lattice(float4 w[WIND_ROWS], uint prev, uint k, float over)
+{
+    float4 l = w[2u + 3u * prev + k];
+    float shift = over * w[27][k];
+    return l + float4(frac(shift), 0.0, floor(shift), 0.0);
+}
+
 // Wind (m/s toward east, north) felt at `p` (camera-relative ECEF, m) by something that answers
 // with a first-order lag of `lag` seconds: small fast eddies pass a slow crown unnoticed.
 float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
@@ -86,19 +103,21 @@ float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
     float speed = w[8].z;
     if (speed < 0.01)
         return float2(0.0, 0.0);
-    float2 d = float2(dot(w[0].xyz, p), dot(w[1].xyz, p));
+    float4 at = wind_map(w, p);
+    float2 d = at.xy;
     float2 dir = mean / speed;
     float3 slow = WIND_TAU * speed * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
     float3 amp = WIND_AMP / sqrt(1.0 + slow * slow);
     // Gust fronts: two samples across the wind make them long, and moving the crests forward
     // steepens the leading edge and leaves a slow lull behind.
-    uint o = 2u + 3u * prev;
+    float4 l0 = wind_lattice(w, prev, 0u, at.z);
     float2 side = float2(-dir.y, dir.x) * 30.0;
-    float2 a = wind_eddy(w[o], d + side, 0u);
-    float2 b = wind_eddy(w[o], d - side - dir * (67.0 * a.x), 0u);
+    float2 a = wind_eddy(l0, d + side, 0u);
+    float2 b = wind_eddy(l0, d - side - dir * (67.0 * a.x), 0u);
     float2 n = (a + b) * (0.8 * amp.x);
-    n += wind_eddy(w[o + 1u], d - dir * (37.0 * a.x), 1u) * amp.y;
-    n += wind_eddy(w[o + 2u], d, 2u) * amp.z;
+    n += wind_eddy(wind_lattice(w, prev, 1u, at.z), d - dir * (37.0 * a.x), 1u) * amp.y;
+    n += wind_eddy(wind_lattice(w, prev, 2u, at.z), d, 2u) * amp.z;
+    n *= at.w;
     // Gusts are sharper than lulls (positive skew inside canopies), mean about 1.
     float gust = 0.95 * exp(1.35 * n.x) * wind_exposure(w, p);
     return mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y);
@@ -112,7 +131,8 @@ float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
     float speed = w[8].z;
     if (speed < 0.01)
         return float4(0.0, 0.0, 0.0, 0.0);
-    float2 d = float2(dot(w[0].xyz, p), dot(w[1].xyz, p));
+    float4 at = wind_map(w, p);
+    float2 d = at.xy;
     float2 dir = mean / speed;
     float3 slow = WIND_TAU * speed * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
     float3 amp = WIND_AMP / sqrt(1.0 + slow * slow);
@@ -124,11 +144,13 @@ float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
     }
     // The steps of wind_velocity, for both frames.
     float2 side = float2(-dir.y, dir.x) * 30.0;
-    float4 a = wind_eddy2(w[2], d + side, e[0], 0u);
+    float4 l0 = wind_lattice(w, 0u, 0u, at.z);
+    float4 a = wind_eddy2(l0, d + side, e[0], 0u);
     float2 drift = dir * (a.x - a.z);
-    float4 n = (a + wind_eddy2(w[2], d - side - dir * (67.0 * a.x), e[0] + drift * (67.0 * WIND_INV_CELL.x), 0u)) * (0.8 * amp.x);
-    n += wind_eddy2(w[3], d - dir * (37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
-    n += wind_eddy2(w[4], d, e[2], 2u) * amp.z;
+    float4 n = (a + wind_eddy2(l0, d - side - dir * (67.0 * a.x), e[0] + drift * (67.0 * WIND_INV_CELL.x), 0u)) * (0.8 * amp.x);
+    n += wind_eddy2(wind_lattice(w, 0u, 1u, at.z), d - dir * (37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
+    n += wind_eddy2(wind_lattice(w, 0u, 2u, at.z), d, e[2], 2u) * amp.z;
+    n *= at.w;
     float2 gust = 0.95 * exp(1.35 * n.xz) * wind_exposure(w, p);
     float2 across = float2(-mean.y, mean.x) * 0.6;
     return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w);
