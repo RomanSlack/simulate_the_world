@@ -14,6 +14,7 @@ fn main() {
     let talus = stw_terrain_micro::talus::Talus::new(
         Arc::new(move |f, i, j, l| t.height_at_key(f, i, j, glam::DVec2::ZERO, l)),
         Arc::new(move |f, i, j| rock.share_at(f, i, j)),
+        None,
     );
     let n = (v[2] / v[3]) as i64;
     let t0 = std::time::Instant::now();
