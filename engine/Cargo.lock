@@ -1997,6 +1997,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-ground-litter"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "libm",
+ "pollster",
+ "rayon",
+ "stw-core-coords",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-lighting-gi"
 version = "0.1.0"
 dependencies = [
