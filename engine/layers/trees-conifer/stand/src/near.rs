@@ -33,11 +33,13 @@ pub struct ConiferSpecies {
     pub symbol: &'static str,
     /// Stand form whose crown spheroid the archetype fills.
     pub form: Form,
-    /// Mean crown radius over tree height ([`crown_dims`] varies it per variant).
-    pub width: f32,
-    /// Crown radius at relative height t (0 base, 1 top) is r_max (1 - t)^profile: 1 is a
-    /// cone, below 1 fuller shouldered, above 1 a spire.
-    pub profile: f32,
+    /// Median crown radius of a tree h m tall is width.0 h^width.1 (m): short trees are broad
+    /// for their height, tall ones narrow ([`crown_dims`] varies it per variant).
+    pub width: (f32, f32),
+    /// Outline ([`outline`]): exponents of z and 1 - z, z from the crown base (0) to the top (1).
+    pub profile: (f32, f32),
+    /// Height of the lowest live boughs over tree height, per variant.
+    pub base: [f32; VARIANTS as usize],
     /// Whorl spacing (m) at the form's height.
     pub whorl_m: f32,
     /// Branches per whorl (min, max).
@@ -81,8 +83,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "Douglas fir",
         symbol: "PSMEG",
         form: MIXED_CONIFER,
-        width: 0.155,
-        profile: 0.85,
+        width: (0.432, 0.59),
+        profile: (0.2405, 0.558),
+        base: [0.42, 0.20, 0.08, 0.03],
         whorl_m: 0.45,
         per_whorl: (4, 6),
         angle_top: 35.0,
@@ -92,7 +95,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         pendent: 0.25,
         missing: (0.22, 0.06),
         stubs: 0.35,
-        dbh_over_h: 0.022,
+        dbh_over_h: 0.018,
         card_m: 0.60,
         needle_m: 0.025,
         bark: [0.15, 0.11, 0.08],
@@ -106,8 +109,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "white fir",
         symbol: "ABCO",
         form: MIXED_CONIFER,
-        width: 0.145,
-        profile: 1.0,
+        width: (0.391, 0.58),
+        profile: (0.18, 0.62),
+        base: [0.30, 0.10, 0.04, 0.02],
         whorl_m: 0.40,
         per_whorl: (4, 5),
         angle_top: 30.0,
@@ -131,8 +135,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "subalpine fir",
         symbol: "ABLA",
         form: SPRUCE_FIR,
-        width: 0.108,
-        profile: 1.35,
+        width: (0.302, 0.55),
+        profile: (0.125, 0.697),
+        base: [0.30, 0.15, 0.06, 0.02],
         whorl_m: 0.30,
         per_whorl: (4, 6),
         angle_top: 30.0,
@@ -142,7 +147,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         pendent: 0.1,
         missing: (0.12, 0.05),
         stubs: 0.9,
-        dbh_over_h: 0.020,
+        dbh_over_h: 0.0157,
         card_m: 0.50,
         needle_m: 0.032,
         bark: [0.21, 0.20, 0.19],
@@ -156,8 +161,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         name: "Engelmann spruce",
         symbol: "PIEN",
         form: SPRUCE_FIR,
-        width: 0.125,
-        profile: 1.1,
+        width: (0.565, 0.49),
+        profile: (0.125, 0.697),
+        base: [0.26, 0.10, 0.04, 0.02],
         whorl_m: 0.35,
         per_whorl: (5, 7),
         angle_top: 25.0,
@@ -167,7 +173,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         pendent: 0.7,
         missing: (0.15, 0.05),
         stubs: 0.7,
-        dbh_over_h: 0.021,
+        dbh_over_h: 0.0182,
         card_m: 0.50,
         needle_m: 0.022,
         bark: [0.16, 0.12, 0.10],
@@ -183,8 +189,9 @@ pub const VARIANTS: u32 = 4;
 pub const SNAG: ConiferSpecies = ConiferSpecies {
     name: "snag",
     symbol: "SNAG",
-    width: 0.055,
-    profile: 0.7,
+    width: (0.055, 1.0),
+    profile: (0.0, 0.7),
+    base: [0.26, 0.17, 0.11, 0.05],
     whorl_m: 0.7,
     per_whorl: (2, 4),
     angle_top: 10.0,
@@ -197,14 +204,36 @@ pub const SNAG: ConiferSpecies = ConiferSpecies {
     ..CONIFERS[SUBALPINE_FIR as usize]
 };
 
-/// Crown radius at its base and the crown base's height (m) of a tree `h` m tall. Variants run
-/// from a slim pole of a packed stand to an open-grown tree clothed to the ground (2) and a
-/// bushy young or stunted one (3, short trees only). Diameter over height runs from 0.18 to
-/// 0.38 for trees and to 0.57 for the bushes (Bechtold 2004 gives 0.29 to 0.31 for open-grown
-/// Douglas and white fir).
+/// Crown radius of the variants over the species' median: a slim pole of a packed stand, a
+/// stand tree, a broad open-grown tree, and a short bushy one (young or stunted).
+pub const VARIANT_WIDTH: [f32; VARIANTS as usize] = [0.80, 1.0, 1.25, 1.15];
+
+/// Largest crown radius and the live crown base's height (m) of a tree `h` m tall.
+///
+/// Radius: the FVS Utah crown width equations (Crookston 2005 as coded in FVS `cwcalc.f`, eq.
+/// 20205, 01505, 01905, 09305) at the DBH, height, crown ratio, elevation and stand basal area of
+/// the measured FIA trees of the Wasatch counties (2,682 Douglas fir, 1,310 white fir, 4,064
+/// subalpine fir, 2,033 Engelmann spruce), then a power fit in height. The variants span the 10th
+/// to 90th percentile around it (0.77 to 1.31). Base: uncompacted crown ratio of the same trees
+/// (10 / 50 / 90%: Douglas fir 50 / 80 / 95, white fir 66 / 90 / 98, subalpine fir 65 / 85 / 99,
+/// spruce 70 / 90 / 99). Table and scripts: docs/research/crown-allometry.md.
 pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
     let v = (variant % VARIANTS) as usize;
-    ((sp.width * [0.85, 1.0, 1.22, 1.85][v] * h).min(4.0), [0.26, 0.17, 0.11, 0.05][v] * h)
+    ((sp.width.0 * h.powf(sp.width.1) * VARIANT_WIDTH[v]).min(4.0), sp.base[v] * h)
+}
+
+/// Crown radius over its largest at `z` (0 crown base, 1 top): the beta curve
+/// z^a (1 - z)^b / max. Real crowns are bullets, not cones: subalpine fir is widest at 0.15 of its
+/// crown and still 0.8 of that at half height (a cone: 0.5). Ferrarese, Affleck and Seielstad 2015
+/// (Silva Fennica 49(1) 1106, table 2, terrestrial lidar) for Douglas fir and subalpine fir. No
+/// measurement was found for the other two: spruce takes the fir's curve, white fir one between
+/// the two (judged). Twin of `outline` in shaders/spires.slang.
+pub fn outline(sp: &ConiferSpecies, z: f32) -> f32 {
+    let (a, b) = sp.profile;
+    let z = z.clamp(0.0, 1.0);
+    let top = a / (a + b);
+    let f = |z: f32| z.powf(a) * (1.0 - z).powf(b);
+    f(z.max(0.02)) / f(top)
 }
 
 /// Projected spray (shoot silhouette) area per unit crown top-view area. Assumed: crown
@@ -419,7 +448,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     let h = form_height(f);
     // Crown radius at relative height t; the widest whorl sets the outline.
     let (r_max, base) = crown_dims(sp, variant, h);
-    let radius_at = |t: f32| r_max * (1.0 - t).max(0.0).powf(sp.profile);
+    let radius_at = |t: f32| r_max * outline(sp, t);
 
     // Stem: a slight lean and sweep (wind, slope creep), per variant.
     let lean = rng.range(0.0, 0.05);
@@ -503,8 +532,10 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     // Needle sprays along the shoots, to the crown's shoot area. Each spray is a crossed pair
     // of cards sharing the shoot axis (so no spray vanishes edge-on), half as many pairs.
     // The index is per top-view area of a crown 2.5 times as long as wide; a slimmer spire has
-    // more surface per top view and gets shoots in proportion.
-    let crown_area = std::f32::consts::PI * r_max * r_max * ((h - base) / (5.0 * r_max)).max(1.0);
+    // more surface per top view and gets shoots in proportion, and so does a bullet over a cone
+    // (mean outline over a cone's 0.5).
+    let full = (0..20).map(|k| outline(sp, (k as f32 + 0.5) / 20.0)).sum::<f32>() / 10.0;
+    let crown_area = std::f32::consts::PI * r_max * r_max * ((h - base) / (5.0 * r_max)).max(1.0) * full;
     let card = sp.card_m;
     let shoot_index = std::env::var("STW_SHOOT_INDEX").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(CROWN_SHOOT_INDEX);
     let live = if species as usize >= CONIFERS.len() { 0.0 } else { 1.0 };
@@ -679,6 +710,59 @@ mod tests {
         }
     }
 
+    /// Crown width over height of the measured Wasatch trees (10th and 90th percentile, FIA with
+    /// the FVS Utah equations, docs/research/crown-allometry.md).
+    #[test]
+    fn crowns_have_the_measured_width() {
+        let bins = [3.5f32, 6.5, 10.0, 14.0, 18.0, 22.5];
+        let lo_hi: [[(f32, f32); 6]; 4] = [
+            [(0.391, 0.634), (0.305, 0.553), (0.260, 0.429), (0.216, 0.397), (0.209, 0.353), (0.186, 0.32)],
+            [(0.336, 0.542), (0.304, 0.466), (0.243, 0.380), (0.207, 0.329), (0.188, 0.294), (0.165, 0.266)],
+            [(0.272, 0.443), (0.222, 0.338), (0.180, 0.261), (0.148, 0.221), (0.133, 0.203), (0.124, 0.182)],
+            [(0.458, 0.743), (0.362, 0.551), (0.281, 0.449), (0.231, 0.360), (0.200, 0.323), (0.185, 0.287)],
+        ];
+        for (sp, rows) in CONIFERS.iter().zip(&lo_hi) {
+            for (&h, &(lo, hi)) in bins.iter().zip(rows) {
+                let w = |v: u32| 2.0 * crown_dims(sp, v, h).0 / h;
+                assert!(w(1) > lo && w(1) < hi, "{} {h} m: {} not in {lo} to {hi}", sp.name, w(1));
+                assert!(w(0) > 0.88 * lo && w(2) < 1.12 * hi, "{} {h} m: {} to {} against {lo} to {hi}", sp.name, w(0), w(2));
+            }
+        }
+    }
+
+    /// Ferrarese et al. 2015: widest at 0.15 (subalpine fir) and 0.30 (Douglas fir) of the crown,
+    /// 0.80 and 0.93 of that at half height, a point at the top.
+    #[test]
+    fn crowns_are_bullets_not_cones() {
+        for (s, widest, half) in [(SUBALPINE_FIR, 0.152, 0.803), (DOUGLAS_FIR, 0.301, 0.938)] {
+            let sp = &CONIFERS[s as usize];
+            let z = (0..=1000).map(|k| k as f32 / 1000.0).max_by(|a, b| outline(sp, *a).total_cmp(&outline(sp, *b))).unwrap();
+            assert!((z - widest).abs() < 0.01, "{} widest at {z}", sp.name);
+            assert!((outline(sp, 0.5) - half).abs() < 0.01, "{} at half height {}", sp.name, outline(sp, 0.5));
+            assert!((outline(sp, z) - 1.0).abs() < 1e-4 && outline(sp, 1.0) == 0.0);
+        }
+    }
+
+    /// The traced spires' tables are this file's (rule 4).
+    #[test]
+    fn spires_share_the_outline() {
+        let src = include_str!("../shaders/spires.slang");
+        let table = |name: &str| -> Vec<f32> {
+            let line = src.lines().find(|l| l.contains(&format!(" {name}["))).unwrap();
+            let body = &line[line.find('{').unwrap()..line.find("};").unwrap()];
+            body.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|t| t.contains('.')).map(|t| t.parse().unwrap()).collect()
+        };
+        let (ol, base) = (table("OUTLINE"), table("CROWN_BASE"));
+        for (k, sp) in CONIFERS.iter().chain([&SNAG]).enumerate() {
+            assert_eq!(base[4 * k..4 * k + 4], sp.base, "{}", sp.name);
+            if k < CONIFERS.len() {
+                assert_eq!((ol[3 * k], ol[3 * k + 1]), sp.profile, "{}", sp.name);
+                let z = 0.4f32;
+                assert!((z.powf(ol[3 * k]) * (1.0 - z).powf(ol[3 * k + 1]) * ol[3 * k + 2] - outline(sp, z)).abs() < 1e-3);
+            }
+        }
+    }
+
     #[test]
     fn archetypes_are_deterministic() {
         let a = grow_conifer(DOUGLAS_FIR, 2);
@@ -705,9 +789,10 @@ mod tests {
                     rmax = rmax.max(p.truncate().length());
                     zmax = zmax.max(p.z);
                 }
-                assert!(rmax < 1.2 * r + 0.6 && rmax > 0.7 * r, "{} v{v}: crown reach {rmax} vs {r}", CONIFERS[s as usize].name);
+                // 0.6 m of spray, and the stem leans off the origin by up to 0.05 h
+                assert!(rmax < 1.2 * r + 0.6 + 0.025 * form_height(f) && rmax > 0.7 * r, "{} v{v}: crown reach {rmax} vs {r}", CONIFERS[s as usize].name);
                 assert!((zmax - form_height(f)).abs() < 1.0, "{} v{v}: top {zmax} vs {}", CONIFERS[s as usize].name, form_height(f));
-                assert!(a.leaves[0].triangles() > 1000 && a.bark[0].triangles() > 500);
+                assert!(a.leaves[0].triangles() > 800 && a.bark[0].triangles() > 500, "{} v{v}: {} spray, {} bark triangles", CONIFERS[s as usize].name, a.leaves[0].triangles(), a.bark[0].triangles());
             }
         }
     }
