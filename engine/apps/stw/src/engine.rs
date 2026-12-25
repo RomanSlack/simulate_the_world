@@ -35,7 +35,7 @@ use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
-use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
+use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance, snow_metered};
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
@@ -415,6 +415,9 @@ pub struct Exposure {
     /// Fixed camera settings instead of auto exposure (`--exif N,T,ISO`: a reference
     /// photo's exposure, atmosphere-0014).
     pub fixed: Option<CameraSettings>,
+    /// Sun normal to the beam and sky on level ground (lux), and snow cover 0..1 around the camera,
+    /// set by the engine from last frame's light (`snow_metered`).
+    pub snow_light: [f64; 3],
 }
 
 impl Exposure {
@@ -443,6 +446,7 @@ impl Exposure {
             awb: false,
             white_balance: [1.0; 3],
             fixed: None,
+            snow_light: [0.0; 3],
         }
     }
 
@@ -466,6 +470,8 @@ impl Exposure {
                 // field fills with shade. Discount small specular glints.
                 m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
             } else { m };
+            let [beam, sky, cover] = self.snow_light;
+            self.metered = snow_metered(self.metered, beam, sky, cover);
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
@@ -1803,6 +1809,9 @@ impl Engine {
         let tp = Instant::now();
         let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
         let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let lux = |e: [f64; 3]| 683.0 * (0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2]);
+        let snow_cover = 1.0 - (-f64::from(base_depth_m) / 0.028).exp();
+        self.exposure.snow_light = [lux(e_ref.map(|x| x * fade)), lux(e_sky), snow_cover];
         let mut snow_depth_m = base_depth_m;
         let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
         let mut damp = 0.;

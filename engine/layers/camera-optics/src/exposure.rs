@@ -73,6 +73,25 @@ impl ExposureProgram {
     }
 }
 
+/// How far sunlit snow sits above what the meter would make of it, in photographs: Provo,
+/// 2009-01-03 12:30 MST, sun 27 deg, two frames at EV100 14.93 and two at 15.26 (EXIF, no
+/// compensation), against snow of 17.0 under this light. It is the photographer's 1 to 2 stops.
+pub const SNOW_OVER_METER_EV: f64 = 1.9;
+/// Visible reflectance of the snow that rule is written for (three days old).
+const SNOW_REFLECTANCE: f64 = 0.86;
+
+/// The meter's reading (cd/m^2) in snow country. A frame full of snow would be exposed as grey;
+/// cameras stop [`SNOW_OVER_METER_EV`] below the snow instead. `beam_lux` is the sun normal to
+/// itself, `sky_lux` the sky on level ground, `cover` 0..1 the snow around the camera. The light on
+/// snow is that on a dome (half the beam and the sky), as slopes face the sun at any height. It
+/// only ever lowers the reading, and does nothing without snow or in twilight and at night.
+pub fn snow_metered(metered: f64, beam_lux: f64, sky_lux: f64, cover: f64) -> f64 {
+    let dome = 0.5 * beam_lux + sky_lux;
+    let day = ((dome.max(1e-9) / 300.0).log10()).clamp(0.0, 1.0);
+    let most = SNOW_REFLECTANCE / std::f64::consts::PI * dome * (-SNOW_OVER_METER_EV).exp2();
+    metered * (most / metered.max(1e-9)).min(1.0).powf(cover.clamp(0.0, 1.0) * day)
+}
+
 /// Number of log2-luminance bins of the GPU meter histogram.
 pub const HIST_BINS: usize = 128;
 /// log2(cd/m^2) of the lower edge of bin 0 (1e-6 cd/m^2, below the absolute threshold).
@@ -113,6 +132,19 @@ pub fn hist_bin(luminance: f64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snow_is_exposed_like_the_photographs() {
+        let ev = |l: f64| ExposureProgram::handheld().settings_for(l).ev100();
+        // The engine's own midday light on 15 January, frame reading 16.4: photographs have 14.9 to 15.3.
+        let l = 12.5 / 100.0 * 16.4f64.exp2();
+        let snow = ev(snow_metered(l, 100_600.0, 11_400.0, 1.0));
+        assert!((14.9..15.3).contains(&snow), "{snow}");
+        // No snow, a darker frame, or night: the reading stays.
+        assert_eq!(snow_metered(l, 100_600.0, 11_400.0, 0.0), l);
+        assert_eq!(snow_metered(1_000.0, 100_600.0, 11_400.0, 1.0), 1_000.0);
+        assert_eq!(snow_metered(5.0, 0.0, 0.3, 1.0), 5.0);
+    }
 
     #[test]
     fn sunny_16() {
