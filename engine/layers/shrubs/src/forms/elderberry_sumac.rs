@@ -7,7 +7,9 @@
 //! of (integer address, seed); what exists, how many and which kind use integers only.
 #![allow(dead_code)]
 
-use crate::kinds::*;
+#[path = "../kinds.rs"]
+mod kinds;
+use kinds::*;
 
 const CREAM: [f32; 3] = [0.62, 0.58, 0.38];
 
