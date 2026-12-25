@@ -218,9 +218,10 @@ LitterOut litter_floor(LitterIn i)
     // the mat below: patches, crumbs, all darker than what lies on top
     float3 amp = float3(0.75 * k0, 0.65 * k1, 0.40 * k2);
     float x = dot(amp, float3(n0.x, n1.x, n2.x) - 0.5);
-    // Its distribution, made even: a noise octave has a standard deviation of 0.2145 (computed),
-    // and the logistic curve stands in for the normal one. So a share `base` passes the mark.
-    float even = 1.0 / (1.0 + exp(-1.7 * x / max(0.2145 * length(amp), 0.01)));
+    // Its distribution, made even, so that a share `base` of the ground passes the mark
+    // (tools/noise_cdf.py: within 2% of `base`; a bell curve is 8% off).
+    float t = clamp(x / max(0.6 * length(amp), 0.01), -1.0, 1.0);
+    float even = saturate(0.5 + t * (1.065 + t * t * (-1.107 + t * t * (0.775 - 0.234 * t * t))));
     float soft = min(0.08, min(base, 1.0 - base));
     float B = lerp(base, smoothstep(-soft, max(soft, 1e-4), even - 1.0 + base), k0);
     float grain = 1.0 + 0.80 * (n2.x - 0.5) * k2 + 0.80 * (n3.x - 0.5) * k3 + 0.80 * (n1.x - 0.5) * k1 + 0.50 * (n0.x - 0.5) * k0;
