@@ -171,7 +171,7 @@ impl Spires<'_> {
         let (a, b) = (wide.find("int c0 = int(floor(").expect("row walk"), wide.find("int2 c = swap").expect("row walk"));
         wide.replace_range(a..b, "int c0 = int(floor(L.y + D.y * sm)) - 3; for (int q = 0; q < 7; q++) { ");
         let code = format!("{SHIM}\n{pcg}\n{}\nnamespace wide {{\n{}\n}}\n{MAIN}", swizzle(src), swizzle(&wide));
-        let base = std::env::temp_dir().join(format!("stw-spires-{name}-{}", std::process::id()));
+        let base = std::path::Path::new(env!("OUT_DIR")).join(format!("spires-{name}")); // written over by the next run
         let file = |e: &str| base.with_extension(e);
         std::fs::write(file("cpp"), code).unwrap();
         let built = Command::new("c++").args(["-O2", "-w", "-fsingle-precision-constant"]).arg(file("cpp")).arg("-o").arg(&base).output().unwrap();
@@ -190,10 +190,6 @@ impl Spires<'_> {
         std::fs::write(file("map"), bytemuck::cast_slice::<_, u8>(&m.words)).unwrap();
         std::fs::write(file("q"), bytemuck::cast_slice::<_, u8>(&q)).unwrap();
         let out = Command::new(&base).args([file("u"), file("map"), file("q")]).output().unwrap();
-        for e in ["cpp", "u", "map", "q"] {
-            let _ = std::fs::remove_file(file(e));
-        }
-        let _ = std::fs::remove_file(&base);
         assert!(out.status.success(), "{:?}", out.status);
         let rows: Vec<Vec<f64>> = String::from_utf8(out.stdout).unwrap().lines().map(|l| l.split(' ').map(|v| v.parse().unwrap()).collect()).collect();
         assert_eq!(rows.len(), rays.len());
@@ -272,7 +268,7 @@ fn trees_stay_in_place_when_the_map_is_rebuilt() {
         let mut worst = 0.0f64;
         let mut high = 0.0f64;
         for m in MAPS.iter() {
-            let Some(rows) = (Spires { map: m, camera }).run(&format!("place{far}{}", m.origin[0]), &rays) else { return };
+            let Some(rows) = (Spires { map: m, camera }).run(&format!("place{far:.0}-{}", m.origin[0]), &rays) else { return };
             for (p, r) in points.iter().zip(&rows) {
                 let (la, lo, h) = ecef_to_geodetic(*p);
                 let (k, sub) = normal_to_key(normal_from_geodetic(la, lo), TREE_LEVEL as u8);
@@ -549,4 +545,24 @@ fn the_dive_ends_on_the_map() {
         }
     }
     assert_eq!(bare, 0, "of {near} frames with the target nearer than 3 km, frames with ground around it off the map");
+}
+
+/// ADR 0090, 2: at one measured cover, trees pack into the hollows and leave the ridges.
+#[test]
+fn trees_gather_in_the_hollows() {
+    let m = &MAPS[0];
+    let map = cells(m);
+    let h = |i: i64, j: i64| ground(((i as u64) << 11) + 1_024, ((j as u64) << 11) + 1_024);
+    let (mut hollow, mut ridge) = ([0u32; 2], [0u32; 2]);
+    for k in 0..160_000i64 {
+        let (i, j) = (m.origin[0] as i64 + 900 + k % 400, m.origin[1] as i64 + 900 + k / 400);
+        // the ground 30 m away against the ground here
+        let c = (h(i + 7, j) + h(i - 7, j) + h(i, j + 7) + h(i, j - 7)) / 4.0 - h(i, j);
+        let side = if c > 1.5 { &mut hollow } else if c < -1.5 { &mut ridge } else { continue };
+        side[0] += 1;
+        side[1] += map.contains_key(&(i as u32, j as u32)) as u32;
+    }
+    let share = |s: [u32; 2]| s[1] as f32 / s[0] as f32;
+    eprintln!("cells with a tree: {:.2} in hollows ({}), {:.2} on ridges ({})", share(hollow), hollow[0], share(ridge), ridge[0]);
+    assert!(hollow[0] > 5_000 && ridge[0] > 5_000 && share(hollow) > 1.3 * share(ridge));
 }
