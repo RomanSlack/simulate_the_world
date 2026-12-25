@@ -10,9 +10,9 @@ struct AspenFar
     float3 season;   // colour of the canopy now over its June colour
 };
 
-// Closed aspen canopy in June, 630 / 550 / 460 nm (HLS June medians of closed aspen, between
-// maple 0.039 0.060 0.026 and open meadow).
-static const float3 ASPEN_JUNE = float3(0.056, 0.086, 0.034);
+// Aspen forest from above, linear Rec.709: `canopy_aspen`, one airborne spectrum (USGS splib07,
+// docs/research/measured-optics.md).
+static const float3 ASPEN_JUNE = float3(0.039, 0.042, 0.022);
 
 AspenFar aspen_far(uint3 key, float share, float foot, float doy)
 {

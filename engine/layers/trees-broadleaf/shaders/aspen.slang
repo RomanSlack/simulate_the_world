@@ -12,7 +12,7 @@ float4 season_leaf(uint species, uint seed, float u, float3 refl, float doy)
     Season s = leaf_season(seed, doy, species - SP_ASPEN);
     // Leaves turn one by one, so a crown is mottled for a week.
     float t = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
-    float3 m = lerp(float3(1.0, 1.0, 1.0), float3(1.22, 1.38, 0.90), s.fresh);
+    float3 m = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
     m = lerp(m, s.refl / max(refl, 0.01), t);
     return float4(m, frac(u * 7.0 + 0.37) < s.keep ? 1.0 : 0.0);
 }
