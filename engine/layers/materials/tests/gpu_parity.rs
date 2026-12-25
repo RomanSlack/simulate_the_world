@@ -35,3 +35,51 @@ fn gpu_matches_cpu_twin() {
     assert!(max_ratio < 1e-4, "{max_ratio}");
     assert!(max_slope < 1e-3, "{max_slope}");
 }
+
+/// Both modes run whole frames; the bake pipeline exists only where the bake pass is registered.
+#[test]
+fn both_modes_run() {
+    use stw_materials::{ALBEDO, BAKE_PASS, Mode, PvtConfig};
+    use stw_render_core::{FrameGraph, ResourceId, vis::VIS_DEPTH};
+    let gpu = GpuContext::headless().expect("gpu");
+    for mode in [Mode::Analytic, Mode::Pvt] {
+        let mut graph = FrameGraph::new(&gpu, 8);
+        let mut import = |id, format| {
+            graph.import_texture(
+                id,
+                gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                }),
+            )
+        };
+        import(VIS_DEPTH, wgpu::TextureFormat::Depth32Float); // zero: nothing drawn
+        for id in ["terrain.normal", "terrain.color", "app.surface_ldr"] {
+            import(ResourceId::Shared(id), wgpu::TextureFormat::Rgba16Float);
+        }
+        let m = Materials::new(&gpu, &mut graph, 64, 64, false, mode, PvtConfig::default());
+        let cam = stw_core_coords::CameraState {
+            pos: glam::DVec3::new(-1_828_830.25, -4_604_470.5, 4_126_500.75),
+            rot: glam::DQuat::IDENTITY,
+            fov_y: 0.8,
+            viewport: glam::UVec2::new(64, 64),
+            near: 0.1,
+            cell: Default::default(),
+            in_cell: glam::DVec3::ZERO,
+        };
+        for _ in 0..3 {
+            m.set_frame(&gpu, &cam, glam::DVec3::Z, None);
+            graph.run_frame(&gpu).unwrap();
+            m.after_frame();
+        }
+        assert_eq!(graph.execution_order(&gpu).unwrap().contains(&BAKE_PASS), mode == Mode::Pvt);
+        assert_eq!(graph.resources().texture(ALBEDO).width(), 64);
+    }
+}
