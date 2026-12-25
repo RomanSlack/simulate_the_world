@@ -1116,6 +1116,9 @@ impl Run {
             self.failed = Some(why);
             return false;
         }
+        for (pass, id) in &info.report.undeclared {
+            eprintln!("stw: WARNING pass {pass} uses {id:?} without declaring it: its order against the writers is luck");
+        }
         let timings = self.engine.drain_timings();
         self.all_terrain_cpu_ms.push(info.terrain_cpu_ms);
         self.write_stats(&cs, &info, wall_dt, &timings);
