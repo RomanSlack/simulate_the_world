@@ -17,3 +17,6 @@
 - `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
 - `terrain-a-03-air-blocks.jpg`: the same change from the air, west of Olympus (live engine).
 - `terrain-a-04-twin-peaks.jpg`: the same generator on Twin Peaks, from the west (live engine).
+- `terrain-b-03-vv014.jpg`: live engine, vv014 photo pose. Before: swarm e5178346. After: terrain-b cb6d1b32 (other lanes' merged changes also show).
+- `terrain-b-03-olympus-air.jpg`: live engine, 300 m over the shoulder of Olympus, June 26 00:30 UTC. Same before and after.
+- `terrain-b-03-near.jpg`: live engine, quartzite from 20 m. Before: terrain-b hand-over 2 (12ad4432). After: cb6d1b32.
