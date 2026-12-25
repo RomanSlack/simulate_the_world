@@ -340,6 +340,7 @@ struct Targets
 {
     float4 ldr : SV_Target0;
     float4 surf : SV_Target1;
+    float2 motion : SV_Target2; // vis.motion: the leaf stands still, the grass behind it does not
     float depth : SV_Depth;
 }
 
@@ -486,6 +487,7 @@ Targets blade_fs(FsIn i)
     // closer than a few cm the leaf's own march is the shadow; the frame's shadow maps and
     // screen-space rays are coarser than the leaf
     r.surf = float4(1.0, share * smoothstep(2.0e4, 1.2e5, t), 0.0, 1.0);
+    r.motion = float2(0.0, 0.0);
     float4 clip = mul(F.view_proj, float4(rd * (t * 1e-6), 1.0));
     r.depth = saturate(clip.z / max(clip.w, 1e-12));
     return r;

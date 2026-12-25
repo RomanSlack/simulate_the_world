@@ -1897,7 +1897,14 @@ float4 canopy_main(FsIn i, out float share)
     }
     float grass_share = sh.x + sh.y + sh.z + sh.w + montane;
     if (grass_share < 1.0 / 255.0)
+    {
+        // Bare ground still has a direct share: layers after this one (flowers' far drifts) blend
+        // theirs over it, and over 0 they kept the sun in shade.
+        const float3 luma = float3(0.2126, 0.7152, 0.0722);
+        float s = dot(fr.sun_w.rgb, luma) * max(dot(fr.basis_u.xyz, normalize(fr.sun.xyz)), 0.0);
+        share = s / max(s + dot(fr.sky_w.rgb, luma), 1e-9);
         return float4(0.0, 0.0, 0.0, 0.0);
+    }
 
     // Ground normal: terrain's own smooth normals (height_at_key at level 20, 35 m texels,
     // an 18 km window), bilinear. Depth-derivative normals (v2-v6) showed the terrain mesh's
