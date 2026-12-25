@@ -38,7 +38,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
@@ -51,7 +51,7 @@ use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::CellKey;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
-use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_META, TerrainGpu, make_job, set_fine};
+use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenJob, GenParams, INSTANCES, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_META, TerrainGpu, make_job, set_fine};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader, rank_asked, rank_planned};
 use crate::pages::{MIN_PAGE_LEVEL, PageKey, PageStore};
@@ -454,6 +454,9 @@ pub struct GpuFrame {
     /// prefetch), stamps, eviction, page events plus request sort and allocation,
     /// parallel generation job setup; [6]: the eviction candidate scans (part of [3]).
     pub res_parts: [f32; 7],
+    /// The longest single job of the setup, ms: a wait inside a job (disk) shows here, a wait
+    /// for the threads themselves does not (terrain-0050).
+    pub job_max_ms: f32,
 }
 
 /// Section timer for `GpuFrame::res_parts`.
@@ -927,9 +930,6 @@ fn missing_pages(preq: &[[u32; 4]], exists: impl Fn(PageKey) -> bool, mut reside
 /// loader never sorts the whole plan.
 const PLAN_ASKS: usize = 512;
 
-/// Longest job list the render thread builds itself.
-const INLINE_JOBS: usize = 1024;
-
 /// Threads for the frame's own parallel loop. Tree placement, grass windows and the lake
 /// mirror run on rayon's global pool, in pieces of up to tenths of a second, and a worker
 /// takes a job from outside the pool only when it has none of its own left: on the global
@@ -940,6 +940,44 @@ fn frame_pool() -> &'static rayon::ThreadPool {
         let n = (rayon::current_num_threads() / 2).clamp(1, 4);
         rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("terrain-frame-{i}")).build().expect("frame threads")
     })
+}
+
+/// Longest job list the render thread builds itself (`STW_TERRAIN_INLINE`; 0 = every list
+/// goes to `frame_pool`, the A/B of terrain-0050).
+const INLINE_JOBS: usize = 1024;
+
+fn inline_jobs() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("STW_TERRAIN_INLINE").ok().and_then(|s| s.parse().ok()).unwrap_or(INLINE_JOBS))
+}
+
+/// What one generation job is made from: cluster, wanted page, cell width (m), data page and
+/// slot, output slot, coarser page, shading pages, tile, baked levels, the tile's last owner.
+type Pending = (CellKey, PageKey, f64, PageKey, u32, u32, Option<(PageKey, u32)>, [Option<(PageKey, u32)>; 2], u32, u8, Option<u32>);
+
+/// The jobs of `pending` in its order, and the longest single one, ms. Handing the list to
+/// other threads waits for them, whatever it holds (59 and 69 ms seen with no job in it), so
+/// a usual list is built `inline`, on the calling thread.
+fn build_jobs(t: &Terrain, pending: &[Pending], inline: bool) -> (Vec<GenJob>, f32) {
+    use rayon::prelude::*;
+    let longest = AtomicU32::new(0);
+    let build = |&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from): &Pending| {
+        let t0 = Instant::now();
+        let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
+        let mut job = make_job(t, &s, pk, pslot, slot, coarse);
+        set_fine(t, &mut job, key, &fine, tile, nb);
+        // terrain-0026: the slot whose tile this job took shades with vertex
+        // normals (levels baked 0) and asks again if drawn; the job clears it
+        job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
+        longest.fetch_max(t0.elapsed().as_nanos() as u32, Ordering::Relaxed);
+        job
+    };
+    let jobs = if inline {
+        pending.iter().map(build).collect()
+    } else {
+        frame_pool().install(|| pending.par_iter().map(build).collect())
+    };
+    (jobs, longest.into_inner() as f32 * 1e-6)
 }
 
 impl TerrainGpu {
@@ -1270,26 +1308,10 @@ impl TerrainGpu {
         // terrain-0020: job setup (anchor, geoid, albedo tiles) is pure per job and about
         // 1 to 5 us each; a fast turn asks for thousands per frame, so build them in parallel
         // (the order, and so the job list, is unchanged)
-        // terrain-0050: handing the list to other threads waits for them, whatever it holds
-        // (59 and 69 ms seen with 0 jobs, 291 ms with 384), so a usual list is built here.
-        {
-            use rayon::prelude::*;
-            let build = |&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from): &_| {
-                let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
-                let mut job = make_job(t, &s, pk, pslot, slot, coarse);
-                set_fine(t, &mut job, key, &fine, tile, nb);
-                // terrain-0026: the slot whose tile this job took shades with vertex
-                // normals (levels baked 0) and asks again if drawn; the job clears it
-                job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
-                job
-            };
-            if plan_pages() && pending.len() <= INLINE_JOBS {
-                self.jobs.extend(pending.iter().map(build));
-            } else {
-                let built: Vec<_> = frame_pool().install(|| pending.par_iter().map(build).collect());
-                self.jobs.extend(built);
-            }
-        }
+        // terrain-0050: a list of up to INLINE_JOBS is built on this thread
+        let (built, job_max_ms) = build_jobs(t, &pending, pending.len() <= inline_jobs() && inline_jobs() > 0);
+        self.jobs.extend(built);
+        out.job_max_ms = job_max_ms;
         out.generated = self.jobs.len() as u32;
         lap.mark(&mut out, 5);
         let t1 = Instant::now();
@@ -1844,6 +1866,45 @@ mod tests {
             }
         }
         assert!(n > 0);
+    }
+
+    /// A list built on the calling thread is byte for byte the list the frame threads build,
+    /// in the same order. Skipped when the pages have not been built.
+    #[test]
+    fn inline_jobs_equal_the_pools() {
+        let Ok(t) = Terrain::open_default() else {
+            eprintln!("pages not built, skipped");
+            return;
+        };
+        let mut list: Vec<Pending> = Vec::new();
+        for n in 0..527u32 {
+            // a grid of clusters around Twin Peaks, levels 12 to 20
+            let (lat, lon) = (40.60 + (n % 23) as f64 * 0.002, -111.72 + (n / 23) as f64 * 0.002);
+            let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
+            let level = 12 + (n % 9) as u8;
+            let (c, _) = stw_planet_shape::cube::normal_to_key(up, level);
+            let key = CellKey::new(c.face, c.level, c.i, c.j);
+            let (face, i0, j0, size) = key.footprint();
+            let (ic, jc) = (i0 + size / 2, j0 + size / 2);
+            let pk = t.store.deepest(face, ic, jc, level + 3).expect("page");
+            let coarse = t.store.deepest(face, ic, jc, pk.level - 1).map(|k| (k, n + 7));
+            list.push((key, pk, 0.5 + n as f64, pk, n + 1, n, coarse, [Some((pk, n + 1)), None], n, 1, (n % 3 == 0).then_some(n)));
+        }
+        build_jobs(&t, &list, true); // page the data in
+        let time = |inline| {
+            let t0 = Instant::now();
+            let r = build_jobs(&t, &list, inline);
+            (r.0, t0.elapsed().as_secs_f64() * 1e3)
+        };
+        let ((a, ta), (b, tb)) = (time(true), time(false));
+        eprintln!("527 jobs: this thread {ta:.3} ms, frame threads {tb:.3} ms");
+        assert_eq!(a.len(), list.len());
+        assert!(a.iter().enumerate().all(|(n, j)| j.info[0] == n as u32), "order");
+        assert!(bytemuck::cast_slice::<_, u8>(&a) == bytemuck::cast_slice::<_, u8>(&b), "jobs differ");
+        // the comparison can fail: one other output slot is seen
+        list[300].5 += 1;
+        let c = build_jobs(&t, &list, false).0;
+        assert!(bytemuck::cast_slice::<_, u8>(&a) != bytemuck::cast_slice::<_, u8>(&c));
     }
 
     #[test]

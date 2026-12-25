@@ -405,6 +405,16 @@ fn major_faults() -> Option<u64> {
     s.rsplit_once(')')?.1.split_whitespace().nth(9)?.parse().ok()
 }
 
+/// Major faults of the whole process, workers included, and how often the container's CPU
+/// quota has paused it (cgroup v2 or v1): tells a disk wait from a paused thread.
+fn process_waits() -> [Option<u64>; 2] {
+    let faults = std::fs::read_to_string("/proc/self/stat").ok().and_then(|s| s.rsplit_once(')')?.1.split_whitespace().nth(9)?.parse().ok());
+    let throttled = ["/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/cpu/cpu.stat"].iter().find_map(|p| {
+        std::fs::read_to_string(p).ok()?.lines().find_map(|l| l.strip_prefix("nr_throttled ")?.parse().ok())
+    });
+    [faults, throttled]
+}
+
 /// Loads a path. `planet` overrides the file's planet: the bench's dive path names
 /// none, so flight-camera evaluates it on the R = 6,371 km sphere, which puts its
 /// Twin Peaks target about 1.9 km off the WGS84 terrain; the app defaults to `wgs84`.
@@ -521,6 +531,7 @@ struct Run {
     /// Main thread's total run-queue wait so far (/proc schedstat), ns.
     sched_wait_ns: Option<u64>,
     majflt: Option<u64>,
+    process_waits: [Option<u64>; 2],
     frames: u64,
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
@@ -930,6 +941,7 @@ impl Run {
             present_ms: 0.0,
             sched_wait_ns: sched_wait_ns(),
             majflt: major_faults(),
+            process_waits: process_waits(),
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
@@ -1201,6 +1213,9 @@ impl Run {
             _ => -1,
         };
         self.majflt = mf;
+        let pw = process_waits();
+        let since: Vec<i64> = pw.iter().zip(self.process_waits).map(|(a, b)| a.zip(b).map_or(-1, |(a, b)| a.saturating_sub(b) as i64)).collect();
+        self.process_waits = pw;
         let ld = info.terrain.loader;
         let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated, info.horizon.near_wanted, info.horizon.near_resident, info.horizon.near_finest as u32, info.horizon.targets];
         let rec = serde_json::json!({
@@ -1216,6 +1231,9 @@ impl Run {
             "guard_violations": info.report.guard_violations.len(),
         });
         let mut rec = rec;
+        rec["majflt_process"] = since[0].into();
+        rec["throttled"] = since[1].into();
+        rec["job_max_ms"] = info.terrain.job_max_ms.into();
         rec["cpu_parts"] = serde_json::json!(info.cpu_parts);
         rec["moon_key"] = serde_json::json!(info.moon_key);
         rec["observer"] = serde_json::json!({"eye": self.engine.exposure.eye_active, "eye_adapt_cd_m2": self.engine.exposure.eye.adapt_luminance(), "metered_cd_m2": self.engine.exposure.metered});
