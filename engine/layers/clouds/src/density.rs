@@ -202,6 +202,11 @@ pub const SHEET_T_M: f64 = 500.0;
 
 /// Largest optical depth of broken high cloud (ADR 0098): cirrus stays translucent.
 pub const CIRRUS_TAU: f64 = 0.35;
+/// Mean share of that path over the cloudy area, a + b sqrt(cover): what the margin and the fibres
+/// leave (`examples/cirrus_probe.rs`, within 3% for cover 0.03 to 0.5). The far sheet carries it.
+pub const CIRRUS_MEAN: [f64; 2] = [0.187, 0.504];
+/// Mean square of the fibre field that each erosion octave (800, 400, 200 m) holds.
+pub const FIBRE_VAR: [f64; 3] = [0.0649, 0.02535, 0.00913];
 
 /// A tapered ice lens inside the lowest 2 km of the high layer. Both
 /// smooth ramps together remove one ramp width from the path integral.
@@ -369,7 +374,16 @@ pub fn density_at(
             DVec3::ZERO
         };
         let mut strat = 0.0;
-        let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
+        // Broken high cloud is thin cirrus (ADR 0098); near-overcast sheets keep the water path.
+        // Far away the same mean depth as near.
+        let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
+        let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
+        let far = if l == 2 && p.fine_shapes {
+            path * (1.0 + (CIRRUS_MEAN[0] + CIRRUS_MEAN[1] * c.cover.max(0.0).sqrt() - 1.0) * thin)
+        } else {
+            tau
+        };
+        let sigma_l = far / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
         if wcu < 1.0 && cold < 1.0 {
             let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, noise_offset, footprint_m);
             if cov > 0.0 {
@@ -399,9 +413,6 @@ pub fn density_at(
             let shift = if l < 2 { shift + deck_shear(col, l, e, n) * (CU_LEAN_S * (h - c.base_m)) } else { shift };
             if l == 2 {
                 let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
-                // Broken high cloud is thin cirrus (ADR 0098); near-overcast sheets keep the path.
-                let thin = 1.0 - smoothstep(0.5, 0.9, c.cover);
-                let path = tau + (CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) - tau) * thin;
                 cu = path * (1.0 + (smoothstep(-0.08, 0.55, ex) - 1.0) * thin)
                     * sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, 1.0, thin);
                 if cu > 0.0 {
@@ -411,7 +422,11 @@ pub fn density_at(
                     let streak = noise.erosion(l, air.to_array(), footprint_m) - 1.0;
                     let fibre = (0.42 + 2.6 * streak).clamp(0.0, 1.0);
                     let sheet = (1.0 + 5.0 * streak).clamp(0.03, 1.97);
-                    cu *= sheet + (3.4 * fibre * fibre - sheet) * thin;
+                    // The mean of the square loses what the filtered octaves held.
+                    let lost: f64 = (0..3)
+                        .map(|j| (1.0 - crate::noise::octave_weight(crate::noise::EROSION_LAMBDA_M[j], footprint_m).powi(2)) * FIBRE_VAR[j])
+                        .sum();
+                    cu *= sheet + (3.4 * (fibre * fibre + lost) - sheet) * thin;
                 }
             } else {
                 let (ex, body) = noise.cumulus_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
