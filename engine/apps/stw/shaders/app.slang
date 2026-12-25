@@ -417,6 +417,26 @@ float3 crowns_height_k(float3 p, float vis)
     return lerp(1.0, sun_height_k(p), s / max(s + rp.sky_w.rgb, 1e-6));
 }
 
+// Sun and sky left on a far shrub under taller plants, over the light shrubs.surface gave it. That
+// already holds light.sun_vis and the crowns' own shade, so (a) the tree maps are asked at the top
+// of the oak canopy: only what stands higher counts; and (b) only sun the shrub still has is
+// taken. The pass does not publish that share: it is estimated from the shrub's luminance over
+// the same terrain albedo in sky light alone, at most the whole sun. A crown in its own or a
+// ridge's shade has none left and stays as it is, and the sky's part is never touched.
+static const float SHRUB_TOP_M = 5.6; // 1.25 x the 4.5 m oak class (shrubs.slang H_CLASS, hmax)
+float3 shade_on_shrub(int2 px, float3 p, float3 shrub, float own_sun, float up_sun, float4x4 to_sun)
+{
+    float3 up = normalize(p + rp.camera.xyz);
+    float3 top = p + SHRUB_TOP_M * up;
+    float unused;
+    float over = plant_sun(top, to_sun, float4x4(0.0), false, unused) * far_plant_sun(top, to_sun, rp.tree_far, up_sun, false);
+    float3 sun = rp.sun_w.rgb * (max(up_sun, 0.0) * own_sun);
+    float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, shading_normal(px, up), up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
+    float3 y = float3(0.2126, 0.7152, 0.0722) * surface_ldr.Load(int3(px, 0)).rgb / max(den, 1e-6);
+    float lit = saturate((dot(shrub, float3(0.2126, 0.7152, 0.0722)) - dot(y, rp.sky_w.rgb)) / max(dot(y, sun), 1e-6));
+    return (sun * (lit * over) + rp.sky_w.rgb) / max(sun * lit + rp.sky_w.rgb, 1e-6);
+}
+
 // grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
 // sunlight, so recover the share per channel from the two sources' own colours.
 float3 sun_share(float g)
@@ -1157,6 +1177,16 @@ float4 resolve_surface(VsOut i)
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
         // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
+        float3 under = float3(1.0);
+        if (sb.a > 0.0 && rp.scale.w > 0.5 && own_sun > 0.0 && !on_rock1)
+        {
+            under = shade_on_shrub(px, p, sb.rgb, own_sun, up_sun, to_sun);
+            // The mapped conifers' traced shadow below scales the whole pixel, 180 to 255 m out on
+            // top of the tree map: the shrub takes the darker of the two, not both.
+            float traced = rp.trees.z > 0.5 ? stand_surface.Load(int3(px, 0)).a : 0.0;
+            if (traced < -1.0 && traced > -3.5)
+                under /= max(max(under, 1.0 - saturate(-1.0 - traced)), 1e-4);
+        }
         sb.rgb *= crowns_height_k(p, sunlight);
         // The thicket estimate includes the soil between crowns. Transfer
         // it to the local ground only where the grass layer has coverage.
@@ -1166,7 +1196,7 @@ float4 resolve_surface(VsOut i)
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
-            float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
+            float3 shrub = sb.rgb * under * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
     }
