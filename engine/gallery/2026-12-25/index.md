@@ -63,3 +63,6 @@
 - `deadwood-01-gap.jpg`: live engine, spruce-fir slope at 40.5988, -111.5786, without and with dead wood (fallen trunks, branches, snags; ADR 0142).
 - `deadwood-02-forest-edge.jpg`: live engine, forest edge at 40.5985, -111.5790, without and with dead wood: thrown tree with its root plate, a broken silver log.
 - `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.
+- `deadwood-04-aspen.jpg`: live engine with `STW_ASPEN=1`, grove at 40.6324, -111.6424, without and with its dead stems, fallen trunks and branches.
+- `deadwood-05-gap-with-grass.jpg`: live engine, the spruce-fir slope of `deadwood-01` on the newer swarm base with grass; needles drift against the old logs.
+- `deadwood-06-root-end.jpg`: live engine, root end of an old thrown tree at 40.59847, -111.57895, before and after closed rim, main roots and washed-out soil.

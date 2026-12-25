@@ -28,8 +28,18 @@ Generated against inventory, per hectare at mean cover (`cargo test -p stw-deadw
 - shares thrown / snapped / rotted off, plate size, mean piece length per decay class;
 - `SILVER` (sun-bleached wood), `ROT`, `DUFF`: by eye. `GREY`, `FRESH`, `TWIG`, `MOSSY` and the barks come from `docs/research/measured-optics.md` (swarm lane `optics`).
 
+## Cost (indicative, shared RTX 4090, eight forest views at 1920x1080)
+
+`deadwood.draw` p50 0.08 ms, `deadwood.sun` p50 0.07 ms. CPU `set_frame` 0.6 to 0.8 ms for 30,000 pieces (best of 8, loaded machine). No exclusive timing, RTX 4070 SUPER not measured.
+
+## Judged
+
+Blind critic, seven of seven for dead wood over none, two of two for the later round over the first (`experiments.jsonl` dw-06, dw-08, dw-09).
+
 ## Not yet
 
-- driftwood along creeks, juniper skeletons (no juniper in the stand data), limber pine's own load;
+- a broken snag is as thin as a small tree: the map scales its stem to the broken height (`trees-conifer` map.rs), near and far alike;
+- shimmer in continuous flight and snow on logs are not checked;
+- driftwood along creeks (rivers are off by default), juniper skeletons (no juniper in the stand data), limber pine's own load;
 - a ground tone for logs past 320 m;
 - each fallen tree tied to a stem of the stand's history.
