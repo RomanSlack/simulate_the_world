@@ -15,6 +15,8 @@ place() {
     aspen)    echo "--stand 40.6420,-111.6050,170,-14 --eye 250 --fov 45" ;; # Big Cottonwood
     high)     echo "--stand 40.6600,-111.8300,110,-28 --eye 9000 --fov 45" ;;
     grove)    echo "--stand 40.6953,-111.8553,156,-14" ;;                       # among the cottonwoods at the creek
+    steppe)   echo "--stand 40.7630,-111.8180,120,-6" ;;                      # sagebrush and rabbitbrush on the bench
+    oakwood)  echo "--stand 40.7235,-111.7010,250,-8" ;;                      # inside the oak and maple brush
     sat)      echo "--stand 40.6400,-111.7000,0,-89 --eye 60000 --fov 40" ;;
   esac
 }
