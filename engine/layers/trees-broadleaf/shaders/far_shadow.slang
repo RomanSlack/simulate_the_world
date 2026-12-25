@@ -1,6 +1,7 @@
 // Shadow of the placed broadleaves past the tree sun map (src/far_shadow.rs): each tree
 // splats a prefix of its own leaves, as soft discs of leaf optical depth, onto the plane
-// across the sun. r: optical depth, g: r x height of the leaves (km, anchor frame).
+// across the sun. r: optical depth, g: r x height of the leaves over
+// a plane through the trees' feet (km).
 
 struct Frame
 {
@@ -8,6 +9,7 @@ struct Frame
     float4 v;
     float4 cam;  // camera in that frame; w: half extent of this ring (m)
     float4 leaf; // leaves per tree, smallest splat radius (m), foliage share, trunk width over height
+    float4 rise; // height over that plane (m) = dot(xyz, position) + w
     float4 fade; // outer and inner distance of the own trees' hand-over to the stand (m)
 };
 
@@ -69,7 +71,7 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
     float2 m = float2(dot(w, fr.u.xyz) + fr.u.w, dot(w, fr.v.xyz) + fr.v.w) + corner * (2.6 * sigma);
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : float4(m / fr.cam.w, 0.5, 1.0);
     o.q = corner * 2.6;
-    o.tau = float2(tau, tau * w.z * 0.001);
+    o.tau = float2(tau, tau * (dot(fr.rise.xyz, w) + fr.rise.w) * 0.001);
     return o;
 }
 

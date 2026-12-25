@@ -308,15 +308,20 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     while let Some((s, root)) = starts.pop() {
         let (mut pts, mut radii) = (Vec::new(), Vec::new());
         if !root {
-            pts.push(nodes[nodes[s].parent].p);
-            radii.push(radius[s] * 1.15);
+            // A limb leaves the wood below it with a collar.
+            let below = nodes[s].parent;
+            pts.push(nodes[below].p);
+            radii.push((radius[s] * 1.8).min(radius[below] * 0.85).max(radius[s]));
         }
         let mut i = s;
+        let mut wood = radii.last().copied().unwrap_or(0.0);
         loop {
             pts.push(nodes[i].p);
             // Buttressed foot over the lowest metre or so.
             let foot = if root || pts.len() > 1 && nodes[i].p.z < 0.12 * h { 0.6 * (-(nodes[i].p.z.max(0.0)) / (0.035 * h)).exp() } else { 0.0 };
-            radii.push(radius[i] * (1.0 + foot));
+            // Wood narrows by at most a fifth of its length, so a fork has no shoulder.
+            wood = radius[i].max(wood - 0.2 * pts[pts.len().max(2) - 2].distance(nodes[i].p));
+            radii.push(wood * (1.0 + foot));
             for &k in kids[i].iter().skip(1) {
                 starts.push((k, false));
             }
