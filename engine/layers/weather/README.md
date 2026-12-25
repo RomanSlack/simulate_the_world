@@ -23,8 +23,11 @@ mass. Three periodic 6, 18 and 54 m ECEF cubes bound the local work.
 
 Today two functions named `snow_share` decide it: `day.rs` for what falls (date, latitude,
 height; half snow at 0.75 C) and `snow-ice/src/storm.rs` for what reaches the ground (the
-event's temperature; half at 0.5 C). `tests/storm_contract.rs` compares them and prints the
-two snow lines by month (ignored until this is built). Weather would publish:
+event's temperature; half at 0.5 C). At one temperature the lines lie 38 to 39 m apart in every
+month and the shares differ by up to 0.23. An event's own temperature moves them much further:
+thaw.json, valley.json and gust.json snow in June at every height from 1,280 to 3,600 m, where
+`day.rs` rains (all computed with a port of both functions). `tests/storm_contract.rs` compares
+them (written, not run yet, ignored until this is built). Weather would publish:
 
 ```rust
 /// Air temperature at a place and height, C. Inside an event: the event's own, carried from
@@ -49,6 +52,8 @@ pub fn snow_share(temp_c: f64, humidity: f64, pressure_pa: f64) -> f64;
   dry or thin air a flake cools by evaporation and stays frozen in warmer air. That is why the
   proposed function takes humidity and pressure. The airport is still above the value for its
   pressure alone.
+  A recount of 206,103 airport reports gives 51% snow at 2.0 C and 87% at 1.0 C (check-sources-2,
+  2026-12-25). It holds for the valley. For the peaks there is no measurement.
 - **The storm's temperature is open too.** 6 C under the monthly mean in every storm is 3 to
   8 C too cold at the airport from November to February (`constants-air.md` row 2).
 

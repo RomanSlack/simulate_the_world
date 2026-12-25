@@ -15,9 +15,14 @@ fn storm(hour: f64) -> day::Now {
     day::at(DAY + hour * 3600., LAT, LON, 40., "storm")
 }
 
-fn sky() -> (Snapshot, CloudParams, CloudNoise) {
-    let params = CloudParams { fine_shapes: true, ..CloudParams::default() };
-    (winter_deck("wasatch-shower").unwrap(), params, CloudNoise::new(&stw_clouds::layer_seed(stw_clouds::NP_WORLD_SEED)))
+type Sky = (Snapshot, CloudParams, CloudNoise);
+
+fn sky() -> &'static Sky {
+    static SKY: std::sync::OnceLock<Sky> = std::sync::OnceLock::new();
+    SKY.get_or_init(|| {
+        let params = CloudParams { fine_shapes: true, ..CloudParams::default() };
+        (winter_deck("wasatch-shower").unwrap(), params, CloudNoise::new(&stw_clouds::layer_seed(stw_clouds::NP_WORLD_SEED)))
+    })
 }
 
 /// Points 1.5 km apart on the valley floor.
@@ -32,7 +37,7 @@ fn a_date_has_one_storm_however_the_clock_got_there() {
     let see = |k: usize| {
         let t = DAY + k as f64 * 1200.;
         let (now, clock) = (day::at(t, LAT, LON, 40., "storm"), day::storm_clock(t, LON));
-        (now, clock.to_bits(), air::rain_mm_h(eye, clock, &now, &deck, &params, &noise).to_bits(), day::snow_share(t, LAT, 2500.).to_bits())
+        (now, clock.to_bits(), air::rain_mm_h(eye, clock, &now, deck, params, noise).to_bits(), day::snow_share(t, LAT, 2500.).to_bits())
     };
     let ran: Vec<_> = (0..216).map(see).collect();
     let mut back: Vec<_> = (0..216).rev().map(see).collect();
@@ -97,18 +102,18 @@ fn clear_days_have_no_rain_no_wet_ground_and_no_storm_light() {
         assert_eq!((q.deck, q.wet, q.mist), (None, 0., 0.), "hour {h}");
     }
     let usual = day::at(DAY + 12. * 3600., LAT, LON, 60., "auto");
-    assert_eq!(air::cloud_tau_near(eye, &clear, &params), 0.);
+    assert_eq!(air::cloud_tau_near(eye, &clear, params), 0.);
     // Even in the storm's hours there is no rain without a cloud.
-    assert!(valley().all(|p| air::rain_mm_h(p, 0., &storm(16.), &clear, &params, &noise) == 0.));
+    assert!(valley().all(|p| air::rain_mm_h(p, 0., &storm(16.), &clear, params, noise) == 0.));
     // Fair-weather decks are too thin to rain on a usual day.
     for id in ["winter-broken", "winter-overcast"] {
-        assert!(air::cloud_tau_near(eye, &winter_deck(id).unwrap(), &params) < usual.threshold, "{id}");
+        assert!(air::cloud_tau_near(eye, &winter_deck(id).unwrap(), params) < usual.threshold, "{id}");
     }
 }
 
 /// Optical depth and mean base of the storm's low and middle cloud over a point of the
 /// ground, with the storm's cloud amount and the depth-weighted base of `map_main`.
-fn cloud_over(p: DVec3, h: f64, amount: f64, (deck, params, noise): &(Snapshot, CloudParams, CloudNoise)) -> (f64, f64) {
+fn cloud_over(p: DVec3, h: f64, amount: f64, (deck, params, noise): &Sky) -> (f64, f64) {
     let (lat, lon, z0) = ecef_to_geodetic(p);
     let up = normal_from_geodetic(lat, lon);
     let mut column = deck.column(lat.to_degrees(), lon.to_degrees());
@@ -153,7 +158,7 @@ fn rain_needs_a_thick_cloud_overhead_and_stays_below_it() {
                 assert!(now.rain > 0., "rain at {h} h");
                 rains += 1;
                 // 1.6: the depth is taken here for the full deck.
-                let tau = cloud_over(p, h, 1., &sky).0;
+                let tau = cloud_over(p, h, 1., sky).0;
                 assert!(1.6 * tau > f64::from(now.threshold), "{} mm/h under a depth of {tau:.0} at {h} h", mm(p));
             }
         }
@@ -181,11 +186,11 @@ fn drops_fall_where_the_shaft_is_drawn() {
         let amount = f64::from(now.deck.unwrap());
         let places: Vec<DVec3> = valley().collect();
         // The wind the app passes, 0.05 of the low cloud's (air.rs `set_frame`): 5 east, 2 north.
-        let fallen: Vec<[f32; 4]> = places.iter().map(|p| [(cloud_over(*p, h, amount, &sky).1 - 1350.) as f32, 0.05 * 5., 0.05 * 2., 0.]).collect();
+        let fallen: Vec<[f32; 4]> = places.iter().map(|p| [(cloud_over(*p, h, amount, sky).1 - 1350.) as f32, 0.05 * 5., 0.05 * 2., 0.]).collect();
         for (p, q) in places.iter().zip(shader.run(fallen.len(), 1, &fallen)) {
             let (lat, lon, _) = ecef_to_geodetic(*p);
             let (e, n) = east_north(lat, lon);
-            let tau = cloud_over(*p + e * f64::from(q[0]) + n * f64::from(q[1]), h, amount, &sky).0 as f32;
+            let tau = cloud_over(*p + e * f64::from(q[0]) + n * f64::from(q[1]), h, amount, sky).0 as f32;
             // The threshold of `map_main` and the 12 mm/h of `rain_mm_h`.
             let t = ((tau / now.threshold - 1.) / 1.6).clamp(0., 1.);
             let drawn = 12. * now.rain * t * t * (3. - 2. * t);
@@ -217,7 +222,8 @@ fn ground_share() -> impl Fn(f64) -> f64 {
 #[test]
 #[ignore = "bug: two functions snow_share, half snow at 0.75 C (weather day.rs) and at 0.5 C (snow-ice storm.rs), and an event's temperature knows no height (owner weather; proposal in layers/weather/README.md)"]
 fn rain_turns_to_snow_at_one_height() {
-    // Half snow falls at 0.75 C and the storm's air cools by 6.5 C a km (day.rs).
+    // Weather publishes no temperature, so this reads it back from its own share: half snow at
+    // 0.75 C, 6.5 C a km (day.rs). With one published function, compare that at `air_c` instead.
     const HALF_C: f64 = 0.75;
     const LAPSE: f64 = 6.5e-3;
     let ground = ground_share();
