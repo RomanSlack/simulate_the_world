@@ -66,7 +66,8 @@ float2 leaf_lod(float rank, float k, float full)
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] uint seed,
-             [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed)
+             [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
+             [[vk::location(7)]] float2 slope)
 {
     VOut o;
     uint e = vid / 6u;
@@ -206,6 +207,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
+    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
     w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));

@@ -685,7 +685,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     Patch pa;
                     pa.zn = 0.0;
                     pa.gzn = float3(0.0, 0.0, 0.0);
-                    pa.zt = occ_mean < 0.999 ? zt0 - tshift : -10.0;
+                    pa.zt = occ_mean < 0.999 ? zt0 - (sagey ? 0.0 : tshift) : -10.0; // steppe has no thicket shift: near.rs and this agree exactly
                     pa.spread = 1.0;
                     float3 u3 = p * 256.0 + F.cam_frac.xyz;
                     float3 ui = floor(u3);
@@ -716,6 +716,12 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float y_alb = max(dot(alb, lumw), 1e-4);
                     a_gap = s < 0.999 ? alb * clamp((y_alb - s * dot(A_c, lumw)) / ((1.0 - s) * k_ref * y_alb), F.limits.x, lerp(F.limits.y, 1.1, zone)) : alb;
                     a_gap.g = max(a_gap.g, 0.78 * a_gap.r); // litter and cured grass, not bare red rock
+                    if (!sagey)
+                    {
+                        // the gaps inside a thicket hold oak and maple litter: its hue at the ground's level
+                        float3 litter = float3(0.150, 0.108, 0.066);
+                        a_gap = lerp(a_gap, litter * (dot(a_gap, lumw) / dot(litter, lumw)), 0.65 * occ);
+                    }
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
                     a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, lerp(1.6, 1.1, zone)); // the albedo reads closed thickets 24 to 39% too bright (NEON, README log)
 
