@@ -336,7 +336,7 @@ SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, floa
     float g = max(-dot(v, n), 0.004);
     float2 lc = crown_light(g, sl, phase), lt = tuft_light(g, sl, phase);
     float3 amb = wk + ws * (BOUNCE * sl);
-    float3 crown_c = sage * float3(0.92, 0.945, 0.89) * (ws * lc.x + amb * lc.y) / den; // times the plants' mean tone
+    float3 crown_c = sage * SAGE_CAST * float3(0.92, 0.945, 0.89) * (ws * lc.x + amb * lc.y) / den; // times the plants' mean tone
     float3 tuft_c = straw * float3(0.90, 0.92, 0.89) * (ws * lt.x + amb * lt.y) / den;
 
     // who is seen: sagebrush stands higher, so a skimming view meets more of it
@@ -379,7 +379,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 
     // Reflectance over the ground's mean (terrain's measured albedo): crusted soil or salt,
     // bunchgrass cured to straw or still green where the ground is wet, grey-green sagebrush.
-    float green = smoothstep(0.35, 0.95, damp);
+    float green = smoothstep(0.35, 0.95, damp) * (F.steppe_ij.w == 2u ? DRAWN_GREEN : 1.0);
     float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
     // older, greyer and greener patches of grass, 4 to 35 m
     float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);

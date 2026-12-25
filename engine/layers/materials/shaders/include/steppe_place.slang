@@ -189,6 +189,9 @@ static const float SOIL_SKY = 0.75;
 // Light off the sunlit ground reaching a plant, per unit of sun on level ground. The resolve takes this
 // much out of a tree's ambient light under a cloud (app.slang, trees_surface), so it has to be in it.
 static const float BOUNCE = 0.172;
+// Big sagebrush in the photos is greyer and browner than ADR 0103's ratio, and wet ground less green.
+static const float3 SAGE_CAST = float3(1.07, 1.00, 0.91);
+static const float DRAWN_GREEN = 0.6;
 
 // Vertical optical depth of the drawn plants along a ray that falls at cotangent `cot`: sagebrush
 // and tussocks. This and the two functions below are fitted to bench/tools/steppe_mean.py, which

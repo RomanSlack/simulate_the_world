@@ -11,12 +11,12 @@ ADR 0103 put sagebrush and bunchgrass on integer lattices and finds them by marc
 ## Decision
 
 1. The placement of ADR 0103 stays as it is: the same lattices, hashes, density bytes and ground heights, now in `include/steppe_place.slang`, read by both ways of drawing.
-2. The CPU lists tiles of 16 x 16 cells that touch the view. One compute pass tests each cell once and writes the plants that are in view into 16 buckets by size on screen; 16 indirect draws draw them.
-3. A plant is a cloud of single triangles made from the vertex index: sprays on a few leafy heads and some stems for sagebrush, a sheaf of blades for a tussock. The number of elements follows the plant's pixels (8 to 4,096, and 4 to 128), each element's size keeps the plant's leaf area, and the last fifth grow in. There is one form at every distance and no mesh switch.
-4. From 0.30 m of footprint per pixel (sagebrush) and 0.07 m (tussocks) plants are thinned by a hashed rank. The ones that stay grow by the inverse square root of their share, so projected cover is kept from any view direction.
-5. Drawn plants fade out by rank between 0.45 and 0.80 m of footprint, or 1,450 and 1,950 m. The ground below takes over the same share as four parts for this sun and view: lit and shaded crown (a Lambert sphere at the phase angle), lit soil, and soil in shadow. The parts use the drawn plants' own light constants.
+2. The CPU lists tiles of 16 x 16 cells that touch the view. One compute pass tests each cell once and writes the plants that are in view into 20 buckets by size on screen; 20 indirect draws draw them.
+3. A plant is a cloud of single triangles made from the vertex index: sprays on a few leafy heads and some stems for sagebrush, a sheaf of bent blades (two triangles each) for a tussock. The number of elements follows the plant's pixels (16 to 8,192, and 8 to 4,096), each element's size keeps the plant's leaf area, and the last fifth grow in. There is one form at every distance and no mesh switch.
+4. From 0.30 m of footprint per pixel (sagebrush) and 0.06 m or 450 m (tussocks) plants are thinned by a hashed rank. The ones that stay grow by the inverse square root of their share, so projected cover is kept from any view direction.
+5. Drawn plants fade out by rank between 0.45 and 0.80 m of footprint, or 1,450 and 1,950 m (sagebrush), and between 0.16 and 0.30 m, or 650 and 1,100 m (tussocks). The ground below takes over the same share as four parts for this sun and view: lit and shaded crown (a Lambert sphere at the phase angle), lit soil, and soil in shadow. The parts use the drawn plants' own light constants.
 6. Plants write `trees_broadleaf.surface` and `vis.depth`, so cloud shadow, terrain shadow, fog and anti-aliasing treat them as they treat trees, and they stand in front of what is behind them.
-7. Their colour is terrain's measured albedo at the plant (35 m nodes) times the ratios of ADR 0103.
+7. Their colour is terrain's measured albedo at the plant (35 m nodes) times the ratios of ADR 0103, with sagebrush 7 percent redder and 9 percent less blue, and the green of wet ground at 60 percent. Tussocks stand at 62 percent of ADR 0103's height: at full height they hid the sagebrush.
 
 ## Alternatives considered
 
@@ -29,7 +29,7 @@ ADR 0103 put sagebrush and bunchgrass on integer lattices and finds them by marc
 ## Consequences
 
 - Needs `--trees` (its surface). Without it the march of ADR 0103 stays.
-- About 45 MB of video memory for instances.
+- 43 MB of video memory for instances.
 - The order in which plants land in a bucket differs from run to run. It decides nothing visible, except when a bucket is full: then the plants left out differ.
 - No wind yet, and no shadow into the trees' sun map; shadows on the ground come from the ground's own short march.
 

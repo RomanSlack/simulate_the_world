@@ -117,15 +117,15 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
         return;
 
     float px = hm / max(f, 1e-5);
-    float n = shrub ? clamp(0.55 * px * px, 16.0, 8192.0) : clamp(0.20 * px * px, 8.0, 4096.0);
+    float n = shrub ? clamp(0.55 * px * px, 16.0, 8192.0) : clamp(0.40 * px * px, 8.0, 4096.0);
     uint b = shrub ? uint(clamp(ceil(log2(n / 16.0)), 0.0, float(SHRUB_BUCKETS - 1u)))
                    : SHRUB_BUCKETS + uint(clamp(ceil(log2(n / 8.0)), 0.0, float(TUFT_BUCKETS - 1u)));
 
     float2 du = lattice_uv(foot);
-    float green = smooth01(0.35, 0.95, float(node_at(tile.xy + int2(t.xy), turned, shift, pl.r).w) / 255.0);
+    float green = DRAWN_GREEN * smooth01(0.35, 0.95, float(node_at(tile.xy + int2(t.xy), turned, shift, pl.r).w) / 255.0);
     float3 ratio;
     if (shrub)
-        ratio = sage_ratio(green) * lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), pl.tone);
+        ratio = sage_ratio(green) * SAGE_CAST * lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), pl.tone);
     else
     {
         float patch = field_at(du, 14u, 0x3501u) + 0.8 * field_at(du, 13u, 0x3502u) + 0.7 * field_at(du, 12u, 0x3503u) + 0.6 * field_at(du, 11u, 0x3504u);
@@ -251,20 +251,30 @@ VOut plant_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] float4 foot_h, [
         sky = (0.40 + 0.60 * inside) * lerp(0.35, 1.0, smooth01(0.0, 0.7, rise)) * deep;
         refl *= 1.25 * (0.80 + 0.40 * h2.y);
         thru = 0.10;
+        if (h2.y > 0.93 && n > 150.0)
+        {
+            // bare grey twigs stand out of the leaves
+            p = c == 0u ? at - axis * (0.5 * len) : at + axis * (0.95 * len) + across * (0.13 * wid * (c == 1u ? 1.0 : -1.0));
+            refl = float3(0.200, 0.178, 0.150) * (0.7 + 0.6 * h3.y);
+        }
     }
     else
     {
-        // a tussock: a sheaf of blades leaning out from its foot, some of them bent seed heads
-        float az = TAU * h1.x;
+        // a tussock: a sheaf of blades leaning out from its foot, each two triangles that meet at a
+        // bend, so blades droop. They differ in length, and some lie over.
+        uint side = e & 1u;
+        float3 k1 = rnd3(seed + (e >> 1u), 14u), k2 = rnd3(seed + (e >> 1u), 15u);
+        float az = TAU * k1.x;
         float3 outw = float3(cos(az), sin(az), 0.0);
-        float hb = hm * lerp(0.55, 1.08, h1.y);
-        float wid = min(1.7 * 1.15 * rad * hm * area * 2.0 / hb, 0.8 * rad) * grown;
-        float3 root = outw * (0.30 * rad * h1.z) - float3(0.0, 0.0, 0.03);
-        float3 tip = outw * (rad * lerp(0.25, 1.05, h2.x)) + float3(0.0, 0.0, hb);
+        bool lying = k2.z < 0.12;
+        float hb = hm * (lying ? 0.35 : lerp(0.45, 1.15, k1.y));
+        float reach = rad * (lying ? 1.5 : lerp(0.15, 1.05, k2.x));
+        float wid = min(1.7 * 1.15 * rad * hm * area * 4.0 / hb, 0.8 * rad) * grown;
+        float3 root = outw * (0.35 * rad * k1.z) - float3(0.0, 0.0, 0.03);
+        float3 mid = root + outw * (0.30 * reach) + float3(0.0, 0.0, 0.62 * hb);
+        float3 tip = outw * reach + float3(0.0, 0.0, hb * lerp(0.70, 1.0, k2.y));
         float3 across = normalize(cross(tip - root, eye - root) + 1e-6) * (0.5 * wid);
-        bool head = h2.y < 0.38; // broad at the top
-        p = head ? (c == 0u ? root : tip + across * (c == 1u ? 1.0 : -1.0) - float3(0.0, 0.0, c == 2u ? 0.22 * hb * h2.z : 0.0))
-                 : (c == 2u ? tip : root + across * (c == 0u ? 1.0 : -1.0));
+        p = c == 2u ? (side == 0u ? root : tip) : mid + across * (c == 0u ? 1.0 : -1.0);
         nrm = normalize(outw * 0.55 + float3(0.0, 0.0, 0.85));
         float rise = saturate(p.z / hm);
         lit = lerp(0.42, 1.0, rise) * (0.75 + 0.5 * h3.x);
