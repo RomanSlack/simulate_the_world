@@ -233,7 +233,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
 // than itself is drawn on it. past: what the face has been through, 0 fresh break, then iron
 // stain, varnish, and lichen crust at 1.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past)
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past, float dark)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -328,6 +328,8 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     RfOut o;
     o.refl = col * tone / (pal.mean * 0.70);
     o.n = normalize(nf + tilt);
-    o.sun = shade;
+    // shade of the pile on itself: no sun, and less sky (ADR 0187)
+    o.refl *= 1.0 - 0.38 * dark;
+    o.sun = shade * (1.0 - dark);
     return o;
 }

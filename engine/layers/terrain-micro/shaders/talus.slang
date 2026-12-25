@@ -4,12 +4,15 @@
 // cliff they fell from; the colour here is terrain's own shade over a rock grey, which the
 // resolve divides out again.
 
+#include "include/loose.slang"
+
 struct TalusFrame
 {
     float4x4 vp;
     float4 sun;     // direction, w intensity
     float4 sky;     // rgb, w ambient
     float4 up;      // vertical at the camera, w: pixel angle (rad)
+    float4 opt;     // x: 1 the deposit draws what is too small (ADR 0187)
 };
 struct TalusBlock
 {
@@ -27,7 +30,7 @@ struct TalusVertex { float4 p; float4 n; };
 static const uint PAGE = 64u;                 // pass.rs PAGE
 static const uint STRIDE = 3u * (3200u + 560u + 84u + 44u); // block_shape.rs LOD_TRIS
 // A block shrinks into the ground between this size on screen (px) and twice it
-float px_gone(float b) { return b >= 0.57 ? 1.3 : 2.5; } // b axis (m); talus_pass.rs px_gone
+float px_gone(float b) { return F.opt.x > 0.5 ? 2.5 : b >= 0.57 ? 1.3 : 2.5; } // b axis (m); talus_pass.rs px_gone
 
 struct TalusOut
 {
@@ -79,15 +82,6 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
     return place(vid, iid, b, n, face);
 }
 
-// Mean reflectance of the weathered faces (the means of geology's rockface.slang palettes)
-float3 rock_mean(uint lith)
-{
-    if (lith == 5u) return float3(0.36, 0.33, 0.29);  // granite
-    if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale
-    if (lith == 3u) return float3(0.30, 0.28, 0.25);  // limestone
-    return float3(0.35, 0.27, 0.19);                  // quartzite and the rest
-}
-
 struct TalusPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
 
 [shader("fragment")]
@@ -104,8 +98,14 @@ TalusPixel fs_talus(TalusOut i)
     float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
     past = past * lerp(0.45, 1.0, i.tint.w) + 0.36 * i.tint.w * saturate(dot(n, F.up.xyz));
     past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
+    if (F.opt.x > 0.5)
+    {
+        // the pile's age decides: old faces turned to the sky are grown over, chips stay pale
+        past = weathered(i.tint.w, frac(i.tint.y * 7.31 + i.tint.x * 3.17), saturate(dot(n, F.up.xyz)));
+        past *= 1.0 - 0.45 * smoothstep(0.90, 1.0, i.edge) * (1.0 - 0.6 * i.tint.w);
+    }
     TalusPixel o;
-    o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past));
+    o.color = float4(saturate(rock_mean(i.lith) * tone * light), pack(past, 0.0, i.lith));
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }

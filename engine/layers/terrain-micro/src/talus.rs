@@ -22,7 +22,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use glam::{DMat3, DQuat, DVec3};
 use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, CellKey};
 
-use crate::block_shape::{ANGULAR, ARCHETYPES, ROUNDED, hash, planes};
+use crate::block_shape::{ANGULAR, ARCHETYPES, ROUNDED, foot, hash, planes};
+use crate::deposit::{Deposit, SPAN, Solve, blend, occupancy, solve};
 
 /// Size classes: class k holds b axes from `SMALLEST_M` 2^k to twice that.
 pub const CLASSES: usize = 9;
@@ -36,9 +37,9 @@ pub const LAYERS: usize = CLASSES + 6 + 5;
 /// Lattice cells per tile side.
 pub const TILE: u32 = 32;
 
-const GRID: u32 = 21;
-const SUPPLY: u32 = 15;
-const N: usize = 1 << (GRID - SUPPLY);
+pub(crate) const GRID: u32 = 21;
+pub(crate) const SUPPLY: u32 = 15;
+pub(crate) const N: usize = 1 << (GRID - SUPPLY);
 /// Longest run of a stone (level-21 cells per axis, about 250 m).
 const REACH: i64 = N as i64;
 
@@ -64,11 +65,12 @@ pub struct Block {
     pub age: f32,
 }
 
-struct Heights {
-    h: Vec<f32>,
-    cos: Vec<f32>,
-    rock: Vec<f32>,
-    lith: Vec<u8>,
+pub(crate) struct Heights {
+    pub h: Vec<f32>,
+    pub cos: Vec<f32>,
+    pub rock: Vec<f32>,
+    pub lith: Vec<u8>,
+    pub n: Vec<[f32; 3]>,
 }
 
 /// Cover of small stones and of blocks per level-21 cell, and the lithology.
@@ -107,15 +109,21 @@ pub struct Talus {
     heights: Cache<(u8, u32, u32), Heights>,
     supply: Cache<(u8, u32, u32), Supply>,
     tiles: Cache<TileKey, Vec<Block>>,
+    solves: Cache<(u8, u32, u32), Solve>,
+    deposits: Cache<(u8, u32, u32), Deposit>,
+    /// The outline of each archetype's foot: the normal of the broad face it lies on.
+    feet: Vec<DVec3>,
+    /// Lay the blocks by the deposit field (ADR 0187) instead of the rockfall walks.
+    pub piled: bool,
 }
 
-fn unit(h: u32) -> f64 {
+pub(crate) fn unit(h: u32) -> f64 {
     hash(h) as f64 / 4_294_967_296.0
 }
-fn key3(a: u32, b: u32, c: u32) -> u32 {
+pub(crate) fn key3(a: u32, b: u32, c: u32) -> u32 {
     hash(hash(a) ^ hash(b).rotate_left(13) ^ hash(c).rotate_left(7) ^ 0x51a7_e5e5)
 }
-fn ramp(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn ramp(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -185,7 +193,7 @@ impl Talus {
                 v
             })
             .collect();
-        Talus { ground, rock, planes, corners, heights: Cache::new(), supply: Cache::new(), tiles: Cache::new() }
+        Talus { ground, rock, planes, corners, heights: Cache::new(), supply: Cache::new(), tiles: Cache::new(), solves: Cache::new(), deposits: Cache::new(), feet: (0..ARCHETYPES).map(|k| foot(k).as_dvec3()).collect(), piled: false }
     }
 
     /// Drops cached tiles once there are many; content does not change.
@@ -193,6 +201,8 @@ impl Talus {
         self.heights.trim(3000);
         self.supply.trim(3000);
         self.tiles.trim(24_000);
+        self.solves.trim(1500);
+        self.deposits.trim(3000);
     }
 
     pub fn ground(&self) -> &GroundFn {
@@ -201,7 +211,7 @@ impl Talus {
 
     fn heights(&self, face: u8, ti: u32, tj: u32) -> Arc<Heights> {
         self.heights.get((face, ti, tj), || {
-            let mut t = Heights { h: Vec::with_capacity(N * N), cos: Vec::with_capacity(N * N), rock: Vec::with_capacity(N * N), lith: Vec::with_capacity(N * N) };
+            let mut t = Heights { h: Vec::with_capacity(N * N), cos: Vec::with_capacity(N * N), rock: Vec::with_capacity(N * N), lith: Vec::with_capacity(N * N), n: Vec::with_capacity(N * N) };
             let s = 1u64 << (32 - GRID);
             for y in 0..N as u64 {
                 for x in 0..N as u64 {
@@ -213,6 +223,7 @@ impl Talus {
                     t.cos.push(n.dot(finest_to_normal(face, i, j)) as f32);
                     t.rock.push(f as f32);
                     t.lith.push(l);
+                    t.n.push(n.as_vec3().to_array());
                 }
             }
             t
@@ -343,6 +354,45 @@ impl Talus {
         })
     }
 
+    /// The deposit of supply tile (level 15).
+    pub fn deposit(&self, face: u8, ti: u32, tj: u32) -> Arc<Deposit> {
+        self.deposits.get((face, ti, tj), || {
+            let max = (1i64 << SUPPLY) - 1;
+            let at = |ci: u32, cj: u32| {
+                self.solves.get((face, ci, cj), || {
+                    let tile = |k: usize| (ci as i64 + (k % SPAN) as i64 - SPAN as i64 / 2, cj as i64 + (k / SPAN) as i64 - SPAN as i64 / 2);
+                    let t: Vec<Arc<Heights>> = (0..SPAN * SPAN).map(|k| { let (a, b) = tile(k); self.heights(face, a.clamp(0, max) as u32, b.clamp(0, max) as u32) }).collect();
+                    let (ds, dt, ang) = cell_metrics(CellKey::new(face, SUPPLY as u8, ti, tj));
+                    let (a, b) = tile(0);
+                    solve(&t, face, a * N as i64, b * N as i64, (ds / N as f64, dt / N as f64, ang.cos()))
+                })
+            };
+            let s = [at(ti, tj), at(ti + 1, tj), at(ti, tj + 1), at(ti + 1, tj + 1)];
+            blend(&self.heights(face, ti, tj), [&s[0], &s[1], &s[2], &s[3]])
+        })
+    }
+
+    /// Cover, coarseness, age and lithology of the deposit at a finest-lattice point (bilinear).
+    pub fn pile(&self, face: u8, i: u64, j: u64) -> (f64, f64, f64, u8) {
+        let s = (1u64 << (32 - GRID)) as f64;
+        let (x, y) = (i as f64 / s - 0.5, j as f64 / s - 0.5);
+        let (x0, y0) = (x.floor().max(0.0), y.floor().max(0.0));
+        let (tx, ty) = (x - x0, y - y0);
+        let mut o = (0.0, 0.0, 0.0, 0);
+        let mut last: Option<((u32, u32), Arc<Deposit>)> = None;
+        for (dx, dy, w) in [(0, 0, (1.0 - tx) * (1.0 - ty)), (1, 0, tx * (1.0 - ty)), (0, 1, (1.0 - tx) * ty), (1, 1, tx * ty)] {
+            let (cx, cy) = (x0 as usize + dx, y0 as usize + dy);
+            let t = ((cx / N) as u32, (cy / N) as u32);
+            if last.as_ref().is_none_or(|l| l.0 != t) {
+                last = Some((t, self.deposit(face, t.0, t.1)));
+            }
+            let v = &last.as_ref().unwrap().1;
+            let k = (cy % N) * N + cx % N;
+            o = (o.0 + w * v.cover[k] as f64, o.1 + w * v.coarse[k] as f64, o.2 + w * v.age[k] as f64, o.3.max(v.lith[k]));
+        }
+        o
+    }
+
     /// Cover of small stones and of blocks, and lithology, at a finest-lattice point (bilinear).
     pub fn cover(&self, face: u8, i: u64, j: u64) -> (f64, f64, u8) {
         let s = (1u64 << (32 - GRID)) as f64;
@@ -371,7 +421,7 @@ impl Talus {
         let level = class_level(class);
         let seed = key3(ci, cj, class as u32 | (face as u32) << 5);
         let k = size_class(class) as usize;
-        let most = APRON[k].max(TOE[k]);
+        let most = if self.piled { 0.6 } else { APRON[k].max(TOE[k]) };
         let roll = unit(seed ^ 0x11);
         if roll > 1.7 * most {
             return None;
@@ -379,6 +429,15 @@ impl Talus {
         let step = 1u64 << (32 - level);
         let pick = |c: u32, k: u32| c as u64 * step + ((0.08 + 0.84 * unit(seed ^ k)) * step as f64) as u64;
         let (i, j) = (pick(ci, 0x22), pick(cj, 0x33));
+        if self.piled {
+            let (cover, coarse, _, lith) = self.pile(face, i, j);
+            if cover < 0.01 || lith < 2 {
+                return None;
+            }
+            let c = patchy(face, i, j, cover);
+            let p = c * occupancy(k as f64, coarse) * [1.0, 0.55 * ramp(0.4, 0.9, c), 0.35 * ramp(0.6, 1.0, c)][storey(class).0 as usize];
+            return (roll < p).then(|| Slot { i, j, seed, d: class_size(class) * 2f64.powf(unit(seed ^ 0x44).powf(1.35)) });
+        }
         let (small, big, lith) = self.cover(face, i, j);
         if small + big < 0.01 || lith < 2 {
             return None;
@@ -411,7 +470,7 @@ impl Talus {
         let mut peak = 0f32;
         for a in (i0 >> sup)..=((i0 + span - 1) >> sup) {
             for b in (j0 >> sup)..=((j0 + span - 1) >> sup) {
-                peak = peak.max(self.supply(face, a as u32, b as u32).peak);
+                peak = peak.max(if self.piled { self.deposit(face, a as u32, b as u32).peak } else { self.supply(face, a as u32, b as u32).peak });
             }
         }
         if peak < 0.01 {
@@ -444,14 +503,14 @@ impl Talus {
                     let (u, v) = ((o.i as f64 - s.i as f64) * mu, (o.j as f64 - s.j as f64) * mv);
                     let dist = (u * u + v * v + 2.0 * u * v * ang.cos()).sqrt();
                     if dist < 0.45 * (o.d + s.d) {
-                        if dist > 0.24 * (o.d + s.d) && unit(s.seed ^ 0x55) < 0.7 {
+                        if !self.piled && dist > 0.24 * (o.d + s.d) && unit(s.seed ^ 0x55) < 0.7 {
                             lean = Some((o.i, o.j, o.d));
                         } else {
                             lost = true;
                         }
                     }
                 }
-                if !lost && let Some(b) = self.settle(class, face, &s, lean) {
+                if !lost && let Some(b) = if self.piled { self.rest(class, face, &s) } else { self.settle(class, face, &s, lean) } {
                     out.push(b);
                 }
             }
@@ -499,6 +558,19 @@ impl Talus {
         best
     }
 
+    /// Height above `p` at which the vertical through it enters the block from below.
+    #[cfg(test)]
+    fn bottom(&self, o: &Block, p: DVec3, up: DVec3) -> Option<f64> {
+        let l = |v: DVec3| DVec3::new(o.axes.x_axis.dot(v) / o.half.x, o.axes.y_axis.dot(v) / o.half.y, o.axes.z_axis.dot(v) / o.half.z);
+        let (q, d) = (l(p - o.centre), l(up));
+        let (mut t0, mut t1) = (f64::MIN, f64::MAX);
+        for &(pn, pd) in &self.planes[o.kind as usize] {
+            let (a, c) = (pn.dot(d), pd - pn.dot(q));
+            if a > 1e-9 { t1 = t1.min(c / a) } else if a < -1e-9 { t0 = t0.max(c / a) } else if c < 0.0 { return None }
+        }
+        (t0 < t1).then_some(t0)
+    }
+
     /// Blocks that settle before layer `layer` does (larger ones, and its own class's first
     /// storey) within reach of a block of b axis `d` at (i, j).
     fn below(&self, layer: u8, face: u8, i: u64, j: u64, p: DVec3, d: f64) -> Vec<Block> {
@@ -519,6 +591,90 @@ impl Talus {
             }
         }
         out
+    }
+
+    /// Lays a block down by its broad face on whatever is highest under it, the ground or the
+    /// blocks already there: three contacts around its middle, as a real block lies (ADR 0187).
+    fn rest(&self, layer: u8, face: u8, s: &Slot) -> Option<Block> {
+        let u = |k: u32| unit(s.seed.wrapping_add(k.wrapping_mul(0x9e37_79b9)));
+        let (floor, class) = storey(layer);
+        let level = (30 - class).clamp(22, 25);
+        let (p, n, up) = self.point(face, s.i, s.j, level);
+        if n.dot(up) < 0.70 {
+            return None;
+        }
+        if class >= 6 {
+            // big blocks roll off crests and brinks
+            let e = ((3.0 * s.d).max(9.0) / 0.0023) as i64;
+            let rise: f64 = [(e, 0), (0, e), (-e, 0), (0, -e)]
+                .iter()
+                .map(|&(a, b)| (self.point(face, (s.i as i64 + a) as u64, (s.j as i64 + b) as u64, 22).0 - p).dot(up) / 4.0)
+                .sum();
+            if rise < -0.04 * (3.0 * s.d).max(9.0) {
+                return None;
+            }
+        }
+        let (_, _, age, lith) = self.pile(face, s.i, s.j);
+        let round = lith == 5 && class < 7 && u(1) < if n.dot(up) > 0.9 { 0.6 } else { 0.08 };
+        // joints at 1.6 x 2.4 x 0.7 m (scout-fracture): slabs, few of them near a cube
+        let b = 0.5 * s.d;
+        let thin = if lith == 5 { 0.60 + 0.30 * u(4) } else { 0.30 + 0.48 * u(4) * u(2).sqrt() };
+        let half = DVec3::new(b / (0.50 + 0.42 * u(3)), b, b * thin);
+        let kind = if round { ANGULAR + (u(5) * ROUNDED as f64) as usize } else { (u(5) * ANGULAR as f64) as usize };
+        let under = self.below(layer, face, s.i, s.j, p, s.d);
+        let (mid, lid) = self.top(&under, p, up, 2.0 * half.z);
+        if floor == 0 && mid > 0.0 && u(20) > 0.35 || floor > 0 && mid == 0.0 || mid > 0.0 && lid.dot(up) < 0.55 {
+            return None;
+        }
+        // long axis across the slope or down it, as sliding blocks lie; small stones any way
+        let east = up.any_orthonormal_vector();
+        let north = up.cross(east);
+        let fall = (n - up * n.dot(up)).normalize_or(east);
+        let turn = if u(6) < 0.6 { 0.9 * (u(7) - 0.5) + if u(8) < 0.5 { 0.0 } else { 0.25 * TAU } } else { TAU * u(7) };
+        let x0 = fall * turn.cos() + up.cross(fall) * turn.sin();
+        let y0 = up.cross(x0);
+        // the ground plane carries small stones, larger ones feel its bumps
+        let rings: &[(f64, f64)] = if class >= 4 {
+            &[(0.0, 0.0), (0.45, 0.0), (0.0, 0.45), (-0.45, 0.0), (0.0, -0.45), (0.85, 0.0), (0.6, 0.6), (0.0, 0.85), (-0.6, 0.6), (-0.85, 0.0), (-0.6, -0.6), (0.0, -0.85), (0.6, -0.6)]
+        } else {
+            &[(0.0, 0.0), (0.7, 0.3), (-0.3, 0.7), (-0.7, -0.3), (0.3, -0.7)]
+        };
+        let (ds, dt, ang) = cell_metrics(CellKey::new(face, SUPPLY as u8, (s.i >> (32 - SUPPLY)) as u32, (s.j >> (32 - SUPPLY)) as u32));
+        let cell = (1u64 << (32 - SUPPLY)) as f64;
+        let e = 1u64 << 10;
+        let ei = (finest_to_normal(face, s.i + e, s.j) - up).normalize();
+        let ej = (finest_to_normal(face, s.i, s.j + e) - up).normalize();
+        let (ci, cj) = (cell / ds, cell / dt);
+        let sin2 = ang.sin().powi(2);
+        let mut q: Vec<DVec3> = Vec::with_capacity(rings.len());
+        for &(a, c) in rings {
+            let off = x0 * (a * half.x) + y0 * (c * half.y);
+            let g = if class >= 4 {
+                let (gi, gj) = (off.dot(ei), off.dot(ej));
+                let (di, dj) = ((gi - gj * ang.cos()) / sin2 * ci, (gj - gi * ang.cos()) / sin2 * cj);
+                self.point(face, (s.i as i64 + di as i64) as u64, (s.j as i64 + dj as i64) as u64, level).0 - p
+            } else {
+                off - up * (off.dot(n) / n.dot(up))
+            };
+            let t = self.top(&under, p + g, up, 2.0 * half.z).0;
+            q.push(DVec3::new(g.dot(east), g.dot(north), g.dot(up) + t));
+        }
+        let (h, gx, gy) = seat(&q)?;
+        let m = (up - east * gx - north * gy).normalize();
+        // steeper than friction holds a block on blocks (about 40 degrees)
+        if m.dot(up) < if mid > 0.0 || h > 0.3 * half.z { 0.74 } else { 0.70 } {
+            return None;
+        }
+        let x1 = (x0 - m * x0.dot(m)).normalize();
+        let flat = DMat3::from_cols(x1, m.cross(x1), m);
+        // the broad face down on the seat
+        let f = (flat * (self.feet[kind] / half)).normalize();
+        let turn = DQuat::from_rotation_arc(f, -m);
+        let axes = DMat3::from_cols(turn * flat.x_axis, turn * flat.y_axis, turn * flat.z_axis);
+        let (lo, hi) = self.corners[kind].iter().map(|c| (axes * (*c * half)).dot(m)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
+        // it presses a little into what it lies on; fines have filled up around a block on the ground
+        let sink = if mid > 0.0 || floor > 0 { (0.03 * (hi - lo)).min(0.03) } else { (0.05 + 0.20 * u(12) * u(12)) * (hi - lo) };
+        Some(Block { centre: p + up * h - m * (lo + sink), axes, half, kind: kind as u16, lith, seed: s.seed, age: (age + 0.36 * (u(13) - 0.5)).clamp(0.0, 1.0) as f32 })
     }
 
     fn settle(&self, layer: u8, face: u8, s: &Slot, lean: Option<(u64, u64, f64)>) -> Option<Block> {
@@ -613,6 +769,41 @@ impl Talus {
     }
 }
 
+/// Loose ground is ragged at its margin: cover seen through noise of about 19 and 5 m.
+/// Mirrored in deposit.slang.
+fn patchy(face: u8, i: u64, j: u64, cover: f64) -> f64 {
+    let n = 0.6 * vnoise(face, i, j, 13, 0x77) + 0.4 * vnoise(face, i, j, 11, 0x78);
+    let m = 0.12 + 0.62 * n;
+    ramp(m - 0.16, m + 0.16, cover)
+}
+
+/// The lowest plane over all of `q` (x, y, height) at the origin, as (height there, gradient):
+/// what a flat face laid down over these points comes to rest on. Its three contacts enclose the
+/// origin. None if no three points do.
+fn seat(q: &[DVec3]) -> Option<(f64, f64, f64)> {
+    let mut best: Option<(f64, f64, f64)> = None;
+    for a in 0..q.len() {
+        for b in a + 1..q.len() {
+            for c in b + 1..q.len() {
+                let (p, u, v) = (q[a], q[b] - q[a], q[c] - q[a]);
+                let det = u.x * v.y - u.y * v.x;
+                if det.abs() < 1e-9 {
+                    continue;
+                }
+                let (s, t) = ((-p.x * v.y + p.y * v.x) / det, (p.x * u.y - p.y * u.x) / det);
+                if s < -1e-6 || t < -1e-6 || s + t > 1.0 + 1e-6 {
+                    continue;
+                }
+                let h = p.z + s * u.z + t * v.z;
+                if best.is_none_or(|b| h > b.0) {
+                    best = Some((h, (u.z * v.y - v.z * u.y) / det, (v.z * u.x - u.z * v.x) / det));
+                }
+            }
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,6 +868,60 @@ mod tests {
         let side = 8.0 * TILE as f64 * 1.7 * class_size(8);
         let great = count(8);
         assert!(small > 0.5 && big < 0.02 && great <= 2, "small {small:.2} big {big:.2}, blocks over 4.6 m on {side:.0} m square: {great}");
+    }
+
+    /// The deposit: fines high, blocks at the foot, nothing on the wall, the same in any order.
+    #[test]
+    fn the_pile_is_sorted_and_rests() {
+        let make = || { let mut t = cliff(); t.piled = true; t };
+        let (t, again) = (make(), make());
+        let (mut hs, mut hb, mut ws, mut wb) = (0.0, 0.0, 0.0, 0.0);
+        for m in 0..200 {
+            for v in 0..12 {
+                let (c, k, _, _) = t.pile(1, at(m as f64), at(v as f64 * 11.0));
+                (hs, ws) = (hs + c * (1.0 - k) * m as f64, ws + c * (1.0 - k));
+                (hb, wb) = (hb + c * k * m as f64, wb + c * k);
+            }
+        }
+        assert!(ws > 20.0 && wb > 20.0 && hb / wb > hs / ws + 12.0, "small at {:.0} m ({ws:.0}), blocks at {:.0} m ({wb:.0})", hs / ws, hb / wb);
+        assert!(t.pile(1, at(-30.0), at(0.0)).0 < 0.05, "the wall stays clean");
+        // every block touches what is under it, to 5 cm
+        let (mut seen, mut worst) = (0, 0.0f64);
+        for layer in [5u8, 6, 7, 4, 13, 12, 18] {
+            let c = size_class(layer);
+            let tl = 32 - tile_level(layer);
+            for m in [20.0, 50.0, 80.0, 105.0] {
+                let key = (layer, 1u8, (at(m) >> tl) as u32, (at(5.0) >> tl) as u32);
+                let blocks = t.tile(key);
+                assert_eq!(blocks, again.tile(key));
+                for b in blocks.iter() {
+                    let up = b.centre.normalize();
+                    let key = normal_to_finest(b.centre);
+                    let (p, _, up2) = t.point(1, key.0, key.1, (30 - c).clamp(22, 25));
+                    let under = t.below(layer, 1, key.0, key.1, p, 2.0 * b.half.y);
+                    // straight down from points on its lower side to the ground or a block
+                    let mut gap = f64::MAX;
+                    for a in -8..=8i32 {
+                        for e in -8..=8i32 {
+                            let at = b.centre + b.axes.x_axis * (b.half.x * a as f64 / 9.0) + b.axes.y_axis * (b.half.y * e as f64 / 9.0);
+                            let k = normal_to_finest(at);
+                            let (g, _, _) = t.point(1, k.0, k.1, (30 - c).clamp(22, 25));
+                            let Some(low) = t.bottom(b, g, up) else { continue };
+                            gap = gap.min(low - t.top(&under, g, up2, 1e9).0.min(low + 0.02));
+                        }
+                    }
+                    seen += 1;
+                    worst = worst.max(gap);
+                }
+            }
+        }
+        assert!(seen > 60 && worst < 0.05, "{seen} blocks, largest gap {worst:.3} m");
+    }
+
+    fn normal_to_finest(x: DVec3) -> (u64, u64) {
+        let up = DVec3::new(x.x, x.y, x.z * 1.006_739_50).normalize();
+        let (k, f) = stw_planet_shape::normal_to_key(up, 24);
+        (((k.i as f64 + f.x) * 256.0) as u64, ((k.j as f64 + f.y) * 256.0) as u64)
     }
 
     #[test]

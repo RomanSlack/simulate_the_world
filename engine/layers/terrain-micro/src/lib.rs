@@ -7,6 +7,8 @@
 //! Spec and contract: `layers/terrain-micro/README.md`.
 
 pub mod block_shape;
+pub mod deposit;
+pub mod deposit_pass;
 pub mod ground;
 pub mod pass;
 pub mod recipe;

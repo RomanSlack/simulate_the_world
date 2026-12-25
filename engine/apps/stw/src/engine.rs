@@ -940,7 +940,7 @@ impl Engine {
             }
             _ => None,
         };
-        for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
+        for p in [stw_terrain_micro::deposit_pass::DEPOSIT_PASS, stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
         graph.add_pass(Box::new(TerrainBridge));
@@ -1868,6 +1868,7 @@ impl Engine {
                 sun_dir: look.sun,
                 sun_intensity: look.sun_intensity,
                 sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
+                size: (self.width, self.height),
             });
         }
         self.last_view = (cam.pos, vp, kb.key.dir);

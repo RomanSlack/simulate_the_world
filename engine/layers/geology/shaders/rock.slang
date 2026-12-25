@@ -243,7 +243,15 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        float past = stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0;
+        float dark = 0.0;
+        if (F.mat_on.w != 0u && stone) // loose.slang `pack`
+        {
+            uint a = uint(past * 255.0 + 0.5);
+            past = float(a & 7u) / 7.0;
+            dark = float((a >> 3u) & 7u) / 7.0;
+        }
+        RfOut r = rock_face(i, qj, N, lith, stone, past, dark);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
@@ -717,7 +725,14 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         m = lerp(own, far, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
     }
     // a stone of geology.talus (terrain.normal alpha 2/3): rock, whatever it lies on
-    if (tn.w > 0.5 && tn.w < 0.9 && (c.lith & 15u) > 1u)
+    if (F.mat_on.w != 0u && tn.w > 0.5 && tn.w < 0.9)
+    {
+        // it brings the rock type of the cliff it fell from
+        m = 1.0;
+        c.f = max(c.f, 0.3);
+        c.lith = (c.lith & 112u) | ((uint(surface_ldr.Load(int3(int2(px), 0)).a * 255.0 + 0.5) >> 6u) + 2u);
+    }
+    else if (tn.w > 0.5 && tn.w < 0.9 && (c.lith & 15u) > 1u)
     {
         m = 1.0;
         c.f = max(c.f, 0.3);

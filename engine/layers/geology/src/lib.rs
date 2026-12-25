@@ -571,7 +571,8 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        // w: loose rock laid by terrain-micro's deposit packs its alpha (ADR 0187)
+        f.mat_on = [self.material as u32, off, kind, (std::env::var("STW_DEPOSIT").as_deref() == Ok("1")) as u32];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
@@ -597,7 +598,7 @@ fn b(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 
 impl Pass for RockPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK], max_dispatches: 1 }
+        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL, SURFACE], writes: &[ROCK], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -620,6 +621,7 @@ impl Pass for RockPass {
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     b(13, &sh.cover_base),
                     b(14, &sh.cover),
+                    wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

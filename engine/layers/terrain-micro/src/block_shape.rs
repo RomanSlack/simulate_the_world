@@ -205,6 +205,13 @@ pub fn planes(kind: usize) -> Vec<Plane> {
     base(kind).faces.iter().map(|f| Plane { n: f.0, d: f.2[0].dot(f.0) }).collect()
 }
 
+/// Normal of the broad low face an archetype lies on.
+pub fn foot(kind: usize) -> Vec3 {
+    let area = |f: &[Vec3]| (1..f.len() - 1).map(|k| (f[k] - f[0]).cross(f[k + 1] - f[0]).length()).sum::<f32>();
+    let s = base(kind);
+    s.faces.iter().map(|f| (area(&f.2) * (-f.0.z).max(0.0).powi(3), f.0)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1
+}
+
 fn base(kind: usize) -> Solid {
     if kind < ANGULAR { joints(kind) } else { worn(kind - ANGULAR) }
 }

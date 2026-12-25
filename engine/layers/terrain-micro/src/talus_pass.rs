@@ -16,6 +16,7 @@ use glam::{DMat4, DVec3, DVec4, Vec3};
 use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_to_key};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
+use crate::deposit_pass::DepositGpu;
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
 use crate::talus::{Block, LAYERS, GroundFn, RockFn, Talus, TileKey, class_size, size_class, tile_level};
 
@@ -54,6 +55,7 @@ struct TalusFrame {
     sun: [f32; 4],
     sky: [f32; 4],
     up: [f32; 4],
+    opt: [f32; 4],
 }
 
 /// Up to `PAGE` neighbouring blocks: the unit of culling and of mesh detail.
@@ -113,6 +115,8 @@ pub struct TalusFrameInput {
     /// Terrain's `Look`: sun intensity, sky rgb and ambient.
     pub sun_intensity: f32,
     pub sky: [f32; 4],
+    /// Size of the picture (px).
+    pub size: (u32, u32),
 }
 
 /// The blocks near the camera and their two passes.
@@ -126,6 +130,8 @@ pub struct TalusGpu {
     tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
     rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
     pub deterministic: bool,
+    /// The ground of the deposit (ADR 0187), where the blocks are laid by it.
+    deposit: Option<DepositGpu>,
 }
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -135,6 +141,8 @@ fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -
 impl TalusGpu {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: GroundFn, rock: RockFn, color: wgpu::TextureFormat, normal: wgpu::TextureFormat) -> Self {
         use wgpu::BufferUsages as B;
+        let piled = std::env::var("STW_DEPOSIT").as_deref() == Ok("1");
+        let deposit = piled.then(|| DepositGpu::new(gpu, graph, color, normal));
         let d = &gpu.device;
         let module = gpu.shader_module(TALUS_PASS, SPIRV);
         let t = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
@@ -193,7 +201,9 @@ impl TalusGpu {
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
-        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+        let mut field = Talus::new(ground, rock);
+        field.piled = piled;
+        TalusGpu { deposit, shared, field: Arc::new(field), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
@@ -364,6 +374,9 @@ impl TalusGpu {
             .iter()
             .map(|p| *p / p.truncate().length())
             .collect();
+        if let Some(d) = &self.deposit {
+            d.set_frame(gpu, &self.field, f, f.size, self.deterministic, &planes);
+        }
         let wanted = self.wanted(&mut st.around, &st.bare, f, &planes);
         let mut asked = 0;
         for w in &wanted {
@@ -451,7 +464,7 @@ impl TalusGpu {
         gpu.queue.write_buffer(&self.pages, 0, bytemuck::cast_slice(&st.offsets[..used.max(1)]));
         let up = f.camera.normalize().as_vec3().extend(f.px_angle as f32).to_array();
         let sun = f.sun_dir.as_vec3().extend(f.sun_intensity).to_array();
-        let mut u = TalusFrame { vp: f.view_proj.as_mat4().to_cols_array_2d(), sun, sky: f.sky, up };
+        let mut u = TalusFrame { vp: f.view_proj.as_mat4().to_cols_array_2d(), sun, sky: f.sky, up, opt: [self.deposit.is_some() as u32 as f32, 0.0, 0.0, 0.0] };
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&u));
         u.vp = sun_clip.as_mat4().to_cols_array_2d();
         gpu.queue.write_buffer(&self.sun_frame, 0, bytemuck::bytes_of(&u));
