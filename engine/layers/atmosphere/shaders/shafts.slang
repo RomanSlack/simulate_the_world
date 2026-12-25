@@ -123,7 +123,7 @@ void march_main(uint3 id : SV_DispatchThreadID)
     if (rise > 1e-4)
         stop = min(stop, max(ceiling - sf.up.w, 0.0) / rise);
     float cd = cloud_depth.Load(int3(id.xy, 0));
-    float ct = cloud_rad.Load(int3(id.xy, 0)).a;
+    float ct = sf.grid.w > 0.0 ? cloud_rad.Load(int3(id.xy, 0)).a : 1.0; // no clouds: 1 x 1 stand-ins
 
     float nu = dot(dir, atmo_frame.sun.xyz);
     float ph_r = rayleigh_phase(nu);
@@ -139,6 +139,7 @@ void march_main(uint3 id : SV_DispatchThreadID)
     float jitter = (float(((m.x & 1u) << 3u) | ((m.y & 1u) << 2u) | (m.x & 2u) | ((m.y & 2u) >> 1u)) + 0.5) / 16.0;
 
     float3 lost = 0.0;
+    float3 all = 1e-12; // every in-scatter of the march, shaded or not
     float3 depth = 0.0; // optical depth so far (delta-M)
     const uint STEPS = 28u;
     float prev = 0.0;
@@ -159,17 +160,18 @@ void march_main(uint3 id : SV_DispatchThreadID)
         float3 ext = max(med.extinction - fwd * med.sca_mie, 1e-9);
         float dt_km = dt * 1e-3;
         float dark = 1.0 - air_lit(p, q, z);
-        if (dark > 0.002)
-        {
-            float mu_s = clamp((r * atmo_frame.sun.w + t_km * nu) / (atmo.radii.x + hs), -1.0, 1.0);
-            float3 sun = sun_transmittance_dm_h(hs, mu_s);
-            float3 src = sun * (med.sca_ray * ph_r + med.sca_mie * ph_m);
-            float3 a = exp(-ext * dt_km);
-            lost += exp(-depth) * src * (1.0 - a) / ext * (dark * (t > cd ? ct : 1.0));
-        }
+        float mu_s = clamp((r * atmo_frame.sun.w + t_km * nu) / (atmo.radii.x + hs), -1.0, 1.0);
+        float3 direct = sun_transmittance_dm_h(hs, mu_s) * (med.sca_ray * ph_r + med.sca_mie * ph_m);
+        float3 many = multiscatter_h(hs, mu_s) * (med.sca_ray + (1.0 - fwd) * med.sca_mie);
+        float3 weight = exp(-depth) * (1.0 - exp(-ext * dt_km)) / ext;
+        lost += weight * direct * (dark * (t > cd ? ct : 1.0));
+        all += weight * (direct + many);
         depth += ext * dt_km;
     }
-    loss_out.Store(id.xy, float4(lost * atmo_frame.solar.rgb * sf.grid.z, log2(end)));
+    // The shaded share times the haze the picture holds: the two are integrated differently,
+    // and their plain difference went below zero in wide shade beside the sun.
+    float3 haze = aerial_inscatter_scaled(px / sf.size.xy, dir, stop * 1e-3);
+    loss_out.Store(id.xy, float4(haze * (lost / all) * sf.grid.z, log2(end)));
 }
 
 // ---- over the scene: color - loss ----
@@ -200,8 +202,7 @@ float4 shafts_fs(VsOut i) : SV_Target0
     [unroll] for (int y = -1; y <= 3; y++)
     [unroll] for (int x = -1; x <= 3; x++)
     {
-        int2 o = int2(x, y) - 0;
-        int2 q = clamp(b + o - 1, int2(0, 0), int2(sf.size.zw) - 1);
+        int2 q = clamp(b + int2(x, y) - 1, int2(0, 0), int2(sf.size.zw) - 1);
         float wx = x == -1 ? 1.0 - f.x : (x == 3 ? f.x : 1.0);
         float wy = y == -1 ? 1.0 - f.y : (y == 3 ? f.y : 1.0);
         float4 v = loss_in.Load(int3(q, 0));

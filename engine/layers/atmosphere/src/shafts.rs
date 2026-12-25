@@ -101,6 +101,7 @@ fn axes(lat: f64, lon: f64) -> (DVec3, DVec3, DVec3) {
 }
 
 fn survey(height: &GroundFn, at: (f64, f64)) -> Survey {
+    let start = std::time::Instant::now();
     let (east, north, _) = axes(at.0, at.1);
     let origin = geodetic_to_ecef(at.0.to_radians(), at.1.to_radians(), 0.0);
     let q = |k: usize| (k as f64 + 0.5 - 0.5 * N as f64) * TEXEL_M;
@@ -111,6 +112,7 @@ fn survey(height: &GroundFn, at: (f64, f64)) -> Survey {
             height(a.to_degrees(), b.to_degrees()) as f32
         })
         .collect();
+    println!("stw: shafts ground survey {:.0} ms", start.elapsed().as_secs_f64() * 1e3);
     (at, h)
 }
 
