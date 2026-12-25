@@ -2,6 +2,8 @@
 //! the place and the day's integer hash, so any two visits to the same instant
 //! agree and a clock jump needs no history.
 
+use crate::after_rain::Shower;
+
 /// Strengths of the local weather. Zero everywhere is dry clear air.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Now {
@@ -78,6 +80,26 @@ fn storm(hour: f64) -> (f32, f32, f32, f32) {
     (deck as f32, rain as f32, wet as f32, mist as f32)
 }
 
+/// The prescribed storm as the ground receives it: its middle hours at 6 mm/h.
+const STORM_RAIN: (f64, f64, f64) = (14.65, 17.1, 6.);
+
+/// Rains that fell before `unix_s` (ADR 0307), latest last. `storm` has one every
+/// afternoon. `rained=H` in the `--weather` value is a rain of 3 h at 5 mm/h that
+/// ended at H hours local solar time, the last time the clock passed it.
+pub fn showers(unix_s: f64, lon_deg: f64, spec: &str) -> Vec<Shower> {
+    let ended = spec.split(',').find_map(|p| p.strip_prefix("rained=")).map(|v| v.parse::<f64>().unwrap_or_else(|_| panic!("--weather rained: {v} is not a number")));
+    let (start, end, mm_h, days) = match ended {
+        Some(h) => (h - 3., h, 5., 1),
+        None if spec.starts_with("storm") => (STORM_RAIN.0, STORM_RAIN.1, STORM_RAIN.2, 2),
+        None => return Vec::new(),
+    };
+    let (hour, _) = local_hour(unix_s, lon_deg);
+    let midnight = unix_s - hour * 3600.;
+    // `rained` counts whole rains, a storm also the one that is falling.
+    let today = if hour >= if ended.is_some() { end } else { start } { 0 } else { 1 };
+    (today..today + days).rev().map(|d| midnight - f64::from(d) * 86_400.).map(|day| Shower { start_s: day + start * 3600., end_s: day + end * 3600., mm_h }).collect()
+}
+
 /// Local days on which a measured winter storm ended, for the dates that have
 /// snow fields: 10 to 12 January 2013 (Salt Lake City airport reports), 1 February
 /// 2013 and 5 to 6 December 2026 (SNODAS, layers/snow-ice/README.md).
@@ -140,6 +162,7 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
             "tau" => now.threshold = v,
             "wet" => now.wet = v,
             "deck" => now.deck = Some(v),
+            "rained" => {} // read by `showers`
             _ => panic!("--weather: unknown key {key}"),
         }
     }
@@ -170,6 +193,22 @@ mod tests {
             last = q;
         }
         assert!((s(16.999).wet - s(17.).wet).abs() < 0.01);
+    }
+
+    #[test]
+    fn showers_match_the_storm_and_the_clock() {
+        assert!(showers(clock(18.), LON, "auto").is_empty());
+        for (h, falling) in [(12., false), (16., true), (20., false)] {
+            let s = showers(clock(h), LON, "storm");
+            assert_eq!(s.len(), 2);
+            assert!(s[0].end_s < s[1].start_s && s[1].start_s <= clock(h));
+            assert_eq!(s[1].end_s > clock(h), falling);
+        }
+        let s = showers(clock(13.), LON, "auto,rained=12");
+        assert!((s[0].end_s - clock(12.)).abs() < 1. && s.len() == 1);
+        let s = showers(clock(11.), LON, "auto,rained=12");
+        assert!((s[0].end_s - clock(-12.)).abs() < 1.);
+        assert_eq!(at(clock(13.), 40.7, LON, 60., "auto,rained=12"), at(clock(13.), 40.7, LON, 60., "auto"));
     }
 
     #[test]

@@ -1722,7 +1722,17 @@ impl Engine {
         // rebuilds only when the km-quantised radius changes; `up` is the same geodetic
         // normal, `ns.height_m` the height above the atmosphere's ground.
         let ns = nadir_sphere(cam.pos, self.params.ground_altitude_m as f64);
-        self.frame_params = ns.apply(self.params);
+        // Rain so far (ADR 0307): one state for the haze here and the wet ground below.
+        // Haze moves in steps of 1/64, so the sky tables rebuild every hour or so.
+        let showers = stw_weather::day::showers(self.world_t, lon.to_degrees(), &self.weather_spec);
+        let after = stw_weather::after_rain::at(&showers, self.world_t, up.to_array());
+        let haze = ((after.aerosol * 64.).round() / 64.) as f32;
+        let air = if haze == 1. {
+            self.params
+        } else {
+            AtmosphereParams { mie_scattering: self.params.mie_scattering.map(|x| x * haze), mie_extinction: self.params.mie_extinction.map(|x| x * haze), ..self.params }
+        };
+        self.frame_params = ns.apply(air);
         {
             let mut l = self.lut.lock().unwrap();
             l.params = self.frame_params;
@@ -1999,6 +2009,11 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet * (1. - frozen)), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
+            rained: {
+                let g = after.ground();
+                [g[0] * f64::from(1. - frozen), g[1] * f64::from(1. - frozen), g[2], g[3]].map(|x| x as f32)
+            },
+            dried: [after.sun_mm[0], after.sun_mm[1], after.sun_mm[2], after.shade_mm].map(|x| x as f32),
             alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2)) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
