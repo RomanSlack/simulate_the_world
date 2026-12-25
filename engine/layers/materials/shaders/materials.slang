@@ -373,12 +373,16 @@ void detail_main(uint3 id : SV_DispatchThreadID)
         // switched the plants off row by row.
         float2 du = lattice_uv(p);
         float near = ground_known(du);
-        float tilt = 1.0 - dot(near > 0.0 ? ground_normal(p, 4.0) : n, F.steppe_up.xyz);
-        stand = start * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
+        float share = cover_at(du, 0.0).w; // of the ground that is steppe
+        float4 n4 = float4(n, 0.0);
+        if (near > 0.0 && share > 0.0)
+            n4 = float4(ground_normal(p, 4.0), 1.0);
+        float tilt = 1.0 - dot(n4.xyz, F.steppe_up.xyz);
+        stand = start * share * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
         float fp = length(pl) * F.cam_sub.w;
         if (stand > 0.0 || (near > 0.0 && fp < PLANT_F))
         {
-            SteppeOut st = steppe(int2(px), p, n, fp);
+            SteppeOut st = steppe(int2(px), p, n, fp, stand > 0.0, n4);
             stand = max(stand, start * st.solid); // a plant in front of other ground is whole
             // the painted detail stays on the open soil only
             float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
