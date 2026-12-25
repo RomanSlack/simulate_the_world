@@ -30,6 +30,7 @@ Code: `layers/geology/shaders/rockblocks.slang`, CPU twin `src/blocks.rs`.
 ## Consequences
 
 - The terrain's silhouette, depth and shadow map do not change. The largest level moves the face by 3 m (rms) on a bedding slab and up to 5.7 m on faces oblique to all joints (mean within 0.8 m of the surface), and the skyline does not show it.
+- Large floats lose the block walk its millimetres, so the lattice restarts every 8192 m around the summit; one straight joint runs there.
 - Each pixel uses its own tangent plane for the first level, so the first level's edges bend slightly where the terrain curves.
 - Pages with their own blocks of 8 m and more (ADR 0092) would show both.
 

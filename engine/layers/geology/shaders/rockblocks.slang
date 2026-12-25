@@ -22,7 +22,6 @@ static const float RB_TONE_MEAN = 0.913;               // of all five
 static const uint RB_LEVELS = 5u;
 static const uint RB_EYE_STEPS = 10u;
 static const uint RB_SUN_STEPS = 6u;
-static const float RB_TILE = 4096.0;                   // the lattice restarts every 4096 m, so floats stay exact to 0.5 mm
 
 uint rb_hash(uint a, uint b, uint c, uint s)
 {
@@ -126,8 +125,9 @@ struct RbOut
 // q: joint-frame lattice point; bend: slow displacement (m); n surface normal, e to the eye, s to the sun, all joint frame
 RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, float fp, float busy, bool stone)
 {
-    int3 tile = q.p >> 20;
-    float3 x = (float3(q.p - (tile << 20)) + q.sub) / 256.0 + bend;
+    int3 at = q.p + (1 << 20); // the anchor (the summit) lies in the middle of a tile
+    int3 tile = at >> 21;
+    float3 x = (float3(at - (tile << 21) - (1 << 20)) + q.sub) / 256.0 + bend;
     uint seed = rb_hash(uint(tile.x), uint(tile.y), uint(tile.z), 0x1f3d5b79u);
     // the cleft set leans, the cross joints cut obliquely
     float3x3 M = float3x3(normalize(float3(1.0, -0.20, -0.10)), normalize(float3(0.16, 1.0, 0.22)), float3(0.0, 0.0, 1.0));
