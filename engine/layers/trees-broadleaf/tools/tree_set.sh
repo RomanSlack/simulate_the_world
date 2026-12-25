@@ -7,7 +7,7 @@ if [ "${BUILD:-1}" = 1 ]; then
   touch layers/trees-broadleaf/shaders/*.slang
   CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)" -A12 && exit 1
 fi
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 one() {
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
