@@ -6,7 +6,7 @@
 // Everything is a function of the block's planet-fixed lattice position and hash, so any grid of
 // any distance samples the same surface. Drawn into terrain's targets before the depth copy, with
 // alpha 2/3 in terrain.normal (geology.rock's stone: ADR 0093); terrain.color's alpha carries how
-// much sky the point sees between the blocks (5 bits) and which stone it is (3 bits; app.slang).
+// much sky the point sees between the blocks (app.slang) and what its face has been through (rock.slang).
 
 struct CliffFrame
 {
@@ -271,17 +271,21 @@ CliffPixel fs_cliff(CliffOut i)
     float3 light = F.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, F.sun.xyz), 0.0) + F.sky.w * F.sky.rgb * (0.6 + 0.4 * dot(n, F.up.xyz));
     // sky between the blocks: closes with depth under the outer face
     float open = 0.22 + 0.78 * exp(min(i.open + 0.15, 0.0) / 0.75);
-    // the block's stone, the paler rock of a younger scar, or a dark streak where water runs
-    // down a steep face (app.slang CLIFF_TONE)
-    uint tone = r.seed & 7u;
-    if (which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6) tone = 7u;
+    // what this face has been through (rockface.slang past, in sevenths): 0 a fresh break, 2 grey,
+    // 3 iron stain, 4 dark varnish, up to 7 lichen crust. Blocks of one mass are alike.
+    static const uint PAST[8] = { 2u, 3u, 2u, 5u, 6u, 1u, 5u, 2u };
+    uint past = PAST[r.seed & 7u];
+    if (dot(n, F.up.xyz) > 0.7) past = min(past + 2u, 7u) == 4u ? 5u : min(past + 2u, 7u);
+    bool fresh = which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6;
+    if (fresh) past = u01(pcg3d(uint3(r.seed, which, 0x43u)).x) > 0.5 ? 0u : 1u;
+    // a dark streak where water runs down a steep face
     float3 at = float3(r.mid) / 512.0 + i.loc;
     float3 e1 = normalize(cross(F.up.xyz, float3(0.0, 0.0, 1.0))), e2 = cross(F.up.xyz, e1);
     int3 run = int3(float3(dot(at, e1), dot(at, e2), dot(at, F.up.xyz) * 0.06) * 512.0);
     float streak = vgrad(run, 0.0, 7u, 0x75u).w + 0.6 * vgrad(run * 3, 0.0, 7u, 0x76u).w;
-    if (streak > 0.42 + 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0) && tone != 7u) tone = 0u;
+    if (streak > 0.42 + 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0) && !fresh) past = 4u;
     CliffPixel o;
-    float code = min(floor(open * 31.0 + 0.5) * 8.0 + float(tone), 254.0);
+    float code = 128.0 + floor(saturate(open) * 15.0 + 0.5) * 8.0 + float(past);
     o.color = float4(saturate(float3(0.30, 0.26, 0.21) * light), code / 255.0);
     o.normal = float4((n.x * F.axis[0].xyz + n.y * F.axis[1].xyz + n.z * F.axis[2].xyz) * 0.5 + 0.5, 2.0 / 3.0);
     return o;

@@ -8,25 +8,43 @@ OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
 if [ -z "${NOBUILD:-}" ]; then
   [ -e "$CARGO_TARGET_DIR/release/stw" ] && find layers apps -name '*.slang' -newer "$CARGO_TARGET_DIR/release/stw" -exec touch {} +
   CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A12 | head -80
+  [ "${PIPESTATUS[0]}" = 0 ] || { echo "build failed"; exit 1; }
 fi
 export RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-6}
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
-one() {
-  local n=$1; shift; mkdir -p "$OUT/raw/$n"
-  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
-    || { echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | cut -c1-400)"; return; }
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
-}
-at() { one "$1" --stand "$2" --eye "$3" --fov "$4" --utc "${UTC:-2012-06-25T22:30}" $FULL "${@:5}"; }
-for v in $VIEWS; do
-  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
-  case $v in
-    at:*) IFS=: read -r _ n p e f <<< "$v"; at "$n" "$p" "$e" "$f" "$@" & ;;
-    summit) at summit 40.6563,-111.7722,60,-8 1.7 55 "$@" & ;;
-    gully) at gully 40.6575,-111.7765,100,5 120 45 "$@" & ;;
-    face) one face --stand 40.684627,-111.797970,145.63,14.64 --eye 5 --fov 16.2 --size 1920x1285 --utc 2008-06-12T00:52 --aod 0.07 $FULL "$@" & ;;
-    owner) one owner --stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00 --clouds $FULL "$@" & ;;
+pose() { # NAME:LAT,LON,HEADING,PITCH:EYE:FOV
+  case $1 in
+    at:*) echo "${1#at:}" ;;
+    summit) echo summit:40.6563,-111.7722,60,-8:1.7:55 ;;
+    gully) echo gully:40.6575,-111.7765,100,5:120:45 ;;
+    # on the talus under the Olympus north cliffs, at eye level and at arm's length
+    talus) echo talus:40.65909,-111.76706,235,-8:1.7:55 ;;
+    stones) echo stones:40.65909,-111.76706,235,-38:1.2:50 ;;
+    fan) echo fan:40.65918,-111.76697,235,-14:40:50 ;;
+    # Devils Castle above Cecret Lake (carbonate cliff, talus at its foot; photo ab082)
+    castle) echo castle:40.5675,-111.6133,172,14:1.7:50 ;;
+    castle-far) echo castle-far:40.5745,-111.6150,172,10:30:40 ;;
+    granite) echo granite:40.5700,-111.7560,20,-5:1.7:55 ;;
+    *) echo "unknown view $1" >&2; exit 1 ;;
   esac
-done
+}
+# up to 4 poses per process: one start-up and one GPU slot, about a minute
+batch() {
+  local d=$OUT/raw/$1 list= first= v p k; shift; mkdir -p "$d"
+  for v in $1; do p=$(pose "$v") || return; list+="$p;"; first=${first:-$p}; done; shift
+  IFS=: read -r _ p e f <<< "$first"
+  for k in 1 2 3; do
+    tools/gpu-lock --shared timeout 280 "$BIN" --headless --no-hud --stand "$p" --eye "$e" --fov "$f" --poses "$list" --shots 0 --shots-dir "$d" \
+      --warm "${WARM:-120}" --utc "${UTC:-2012-06-25T22:30}" $FULL "$@" > "$d/log.txt" 2>&1 && ! grep -q "wgpu error" "$d/log.txt" && break
+    echo "retry $d: $(tail -2 "$d/log.txt" | cut -c1-300)"; sleep 8
+  done
+  for v in "$d"/*.ppm; do
+    [ -e "$v" ] || { echo "FAIL $d"; return; }
+    n=$(basename "$v" -shot-00000.ppm)
+    python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], quality=92)" "$v" "$OUT/$n.jpg" && rm -f "$v" && echo "ok $n"
+  done
+}
+set -- "$@"; read -ra ALL <<< "$VIEWS"
+for ((k = 0; k < ${#ALL[@]}; k += 4)); do batch "$k" "${ALL[*]:k:4}" "$@" & done
 wait

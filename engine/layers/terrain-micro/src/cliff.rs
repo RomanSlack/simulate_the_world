@@ -283,7 +283,7 @@ impl Cliffs {
 
     /// Raise of the terrain at a block (m): negative where the ground is no wall.
     fn rise(wall: f64, jump: f64) -> f64 {
-        let full = (0.95 + jump).clamp(-0.4, RISE_MAX);
+        let full = (1.2 + jump).clamp(-0.3, RISE_MAX);
         full * wall - 1.6 * (1.0 - wall)
     }
 

@@ -104,12 +104,6 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
-// Kinds of stone in a wall over its mean: lichen crust, greys, buff, pink, iron stain, fresh scar
-// (ratios of the measured quartzites, varnish and crust: docs/research/measured-optics.md).
-static const float3 CLIFF_TONE[8] = {
-    float3(0.66, 0.65, 0.66), float3(0.84, 0.85, 0.88), float3(0.96, 0.97, 1.00), float3(1.02, 1.00, 0.97),
-    float3(1.10, 1.03, 0.94), float3(1.10, 0.95, 0.88), float3(1.12, 0.84, 0.70), float3(1.26, 1.22, 1.16) };
-
 // Use the terrain normal that shaded surface_ldr. The depth derivative can span
 // a foreground branch and the ground, flipping a valid normal as the camera jitters.
 float3 shading_normal(int2 px, float3 n_face)
@@ -998,15 +992,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 lit_ground = 0.0; // light off the sunlit ground on faces that look down
-            // blocks drawn as geometry carry the sky they see between their neighbours and
-            // their kind of stone (ADR 0127, cliff.slang)
+            // the blocks of a rock wall carry the sky they see between their neighbours
+            // (ADR 0127, cliff.slang)
             float stone_a = terrain_normal.Load(int3(px, 0)).w;
             uint code = uint(surface_ldr.Load(int3(px, 0)).a * 255.0 + 0.5);
-            if (stone_a > 0.5 && stone_a < 0.9 && code < 255u)
+            if (stone_a > 0.5 && stone_a < 0.9 && code > 127u)
             {
-                skf *= float(code >> 3u) / 31.0;
-                lit_ground = rp.sun_w.rgb * float3(0.08, 0.066, 0.05) * max(dot(up, rp.sun.xyz), 0.0) * (0.5 - 0.5 * dot(rock_nm.xyz, up)) * float(code >> 3u) / 31.0;
-                c_rock *= lerp(float3(1.0), CLIFF_TONE[code & 7u], 0.6);
+                float open = float((code >> 3u) & 15u) / 15.0;
+                skf *= open;
+                lit_ground = rp.sun_w.rgb * float3(0.055, 0.050, 0.042) * max(dot(up, rp.sun.xyz), 0.0) * (0.5 - 0.5 * dot(rock_nm.xyz, up)) * open;
             }
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)

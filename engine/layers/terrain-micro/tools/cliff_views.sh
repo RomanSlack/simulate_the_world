@@ -13,25 +13,25 @@ fi
 export RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-6}
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
-# every view of one run shares the date (UTC) and one engine start
+# "near" and "mid" look at the Olympus north face; W* stand at the foot of a wall or on it
 declare -A POSE=(
-  [near]=40.6566,-111.7722,95,-10,20,50 [mid]=40.6575,-111.7765,100,5,120,45
-  [A]=40.661086,-111.772414,90,15,1.7,60 [B]=40.662978,-111.779824,90,15,1.7,60
-  [D]=40.649843,-111.766001,45,12,1.7,60 [E]=40.658546,-111.770917,270,15,1.7,60
+  [near]=40.6566,-111.7722,95,-10:20:50 [mid]=40.6575,-111.7765,100,5:120:45 [far]=40.6560,-111.7900,95,-8:300:45
+  [W1]=40.657519,-111.769692,112,15:1.7:60 [W2]=40.661086,-111.772414,90,15:1.7:60 [W3]=40.656022,-111.773198,0,15:1.7:60
+  [W4]=40.649843,-111.766001,45,12:1.7:60 [W5]=40.658546,-111.770917,270,15:1.7:60
 )
-names=(); stops=()
+list=; first=
 for v in $VIEWS; do
-  case $v in at:*) IFS=: read -r _ n p e f <<< "$v"; names+=("$n"); stops+=("$p,$e,$f") ;; *) names+=("$v"); stops+=("${POSE[$v]}") ;; esac
+  case $v in at:*) p=${v#at:} ;; *) p=$v:${POSE[$v]} ;; esac
+  list+="$p;"; first=${first:-$p}
 done
-IFS=, read -r la lo he pi ey fo <<< "${stops[0]}"
-rest=$(IFS=';'; echo "${stops[*]:1}"); [ -n "$rest" ] && export STW_STOPS=$rest
-frames=$(seq -s, 0 100 $((100 * (${#stops[@]} - 1))))
+IFS=: read -r _ p e f <<< "$first"
 mkdir -p "$OUT/raw"
-tools/gpu-lock --shared timeout 400 "$BIN" --headless --no-hud --shots "$frames" --shots-dir "$OUT/raw" --warm "${WARM:-100}" \
-  --stand "$la,$lo,$he,$pi" --eye "$ey" --fov "$fo" --utc "${UTC:-2012-06-25T23:00}" $FULL "$@" > "$OUT/raw/log.txt" 2>&1 || { echo "FAIL $(tail -3 "$OUT/raw/log.txt" | cut -c1-600)"; }
+# one engine start for all of them
+tools/gpu-lock --shared timeout 400 "$BIN" --headless --no-hud --stand "$p" --eye "$e" --fov "$f" --poses "$list" --shots 0 --shots-dir "$OUT/raw" \
+  --warm "${WARM:-100}" --utc "${UTC:-2012-06-25T23:00}" $FULL "$@" > "$OUT/raw/log.txt" 2>&1 || echo "FAIL $(tail -3 "$OUT/raw/log.txt" | cut -c1-600)"
 grep -m1 -A3 "wgpu error" "$OUT/raw/log.txt"
-for k in "${!names[@]}"; do
-  f=$OUT/raw/shot-$(printf %05d $((100 * k))).ppm
-  [ -e "$f" ] && python3 -c "from PIL import Image; Image.open('$f').save('$OUT/${names[$k]}.jpg', quality=92)" && rm -f "$f" && echo "ok ${names[$k]}"
+for f in "$OUT"/raw/*-shot-00000.ppm; do
+  n=$(basename "$f" -shot-00000.ppm)
+  python3 -c "from PIL import Image; Image.open('$f').save('$OUT/$n.jpg', quality=92)" && rm -f "$f" && echo "ok $n"
 done
-grep "cliffs:" "$OUT/raw/log.txt" | tail -${#names[@]}
+grep "cliffs:" "$OUT/raw/log.txt" | tail -8

@@ -81,6 +81,7 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
 [[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
+[[vk::binding(15, 0)]] Texture2D<float4> surface_ldr;     // terrain.color's copy; alpha on a stone: its face's past (ADR 0112)
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -242,7 +243,11 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone);
+        // terrain.color's alpha on a stone: loose blocks (ADR 0112) write past * 127 / 255, a wall's
+        // blocks (ADR 0127) 128 + 8 * sky seen (0..15) + past (0..7)
+        uint code = stone ? uint(surface_ldr.Load(int3(int2(px), 0)).a * 255.0 + 0.5) : 0u;
+        bool wall = code > 127u;
+        RfOut r = rock_face(i, qj, N, lith, stone, wall ? float(code & 7u) / 7.0 : float(code) / 127.0, wall);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
