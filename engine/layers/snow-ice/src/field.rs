@@ -9,6 +9,9 @@ pub fn field_dir() -> PathBuf {
     data.join("derived/snow-ice/field/v1")
 }
 
+/// Snow with no recorded age: a week and a half (the shader's value outside the region).
+const UNKNOWN_AGE_DAYS: f32 = 12.0;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FieldSample {
     /// Snow-covered share of the ground (0..1).
@@ -16,7 +19,7 @@ pub struct FieldSample {
     /// Share of ground snow seen from above (1 - k canopy).
     pub vis: f32,
     pub depth_m: f32,
-    /// Days since the last snowfall of at least 3 mm SWE (None: no snow or unknown).
+    /// Days since the last snowfall of at least 3 mm SWE (None: no snow, or outside the region).
     pub age_days: Option<f32>,
 }
 
@@ -55,6 +58,12 @@ fn minutes(t: (i32, u32, u32, u32, u32)) -> i64 {
     let (y2, m2) = if m <= 2 { (y - 1, m + 12) } else { (y, m) };
     let days = 365 * y2 + y2 / 4 - y2 / 100 + y2 / 400 + (153 * (m2 - 3) + 2) / 5 + d;
     days * 1440 + t.3 as i64 * 60 + t.4 as i64
+}
+
+/// Offset and path of the field nearest to `want` (minutes). Midway between two the earlier one
+/// wins: the order in which the disk lists them must not decide.
+fn nearest(fields: impl Iterator<Item = (i64, PathBuf)>, want: i64) -> Option<(i64, PathBuf)> {
+    fields.map(|(t, p)| (t - want, p)).min_by_key(|(off, _)| (off.abs(), *off))
 }
 
 impl SnowField {
@@ -106,15 +115,8 @@ impl SnowField {
     pub fn path_for_instant(utc: (i32, u32, u32, u32, u32), max_minutes: i64) -> Result<(PathBuf, i64), String> {
         let want = minutes(utc);
         let dir = field_dir();
-        let mut best: Option<(i64, PathBuf)> = None;
-        for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
-            if let Some(t) = e.file_name().to_str().and_then(parse_key) {
-                let off = minutes(t) - want;
-                if best.as_ref().is_none_or(|b| off.abs() < b.0.abs()) {
-                    best = Some((off, e.path()));
-                }
-            }
-        }
+        let fields = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten();
+        let best = nearest(fields.filter_map(|e| Some((minutes(e.file_name().to_str().and_then(parse_key)?), e.path()))), want);
         match best {
             Some((off, p)) if off.abs() <= max_minutes => Ok((p, off)),
             Some((off, p)) => Err(format!("no snow field within {max_minutes} min of {}: nearest {} ({off} min); build one with pipeline/snow (snow.snodas, snow.modis, snow.build)", key_of(utc), p.display())),
@@ -122,7 +124,8 @@ impl SnowField {
         }
     }
 
-    /// Bilinear sample at (lat, lon) in degrees, region inside the box, global outside.
+    /// Bilinear sample at (lat, lon) in degrees, region inside the box, global outside, blended
+    /// over `EDGE_DEG` inside the box edge as in the shader.
     pub fn sample(&self, lat: f64, lon: f64) -> FieldSample {
         let [s, n, w, e] = self.box_deg;
         let g = self.global_at(lat, lon);
@@ -137,15 +140,23 @@ impl SnowField {
         let c = [at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0)];
         let wts = [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy];
         let ch = |k: usize| c.iter().zip(wts).map(|(v, w)| v[k] as f32 / 255.0 * w).sum::<f32>();
-        let nearest = c[if fy < 0.5 { if fx < 0.5 { 0 } else { 1 } } else if fx < 0.5 { 2 } else { 3 }];
-        FieldSample { f_ground: ch(0), vis: ch(1), depth_m: ch(2).powi(2) * 4.0, age_days: (nearest[3] != 255).then_some(nearest[3] as f32 * 0.25) }
+        // Age of the snow among the four cells, not of the nearest cell: that one jumped by days
+        // (and all snow on the plants with it) halfway between two cells.
+        let (mut age, mut snowy) = (0.0f32, 0.0f32);
+        for (v, w) in c.iter().zip(wts).filter(|(v, _)| v[0] > 0) {
+            age += w * if v[3] == 255 { UNKNOWN_AGE_DAYS } else { v[3] as f32 * 0.25 };
+            snowy += w;
+        }
+        let wb = ((lat - s).min(n - lat).min(lon - w).min(e - lon) as f32 / crate::pass::EDGE_DEG).min(1.0);
+        let mix = |a: f32, b: f32| a + (b - a) * wb;
+        FieldSample { f_ground: mix(g, ch(0)), vis: mix(1.0, ch(1)), depth_m: ch(2).powi(2) * 4.0 * wb, age_days: (snowy > 0.0).then(|| mix(UNKNOWN_AGE_DAYS, age / snowy)) }
     }
 
     fn global_at(&self, lat: f64, lon: f64) -> f32 {
         if lat < 0.0 {
             return 0.0;
         }
-        let i = (((lon + 180.0) / 0.05) as usize).min(Self::GLOBAL_W - 1);
+        let i = (((lon + 180.0).rem_euclid(360.0) / 0.05) as usize).min(Self::GLOBAL_W - 1);
         let j = (((90.0 - lat) / 0.05) as usize).min(Self::GLOBAL_H - 1);
         self.global[j * Self::GLOBAL_W + i] as f32 / 255.0
     }
@@ -163,7 +174,7 @@ impl SnowField {
                 let lon = lon_deg + (r * a.sin() / (r_e * lat_deg.to_radians().cos().max(0.05))).to_degrees();
                 let s = self.sample(lat, lon);
                 let c = (s.f_ground * s.vis) as f64;
-                let al = crate::albedo(s.age_days.unwrap_or(12.0));
+                let al = crate::albedo(s.age_days.unwrap_or(UNKNOWN_AGE_DAYS));
                 cov += c * r;
                 wsum += r;
                 for k in 0..3 {
@@ -205,5 +216,68 @@ mod tests {
         assert_eq!(minutes((2024, 3, 1, 0, 0)) - minutes((2024, 2, 28, 0, 0)), 2880);
         assert_eq!(minutes((2027, 1, 1, 0, 0)) - minutes((2026, 12, 31, 23, 0)), 60);
         assert_eq!(parse_key("20261207T2030"), Some((2026, 12, 7, 20, 30)));
+    }
+
+    /// 2013-02-01T03:00 lies 12 h from two real fields: directory order chose the snow.
+    #[test]
+    fn a_tie_between_two_fields_does_not_depend_on_the_disk() {
+        let day = |d: u32| (minutes((2013, 1, d, 15, 0)), PathBuf::from(d.to_string()));
+        let want = minutes((2013, 1, 31, 3, 0));
+        for order in [[day(30), day(31)], [day(31), day(30)]] {
+            assert_eq!(nearest(order.into_iter(), want), Some((-720, "30".into())));
+        }
+        assert_eq!(nearest([day(30), day(31)].into_iter(), want + 1), Some((719, "31".into())));
+    }
+
+    /// 40 to 42 N, 112 to 110 W in 0.1 degree cells from `cell(column)`, white globe outside.
+    fn field(cell: impl Fn(usize) -> [u8; 4]) -> SnowField {
+        SnowField {
+            key: String::new(),
+            instant: (2013, 1, 31, 15, 0),
+            box_deg: [40.0, 42.0, -112.0, -110.0],
+            res_deg: 0.1,
+            width: 20,
+            height: 20,
+            region: (0..400).map(|k| cell(k % 20)).collect(),
+            global: vec![255; SnowField::GLOBAL_W * SnowField::GLOBAL_H],
+            meta: Default::default(),
+        }
+    }
+
+    /// The snow on every plant near the camera follows this age. It jumped with the nearest cell.
+    #[test]
+    fn snow_age_has_no_step_between_two_cells() {
+        // Half a day old west of -111, 8 days old east of it, then bare from -110.5.
+        let f = field(|x| if x < 10 { [255, 255, 100, 2] } else if x < 15 { [255, 255, 100, 32] } else { [0, 255, 0, 255] });
+        let age = |lon: f64| f.sample(41.0, lon).age_days.unwrap();
+        for k in 0..200 {
+            let lon = -111.5 + f64::from(k) * 0.005;
+            assert!((age(lon + 0.005) - age(lon)).abs() < 0.5, "{lon}: {} then {} days", age(lon), age(lon + 0.005));
+        }
+        assert!((age(-111.3) - 0.5).abs() < 1e-4);
+        // Half snow, half bare: the age is the snow's, as on the ground (`region_mips`).
+        assert!((age(-110.49) - 8.0).abs() < 1e-3);
+        assert_eq!(f.sample(41.0, -110.3).age_days, None);
+    }
+
+    /// The shader fades the region into the global field; the plants must not lose half a metre
+    /// of snow in one step there.
+    #[test]
+    fn the_box_edge_is_no_step() {
+        let f = field(|_| [128, 255, 100, 2]);
+        let (out, edge, mid, inside) = (f.sample(41.0, -112.001), f.sample(41.0, -111.999), f.sample(41.0, -111.95), f.sample(41.0, -111.5));
+        assert!((edge.f_ground - out.f_ground).abs() < 0.02 && edge.depth_m < 0.02, "{edge:?}");
+        assert!((mid.depth_m / inside.depth_m - 0.5).abs() < 1e-3 && (inside.f_ground - 128.0 / 255.0).abs() < 1e-5);
+    }
+
+    /// The disc for the sky's ground light reaches across 180 degrees.
+    #[test]
+    fn regional_cover_is_the_same_on_both_sides_of_the_date_line() {
+        let mut f = field(|_| [0; 4]);
+        for (k, v) in f.global.iter_mut().enumerate() {
+            *v = if k % SnowField::GLOBAL_W < SnowField::GLOBAL_W / 2 { 255 } else { 0 };
+        }
+        let (west, east) = (f.regional(66.0, 179.999, 1e6).0, f.regional(66.0, -179.999, 1e6).0);
+        assert!((west - east).abs() < 0.02 && (west - 0.5).abs() < 0.05, "{west} against {east}");
     }
 }
