@@ -88,3 +88,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `cliffs-01-wall-foot.jpg`, `cliffs-01-gully-100m.jpg`, `cliffs-01-from-500m.jpg`: live engine, RTX 4090, June 25 23 UTC, Olympus north side. Top: rock walls as terrain only (`STW_CLIFFS=0`). Bottom: walls drawn as the blocks between their joints (ADR 0127, Proposed), on terrain-b's unmerged rock surface.
+- `cliffs-02-wall-foot.jpg`, `cliffs-02-20m.jpg`, `cliffs-02-gully-100m.jpg`, `cliffs-02-from-500m.jpg`, `cliffs-02-vv014.jpg`: the same pair on the swarm branch's rock surface, with flusher blocks. vv014 is the check that the far view stays as it was.
