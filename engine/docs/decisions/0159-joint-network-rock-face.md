@@ -13,7 +13,7 @@ At vv014 the rock face looks like clay. Two causes, found by switching parts off
 
 ## Decision
 
-`rock_face` takes its 64, 20, 6 and 1.6 m blocks from the joint network (`joints.slang`, CPU twin `src/joints.rs`): three sets of planes at the measured attitude and spacing, split hierarchically, so a younger joint always ends on an older one. The cells of ADR 0093 keep the blocks of 0.25 m and less. Loose stones (`stone`) are unchanged.
+`rock_face` takes its 64, 20, 6 and 1.6 m blocks from the joint network (`joints.slang`, CPU twin `src/joints.rs`): three sets of planes at the measured attitude and spacing, split hierarchically, so a younger joint always ends on an older one. The cells of ADR 0093 keep the blocks of 0.25 m and less, and their 1 m level comes back close up. Loose stones (`stone`) are unchanged.
 
 - Steps between blocks are 1.5 m (20 m blocks), 3.0 m (6 m) and 0.6 m (1.6 m) at most. They turn the normal and cast a shadow from the sun's height.
 - A step drawn by shading has no parallax. It fades to a tenth where its block is more than 250 pixels wide, where the `cliffs` geometry can take over.
@@ -33,6 +33,8 @@ Who draws which scale: terrain-a's pages 16 m and up, this material 6 m and less
 
 ## Consequences
 
+- Cost of `geology.material`, p50 on a busy, shared RTX 4090, one run each: vv014 0.20 to 0.33 ms, 20 m 0.57 to 0.77 ms. Not timed on the reference machine.
+- From 20 m the wide joints of one set read as parallel black stripes. The blind review prefers the old cells there, by a small margin.
 - Silhouettes do not move: this is shading. Real edges need `cliffs`, the pages, or ADR 0165 and 0177.
 - Changing a spacing, width or activity needs new `GAP_MEAN` and `RATE` tables (the test `far_means_are_measured` prints them).
 - The survey mesh has pleats down the slope. They are stronger than the material's own streaks and stay visible from the air.

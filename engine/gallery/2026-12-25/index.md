@@ -99,3 +99,7 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `terrain-b-04-vv014.jpg`: live engine, vv014 photo pose at full size. Photo (reference), before (`STW_QZ_WEATHERED=2`), after (joint network), one binary, commit 8dac5e5d2.
+- `terrain-b-04-olympus-air.jpg`: live engine, 300 m over the shoulder of Olympus. Same before and after.
+- `terrain-b-04-mid.jpg`: live engine, rock from 300 m. Same before and after.
+- `terrain-b-04-near.jpg`: live engine, rock from 20 m. Same before and after; the blind review prefers the before picture here, by a small margin.
