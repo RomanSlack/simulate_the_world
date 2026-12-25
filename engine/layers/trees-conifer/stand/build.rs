@@ -19,6 +19,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../ecology/shaders/season.slang");
     println!("cargo:rerun-if-changed=../../procgen-core/shaders/procgen.slang");
     println!("cargo:rerun-if-changed=../../geology/shaders/rock_unmix.slang");
+    println!("cargo:rerun-if-changed=../../geology/shaders/formation.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {

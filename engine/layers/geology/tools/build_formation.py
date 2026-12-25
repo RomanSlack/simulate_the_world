@@ -3,7 +3,7 @@
 
 A side file: the rock field itself (derived/geology/rock/v21q) is only read, for its page list and
 lithology. Best map first:
-  1:24,000   UGS M-285DM Sugar House and OFR-683DM Draper, polygons of the UGS map service
+  1:24,000   UGS M-285DM Sugar House, OFR-683DM Draper and OFR-767 Fort Douglas, polygons of the UGS map service
   1:100,000  Bryant 1990, USGS I-1944 Salt Lake City 30 x 60, polygons through the Macrostrat API
 The state map (SGMC, 1:500,000) puts Big Cottonwood, Mineral Fork and Mutual into one unit and all
 intrusions into another, so it cannot name them.
@@ -12,7 +12,8 @@ intrusions into another, so it cannot name them.
   build_formation.py build SCRATCH OUT_DIR  writes OUT_DIR/F18.form and formation.json
 
 F18.form: "STWFRM01", u32 n pages, n x (face, pi, pj), n x 4096 u8 (rows j): formation code, see CODE;
-0 = no map, or map and field disagree on bedrock against loose ground (the field keeps its class).
+0 = no map, or map and field disagree on bedrock against loose ground, or the map's class has no
+rock colour yet (the field keeps its class).
 """
 import json
 import os
@@ -32,10 +33,10 @@ from build_pages import cell_latlon  # noqa: E402
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
 ROCK = Path(os.environ.get("STW_GEOLOGY_ROCK", STW / "derived/geology/rock/v21q"))
 UGS = "https://webmaps.geology.utah.gov/arcgis/rest/services/GeolMap/7_5_Quads/MapServer/%d/query?"
-SHEETS = {"M-285DM Sugar House": 3177, "OFR-683DM Draper": 2259}
+SHEETS = {"OFR-767DM Fort Douglas": 3970, "M-285DM Sugar House": 3177, "OFR-683DM Draper": 2259}
 MACRO = "https://macrostrat.org/api/v2/geologic_units/map?lat=%.5f&lng=%.5f&scale=large&format=geojson"
 BRYANT = 251
-BOX = (40.45, 40.78, -111.87, -111.52)  # lat0, lat1, lon0, lon1: the mountains of the Valley View
+BOX = (40.50, 40.78, -111.87, -111.52)  # lat0, lat1, lon0, lon1: the mountains of the Valley View (the sheet starts at 40.5)
 STEP = 0.5 / 3600.0  # raster step (degrees), about 15 m
 
 # code = class | variant << 4: class is the field's lithology id, variant 1..7 the formation in it.
@@ -54,12 +55,12 @@ CODE = {
 # start of the unit symbol on the 1:24,000 sheets, longest match first
 SYMBOL = {
     "Ct": "tintic", "Zm": "mutual", "Zbcq": "big-cottonwood-quartzite", "Zbcs": "big-cottonwood-argillite", "Zmf": "mineral-fork",
-    "PPw": "weber", "Jn": "nugget", "JTRn": "nugget", "Cm": "cambrian-limestone", "MDf": "mississippian-limestone",
+    "PPw": "weber", "Jn": "nugget", "JTRn": "nugget", "Zbc": "big-cottonwood-quartzite", "Jt": "twin-creek", "Cm": "cambrian-limestone", "MDf": "mississippian-limestone",
     "Mg": "mississippian-limestone", "Md": "mississippian-limestone", "Mh": "mississippian-limestone", "Ml": "mississippian-limestone",
     "Mdo": "doughnut", "Prv": "pennsylvanian-limestone", "Pp": "park-city", "TRt": "thaynes", "TRw": "red-beds", "TRa": "red-beds",
     "Co": "ophir", "Tlc": "little-cottonwood", "ZYlw": "little-willow", "Qal": "alluvium", "Qat": "alluvium", "Qac": "alluvium",
     "Qaf": "fan", "Qg": "till", "Qlg": "bonneville-gravel", "Qld": "bonneville-gravel", "Qls": "bonneville-fine", "Qlf": "bonneville-fine",
-    "Qmt": "talus", "Qct": "talus", "Qms": "landslide", "Qmc": "landslide", "Qc": "landslide",
+    "Qmt": "talus", "Qct": "talus", "Qmd": "fan", "Qms": "landslide", "Qmc": "landslide", "Qc": "landslide",
 }
 # part of the unit name on Bryant's map, first match wins
 NAME = [
@@ -181,7 +182,8 @@ def build(scratch, out):
     raw = (ROCK / "R18.pages").read_bytes()
     n = struct.unpack("<I", raw[12:16])[0]
     pages = np.frombuffer(raw, "<u4", 3 * n, 20).reshape(n, 3)
-    lith = (np.frombuffer(raw, np.uint8, n * 4096 * 4, 20 + 12 * n).reshape(n, 4096, 4)[..., 3] & 15).astype(int)
+    cells = np.frombuffer(raw, np.uint8, n * 4096 * 4, 20 + 12 * n).reshape(n, 4096, 4)
+    lith, frac = (cells[..., 3] & 15).astype(int), cells[..., 0] / 255.0
     code = np.array([0] + [CODE[k] for k in keys], np.uint8)
     form, src = np.zeros((n, 4096), np.uint8), np.zeros((n, 4096), np.uint8)
     h, w, _ = grid()
@@ -195,10 +197,14 @@ def build(scratch, out):
     mapped = form > 0
     rock_map, rock_field = (form & 15) >= 2, lith >= 2
     clash = mapped & (rock_map != rock_field)
+    # classes without a rock colour in the field (shale, metamorphic) draw no rock: no cell moves into them
+    dark = mapped & ~clash & ((form & 15) != lith) & np.isin(form & 15, [4, 7])
+    clash |= dark
     stats = {
         "cells": int(form.size), "in_box": int((src > 0).sum()), "from_24k": int((src == 2).sum()), "with_formation": int(mapped.sum()),
-        "bedrock_against_loose": int(clash.sum()), "class_changed": int((mapped & ~clash & ((form & 15) != lith)).sum()),
+        "bedrock_against_loose": int((clash & ~dark).sum()), "kept_for_want_of_a_colour": int(dark.sum()), "class_changed": int((mapped & ~clash & ((form & 15) != lith)).sum()),
         "cells_per_formation": {k: int(((form == CODE[k]) & ~clash).sum()) for k in keys},
+        "rock_cells": {k: round(float(frac[(form == CODE[k]) & ~clash].sum()), 1) for k in keys},
     }
     form[clash] = 0
     out.mkdir(parents=True, exist_ok=True)

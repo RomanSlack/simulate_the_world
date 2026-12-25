@@ -22,6 +22,8 @@
 // shadow ratio on vv014's face as 1.00 (trees-conifer tools/overpass_shadow.py), so the old
 // "rho without the overpass's tree shadows" (about 1.15x) is gone.
 
+#include "formation.slang"
+
 struct RockMix
 {
     bool valid;      // the field has data and the lithology has an end member
@@ -54,6 +56,7 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     uint code = uint(rk.z * 255.0 + 0.5);
     uint lith = min(code & 15u, 8u);
     float4 ar = ends[lith];
+    ar.rgb *= formation_tint(code); // the class's measured mean, shared out over its formations (ADR 0253)
     if (rk.w <= 0.0 || lith == 0u || ar.w < 0.5 || rk.y <= 0.0)
         return r; // no field, no end member, or no rock: e = f = 0
     float3 rho_p = max(rho, 1e-4);
