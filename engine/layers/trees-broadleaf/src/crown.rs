@@ -73,6 +73,7 @@ fn habit(sp: &Species) -> Habit {
         "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 4200 },
         "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 3700 },
         "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 1200 },
+        "POTR5" => Habit { lobes: (9, 14), lobe_r: (0.42, 0.72), flat: 0.8, hang: 0.15, points: 1500 },
         _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1900 },
     }
 }
@@ -195,11 +196,13 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
+    // A species without scaffold limbs keeps one leader: limbs leave it all through the crown.
+    let low = if sp.scaffolds.1 == 0 { base } else { 0.9 * fork };
     // Nearest live node of every point, kept up to date as nodes appear.
     let mut near: Vec<(usize, f32)> = points
         .iter()
         .map(|q| {
-            nodes.iter().enumerate().filter(|(_, n)| n.p.z > 0.9 * fork).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
+            nodes.iter().enumerate().filter(|(_, n)| n.p.z > low).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
         })
         .collect();
     for _ in 0..260 {

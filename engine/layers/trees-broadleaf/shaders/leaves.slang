@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../weather/shaders/crown.slang"
+#include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
 {
@@ -186,6 +187,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
     if (h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
+    float4 season = season_leaf(o.species, iseed, h01(id + 29u), s.refl.rgb, fr.leaf.w);
+    tint *= season.rgb;
+    if (season.w == 0.0 && !twig)
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }

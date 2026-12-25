@@ -108,7 +108,10 @@ pub const GAMBEL_OAK: u8 = 4;
 
 pub const COYOTE_WILLOW: u8 = 5;
 
-pub const SPECIES: [Species; 6] = [
+/// Mountain species (proposed ADR 0113).
+pub const QUAKING_ASPEN: u8 = 6;
+
+pub const SPECIES: [Species; 7] = [
     // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft; mature trees on Wasatch creeks
     // 15 to 25 m), broad open flat-topped crown,
     // a short massive trunk forking low into a few spreading limbs; deltoid coarse-toothed
@@ -305,6 +308,40 @@ pub const SPECIES: [Species; 6] = [
         bark: [0.20, 0.16, 0.11],
         furrow: 0.2,
     },
+    // Populus tremuloides at 2,000 to 2,900 m in the Wasatch: closed even-aged stems 9 to 16 m,
+    // long clean boles, small domed crowns in the top 40%; round 3 to 5 cm blades on flat
+    // petioles, paler below (Silvics vol. 2, Perala 1990; Shepperd et al. 2006, USDA FS
+    // RMRS-GTR-178). `bark` is the grey-olive twig colour, the white bole is
+    // shaders/aspen.slang (negative furrow).
+    Species {
+        name: "quaking aspen",
+        symbol: "POTR5",
+        height_m: (9.0, 16.0),
+        crown_w_over_h: 0.27,
+        crown_base: 0.5,
+        crown_top_exp: 2.2,
+        fork: 0.66,
+        stems: (1, 1),
+        stem_spread: 0.0,
+        scaffolds: (0, 0),
+        scaffold_deg: 40.0,
+        child_deg: 45.0,
+        children: 4,
+        levels: 2,
+        droop: 0.0,
+        dbh_over_h: 0.0145,
+        crown_lai: 3.0,
+        leaf: LeafShape::Deltoid,
+        leaf_len: 0.12,
+        leaf_refl: [0.075, 0.125, 0.052],
+        leaf_trans: [0.080, 0.150, 0.022],
+        leaf_under: [0.165, 0.215, 0.140],
+        blade_m: 0.048,
+        blade_w: 0.95,
+        blade_at: 0.42,
+        bark: [0.20, 0.185, 0.13],
+        furrow: -1.0,
+    },
 ];
 
 /// Broadleaf species weights (per mille) of the ecology communities this layer draws trees
@@ -320,6 +357,10 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
     // area (layers/ecology/data/composition.csv, fia_trees).
     const OAK: &[(u8, u32)] = &[(GAMBEL_OAK, 1000)];
     // Subalpine riparian (above about 2,500 m) is willow, alder and spruce: not drawn here.
+    const ASPEN: &[(u8, u32)] = &[(QUAKING_ASPEN, 1000)];
+    if name.contains("Aspen Forest") {
+        return Some(ASPEN);
+    }
     if name.contains("Riparian") && !name.contains("Subalpine") {
         Some(RIPARIAN)
     } else if name.contains("Gambel Oak") {

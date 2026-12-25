@@ -27,7 +27,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{Tree, place};
-use crate::species::{LeafShape, SPECIES};
+use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const LEAVES_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaves.spv"));
@@ -61,7 +61,9 @@ const LEAVES_PER_PX2: f32 = 1.0;
 const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
-const MAX_INSTANCES: usize = 1 << 17;
+const MAX_INSTANCES: usize = 1 << 18;
+/// Distance (m) within which every aspen stem is drawn (ADR 0113).
+pub const CLONE_THIN_M: f64 = 350.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -142,6 +144,8 @@ pub struct TreeFrameInput {
     pub wind_response: [f32; 2],
     /// Phase and gain of the travelling canopy gust (ADR 0076).
     pub crown_gust: [[f32; 4]; 2],
+    /// Day of year of the world date, for the leaf season of clonal species (ADR 0113).
+    pub doy: f32,
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -775,6 +779,17 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
+            // Beyond CLONE_THIN_M a grove shows fewer stems, each wider, at the same cover.
+            let mut rot = rot;
+            if a.species == QUAKING_ASPEN {
+                let keep = (CLONE_THIN_M / rel.length()).min(1.0) as f32;
+                let u = (seed >> 16) as f32 / 65536.0;
+                if u >= keep {
+                    continue;
+                }
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / keep)).min(1.0).max(0.05);
+                rot = rot.map(|v| v * wide);
+            }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
             // Horizontal scale of measured crowns. Their bases, height
@@ -919,7 +934,7 @@ impl TreesBroadleaf {
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
             plant_snow: f.plant_snow,
             crown_gust: f.crown_gust,
-            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, 0.0],
+            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {

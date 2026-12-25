@@ -19,12 +19,12 @@
 
 use glam::DVec3;
 use rayon::prelude::*;
-use stw_ecology::{CommunityField, NO_DATA, WATER, communities};
+use stw_ecology::{CommunityField, NO_DATA, WATER, clones, communities};
 use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
-use crate::species::{BOX_ELDER, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, SPECIES, community_species};
+use crate::species::{BOX_ELDER, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
 pub const TREE_LEVEL: u8 = 22;
@@ -65,6 +65,11 @@ const UNDER_P: (f64, f64) = (0.032, 0.006);
 const UNDER: [(u8, u32, (f32, f32)); 4] =
     [(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];
 
+/// Crown cover inside an aspen grove (closed stands: 0.6 to 0.8, Shepperd et al. 2006), and
+/// the range of mean stem height over clones (m). Stems of a clone are about even aged.
+pub const ASPEN_COVER: f64 = 0.72;
+pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
+
 /// One placed tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
@@ -86,6 +91,8 @@ struct Draw {
     clonal: bool,
     /// Riparian: threshold between groves, and understorey shares above both thresholds.
     open: Option<(u32, [u32; 2])>,
+    /// Aspen: closed groves by clone (ecology `clones`), glades between them.
+    aspen: bool,
     /// Cumulative species weights.
     cum: Vec<(u8, u32)>,
 }
@@ -112,8 +119,9 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
                 let lambda = -(1.0 - cover).ln() / ea;
                 q24((lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0))
             };
-            let open = (!clonal).then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
-            let cover = if clonal { cover } else { GROVE_COVER };
+            let aspen = mix[0].0 == QUAKING_ASPEN;
+            let open = c.name.contains("Riparian").then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
+            let cover = if clonal { cover } else if aspen { ASPEN_COVER } else { GROVE_COVER };
             let mut acc = 0;
             let cum = mix
                 .iter()
@@ -122,7 +130,7 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
                     (s, acc)
                 })
                 .collect();
-            Some(Draw { t24: threshold(cover), clonal, open, cum })
+            Some(Draw { t24: threshold(cover), clonal, open, aspen, cum })
         })
         .collect()
 }
@@ -263,7 +271,26 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             continue;
                         }
                         let extra = pls.seed4(&c.key.words(), TREE_STREAM + 16);
-                        let id = if extra[0] % 255 < st.w0_q8 as u32 { st.ids[0] } else { st.ids[1] };
+                        let mut id = if extra[0] % 255 < st.w0_q8 as u32 { st.ids[0] } else { st.ids[1] };
+                        // Aspen clones end at a crisp edge, not in a mixed ecotone.
+                        let aspen = |id: u16| matches!(table.get(id as usize), Some(Some(d)) if d.aspen);
+                        let share = aspen(st.ids[0]) as u32 * st.w0_q8 as u32 + aspen(st.ids[1]) as u32 * (255 - st.w0_q8 as u32);
+                        let mut clone = None;
+                        if share > 0 {
+                            let edge = clones::aspen_edge(face, c.i, c.j, share);
+                            if edge != aspen(id) {
+                                id = if aspen(st.ids[0]) == edge { st.ids[0] } else { st.ids[1] };
+                            }
+                            if edge {
+                                let k = clones::clone_at(face, c.i, c.j);
+                                if !k.grove {
+                                    continue;
+                                }
+                                clone = Some(k.traits);
+                            } else if aspen(id) {
+                                continue;
+                            }
+                        }
                         if id == NO_DATA || id == WATER {
                             continue;
                         }
@@ -292,7 +319,17 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         let total = d.cum.last().unwrap().1;
                         let r = extra[1] % total;
                         let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
-                        row.push((c.key, c.i, c.j, species, None, look_seed.seed4(&c.key.words(), 0)));
+                        let mut look = look_seed.seed4(&c.key.words(), 0);
+                        let mut span = None;
+                        if let Some(traits) = clone {
+                            // The appearance seed carries the clone's phenology and hue.
+                            look[3] = look[3] & !0xffff | traits & 0xffff;
+                            let age = (traits >> 16 & 255) as f32 / 255.0;
+                            let h = ASPEN_H_M.0 + (ASPEN_H_M.1 - ASPEN_H_M.0) * age;
+                            // Suppressed stems persist under the canopy.
+                            span = Some(if look[0] >> 28 < 2 { (0.45 * h, 0.75 * h) } else { (0.86 * h, 1.08 * h) });
+                        }
+                        row.push((c.key, c.i, c.j, species, span, look));
                     }
                 }
             }

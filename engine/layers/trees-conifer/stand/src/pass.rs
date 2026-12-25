@@ -86,6 +86,8 @@ pub struct StandFrameInput {
     pub sky_bounce: bool,
     /// Deciduous communities are leaf-off (the world date; ADR 0038 point 4, ADR 0039).
     pub leaf_off: bool,
+    /// Day of year of the world date (aspen season, ADR 0113).
+    pub doy: f32,
     /// Explicit interception trial. None uses the spatial snow field.
     pub plant_snow: Option<[f32; 4]>,
     /// Filtered wind response in ECEF m/s (ADR 0074).
@@ -282,6 +284,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         }
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
+        // w: aspen groves by clone (ADR 0113)
+        out[i + 3 + COVER_TABLE_N / 4][3] = c.name.contains("Aspen Forest") as u32 as f32;
     }
     out
 }
@@ -428,7 +432,7 @@ impl Stand {
             let air = glam::Vec3::from_array(f.wind_response);
             let sway = air * (0.0016 / (1. + 0.035 * air.length()));
             u.crown_gust = f.crown_gust;
-            u.crown_sway = sway.extend(0.).to_array();
+            u.crown_sway = sway.extend(f.doy).to_array();
         }
         u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {

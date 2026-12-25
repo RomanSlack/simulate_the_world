@@ -5,6 +5,7 @@
 // No `continue` or `break` in loops (they hung the L40S, docs/STATUS.md).
 
 #include "../../weather/shaders/crown.slang"
+#include "aspen.slang"
 
 struct Frame
 {
@@ -745,6 +746,18 @@ FsOut bark_fs(VOut i)
     float depth = .32 + .68*s.bark.w;
     float split = plate.x * (.8 + .38 * weather) + .76*chip.x;
     float relief = depth * (.0017 * plate.y - .004 * split + .00125 * grain);
+    bool white = s.bark.w < 0.0;
+    float4 aspen = float4(0.0, 0.0, 0.0, 0.0);
+    if (white)
+    {
+        float r = max(float(i.meta) * 0.001 * i.scale, 0.002);
+        float n1 = wood_noise(p * float3(5.0, 5.0, 2.2), i.seed + 5u);
+        float n2 = fp < 0.03 ? wood_noise(p * float3(55.0, 55.0, 30.0), i.seed + 9u) : 0.0;
+        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, i.seed);
+        relief = aspen.w;
+        split = 0.0;
+        grain = n2;
+    }
     // Screen derivatives of physical height mapped back to a surface gradient.
     float3 a1 = cross(dy, n), axis_y = cross(n, dx);
     float det = dot(dx, a1);
@@ -753,6 +766,8 @@ FsOut bark_fs(VOut i)
     float wood = .90 + .20 * h01(i.seed + 3u);
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
+    if (white)
+        alb = aspen.rgb * wood;
     bool bare = snag(i.seed);
     if (bare)
     {
