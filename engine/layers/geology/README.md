@@ -133,3 +133,11 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, swarm lane terrain-b: the fractured face
 
 [ADR 0093](../../docs/decisions/0093-fractured-rock-face.md). `rockface.slang` replaces the quartzite terms by five levels of blocks for every lithology; `outcrop_cover` replaces the contour edge. Four blind reviews against photos, four wins (air, near, mid, vv014 face). L40S p50 in shared runs, indicative only: material 0.21 ms at vv014 (was 0.11), 0.49 ms at 20 m from the rock (was 0.29); placement 0.10 and 0.17 ms. Two costs worth remembering: a level loop indexing `static const` tables took 6.5 ms where the same code unrolled takes 0.5, and pinning rock to the 30 m albedo drew the blue-white streaks on walls. Still missing: long continuous fall-line cracks on the vv014 face, displaced blocks close up.
+
+### 2026-12-25, swarm lane col-rocks: rock formations
+
+[ADR 0253](../../docs/decisions/0253-rock-formations.md). Bits 4 to 6 of `geology.rock`'s code name the formation within the lithology class. They come from the side file `$STW_DATA/derived/geology/formation/v1/F18.form` (UGS 1:24,000 sheets, Bryant 1990 beyond them), laid over the unchanged field when it is loaded; without the file nothing changes. Mount Olympus is Tintic (slabs), Mutual (most of the steepest faces) and Big Cottonwood quartzite with argillite bands (summit). Formations differ in brightness so far, by the June albedo of their rocky cells.
+
+Eleven agents measured one formation each: tables in `docs/research/rocks/`, rows and forms in `src/forms/` (beds, packages, dikes, stones, boulders, pebbles, sheets). **Drawn: only the brightness.** The forms are tested references without a shader version.
+
+Rebuild (about 5 minutes; numpy, scipy, rasterio, pyproj): `tools/build_formation.py fetch SCRATCH`, `tools/build_formation.py build SCRATCH OUT_DIR`, then `tools/formation_colour.py OUT_DIR` for the brightness column of `src/formation_table.rs` and `STW_WRITE_FORMATION=1 cargo test -p stw-geology formation_table` for the Slang copy.
