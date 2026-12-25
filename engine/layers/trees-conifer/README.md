@@ -414,3 +414,9 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+- 2026-12-25: near conifers grown for light, rival to ADR 0106's boughs (conifer-near-b2, ADR 0174, Proposed).
+  - **Won blind, four of four:** tree at 30 m, stand at 100 to 250 m, inside a stand, slope; vv014 is a tie, as wanted. `stand/src/grown.rs`: whorls and weaker limbs between them, shade kills inner needles, two in five of the limbs between whorls stay short and hide the stem.
+  - **Lost blind, three of three:** shoots as volumes of needles (`stand/shaders/sprays.slang`, no longer compiled, can be removed). At 1080p needles merge from about 5 m, then the shoots read as lobed leaves.
+  - **Cost** (RTX 4090, shared, p50 over five views): shoots 5.03 to 6.40 ms, both sun maps 1.24 to 1.33 ms.
+  - **Unchecked:** the cleaned commits after 282e48905 were never compiled; hand-over at 300 to 420 m in motion; the crown map and spires were fitted to the old leaf area.
+  - **Still wrong with both forms:** lit pale stems inside crowns, stands too light inside, near needles as wide straps.

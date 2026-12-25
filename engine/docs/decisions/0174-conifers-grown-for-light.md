@@ -33,6 +33,10 @@ read as stacked plates and the stem shows through the whole crown.
 
 ## How we will know it worked
 
-Blind reviews against ADR 0106 at the same poses: three of three for the grown trees (single tree
-at 30 m, stand at 100 to 250 m, inside a stand), all by a modest margin. Cost is in the layer's
-log. Still wrong with both: lit pale stems inside the crown, too light a stand.
+Blind reviews against ADR 0106 at the same poses, renders and crate tests at commit 282e48905: won
+four of four (single tree at 30 m, stand at 100 to 250 m, inside a stand, slope), mostly by a modest
+margin; vv014 a tie, as wanted. Pass p50 over five views, RTX 4090, shared: 5.03 to 6.40 ms.
+
+Not known: the clean-up after 282e48905 has not been compiled; the hand-over to the spires (300 to
+420 m) was not looked at in motion, and the spires were fitted to the old leaf area. Still wrong
+with both forms: lit pale stems inside the crown, too light a stand.

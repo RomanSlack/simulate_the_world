@@ -93,3 +93,7 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `conifer-near-b2-01-tree-30m.jpg`: Douglas fir at about 30 m, drawn boughs (ADR 0106) against boughs grown for light (ADR 0174). Live engine, RTX 4090.
+- `conifer-near-b2-02-stand-100-250m.jpg`: the same change in a stand at 100 to 250 m: fuller crowns, fewer bare poles; the stems that show are still too pale. Live engine.
+- `conifer-near-b2-03-slope.jpg`: the same change on the slope pose, with brush. Live engine.
+- `conifer-near-b2-04-volumes-lost.jpg`: a failure, kept as a warning: shoots drawn as volumes of needles read as lobed leaves at 30 m. Live engine.
