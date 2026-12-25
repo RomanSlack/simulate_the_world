@@ -65,13 +65,13 @@ print('candidates', len(found))
 found.sort(key=lambda f: -f[0])
 bands = np.geomspace(max(f[1] for f in found) + 0.01, 0.15, 5)
 pick = []
-for r in range(a.clouds * 4):
+for r in range(160):
     hi, lo = bands[r % 4], bands[r % 4 + 1]
     for f in found:
-        if len(pick) < 2 * a.clouds and lo <= f[1] < hi and all(abs(f[4] - g[4]) >= 14 or np.hypot(*wrap(f[5] - shift[f[4]] - g[5] + shift[g[4]])) * dx > 1500 for g in pick):
+        if len(pick) < 40 and lo <= f[1] < hi and all(abs(f[4] - g[4]) >= 6 or np.hypot(*wrap(f[5] - shift[f[4]] - g[5] + shift[g[4]])) * dx > 1500 for g in pick):
             pick.append(f)
             break
-C = len(pick)  # twice as many as asked, the least cut ones stay
+C = len(pick)
 vol = np.zeros((C, AGES, TALL, SIDE, SIDE), np.float32)
 g = (np.arange(SIDE) + 0.5 - SIDE / 2) * VOX / dx
 gz = (np.arange(TALL) + 0.5) * VOX / dx + k0 - 0.5
@@ -110,7 +110,7 @@ def brick(t, path):
     return out, mid
 
 
-lost = np.zeros(C)
+lost, paths = np.zeros(C), []
 for c, (w, area, ext, top, t, ctr) in enumerate(pick):
     path = np.array([ctr + shift[t + (j - 3) * a.step] - shift[t] for j in range(AGES)])
     for again in range(2):  # follow the cloud itself, on a straight path
@@ -122,8 +122,20 @@ for c, (w, area, ext, top, t, ctr) in enumerate(pick):
     vol[c] = np.maximum(vol[c] - 0.9 * np.clip((rr - 1250) / 330, 0, 1) ** 2, 0)
     vol[c] *= np.clip((1590 - rr) / 60, 0, 1)
     lost[c] = 1 - vol[c].sum() / whole
-best = sorted(np.argsort(lost)[:a.clouds], key=lambda c: pick[c][1])
-print('water lost at the rim', np.round(np.sort(lost), 2))
+    paths.append({t + (j - 3) * a.step: path[j] for j in range(AGES)})
+
+
+def same(c, d):
+    """The same cloud at another time: closer than 1.4 km at one common moment."""
+    return any(np.hypot(*wrap(paths[c][m] - paths[d][m])) * dx < 1400 for m in paths[c] if m in paths[d])
+
+
+best = []
+for c in np.argsort(lost):  # the least cut ones first
+    if len(best) < a.clouds and lost[c] < 0.12 and not any(same(c, d) for d in best):
+        best.append(c)
+best.sort(key=lambda c: vol[c].sum())
+print('water lost at the rim', np.round(lost[best], 2))
 pick, vol, C = [pick[c] for c in best], vol[best], len(best)
 vol[:, :, :, [0, -1]] = 0; vol[:, :, :, :, [0, -1]] = 0; vol[:, :, -1] = 0
 # a little smoothing takes the crumbs of single cells away; the engine adds the detail below that
