@@ -72,7 +72,7 @@ float3 sun_height_k(float3 p)
 // What is left of a finished shade (sun plus sky in terrain units, `share` of its luminance from
 // the sun) with the sun at `vis` and the sky at `sky`. Per channel: a scalar share left the low
 // sun's orange on grass and leaves in shadow and after sunset (time-slider-0006).
-float3 relight(float share, float vis, float3 sky)
+float3 relight(float share, float3 vis, float3 sky)
 {
     const float3 yw = float3(0.2126, 0.7152, 0.0722);
     float3 a = rp.sun_w.rgb * (share / max(dot(rp.sun_w.rgb, yw), 1e-6));
