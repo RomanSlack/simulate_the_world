@@ -244,6 +244,9 @@ pub struct HorizonPageDesc {
     /// Take the near-terrain march from the next coarser page under this one (view-targeted
     /// pages, lighting-gi-0010), so the near term does not change when this page comes or goes.
     pub near_from_coarser: bool,
+    /// Finer horizons for the sun alone (hour-0630): the slot of this page's arc page, its
+    /// arc ([`crate::horizon::arc_azimuth`]) and its weight against the 16 sectors (0 to 1).
+    pub arc: Option<(u32, u32, f32)>,
 }
 
 /// Placement of the cloud transmittance input map: a square of half-width `half_m`
@@ -1375,9 +1378,18 @@ impl SunShared {
                 axis_v: v4(h.axis_v, h.side as f32),
                 up: v4(h.up, h.curvature as f32),
                 north: v4(h.north, h.fade),
-                slot: h.page.map_or([h.slot, (h.near_from_coarser as u32) << 16, 0, 0], |g| {
-                    [h.slot, g.level as u32 | (g.face as u32) << 8 | (h.near_from_coarser as u32) << 16, g.pi, g.pj]
-                }),
+                slot: {
+                    let mut s = h.page.map_or([h.slot, (h.near_from_coarser as u32) << 16, 0, 0], |g| {
+                        [h.slot, g.level as u32 | (g.face as u32) << 8 | (h.near_from_coarser as u32) << 16, g.pi, g.pj]
+                    });
+                    if let Some((slot, arc, w)) = h.arc {
+                        assert!(slot < 4095 && s[2] < 1 << 20 && s[3] < 1 << 24);
+                        s[1] |= arc << 17;
+                        s[2] |= (slot + 1) << 20;
+                        s[3] |= ((w.clamp(0.0, 1.0) * 255.0) as u32) << 24;
+                    }
+                    s
+                },
             })
             .collect();
         if !descs.is_empty() {

@@ -56,6 +56,13 @@ pub fn sector_azimuth(k: usize) -> f64 {
     k as f64 * std::f64::consts::TAU / SECTORS as f64
 }
 
+/// Azimuth of step `j` (0..SECTORS) of an arc page: the arc from sector `arc` to the next
+/// one in `SECTORS` steps of 1.4 deg (hour-0630). Step 0 is sector `arc` itself; the arc's
+/// far end is sector `arc + 1` of the page's ordinary horizons.
+pub fn arc_azimuth(arc: u32, j: usize) -> f64 {
+    (arc as f64 + j as f64 / SECTORS as f64) * std::f64::consts::TAU / SECTORS as f64
+}
+
 /// u16 encoding of an elevation angle (radians), inverse of [`crate::horizon_angle`].
 pub fn encode_angle(e: f64) -> u16 {
     ((e + std::f64::consts::FRAC_PI_2) / std::f64::consts::PI * 65_535.0).round().clamp(0.0, 65_535.0) as u16
@@ -479,6 +486,11 @@ pub struct SectorGeo {
 /// Sweep geometry of sector `k` of page `f`. Metres are measured on the ellipsoid
 /// (height 0), so a line's distances are arc lengths of the sphere model.
 pub fn sector_geo(f: &PageFrame, k: usize) -> SectorGeo {
+    sector_geo_at(f, sector_azimuth(k))
+}
+
+/// [`sector_geo`] along any azimuth `az`.
+pub fn sector_geo_at(f: &PageFrame, az: f64) -> SectorGeo {
     let a = &f.anchor;
     let cell = (1u64 << (32 - f.id.level as u32)) as i64;
     let pos = |di: i64, dj: i64| rel_offset_f64(a, di, dj, DVec2::ZERO, -a.h_ref);
@@ -490,7 +502,6 @@ pub fn sector_geo(f: &PageFrame, k: usize) -> SectorGeo {
     let ji = (pos(cell, 0) - pos(-cell, 0)) * 0.5;
     let jj = (pos(0, cell) - pos(0, -cell)) * 0.5;
     let jinv = DMat2::from_cols(DVec2::new(ji.dot(east), ji.dot(north)), DVec2::new(jj.dot(east), jj.dot(north))).inverse();
-    let az = sector_azimuth(k);
     let u = jinv * DVec2::new(az.sin(), az.cos());
     let lat = n.z.atan2(n.x.hypot(n.y));
     SectorGeo { delta: u / u.length(), m_c: 1.0 / u.length(), inv_r: 1.0 / euler_radius(lat, az) }

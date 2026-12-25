@@ -33,7 +33,7 @@ pub struct HzJob {
     pub anchor: AnchorGpu,
     pub page: [u32; 4],
     pub geo: [f32; 4],
-    /// (output page slot, first sector pair, sector pairs, 0): a job computes sectors
+    /// (output page slot, first sector pair, sector pairs, 0 or arc + 1): a job computes sectors
     /// `2 out[1] .. 2 (out[1] + out[2])` of its page (see [`HzJob::slice`]).
     pub out: [u32; 4],
     /// Sweep geometry per sector ([`sector_geo`]): lattice direction, metres per cell
@@ -79,6 +79,17 @@ pub fn job(f: &PageFrame, out_slot: u32) -> HzJob {
             [g.delta.x as f32, g.delta.y as f32, g.m_c as f32, g.inv_r as f32]
         }),
     }
+}
+
+/// [`job`] for an arc page: the 16 sectors are the steps [`arc_azimuth`] of arc `arc`.
+pub fn job_arc(f: &PageFrame, out_slot: u32, arc: u32) -> HzJob {
+    let mut j = job(f, out_slot);
+    j.out[3] = arc + 1;
+    j.sectors = std::array::from_fn(|k| {
+        let g = sector_geo_at(f, arc_azimuth(arc, k));
+        [g.delta.x as f32, g.delta.y as f32, g.m_c as f32, g.inv_r as f32]
+    });
+    j
 }
 
 /// Sweep workgroups per sector (strip groups, 2 cells across) and the group index offset

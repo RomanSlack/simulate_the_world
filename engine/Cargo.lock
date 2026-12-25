@@ -2030,6 +2030,7 @@ dependencies = [
  "pollster",
  "rayon",
  "serde_json",
+ "stw-atmosphere",
  "stw-celestial",
  "stw-core-coords",
  "stw-flight-camera",

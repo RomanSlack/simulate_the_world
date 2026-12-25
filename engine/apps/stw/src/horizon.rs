@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use glam::{DMat2, DMat4, DVec2, DVec3, DVec4};
-use stw_lighting_gi::horizon::{HeightPages, KernelParams, PAGE_CELLS, PageData, PageFrame, PageId, surface_height};
-use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, job, needed_pages};
+use stw_lighting_gi::horizon::{HeightPages, KernelParams, PAGE_CELLS, PageData, PageFrame, PageId, SECTORS, surface_height};
+use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, job, job_arc, needed_pages};
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
 use stw_lighting_gi::sun::HorizonPageDesc;
 use stw_planet_shape::{WGS84, enu_basis, finest_to_normal, normal_to_key};
@@ -33,8 +33,13 @@ const FINEST: u8 = 18;
 /// whole page per frame).
 const LEVELS_PER_FRAME_DEFAULT: u32 = 3;
 const COARSEST: u8 = 9;
-/// Generated horizon pages kept (128 KB each).
+/// Generated horizon pages kept (128 KB each). As many again hold the arc pages (hour-0630):
+/// page slot s has its finer horizons around the sun in slot `OUT_PAGES + s`.
 const OUT_PAGES: u32 = 128;
+/// `STW_HZ_ARC=0`: the sun's horizon from the 16 sectors alone (A/B).
+fn arc_on() -> bool {
+    std::env::var("STW_HZ_ARC").map_or(true, |v| v != "0")
+}
 /// View-targeted pages (lighting-gi-0010): where the plan rays hit visible ground, horizon
 /// pages up to TARGET_LEVELS finer than the clipmap level there, the finest whose texel is
 /// at least TARGET_TEXEL_PX pixel footprints (texels near the prefilter scale of the sun and
@@ -128,6 +133,8 @@ pub struct HorizonFeed {
     /// Generated pages: output slot, the frame they were last wanted, the frame generated,
     /// and whether they were generated as view targets (near march from the coarser page).
     pages: HashMap<PageId, (u32, u64, u64, bool)>,
+    /// Arc page of each page: the slot it belongs to, the arc and the frame it was made.
+    arcs: HashMap<PageId, (u32, u32, u64)>,
     /// View-targeted pages (lighting-gi-0010) from the last complete plan, nearest first,
     /// and the plan in progress.
     targets: Vec<PageId>,
@@ -205,9 +212,10 @@ struct Gen {
 impl HorizonFeed {
     pub fn new(gpu: &stw_render_core::GpuContext) -> SharedHorizon {
         Rc::new(RefCell::new(Self {
-            hz: HorizonGpu::new(gpu, DATA_SLOTS, MAX_PAGES_PER_FRAME, 1, OUT_PAGES),
+            hz: HorizonGpu::new(gpu, DATA_SLOTS, MAX_PAGES_PER_FRAME, 1, 2 * OUT_PAGES),
             kp: if sweep_on() { KernelParams::default() } else { KernelParams::per_texel() },
             pages: HashMap::new(),
+            arcs: HashMap::new(),
             in_gen: None,
             job: None,
             sweep_jobs: Vec::new(),
@@ -263,6 +271,12 @@ impl HorizonFeed {
         });
         let next = centers.clone().chain(pages).chain(&wanted[clip..])
             .find(|id| !self.pages.contains_key(id)).copied();
+        // The arc of 22.5 deg that holds the sun, seen from the camera (hour-0630).
+        let arc = view.filter(|_| sweep_on() && arc_on()).map(|v| {
+            let enu = enu_basis(n);
+            let az = v.sun.dot(enu.x_axis).atan2(v.sun.dot(enu.y_axis)).rem_euclid(std::f64::consts::TAU);
+            ((az / std::f64::consts::TAU * SECTORS as f64) as u32).min(SECTORS as u32 - 1)
+        });
         if sweep_on() {
             // lighting-gi-0016: sweep pages cost about 0.2 ms whole, so several per frame,
             // in screen order: clipmap pages in view (coarsest first), the targets (nearest
@@ -276,12 +290,18 @@ impl HorizonFeed {
                 .chain(wanted[..clip].iter().rev().filter(|id| in_view(id)))
                 .chain(wanted[clip..].iter())
                 .chain(wanted[..clip].iter().rev().filter(|id| !in_view(id)))
-                .filter(|id| !self.pages.contains_key(id) && listed.insert(**id))
+                .filter(|id| listed.insert(**id))
                 .copied()
                 .collect();
+            // Pages first; with none missing, the arc pages in the same order.
+            let mut todo: Vec<(PageId, Option<u32>)> = order.iter().filter(|id| !self.pages.contains_key(id)).map(|&id| (id, None)).collect();
+            if todo.is_empty() && let Some(a) = arc {
+                let made = |id: &PageId| self.arcs.get(id).is_some_and(|&(slot, x, _)| x == a && self.pages[id].0 == slot);
+                todo = order.iter().filter(|id| !made(id)).map(|&id| (id, Some(a))).collect();
+            }
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
             let mut budget = MAX_UPLOADS;
-            for id in order.into_iter().take(pages_per_frame()) {
+            for (id, arc) in todo.into_iter().take(pages_per_frame()) {
                 let f = page_frame(&src, id);
                 let need = needed_pages(id, f.cell_m, &self.kp, &exists);
                 let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
@@ -300,6 +320,13 @@ impl HorizonFeed {
                 }
                 if batch.len() < missing.len() {
                     break;
+                }
+                if let Some(a) = arc {
+                    let slot = self.pages[&id].0;
+                    self.sweep_jobs.push(job_arc(&f, OUT_PAGES + slot, a));
+                    self.arcs.insert(id, (slot, a, frame));
+                    st.generated += 1;
+                    continue;
                 }
                 let Some(slot) = self.free_slot(frame) else { break };
                 self.sweep_jobs.push(job(&f, slot));
@@ -415,9 +442,13 @@ impl HorizonFeed {
                 (*id, slot, fin.min(fout).clamp(0.0, 1.0), target)
             })
             .collect();
+        let arc_of = |id: PageId, slot: u32| {
+            let &(s, a, born) = self.arcs.get(&id)?;
+            (s == slot && Some(a) == arc).then_some((OUT_PAGES + slot, a, (frame - born) as f32 / fade_n as f32))
+        };
         live.sort_by_key(|(id, _, _, _)| (std::cmp::Reverse(id.level), id.face, id.pi, id.pj));
         let descs: Vec<HorizonPageDesc> =
-            live.iter().map(|&(id, slot, fade, target)| HorizonPageDesc { fade, near_from_coarser: target, ..desc(&src, id, slot) }).collect();
+            live.iter().map(|&(id, slot, fade, target)| HorizonPageDesc { fade, near_from_coarser: target, arc: arc_of(id, slot), ..desc(&src, id, slot) }).collect();
         st.descs = descs.len() as u32;
         self.stats = st;
         descs
@@ -590,6 +621,7 @@ fn desc(src: &Pages, id: PageId, slot: u32) -> HorizonPageDesc {
         page: Some(id),
         fade: 1.0,
         near_from_coarser: false,
+        arc: None,
     }
 }
 

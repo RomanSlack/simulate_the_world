@@ -2,7 +2,7 @@
 //! only: never part of the engine.
 //!
 //! ```text
-//! cargo run --release -p stw-lighting-gi --example sunrise -- [stands|edge|air ...]
+//! cargo run --release -p stw-lighting-gi --example sunrise -- [stands|edge|sectors|air ...]
 //! ```
 //! `stands`: sun height (celestial, refracted), terrain horizon and beam at each review stand.
 //! `edge`: the mountain shadow on the valley floor, exact horizon against the 16 sectors of
@@ -31,6 +31,7 @@ const STANDS: [(&str, f64, f64, f64); 4] = [
     ("owner", 40.701214, -111.858794, 1.7),
     ("olympus-air", 40.6560, -111.7900, 300.0),
 ];
+/// Aerosol of `natural_present_slc_clean_summer`, which `stw --stand` uses.
 const CLEAR_SUMMER_AOD: f32 = 0.05;
 
 /// `min` minutes after midnight MDT, 15 July 2026.
@@ -96,7 +97,7 @@ fn clears(t: &Terrain, lat: f64, lon: f64, h: f64, y: f64) -> f64 {
 }
 
 fn stands(t: &Terrain) {
-    let p = AtmosphereParams::natural_present_slc().with_aod550(CLEAR_SUMMER_AOD);
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
     for (name, lat, lon, eye) in STANDS {
         let (lat, lon) = (lat.to_radians(), lon.to_radians());
         let n = normal_from_geodetic(lat, lon);
@@ -192,8 +193,44 @@ fn edge(t: &Terrain) {
     }
 }
 
+/// The same floor with other sector counts, by sun azimuth: morning, and the evening when the
+/// Oquirrh Mountains cast the shadow.
+fn sectors(t: &Terrain) {
+    let mut pts = Vec::new();
+    for j in 0..32 {
+        for i in 0..26 {
+            let (lat, lon) = ((40.48 + 0.0089 * j as f64).to_radians(), (-112.08 + 0.0116 * i as f64).to_radians());
+            let n = normal_from_geodetic(lat, lon);
+            let h = height(t, n, 18);
+            if h < 1500.0 {
+                pts.push((lat, lon, n, h));
+            }
+        }
+    }
+    const N: [usize; 5] = [16, 24, 32, 64, 256];
+    println!("\nsector count, {} points: sunlit share, then mean |visibility error| and rms horizon error (deg) for {N:?} sectors", pts.len());
+    for m in [380, 390, 400, 410, 440, 1200, 1210, 1220, 1230, 1240] {
+        let s = sky(m as f64);
+        let q: Vec<(f64, [(f64, f64); 5])> = pts.par_iter().map(|&(lat, lon, n, h)| {
+            let (az, _, app, r) = sun_at(&s, lat, lon, h);
+            let hz = horizon(t, n, h, az, 200.0).0;
+            let v = sun_visibility(app, hz, r);
+            (v, N.map(|c| {
+                let w = 2.0 * PI / c as f64;
+                let (k, f) = ((az / w).floor(), (az / w).fract());
+                let e = horizon(t, n, h, k * w, 200.0).0 * (1.0 - f) + horizon(t, n, h, (k + 1.0) * w, 200.0).0 * f;
+                ((sun_visibility(app, e, r) - v).abs(), (e - hz).to_degrees())
+            }))
+        }).collect();
+        let k = q.len() as f64;
+        let c: Vec<String> = (0..5).map(|i| format!("{:.3} {:.2}", q.iter().map(|x| x.1[i].0).sum::<f64>() / k, (q.iter().map(|x| x.1[i].1.powi(2)).sum::<f64>() / k).sqrt())).collect();
+        let (az, _, app, _) = sun_at(&s, 0.7105, -1.9535, 1300.0);
+        println!("{} az {:5.1} el {:4.1} lit {:.3} | {}", hhmm(m as f64), az.to_degrees(), app.to_degrees(), q.iter().map(|x| x.0).sum::<f64>() / k, c.join(" | "));
+    }
+}
+
 fn air(t: &Terrain) {
-    let p = AtmosphereParams::natural_present_slc().with_aod550(CLEAR_SUMMER_AOD);
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
     let mut m = Model::new(&p);
     m.albedo = [0.15; 3];
     let tr = build_transmittance_lut(&p, 512, 128, 500);
@@ -281,6 +318,9 @@ fn main() {
     }
     if on("edge") {
         edge(&t);
+    }
+    if on("sectors") {
+        sectors(&t);
     }
     if on("air") {
         air(&t);

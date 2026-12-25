@@ -41,7 +41,7 @@ struct HzJob
     AnchorGpu anchor; // page centre vertex, ENU basis, h_ref = centre sample
     uint4 page;       // (level, face, pi, pj)
     float4 geo;       // (cell_m, 1/M, 1/N, 0): mean cell edge, inverse radii of curvature
-    uint4 out;        // (output page slot, first sector pair, sector pairs, 0)
+    uint4 out;        // (output page slot, first sector pair, sector pairs, 0 or arc + 1: an arc page, see sector_az)
     float4 sectors[16]; // per sector: (lattice direction i, j, metres per cell along it, 1 / Euler radius)
 };
 
@@ -65,6 +65,13 @@ struct HzParams
 [[vk::binding(6, 0)]] ConstantBuffer<HzParams> P;
 [[vk::binding(7, 0)]] StructuredBuffer<float> far_in;    // (job * 4096 + texel) * 16 + sector
 [[vk::binding(8, 0)]] RWStructuredBuffer<float> far_out; // same layout, written by cs_sweep
+
+// Azimuth of sector k of a job: k x 22.5 deg, or step k of an arc page (1/16 of the arc
+// from sector out.w - 1 to the next; src/horizon.rs `arc_azimuth`).
+float sector_az(uint arc1, uint k)
+{
+    return arc1 == 0u ? float(k) * (PI / 8.0) : (float(arc1 - 1u) + float(k) / 16.0) * (PI / 8.0);
+}
 
 bool job_sweeps(uint level)
 {
@@ -268,7 +275,7 @@ void cs_horizon(uint3 grp : SV_GroupID, uint3 lt : SV_GroupThreadID)
     uint packed = 0u;
     [unroll] for (uint hs = 0u; hs < 2u; hs++)
     {
-        float az = float(2u * w + hs) * (PI / 8.0);
+        float az = sector_az(jobs[job].out.w, 2u * w + hs);
         float sa = sin(az), ca = cos(az);
         float2 u = float2(jm[1][1] * sa - jm[0][1] * ca, -jm[1][0] * sa + jm[0][0] * ca) / det; // cells per metre
         float3 tv = east * sa + north * ca;
@@ -438,7 +445,7 @@ void cs_sweep(uint3 grp : SV_GroupID, uint3 lt : SV_GroupThreadID)
     float2 nh = float2(-dl.y, dl.x);
     AnchorGpu A = J.anchor;
     uint sh = 32u - L;
-    float az = float(k) * (PI / 8.0);
+    float az = sector_az(J.out.w, k);
     float sa = sin(az), ca = cos(az);
     if (lt.x < nl)
     {

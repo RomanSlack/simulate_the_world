@@ -45,7 +45,7 @@ struct HorizonDesc
     float4 axis_v;  // xyz: unit, w: texels per side
     float4 up;      // xyz: geodetic up at the origin, w: 1 / Earth radius
     float4 north;   // xyz: geodetic north at the origin, w: fade against the next coarser page (lighting-gi-0010)
-    uint4 slot;     // x: page slot in light.horizon_pages, y: level | face << 8 | near-from-coarser << 16, z, w: page pi, pj
+    uint4 slot;     // x: page slot in light.horizon_pages, y: level | face << 8 | near-from-coarser << 16 | arc << 17, z: page pi | (arc page slot + 1) << 20, w: page pj | arc weight << 24 (sun_over)
 };
 
 struct SunUniform
@@ -426,7 +426,7 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint, bool settled)
         return ns; // no data page behind this horizon page
     // finest level whose cell is at least march2.x footprints, capped and resident at p
     int n = clamp(int(floor(log2(ns.cell_h / max(su.march2.x * footprint, 1e-3)))), 0, int(su.march.z));
-    int2 hpg = int2(int(d.slot.z), int(d.slot.w));
+    int2 hpg = int2(int(d.slot.z & 0xfffffu), int(d.slot.w & 0xffffffu));
     for (int k = n; k >= 0 && !ns.ok; k--)
     {
         float s2 = float(1 << k);
@@ -640,6 +640,32 @@ float far_sector(HorizonDesc d, float2 tc, uint k, float fx)
     return lerp(lerp(h00, h10, w.x), lerp(h01, h11, w.x), w.y);
 }
 
+// Visible share of the sun's disc over the far horizon in azimuth sector k + fx, sun at
+// elevation el. Sixteen sectors put the shadow edge of a mountain 15 km away up to 2 km off
+// (hour-0630), so the arc that holds the sun has its own page of 16 finer steps; its far end
+// is sector k + 1 of the page itself. While that page arrives (weight below 1) the two
+// visibilities are blended.
+float sun_over(HorizonDesc d, float2 tc, uint k, float fx, float el)
+{
+    uint arc1 = d.slot.z >> 20u;
+    float w = (arc1 != 0u && ((d.slot.y >> 17u) & 15u) == k) ? float(d.slot.w >> 24u) / 255.0 : 0.0;
+    float vis = 0.0;
+    if (w < 1.0)
+        vis = disc_fraction((el - far_sector(d, tc, k, fx)) / su.sun.w);
+    if (w > 0.0)
+    {
+        float x = fx * 16.0;
+        uint j = min(uint(x), 15u);
+        HorizonDesc a = d;
+        a.slot.x = arc1 - 1u;
+        float h = far_sector(a, tc, j, j < 15u ? x - float(j) : 0.0);
+        if (j == 15u)
+            h = lerp(h, far_sector(d, tc, (k + 1u) & 15u, 0.0), x - 15.0);
+        vis = lerp(vis, disc_fraction((el - h) / su.sun.w), w);
+    }
+    return vis;
+}
+
 // 16 horizon elevations as four float4 (sectors 4 i .. 4 i + 3 in h.q[i] order a, b, c, e).
 // No arrays: function-scope arrays are zero-initialised per invocation (render-core-0013).
 struct Horizon16
@@ -729,15 +755,15 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         float az = atan2(dot(l, east), dot(l, north));
         float sx = (az < 0.0 ? az + 2.0 * PI : az) / (2.0 * PI) * 16.0;
         uint k = min(uint(sx), 15u);
-        float h = far_sector(d, tc, k, sx - float(k));
+        float vfar = sun_over(d, tc, k, sx - float(k), el);
         // fading: the coarser page's far horizon, blended as visibility (linear in wf, so a
         // shadow edge fades instead of sweeping across the ground at grazing sun)
-        float hc = wf < 1.0 ? far_sector(dc, tcc, k, sx - float(k)) : h;
+        float vfarc = wf < 1.0 ? sun_over(dc, tcc, k, sx - float(k), el) : vfar;
         float3 lh = l - up * dot(l, up);
         float lhl = length(lh);
         if (near_on && lhl > 1e-4)
             o.vnear = local_sun(ns, dn, tcn, footprint, lh/lhl, jitter, el);
-        o.vis = min(o.vnear, disc_fraction((el - h) / su.sun.w));
+        o.vis = min(o.vnear, vfar);
         if (wf < 1.0)
         {
             // Preserve the outgoing shadow while the finer grid fades in.
@@ -749,7 +775,7 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
                 if (coarse.ok)
                     oldNear = local_sun(coarse, dc, tcc, footprint, lh/lhl, jitter, el);
             }
-            o.vis = lerp(min(oldNear, disc_fraction((el - hc) / su.sun.w)), o.vis, wf);
+            o.vis = lerp(min(oldNear, vfarc), o.vis, wf);
         }
     }
     if (su.sky.x == 0u || sky_lane > 4u)
