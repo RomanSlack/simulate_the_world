@@ -35,8 +35,8 @@ pub struct Level {
 }
 
 pub const TABLE: [Level; LEVELS] = [
-    Level { s: [64.0, 128.0, 32.0], w: [4.8, 2.4, 1.0], jump: 0.0, tilt: 0.0, snap: 0.0, tone: 0.10 },
-    Level { s: [20.0, 40.0, 8.0], w: [2.4, 1.2, 0.5], jump: 0.45, tilt: 0.03, snap: 0.10, tone: 0.14 },
+    Level { s: [64.0, 128.0, 32.0], w: [8.0, 4.0, 1.6], jump: 1.2, tilt: 0.0, snap: 0.0, tone: 0.10 },
+    Level { s: [20.0, 40.0, 8.0], w: [4.0, 2.0, 0.8], jump: 0.8, tilt: 0.05, snap: 0.25, tone: 0.14 },
     Level { s: [6.0, 9.0, 2.5], w: [0.50, 0.32, 0.14], jump: 0.14, tilt: 0.05, snap: 0.35, tone: 0.20 },
     Level { s: [1.6, 2.4, 0.7], w: [0.06, 0.045, 0.025], jump: 0.04, tilt: 0.10, snap: 0.45, tone: 0.20 },
     Level { s: [0.42, 0.6, 0.2], w: [0.014, 0.010, 0.006], jump: 0.012, tilt: 0.14, snap: 0.40, tone: 0.18 },
@@ -46,8 +46,8 @@ pub const TABLE: [Level; LEVELS] = [
 /// Area share of open joints per level and set, at
 /// activity 1 and full weathering: measured by the test `far_means_are_measured`.
 pub const GAP_MEAN: [[f32; 3]; LEVELS] = [
-    [0.004547, 0.001137, 0.001895],
-    [0.003731, 0.000938, 0.001966],
+    [0.007578, 0.001895, 0.003158],
+    [0.006218, 0.001563, 0.003146],
     [0.001889, 0.000748, 0.001259],
     [0.000659, 0.000289, 0.000616],
     [0.000389, 0.000167, 0.000366],

@@ -292,6 +292,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
     s.iron = 0.06 + 0.30 * n128.x + 0.30 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
+    float relief = 0.20;
     if (net && !stone)
     {
         JnIn j;
@@ -302,11 +303,12 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
         j.seed = 1u; j.levels = 3u;
         JnOut o = jn_eval(j);
         s.tilt = n * dot(o.grad, n) - o.grad;
-        s.tone = (1.0 + 0.8 * o.tone) * (1.0 - 0.90 * o.gap) * (1.0 - o.ao) * (RF_JOINT_TONE * RF_JOINT_TONE * RF_JOINT_TONE / 0.972); // the cells' mean over its own
+        s.tone = (1.0 + 0.8 * o.tone) * (1.0 - 0.90 * o.gap) * (1.0 - o.ao) * (RF_JOINT_TONE * RF_JOINT_TONE * RF_JOINT_TONE / 0.968); // the cells' mean over its own
         s.shade = o.sun * (1.0 - o.gap);
         s.iron += o.stain;
         s.varnish = 0.5 * RF_VARNISHED;
         s.edge_wet = saturate(2.5 * o.ao);
+        relief = 0.08 + 0.12 * o.act;
         x.busy = lerp(-0.35, 1.0, o.act); // quiet slabs stay quiet inside: from afar their 1 m blocks keep a quarter
     }
     else
@@ -332,7 +334,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, boo
         if (lw >= 1.0 && lw <= 11.0)
         {
             float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
-            float3 gt = g.yzw * exp2(lw) * 0.20 * gw;
+            float3 gt = g.yzw * exp2(lw) * relief * gw;
             tilt -= gt - n * dot(gt, n);
             grain += gw * g.x;
         }
