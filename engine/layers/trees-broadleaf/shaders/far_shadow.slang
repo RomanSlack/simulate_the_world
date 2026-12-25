@@ -69,7 +69,7 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
         sigma = max(top / 7.0, fr.leaf.y) * wide;
         // The splats are far wider than the trunk, so its optical depth is its area over theirs.
         uint sp = uint(a.crown_r.w);
-        tau = fr.trunk[sp / 4u][sp % 4u] * a.crown_c.w * ipos.w * top * wide * wide / (6.2831853 * sigma * sigma);
+        tau = fr.trunk[sp / 4u][sp % 4u] * a.crown_c.w * ipos.w * top / 3.0 * wide * wide / (6.2831853 * sigma * sigma);
     }
 
     // The same one by one hand-over as the drawn trees.
