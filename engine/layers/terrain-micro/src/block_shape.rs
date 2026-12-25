@@ -166,6 +166,11 @@ fn joints(kind: usize) -> Solid {
         let keep = if k == 0 && kind.is_multiple_of(3) { 0.42 + 0.2 * r.u() } else { 0.60 + 0.28 * r.u() };
         s.cut(n, s.support(n) * keep, 0.0);
     }
+    // skewed joints can leave a long tip (1.6 half axes on kind 29): it breaks off
+    for tip in [Vec3::X, Vec3::Y, Vec3::Z] {
+        s.cut(tip, 1.45, 0.0);
+        s.cut(-tip, 1.45, 0.0);
+    }
     s
 }
 
