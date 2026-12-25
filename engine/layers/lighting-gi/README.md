@@ -412,3 +412,7 @@ seconds from a single observer. Reset and long flight tests remain.
 ### 2026-12-24. Local light (swarm lane gi, ADR 0115)
 
 See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
+
+### 2026-12-24, sunset by height (time-slider-0006, ADR 0108, swarm night)
+
+`light.sun_vis`, `light.sky_vis.y` and `.w` carry the visible share of the setting sun at the pixel's height (`Lighting::set_sunset`, 16 heights). It is 1 while the sun is above 0.5 deg. `body_view` gives the shadow maps the body that lights the frame: between sun -0.83 and -6 deg they used the Moon while the Sun was the light.
