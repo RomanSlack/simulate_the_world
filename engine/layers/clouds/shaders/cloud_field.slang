@@ -22,6 +22,8 @@
 [[vk::binding(3, CLOUDS_SET)]] Texture2DArray<float4> cl_columns;
 [[vk::binding(4, CLOUDS_SET)]] SamplerState cl_noise_sampler;
 [[vk::binding(5, CLOUDS_SET)]] SamplerState cl_column_sampler;
+// ADR 0098: 128^3 Rgba8Unorm cellular puffs, 8 / 16 / 32 cells per period in r, g, b
+[[vk::binding(37, CLOUDS_SET)]] Texture3D<float4> cl_puffs;
 
 static const float CL_NLON = 1440.0;
 static const float CL_NLAT = 721.0;
@@ -33,6 +35,9 @@ float cl_sample(uint ch, float3 y)
     float v = ch == 0u ? t.x : (ch == 1u ? t.y : (ch == 2u ? t.z : t.w));
     return (v * 255.0 - cl_pf(23u + ch)) / CL_Q_SCALE;
 }
+
+// Three cellular octaves at y (0 to 1 each).
+float3 cl_puff_tap(float3 y) { return cl_puffs.SampleLevel(cl_noise_sampler, y, 0.0).xyz; }
 
 struct CloudCol
 {

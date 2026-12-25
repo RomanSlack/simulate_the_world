@@ -18,7 +18,7 @@
 // reads 15 words per noise octave at addresses that are the same for the whole dispatch;
 // from a storage buffer each one was a per-thread memory load. CL_PARAM_VEC4 = PARAM_WORDS
 // rounded up to whole uint4 (gpu.rs PARAM_VEC4, checked by a test).
-static const uint CL_PARAM_VEC4 = 177u;
+static const uint CL_PARAM_VEC4 = 200u;
 struct ClParamBlock
 {
     uint4 v[CL_PARAM_VEC4];
@@ -67,6 +67,11 @@ static const float CL_CU_TOP_LIFT_IN = 150.0;
 static const float CL_CU_BASE_ROUND = 120.0;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
+// ADR 0098: displacement per metre of wavelength at 1600 m, relative growth (1600 / lambda)^0.25,
+// and a bound on the outward push.
+static const float CL_PUFF_AMP = 0.3;
+static const float CL_PUFF_MAX = 700.0;
+static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
 struct CloudSample
 {
@@ -274,33 +279,53 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
     return acc;
 }
 
-// density.rs cumulus_sigma.
-float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, float thick, float fp, float sig1)
+// Puff displacement in metres (noise.rs puff, ADR 0098): round bulges with sharp creases, three
+// octaves per fetch. `coarse`: the part of the 1600 to 400 m octaves.
+float cl_puff(uint l, float3 d, float fp, out float coarse)
 {
-    // Inward billow pushes reach at most half the coverage depth plus 60 m (no tunnels).
+    float3 mean = float3(cl_pf(CL_PUFF_MEAN), cl_pf(CL_PUFF_MEAN + 1u), cl_pf(CL_PUFF_MEAN + 2u));
+    float acc = 0.0;
+    coarse = 0.0;
+    [ForceUnroll]
+    for (uint k = 0u; k < 3u; k++)
+    {
+        float lam = k == 0u ? 1600.0 : (k == 1u ? 200.0 : 25.0);
+        float3 w = float3(cl_weight(lam, fp), cl_weight(0.5 * lam, fp), k == 2u ? 0.0 : cl_weight(0.25 * lam, fp));
+        if (w.x > 0.0)
+        {
+            uint b = CL_OCT + (45u + 3u * l + k) * CL_OCT_WORDS;
+            float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), d), dot(cl_pf3(b + 3u), d), dot(cl_pf3(b + 6u), d)) * cl_pf(b + 9u);
+            float3 amp = CL_PUFF_AMP * lam * (k == 0u ? float3(1.0, 0.5946, 0.3536) : (k == 1u ? float3(1.6818, 1.0, 0.5946) : float3(2.8284, 1.6818, 0.0)));
+            acc += dot(w * amp, cl_puff_tap(y) - mean);
+        }
+        if (k == 0u) coarse = acc;
+    }
+    return acc;
+}
+
+// density.rs cumulus_sigma (ADR 0098). `reach`: distance (m) along the surface normal inside the
+// smooth dome: the dome's own inverse gives the distance from the edge needed at height hz.
+float cl_cumulus_reach(float e, float hz, float thick)
+{
     float s0 = e / CL_CU_GRAD;
-    float s = s0 + max(billow_m, -(0.5 * max(s0, 0.0) + 60.0)) * (0.35 + 0.65 * cl_smoothstep(0.0, 400.0, hz));
-    if (s <= 0.0) return 0.0;
-    // sqrt softened at the edge (slope at most 0.5 sqrt(S0 / 25 m) = 4): f32 rounding of s near 0
-    // must not flip the 8 m edge ramp (CPU parity).
-    float dome = CL_CU_ASPECT * (sqrt((s + 25.0) * CL_CU_S0) - sqrt(25.0 * CL_CU_S0));
     float cap = thick * (CL_CU_TOP_MIN + (CL_CU_TOP_MAX - CL_CU_TOP_MIN) * cl_smoothstep(0.0, CL_CU_TOP_GROW, s0));
-    // power-4 smooth min, scaled by cap so dome^4 stays inside f32 range
-    float dq = dome / cap;
-    float top0 = dome / sqrt(sqrt(dq * dq * dq * dq + 1.0));
-    float wv = cl_smoothstep(0.3, 0.9, hz / max(top0, 1.0));
-    float bv = billow_coarse + CL_CU_TOP_FINE * (billow_m - billow_coarse);
-    // Lift only inside the macro outline (density.rs): edge lifts pinched off spiky islands.
-    if (bv > 0.0) bv *= cl_smoothstep(0.0, CL_CU_TOP_LIFT_IN, s0);
-    float top = min(top0 + CL_CU_TOP_BILLOW * wv * max(bv, -0.4 * top0), thick);
-    // Use the same filtered billows as the side wall. Entrained air
-    // lifts the margin between lobes. Limit erosion in shallow columns.
-    float lift = cl_smoothstep(-510.0, 650.0, -billow_coarse - 2.6 * (billow_m - billow_coarse));
-    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + min(460.0, 0.42 * top0) * lift;
-    float m = min(top - hz, hz - base);
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), m);
+    float hc = min(max(hz, 0.0), 0.99 * cap);
+    float x = hc / cap;
+    float x4 = x * x * x * x;
+    float g = 1.0 / sqrt(1.0 - x4);
+    float need = hc * hc / CL_CU_S0 * g;
+    float slope = 2.0 * hc / CL_CU_S0 * g * (1.0 + x4 / (1.0 - x4));
+    return (s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0);
+}
+
+float cl_cumulus_sigma(float reach, float puff, float coarse, float hz, float fp, float sig1)
+{
+    // Condensation level: flat, lifted a little where the lobes part.
+    float base = clamp(40.0 - 0.35 * coarse - 0.8 * (puff - coarse), 0.0, 260.0);
+    float s = reach + puff * (0.3 + 0.7 * cl_smoothstep(0.0, 500.0, hz));
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), min(s, hz - base));
     if (edge <= 0.0) return 0.0;
-    return sig1 * pow(max(hz - base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+    return sig1 * pow(max(hz - 0.5 * base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
 // density.rs sheet_sigma (high layer).
@@ -396,10 +421,14 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         }
         else if (ex > -0.25)
         {
-            // Below the largest billow push (652 m = 0.222 in e).
-            float bc;
-            float b = cl_billow(l, o - shift, fp, bc);
-            cu = cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+            // Below the largest puff push.
+            float reach = cl_cumulus_reach(ex, h - L.z0, L.z1 - L.z0);
+            if (reach > -CL_PUFF_MAX)
+            {
+                float bc;
+                float b = cl_puff(l, o - shift, fp, bc);
+                cu = cl_cumulus_sigma(reach, b, bc, h - L.z0, fp, L.sig1);
+            }
         }
     }
     float vs = strat * (1.0 - wcu);
