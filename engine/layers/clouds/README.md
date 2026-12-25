@@ -606,3 +606,14 @@ A finished sun map used to replace the published one in a single frame, so every
 Matched run, `bench/motion` `approach` (Olympus path frames 3000 to 3698, five publishes, RTX 4090, shared GPU): publishes where at least 12 tiles of 40 px step at once went from 3 (36, 21 and 17 tiles) to 0, pop spike tiles from 32 to 18, and shimmer and popping in every distance band were equal or slightly lower. The blind critic chose the new version ([before and after](../../gallery/2026-12-25/motion-01-cloud-shadow-dissolve.jpg)).
 
 Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve in this view (high sun, light wind); low sun, where a dissolve takes 256 frames, was not checked. GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+
+### 2026-12-25, cumulus from rising air (ADR 0169, rival of ADR 0098)
+
+`src/thermals.rs` and `cl_thermal_sigma` build liquid cumulus as a sum of hashed plumes with a life of 18 to 43 minutes, cut by a dry-air threshold, over one condensation level. `STW_CLOUDS_THERMALS=1` selects it, `0` gives the puffs of ADR 0098. `STW_TH=a,b,...` overrides the eight shape numbers listed at `thermals::tune`, so a shape can be tried without a build (`tools/photo/sweep.sh`).
+
+Learned on the way:
+
+- Noise that may push the surface outward without a limit makes crumbs beside a cloud. Noise that is limited too tightly irons thin parts to a smooth sheet. Lobes are therefore free inside a body and fade out below its threshold.
+- Any ratio of sums (mean age, mean top) jumps where the first plume of an empty column starts, and draws the plume's circle on the base. Add a constant to both sums.
+- Plume centres are 3D and the column sphere cuts most of them off centre, so the plumes are weaker than their radii suggest. The gain in `tune` makes up for it.
+- A domain warp of 0.55 wavelengths folds the noise and looks like hair at the edges. 0.28 does not.
