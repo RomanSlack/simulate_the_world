@@ -9,7 +9,7 @@ Species agent `sp-geranium-columbine`, 2026-12-25. Code: `layers/flowers/src/for
 2. **The creek columbine here is yellow, not red.** *A. formosa* is not listed for Salt Lake, Utah, Wasatch or Summit county; *A. flavescens* (type from the Wasatch) is listed for Salt Lake, Utah and Summit. iNaturalist, 40.0 to 41.9 N, 112.1 to 111.0 W: 215 yellow, 4 red.
 3. **There is no white geranium in the engine.** *G. richardsonii* is the most widely distributed native geranium in Utah and grows in shade, by creeks and under spruce-fir. In the same box: 568 records against 844 of sticky geranium.
 4. **Colorado columbine blooms about three weeks too late** in the engine, and its leaf has 3 leaflets where the plant has 9.
-5. **The leaf layer disappears with the last flower** (`place.rs` places a plant only while `bloom > 0`). Leaves stand from about late April to early October.
+5. **The leaf layer disappears with the last flower** (`place.rs` placed a plant only while `bloom > 0`; col-herbs 83df1e10 now uses `Extra::leafy`). Leaves stand from about late April to early October.
 
 ## Sizes
 
@@ -101,26 +101,7 @@ No spectrum of any of the five was found, leaf or petal. Leaves use measured sta
 
 `src/species.rs`: replace GEVI2 and AQCO by the constants, append GERI, then AQFL. Leave AQFO out of the Wasatch table. If only one slot is free: GERI.
 
-`src/mesh.rs`, `columbine()`:
-
-```rust
-// nine leaflets, not three: replaces `for i in 0..3 { let a = ..; let o = ..;`
-for i in 0..9 {
-    let (g, m) = ([0.0, 1.0, -1.0][i / 3], [0.0, 1.0, -1.0][i % 3]);
-    let l2 = l * 0.78; // blade over stalk
-    let a = az + g * 0.95;
-    let o = hub + polar(a, 0.2) * (l2 * if g == 0.0 { 0.50 } else { 0.42 }) + polar(a + m * 1.05, 0.2) * (s.leaf_m[0] * if m == 0.0 { 0.45 } else { 0.10 });
-    // the palmate's own turn is random: pass the leaflet direction a + m * 1.05 instead
-// yellow and western columbine hang: replaces `let dir = ..`
-let nod = matches!(s.code, "AQFL" | "AQFO");
-let dir = polar(az + b.r.range(-0.8, 0.8), if nod { -b.r.range(0.6, 1.45) } else { b.r.range(0.45, 1.15) });
-// and their stamens stand 5 to 17 mm out of the mouth: replaces the anther length
-d * (b.r.range(0.16, 0.25) + if nod { 0.28 } else { 0.0 })
-```
-
-With nine leaflets per leaf use `b.pick([9, 9, 3, 3])` groups at the far levels, or the triangle count triples. These lines were not compiled.
-
-`geranium()`: put one pair of leaves, 0.62 of the basal size, at 0.62 of each stem's height (`leaf()` gives them). They lift the leaf layer from about 17 cm to 51 cm; today all 26 leaves sit on 8 to 26 cm stalks.
+`src/mesh.rs`: take `columbine()` and `columbine_leaf()` from branch `swarm/sp-geranium-columbine-mesh`: nine leaflets on a leaf, two leaves on every stem, and yellow and western columbine hanging on a hooked stalk with the stamens out of the mouth. The geranium stem leaves are already in col-herbs 83df1e10.
 
 `shaders/flowers.slang`, `pigment`, COLUMBINE slot 4: blend toward the petal colour by plant is fine for white. One plant in 15 takes `AQCO_BLUE`.
 
