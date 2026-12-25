@@ -153,9 +153,13 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 
 ### 2026-12-24, grown steppe shrubs (swarm lane sage, ADR 0126 proposed)
 
-- `src/grow.rs` grows 19 individuals of five species (big sagebrush, rubber rabbitbrush, bitterbrush, snowberry, serviceberry) at start-up: 1.1 million leaves and 90,000 pieces of wood, 39.5 MB. `src/steppe.rs` draws them from arm's length to 300 m (`shrubs.steppe`, `shrubs.steppe_sun`) on the lattice of `shrubs.surface`. `shrubs.near` keeps oak, maple and mahogany.
+- `src/grow.rs` grows 19 individuals of five species (big sagebrush, rubber rabbitbrush, bitterbrush, snowberry, serviceberry) at start-up: counts and memory in the log line at start. `src/steppe.rs` draws them from arm's length to 300 m (`shrubs.steppe`, `shrubs.steppe_sun`) on the lattice of `shrubs.surface`. `shrubs.near` keeps oak, maple and mahogany.
 - A drawn leaf that stands for n leaves shows their mean light plus 1/sqrt(n) of one leaf's own deviation. Without this, crowns past 30 m are pale confetti.
-- Hue: clean measured leaves alone make a mint crown (green/red 1.06; whole crowns in Rush Valley measure 0.83). Dead leaves held where no sky reaches bring the rendered crown to 0.084 0.083 0.057, the hue of `SAGE_HUE`. Recolouring the leaf gave the same mean and was dropped: the leaf is measured. `DEAD_IN` (share of dead leaves per species) is UNVERIFIED.
+- Hue: clean measured leaves alone make a mint crown (green/red 1.06; whole crowns in Rush Valley measure 0.83). Dead leaves held where no sky reaches bring the rendered crown near the hue of `SAGE_HUE` (r/g 0.97 to 1.01). Recolouring the leaf gave the same mean and was dropped: the leaf is measured. `DEAD_IN` (share of dead leaves per species) is UNVERIFIED.
 - **Check the cloud first.** The owner pose at 2012-06-25 21:00 UTC is in a cloud's shadow with `--clouds`. The plants looked dark and blue there, and self shadow was blamed until `--sun-vis-debug cloud` showed no sun at all. `tools/steppe_look.sh` therefore renders without clouds by default.
 - `tools/remote` deletes `out/` on the pod at every sync: a second call kills a queued render. Write outputs outside the worktree.
 - Fast review without the engine: `cargo run --release -p stw-shrubs --example steppe_sheet` (modes rows, near KIND, lod KIND, field), about 10 s a sheet; it prints the mean reflectance of the plant pixels.
+- Home valley: the sagebrush of photo vv009 is a closed dome down to the grass, so young and middle-aged plants carry low heads all round the rim; only old ones open up and show their trunks.
+- Leaves that stand for many take the light of a smooth dome instead of one point's shadow: at vv009 each was a 3 px flake, white or black.
+- Shade: crowns in cloud shadow were 26 to 34 sRGB against 63 in a photo. Sky light passed on by leaves and light off shaded ground were missing. The sunlit crown rose with it to 0.094 0.097 0.070 (measured 0.094 0.078 0.049).
+- Hand-over with valley-floor (agreed 23:29): these plants thin out by hash from 240 to 300 m; `Materials::sage_near` starts theirs at (240, 300).

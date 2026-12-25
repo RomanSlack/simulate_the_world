@@ -65,7 +65,7 @@ static const float3 TRANS[16] = {
 // Dead leaves held inside the crown (optics lane's estimate, 24 Dec). A clean leaf alone makes a crown
 // bluer and greener than the whole crowns measured in Rush Valley, Utah (0.094 0.078 0.049).
 static const float3 DEAD = float3(0.20, 0.14, 0.08);
-static const float DEAD_IN[5] = { 0.75, 0.35, 0.40, 0.15, 0.15 }; // share of the leaves no sky reaches, UNVERIFIED
+static const float DEAD_IN[5] = { 0.50, 0.35, 0.40, 0.15, 0.15 }; // share of the leaves no sky reaches, UNVERIFIED
 // The leaf's lower side over its upper side (bitterbrush and serviceberry are pale below).
 static const float UNDER[16] = { 1.05, 1.0, 1.7, 1.35, 1.4, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 1.0 };
 // Colour a leaf turns to.
@@ -214,7 +214,7 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     float smooth_sun = lerp(0.06, 0.80, side * side) * lerp(0.55, 1.0, zr);
     float open = pow(sky, thick > 0.0 ? clamp(thick, 0.6, 1.8) : 1.0);
     float far = 0.85 * (1.0 - dev);
-    o.light = float4(lerp(lerp(clear, lit, 0.85 * dev), smooth_sun, far), lerp(open, 0.30 + 0.45 * zr, far), zr, float(kind));
+    o.light = float4(lerp(lerp(clear, lit, 0.85 * dev), smooth_sun, far), lerp(open, 0.35 + 0.50 * zr, far), zr, float(kind));
 
     float turn = saturate((season.y * 1.3 - h.z) * 4.0);
     float age = h.y - 0.5;
@@ -261,7 +261,8 @@ float3 light_leaf(VOut i, float3 n, float3 refl, float3 trans, float relief, flo
     float open = i.light.y;
     float3 inner = F.sun_w.rgb * (1.0 - 0.7 * i.light.x) * (0.15 + 0.85 * open) * rt * rt * 0.55;
     float3 soil = float3(0.20, 0.16, 0.115) * F.sun_w.rgb * 0.30 * (1.0 - 0.75 * i.light.z) * (0.35 + 0.65 * open) * rt * 0.5;
-    float3 sky = F.sky_w.rgb * (0.10 + 0.90 * open) * relief * rt * 0.75;
+    // sky seen past the leaves, sky light handed on by leaves (they absorb only half), and off the ground
+    float3 sky = F.sky_w.rgb * relief * rt * ((0.22 + 0.78 * open) + float3(0.20, 0.16, 0.115) * (1.0 - 0.75 * i.light.z));
     direct += inner + soil;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);
