@@ -58,7 +58,7 @@ pub const MIN_PX: f64 = 1.0;
 /// drawn. A leaf then covers about 1.5 pixels.
 const LEAVES_PER_PX2: f32 = 1.0;
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
-const CASTER_LEAF_M: f32 = 0.34;
+const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
 const MAX_INSTANCES: usize = 1 << 17;
@@ -755,9 +755,9 @@ impl TreesBroadleaf {
         // Do not also submit their camera LOD to the visible pass.
         const BUCKETS: usize = LODS + 1;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
-        // This layer's leaves: camera draws by leaf count, and one fixed caster count.
+        // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
-        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); own * (LEAF_LEVELS + 1)];
+        let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
         let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
@@ -797,16 +797,19 @@ impl TreesBroadleaf {
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
             if (arch as usize) < own && !f.leaf_off {
                 let n = st.leaves[arch as usize].1 as f32;
-                let first = arch as usize * (LEAF_LEVELS + 1);
+                let full = n * scale.min(1.0).powi(2);
+                // The shader's count, with a margin for rounding.
+                let level = |want: f32| {
+                    let k = (1.02 * want).max(25.0).min(full + 1.0);
+                    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+                };
+                let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
-                    // The shader's count, with a margin for rounding.
-                    let want = 1.02 * LEAVES_PER_PX2 * (px * px) as f32;
-                    let k = want.max(25.0).min(n * scale.min(1.0).powi(2) + 1.0);
-                    let level = ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1);
-                    leafy[first + level].push(inst);
+                    leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
                 }
                 if in_shadow(ecef, r) {
-                    leafy[first + LEAF_LEVELS].push(inst);
+                    let blade = SPECIES[a.species as usize].blade_m;
+                    leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
             let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
@@ -847,7 +850,7 @@ impl TreesBroadleaf {
             let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
-            let caster = st.ranges[arch][1];
+            let caster = st.ranges[arch][if arch < own { 2 } else { 1 }];
             st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone() });
             if arch >= own {
                 st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
@@ -857,13 +860,11 @@ impl TreesBroadleaf {
             if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
                 continue;
             }
-            let (arch, level) = (b / (LEAF_LEVELS + 1), b % (LEAF_LEVELS + 1));
+            let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
             let (first, n) = st.leaves[arch];
-            let blade = SPECIES[st.lib[arch].species as usize].blade_m;
-            let count = if level < LEAF_LEVELS { (n >> level) + 1 } else { (n as f32 * (blade / CASTER_LEAF_M).powi(2)) as u32 + 25 };
-            let range = Range { first: 0, count: 6 * count.min(n), base_vertex: 4 * first as i32 };
+            let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
             let none = Range::default();
-            let (range, caster) = if level < LEAF_LEVELS { (range, none) } else { (none, range) };
+            let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
             st.draws.push(Draw { kind: Kind::Leaves, range, caster, instances });

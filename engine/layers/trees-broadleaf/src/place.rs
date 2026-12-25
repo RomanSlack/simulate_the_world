@@ -176,7 +176,8 @@ fn in_disc(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64, (level, strea
     false
 }
 
-/// Expected trees per hectare of each broadleaf community (for reports and tests).
+/// Expected trees per hectare of each broadleaf community, inside genets and groves (for
+/// reports and tests).
 pub fn density_per_ha() -> Vec<(String, f64)> {
     let a = 4.84; // m^2, a level-22 cell near 40 N (only for the report)
     draws(a)
@@ -196,6 +197,9 @@ impl<F: Fn(f64, f64) -> f64 + Sync> Ground for F {
         self(lat_deg, lon_deg)
     }
 }
+
+/// Key, lattice position, species, understorey height range, appearance seed.
+type Picked = (ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4]);
 
 /// Trees within `radius_m` of (lat, lon), in key order. Stays on the centre's cube face
 /// (the Valley View is far from a face edge; cross-face enumeration is open).
@@ -239,7 +243,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
         let (x0, x1, y0, y1) = (x.saturating_sub(1), (x + 1).min(side - 1), y.saturating_sub(1), (y + 1).min(side - 1));
         (y0..=y1).any(|yy| (x0..=x1).any(|xx| flags[yy * side + xx]))
     };
-    let picked: Vec<(ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4])> = (1..side - 1)
+    let picked: Vec<Picked> = (1..side - 1)
         .into_par_iter()
         .flat_map_iter(|y| {
             let mut row = Vec::new();

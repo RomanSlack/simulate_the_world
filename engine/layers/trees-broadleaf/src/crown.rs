@@ -68,12 +68,12 @@ struct Habit {
 
 fn habit(sp: &Species) -> Habit {
     match sp.symbol {
-        "POFR2" => Habit { lobes: (8, 13), lobe_r: (0.27, 0.6), flat: 0.85, hang: 0.3, points: 3600 },
-        "POAN3" => Habit { lobes: (10, 16), lobe_r: (0.36, 0.66), flat: 1.0, hang: -0.1, points: 2500 },
-        "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 2700 },
-        "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 2400 },
-        "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 900 },
-        _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1300 },
+        "POFR2" => Habit { lobes: (8, 13), lobe_r: (0.27, 0.6), flat: 0.85, hang: 0.3, points: 5600 },
+        "POAN3" => Habit { lobes: (10, 16), lobe_r: (0.36, 0.66), flat: 1.0, hang: -0.1, points: 3800 },
+        "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 4200 },
+        "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 3700 },
+        "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 1200 },
+        _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1900 },
     }
 }
 
@@ -151,7 +151,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
 
     // Stems up to the fork, then colonise.
     let step = (0.021 * h).clamp(0.09, 0.42);
-    let kill = 1.7 * step;
+    let kill = 1.45 * step;
     let stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
     let fork = (sp.fork * h * rng.range(0.8, 1.35)).max(2.0 * step);
     let mut nodes: Vec<Node> = Vec::new();
@@ -325,7 +325,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
     let count = (sp.crown_lai * crown_area / one) as usize;
     let leafy: Vec<usize> = (0..n).filter(|&i| tips[i] <= 5 && nodes[i].parent != usize::MAX && nodes[i].p.z > 0.05 * h).collect();
-    let shoot_len = (0.8 * step + 0.2).min(0.6);
+    let shoot_len = (1.1 * step + 0.2).min(0.75);
     // (position, blade direction, normal, size)
     let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
     // Vigour differs from twig to twig, so the foliage breaks into clusters.
