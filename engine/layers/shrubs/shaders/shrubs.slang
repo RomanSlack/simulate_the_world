@@ -337,6 +337,13 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     float dh = span / float(K); // height per station
     float hb = h0 < 0.0 ? hmax - span : lo;
     float best = 1e9;
+    // A crown reaches no farther sideways than its radius, so a ray that passes its axis at more
+    // than the largest radius misses it: cells are dropped before they are hashed. Exact, no
+    // change in what is drawn. 1.5 = 1.25 (height spread) x 1.20 (dome) below; sage 0.8625 x 1.45.
+    float3 side = cross(n, ray); // dot(v, side) = lateral offset of v from the ray x its lateral length
+    float hcap = cum.z < 1.0 ? H_CLASS.w : cum.y < 1.0 ? H_CLASS.z : cum.x < 1.0 ? H_CLASS.y : H_CLASS.x;
+    float rcap = (sage ? 1.26 * SAGE_H_M : min(r * sqrt(1.5 * hcap / max(hbar, 0.5)), 1.4 * cell)) * length(side) + 1e-3;
+    float ccap = rcap + 0.5 * cell * dot(abs(side), float3(1.0, 1.0, 1.0));
     for (int st = 0; st < K; st++)
     {
         if (best > 1e8)
@@ -362,8 +369,8 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
             {
                 int3 dd = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
                 int3 cc = c + dd;
-                float hc = dot(off + (float3(dd) + 0.5) * cell - p0, n);
-                if (abs(hc) < 1.37 * cell)
+                float3 mid = off + (float3(dd) + 0.5) * cell;
+                if (abs(dot(mid - p0, n)) < 1.37 * cell && abs(dot(x - mid, side)) < ccap)
                 {
                     uint3 hs = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
                     uint3 h2 = pcg3d(hs ^ F.crown_seed.zxy);
@@ -371,10 +378,11 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
                     float hn = dot(q - p0, n);
                     float3 base = q - n * hn;
-                    float pp = patch_prob(pa, base - (away ? cs : p0));
+                    bool near_ray = abs(hn) < 0.5 * cell && abs(dot(x - q, side)) < rcap;
+                    float pp = near_ray ? patch_prob(pa, base - (away ? cs : p0)) : 0.0;
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
                     bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
-                    if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
+                    if (near_ray && !leaves && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
                     {
                         uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
                         float uh = float(((h2.y >> 3u) & 255u) < 170u ? cl.x >> 8u : hs.z >> 8u) * (1.0 / 16777216.0);

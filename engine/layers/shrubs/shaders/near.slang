@@ -40,7 +40,7 @@ float3 sphere(float2 h)
 
 // Foliage lobe k of a crown in the unit crown box (xy radius 1, z 0 ground to 1 top): centre
 // and radius. Lobes sit in golden-angle order around the axis, higher near it.
-float4 lobe(uint seed, uint k, uint n, uint kind, float closed)
+float4 lobe(uint seed, uint k, uint n, uint kind)
 {
     float3 h = rnd3(seed, 77u + k);
     float f = (float(k) + 0.5) / float(n);
@@ -48,9 +48,8 @@ float4 lobe(uint seed, uint k, uint n, uint kind, float closed)
     float a = 2.399963 * float(k) + TAU * rnd3(seed, 3u).x + 0.8 * (h.x - 0.5);
     float top = sqrt(max(1.0 - r * r * 0.95, 0.05));
     float R = kind == 0u ? 0.34 + 0.12 * h.y : 0.26 + 0.12 * h.y;
-    // foliage reaches the ground at a thicket's rim; inside a clone the lowest 40% is bare stems
-    // (6,947 measured Gambel oak stems, docs/research/crown-allometry.md, scout-crowns)
-    float z = kind == 0u ? lerp(lerp(0.16, 0.46, closed), 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
+    // foliage reaches the ground at the rim (thicket mantle, sagebrush mounds)
+    float z = kind == 0u ? lerp(0.16, 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
     return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
 }
 
@@ -101,10 +100,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         // stems from the root over a shared bend to each lobe's centre; strips that face the
         // camera. Oak and maple: the lobes' boughs leave four shared, crooked ramets at the bend.
         uint k = e / segs, j = e % segs, half_n = segs / 2u;
-        float4 lb = lobe(seed, k, lobes, kind, closed);
+        float4 lb = lobe(seed, k, lobes, kind);
         float3 tip = float3(lb.xy * r, lb.z * h);
         uint tk = kind == 0u ? k % 4u : k;
-        float3 tl = lobe(seed, tk, lobes, kind, closed).xyz * float3(r, r, h);
+        float3 tl = lobe(seed, tk, lobes, kind).xyz * float3(r, r, h);
         float3 root = float3(tl.xy * (kind == 0u ? 0.45 : 0.18), -0.12);
         float3 hk = rnd3(seed + tk, 21u);
         float3 mid = lerp(root, float3(tl.xy, max(tl.z, 0.5 * h)), 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tl.xy * 0.14, 0.0);
@@ -117,7 +116,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             a.xy += (ja.xy - 0.5) * (j == 0u ? 0.0 : 0.10 * h);
             b.xy += (jb.xy - 0.5) * (j == 3u ? 0.0 : 0.10 * h);
         }
-        float w0 = (kind == 0u ? 0.0105 : 0.0060) * h * (kind == 0u ? 0.5 + 0.8 * hk.z * hk.z : 0.6 + 0.8 * hk.z);
+        float w0 = (kind == 0u ? 0.0065 : 0.0060) * h * (0.6 + 0.8 * hk.z);
         float wa = w0 * (j < half_n ? 1.0 - 0.3 * float(j) / float(half_n) : lerp(0.55, 0.2, float(j - half_n) / float(half_n)));
         float wb = w0 * (j < half_n ? 1.0 - 0.3 * float(j + 1u) / float(half_n) : lerp(0.55, 0.2, float(j + 1u - half_n) / float(half_n)));
         bool end = corner >= 2u;
@@ -128,7 +127,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         n = normalize(cross(across, ax) + 0.0001);
         n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
-        o.refl = (kind == 0u ? float3(0.115, 0.105, 0.092) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
+        o.refl = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
         o.uv = float2(sd, end ? b.z : a.z); // y: metres up the stem
         o.light.z = kind == 0u ? 2.0 : 1.0;  // 2: scaly bark
@@ -137,7 +136,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     else
     {
         uint k = uint(h1.x * float(lobes)) % lobes;
-        float4 lb = lobe(seed, k, lobes, kind, closed);
+        float4 lb = lobe(seed, k, lobes, kind);
         float3 u = sphere(h1.yz);
         if (u.z < -0.35 && h2.x < 0.6)
             u.z = -u.z; // light comes from above: thin undersides
@@ -196,7 +195,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         o.light.x = lerp(clear, lit, 0.3 + 0.55 * resolved);
         float inside = saturate(dot(a, a));
         // steppe shrubs stand open to the sky, oak leaves shade each other
-        o.light.y = (kind == 0u ? (0.28 + 0.72 * inside) * lerp(0.38, 1.0, zr) : (0.45 + 0.55 * inside) * lerp(0.55, 1.0, zr)) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
+        o.light.y = (kind == 0u ? (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) : (0.45 + 0.55 * inside) * lerp(0.55, 1.0, zr)) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
         o.light.z = kind == 0u ? 0.0 : 1.0;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
@@ -253,11 +252,11 @@ float4 near_fs(VOut i) : SV_Target0
     if (i.light.z > 1.5)
     {
         // long uneven ridges with dark furrows between them, prefiltered to their mean
-        float2 q = float2(i.uv.x * 4.5, i.uv.y * 4.0);
-        q.x += 0.9 * bark_noise(q * float2(0.4, 2.2) + 31.0);
+        float2 q = float2(i.uv.x * 3.2, i.uv.y * 9.0);
+        q.x += 0.9 * bark_noise(q * float2(0.4, 1.7) + 31.0);
         float ridge = 0.65 * bark_noise(q) + 0.35 * bark_noise(q * float2(2.3, 3.1) + 11.0);
         float near_k = saturate(1.5 - 1.2 * fwidth(q.x));
-        refl *= lerp(0.80, 0.55 + 0.6 * smoothstep(0.25, 0.7, ridge), near_k);
+        refl *= lerp(0.80, 0.35 + 0.95 * smoothstep(0.25, 0.7, ridge), near_k);
     }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));
@@ -266,7 +265,7 @@ float4 near_fs(VOut i) : SV_Target0
     // light that already met leaves: greener, reaches into the shade
     float3 rt = refl + trans;
     float3 inner = F.sun_w.rgb * (1.0 - 0.75 * i.light.x) * i.light.y * rt * rt * 0.9;
-    float3 sky = F.sky_w.rgb * i.light.y * (rt * (i.light.z < 0.5 ? 0.8 : 1.15) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
+    float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
     direct += inner;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);
