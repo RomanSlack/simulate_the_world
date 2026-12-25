@@ -8,6 +8,8 @@ float3 soil_ground(int2 px, float3 p, float3 drawn, float blades, float exposed,
     float w = s.w * exposed;
     if (w < .001 || blades >= .999) return drawn;
     float4 m = soil_material.Load(int3(px, 0));
+    float litter = floor(m.w) / 15.0;
+    m.w = saturate(frac(m.w) / .99);
     float ao = length(s.xyz);
     float3 n = s.xyz / max(ao, 1e-3);
     float3 up = normalize(rp.camera.xyz + p);
@@ -51,5 +53,14 @@ float3 soil_ground(int2 px, float3 p, float3 drawn, float blades, float exposed,
         float3 share = 1.0 - (1.0 - blades) * ground / max(here, 1e-4);
         over = drawn * (least < .5 ? clamp(share, .5 * blades, 1.0) : float3(blades));
     }
-    return lerp(drawn, over + (1.0 - blades) * soil, w);
+    // Litter and the thatch round the tufts are the grass's own colours: there the relief only
+    // lights and shades the ground already drawn.
+    float3 n0 = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
+    if (dot(n0, p) > 0.0) n0 = -n0;
+    const float3 grey = float3(0.2126, 0.7152, 0.0722);
+    float lit_sun = dot(rp.sun_w.rgb * sun_height_k(p), grey) * (rp.scale.w > .5 ? sunlight : 1.0);
+    float level = lit_sun * saturate(dot(n0, rp.sun.xyz)) + dot(slope_sky(n0, up), grey);
+    float relief = (lit_sun * saturate(dot(n, rp.sun.xyz)) * m.w + dot(slope_sky(n, up) * open, grey)) / max(level, 1e-6);
+    float3 floor_ = drawn * lerp(clamp(relief, .25, 1.8), 1.0, blades);
+    return lerp(drawn, lerp(over + (1.0 - blades) * soil, floor_, litter * saturate(gb.a)), w);
 }

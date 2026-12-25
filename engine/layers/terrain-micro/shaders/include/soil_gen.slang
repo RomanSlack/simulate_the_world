@@ -23,7 +23,7 @@ struct Ground
 {
     float h;           // m, relative to the terrain surface (mean about 0)
     float3 rgb;        // reflectance, linear
-    float open;        // colour factor of crevices too fine for the relief at this texel
+    float litter;      // share that lies under plant litter, whose colour the grass owns
 };
 
 uint s_mix(uint x0)
@@ -418,7 +418,8 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
 
     g.h = h;
     g.rgb = rgb;
-    g.open = 1.0;
+    // Gravel sheds litter, sand buries it; what is left keeps the grass's thatch and straw.
+    g.litter = saturate(1.6 * lit) * (1.0 - smoothstep(0.04, 0.30, stony)) * (1.0 - sand) * (1.0 - max(root, burrow));
 
     // ---- stones, coarse to fine; those too small to resolve leave their mean colour
     float3 stone_mean = s.lith.rgb;
@@ -452,6 +453,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
                     col = lerp(rgb, col, lerp(0.35, 0.82, foot));
                     g.h = lerp(g.h, q.h, kp);
                     g.rgb = lerp(g.rgb, col, kp);
+                    g.litter *= 1.0 - kp;
                     stone = true;
                 }
             }

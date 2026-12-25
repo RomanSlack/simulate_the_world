@@ -121,7 +121,7 @@ float3 shading_normal(int2 px, float3 n_face)
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 
 [[vk::binding(47, 0)]] Texture2D<float4> soil_surface;  // soil.surface: normal (ECEF) x sky visibility, weight (0: none)
-[[vk::binding(48, 0)]] Texture2D<float4> soil_material; // soil.material: reflectance, sun visibility in the relief
+[[vk::binding(48, 0)]] Texture2D<float4> soil_material; // soil.material: reflectance, sun visibility + litter share
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
 
@@ -1050,7 +1050,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float exposed = (1.0 - shrubCover) * (1.0 - saturate(rock_m)) * (1.0 - saturate(litter));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
-        // blades thin out with distance and the canopy colour takes over their cover
+        // gb.a is the grass's share of the land, its ground included: past 24 m a meadow is all grass's
         exposed *= 1.0 - saturate(gb.a) * smoothstep(5.0, 24.0, length(p));
         outc = soil_ground(px, p, outc, saturate(gb.r), exposed, root_access, sunlight, bare, snow_out);
     }

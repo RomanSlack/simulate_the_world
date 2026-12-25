@@ -32,7 +32,7 @@ struct Job { int4 at; Soil corner[4]; };   // level, tile x, tile y, region seed
 [[vk::binding(2, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> height_w;
 [[vk::binding(3, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> colour_w;
 [[vk::binding(4, 0)]] Texture2D<float> height;          // levels stacked: 2 across, 4 down
-[[vk::binding(5, 0)]] Texture2D<float4> colour;         // sqrt of reflectance
+[[vk::binding(5, 0)]] Texture2D<float4> colour;         // sqrt of reflectance and of the litter share
 [[vk::binding(6, 0)]] StructuredBuffer<int4> pages;     // per level and slot: tile x, tile y, 1 = baked
 [[vk::binding(7, 0)]] Texture2D<float> vis_depth;
 [[vk::binding(8, 0)]] Texture2D<float4> terrain_normal;
@@ -62,7 +62,7 @@ void soil_bake(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     Ground g = soil_eval((texel << L) + ((1 << L) >> 1), UNIT * float(1 << L), s, uint(j.at.w));
     int2 at = level_origin(L) + (texel & (SIZE - 1));
     height_w.Store(uint2(at), g.h);
-    colour_w.Store(uint2(at), float4(sqrt(g.rgb), g.open));
+    colour_w.Store(uint2(at), sqrt(float4(g.rgb, g.litter)));
 }
 
 // ------------------------------------------------------------------ sampling
@@ -94,14 +94,14 @@ float height_near(float2 xy, int L)
     b += int2(f.x > 0.5 ? 1 : 0, f.y > 0.5 ? 1 : 0);
     return height.Load(int3(level_origin(L) + (b & (SIZE - 1)), 0));
 }
-float3 colour_at(float2 xy, int L)
+float4 colour_at(float2 xy, int L)
 {
     int2 b;
     float2 f = texel_of(xy, L, b);
     int2 o = level_origin(L);
     int2 p = b & (SIZE - 1), q = (b + 1) & (SIZE - 1);
-    float3 a = colour.Load(int3(o + p, 0)).rgb, c = colour.Load(int3(o + int2(q.x, p.y), 0)).rgb;
-    float3 d = colour.Load(int3(o + int2(p.x, q.y), 0)).rgb, e = colour.Load(int3(o + q, 0)).rgb;
+    float4 a = colour.Load(int3(o + p, 0)), c = colour.Load(int3(o + int2(q.x, p.y), 0));
+    float4 d = colour.Load(int3(o + int2(p.x, q.y), 0)), e = colour.Load(int3(o + q, 0));
     return lerp(lerp(a * a, c * c, f.x), lerp(d * d, e * e, f.x), f.y);
 }
 bool baked(float2 xy, int L)
@@ -206,7 +206,7 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
             // walls are one texel wide in a height field: keep the normal off the horizon
             g *= min(1.0, 2.2 / max(length(g), 1e-4));
             float3 n = normalize(nb - float3(g, 0.0) + nb * dot(nb.xy, g));
-            float3 rho = w > 0.0 ? lerp(colour_at(xy, L), colour_at(xy, L + 1), w) : colour_at(xy, L);
+            float4 rho = w > 0.0 ? lerp(colour_at(xy, L), colour_at(xy, L + 1), w) : colour_at(xy, L);
             // sky: highest rise in 8 directions at 4 distances, cosine weighted
             float occ = 0.0;
             float turn = frac(52.9829189 * frac(dot(float2(px), float2(0.06711056, 0.00583715)))) * 0.785398;
@@ -250,7 +250,7 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
                 }
             }
             surf = float4(to_ecef(n) * max(sky, 0.02), weight);
-            mat = float4(rho, sun);
+            mat = float4(rho.rgb, 0.99 * sun + floor(15.0 * rho.w + 0.5)); // two values in one half float
         }
     }
     out_surface.Store(uint2(px), surf);

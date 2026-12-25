@@ -23,7 +23,8 @@ pub const PASS_NAME: &str = "soil.detail";
 /// Rgba16Float: xyz normal (ECEF axes) scaled by the sky visibility in the relief, w weight
 /// (0: keep the ground drawn so far).
 pub const SURFACE: ResourceId = ResourceId::Shared("soil.surface");
-/// Rgba16Float: rgb reflectance of the ground, w sun visibility in the relief.
+/// Rgba16Float: rgb reflectance of the ground; w holds two values, 0.99 x sun visibility in the
+/// relief plus the litter share in whole fifteenths (litter keeps the colour drawn so far).
 pub const MATERIAL: ResourceId = ResourceId::Shared("soil.material");
 
 const LEVELS: usize = 8;
