@@ -149,7 +149,8 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             height(la, lo)
         })
         .collect();
-    let valley = blur(&blur(&h, n, cells(600.0)), n, cells(400.0));
+    let wide = |m: f64| cells(m).min(n / 4);
+    let valley = blur(&blur(&h, n, wide(600.0)), n, wide(400.0));
     let (h12, h40, h120) = (blur(&h, n, cells(12.0)), blur(&blur(&h, n, cells(32.0)), n, cells(20.0)), blur(&blur(&h, n, cells(96.0)), n, cells(64.0)));
     let grad = |f: &[f32], x: usize, y: usize, r: usize| {
         let (x0, x1, y0, y1) = (x.saturating_sub(r), (x + r).min(n - 1), y.saturating_sub(r), (y + r).min(n - 1));
