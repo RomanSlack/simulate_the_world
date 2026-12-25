@@ -222,3 +222,16 @@ The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Storm snapshots integrate signed horizontal displacement separately from scalar travel and the mobile snow budget. The final wind continues advancing transport after precipitation ends. The settled pack remains unchanged. A one-second linear reversal from +4 to -4 m/s should give zero net displacement and 2 m of travel. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-24. Where snow lies inside a cell (snow-ice-0013, swarm scout-snowwater)
+
+SNODAS gives the covered share F of a 1 km cell. Until now isotropic noise decided which part, so patches ignored ridges, gullies and the sun. `src/lay.rs` bakes a rank field from the terrain instead:
+
+- **Score:** wind shelter Sx (largest upwind slope within 200 m, three azimuths; Winstral et al. 2002, distance from the glacier study S0022143020000921), hollows (height below the 15, 45 and 135 m mean), run-out below ground over the shedding slope, the day's direct sun with cast shadows, and the coarse cover-noise octaves so open flats still break up. Weights are estimates. Winter leans on wind, late melt on sun (`Season`).
+- **Share kept:** the score becomes a normal rank within about 1 km, so cover = phi((z + probit F) / sd) covers F whatever the score is. Mips carry the rank deviation they lose, so any footprint has a closed-form cover. Tests: share within 0.03; mips to 64 m within 0.015 of the finest and 128 m within 0.03 (the closure takes a two-humped distribution as normal there).
+- **Data:** three nested 1536 x 1536 grids, 4, 12 and 36 m cells (6, 18, 55 km), RGBA8 with 8 mips, 38 MB, rebaked on a worker thread when the camera leaves the 1/40 degree anchor cell or eight days pass. The first bake blocks.
+- **Faces:** fresh snow leaves 20% of the cell's cover on steep ground, settled snow 3%, in the fine octaves only (cracks and ledges).
+- **Dust:** old snow darkens and yellows as exp(-sqrt(kappa load)) (form of Kokhanovsky et al. 2018), more on ground the sun has melted down. Loads are estimates.
+- **Same sign as the old cover:** snow lies where the noise is low, so flat ground keeps the patches it had and the two covers agree there.
+- **Stills:** the first frame of a scene waits for its own field (`SnowIce::restart`).
+- **Limits:** beyond the 55 km grid the old noise cover takes over with a hard switch. No cornices, no creep between storms, and the storm wind is a fixed west-northwest wind unless the field has a measured one. `STW_SNOW_LAY=0` restores the old cover for A/B.
