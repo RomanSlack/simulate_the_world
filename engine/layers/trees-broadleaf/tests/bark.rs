@@ -24,7 +24,7 @@ fn bark_looks_the_same_for_a_fraction_of_the_searches() {
     let s = &lines[0];
     eprintln!("search: height differs by {} on average, {} at most; hashes {:.1} to {:.1}", s[0], s[1], s[2], s[3]);
     assert!(s[1] == 0.0 && s[2] == 14.0 && s[3] < 11.5, "{s:?}");
-    assert_eq!(lines.len(), 17);
+    assert_eq!(lines.len(), 21);
     for l in &lines[1..] {
         let (radius, away) = (l[0], l[1]);
         eprintln!(

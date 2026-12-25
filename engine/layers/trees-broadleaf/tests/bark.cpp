@@ -229,8 +229,10 @@ int main()
     // spread and step from pixel to pixel of the brightness; last the mean and largest change of a pixel.
     float3 suns[3] = {normalize(float3(-.55, .6, .62)), normalize(float3(-.2, -.95, .25)), normalize(float3(-.9, .1, .45))};
     for (float radius : {.3f, .12f})
-        for (float away : {1.2f, 2.5f, 5.f, 8.f, 12.f, 16.f, 24.f, 40.f})
+        for (float away : {.3f, .6f, 1.2f, 2.5f, 5.f, 8.f, 12.f, 16.f, 24.f, 40.f})
         {
+            // The two nearest look up along the stem from its foot, at 85 to 88 degrees.
+            bool up = away < 1;
             int w = min(320, radius / (away * PX) + 2), h = min(160, 1.4 / (away * PX));
             std::vector<float> v[2];
             double r[2][6] = {}, change = 0, worst = 0;
@@ -245,7 +247,7 @@ int main()
                         for (int x = -w; x < w; x++)
                         {
                             float3 c;
-                            if (!shade(m, radius, away, x, y, sun, c)) { last = -1; continue; }
+                            if (!shade(m, radius, away, x, up ? 60 * y - 21000 : y, sun, c)) { last = -1; continue; }
                             float l = lum(c);
                             v[m].push_back(l);
                             r[m][3] += l;

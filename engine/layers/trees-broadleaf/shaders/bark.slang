@@ -166,9 +166,9 @@ Furrows bark_furrows(float2 q, float3 gx, float3 gy, float3 n, float3 v, float3 
         c = bark_cells(q, seed);
     o.r = ridge_at(c, q);
     float2 e = max(span, float2(.07, .05));
-    float2 qx = q + float2(e.x, 0.0);
+    float2 qx = q + float2(e.x, 0.0), qy = q + float2(0.0, e.y);
     float hx = (ridge_at(cells_near(c, qx, 1.5 * REUSE, seed), qx).h - o.r.h) / e.x;
-    float hy = (ridge_at(c, q + float2(0.0, e.y)).h - o.r.h) / e.y;
+    float hy = (ridge_at(cells_near(c, qy, 1.5 * REUSE, seed), qy).h - o.r.h) / e.y;
     float3 slope = relief * (hx * gx + hy * gy);
     o.n = normalize(n - slope * min(1.0, 2.0 / max(length(slope), 1e-4)));
     float nl = dot(n, l);
