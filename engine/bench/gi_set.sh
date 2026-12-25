@@ -14,4 +14,4 @@ for n in $N; do case $n in
   air) one air --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 "$@" & ;;
   forest) one forest --stand 40.6560,-111.7900,95,-4 --fov 50 --utc 2012-06-25T21:00 "$@" & ;;
   gully) one gully --stand 40.6560,-111.7900,95,2 --eye 60 --fov 20 --utc 2012-06-26T00:30 "$@" & ;;
-esac; while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done; done; wait
+esac; while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done; done; wait
