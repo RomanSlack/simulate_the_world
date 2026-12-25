@@ -13,7 +13,10 @@ Every aerial perspective in the engine assumes the air in front of the scene is 
 Two passes run after the clouds are composited.
 
 1. `atmosphere.shafts` marches 28 steps per half-resolution pixel through the same single-scattering integrand as the haze, and integrates only the part whose air is in shadow. Cloud shadow is the published sun-transmittance map (ADR 0037), faded through each layer's height. Terrain shadow is a 512 by 512 map over 102 km holding the altitude under which terrain hides the light, rebuilt when the light moves 0.02 degrees.
-2. `atmosphere.shafts_composite` subtracts that light from `color.hdr`.
+   The march yields the shaded share of the in-scatter, in front of the cloud on the ray and behind it. Each share is multiplied by the haze `atmosphere` and `clouds.reconstruct` put there, so shade can at most remove the direct light that the picture holds. A plain difference of two integrals went below zero beside the sun.
+2. `atmosphere.shafts_composite` subtracts that light from `color.hdr`. The loss is stored without the aerosol phase, which is applied per pixel: within 1 degree of the sun it changes too much over an 8 pixel block to average.
+
+`atmosphere.composite` also gives sky pixels up to 2 degrees below the model sphere's horizon the sky at that horizon. Land lower than the ground under the camera exposes such pixels, and they showed the sphere's nearly black ground as a bar under the setting sun (cause found by lane water-snow).
 
 Nothing is ever added, so a beam cannot be brighter than clear air. The screen-space estimate in `atmosphere.composite` is removed. `STW_SHAFTS` scales the effect for A/B (0 turns it off).
 

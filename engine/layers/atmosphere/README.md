@@ -259,3 +259,7 @@ with both the observer timing and lighting changes.
 ### 2026-12-24, goldenhour-01, shaded air does not glow (ADR 0132 proposed)
 
 `atmosphere.shafts` marches the direct scattering whose air is shaded by cloud (ADR 0037 map) or terrain (512 by 512 shadow-line map over 102 km) and subtracts it from the haze. It replaces the four-sample screen-space estimate in `atmosphere.composite`. Into a 6 degree sun the burnt-out area shrinks, cloud bodies next to the sun stay visible and gaps throw soft beams; the blind critic picked it over `STW_SHAFTS=0`. Not covered: trees and grass do not shade the air, and water reflections still see unshaded haze. GPU cost is not yet timed.
+
+### 2026-12-25, goldenhour-04, no black pixels beside the sun
+
+The first version subtracted a marched loss and went below zero in wide shade beside the sun. `atmosphere.shafts` now takes the shaded share of the haze the picture really holds, in front of the cloud and behind it, and applies the aerosol phase per pixel. Pixels under 4 of 255 with the sun in view: 1841 to 475 (telephoto), 40 to 2 (wide). `atmosphere.composite` gives sky pixels just under the model sphere's horizon the sky at that horizon: the black bar under the setting sun, seen from home over the lower lake basin, is gone (cause found by water-snow). Open: a blind critic (lane light, Lake Blanche) finds far ridges a little too dark in the shade. The engine's multiple scattering does not know light from sunlit cloud sides, which would fill that shade.
