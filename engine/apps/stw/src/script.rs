@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn look_angle_does_not_depend_on_the_frame_rate() {
         for fps in [7.0, 30.0, 60.0, 144.0] {
-            let mut s = Script::parse("1.03 look 240 -30\n2.03 look 0 0\n").unwrap();
+            let mut s = Script::parse("1.03 look 240 -30\n1.97 look 0 0\n").unwrap();
             let (mut yaw, mut pitch) = (0.0, 0.0);
             for i in 0..(3.0 * fps) as u32 {
                 s.due(f64::from(i) / fps);
@@ -176,7 +176,7 @@ mod tests {
                 yaw += x * 0.066;
                 pitch -= y * 0.066;
             }
-            assert!((yaw - 240.0).abs() < 1e-6 && (pitch + 30.0).abs() < 1e-6, "{fps} fps: {yaw} {pitch}");
+            assert!((yaw - 225.6).abs() < 1e-6 && (pitch + 28.2).abs() < 1e-6, "{fps} fps: {yaw} {pitch}");
         }
     }
 
