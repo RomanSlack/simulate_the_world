@@ -182,6 +182,7 @@ impl Talus {
     pub fn trim(&self) {
         self.heights.trim(3000);
         self.supply.trim(3000);
+        self.tiles.trim(40_000);
         self.tiles.trim(24_000);
     }
 
@@ -245,7 +246,8 @@ impl Talus {
                     }
                 }
             }
-            let mut dep = [vec![0f32; N * N], vec![0f32; N * N]];
+            const M: usize = N + 2; // one cell around the tile, so the blur below has no seam
+            let mut dep = [vec![0f32; M * M], vec![0f32; M * M]];
             const WALKS: u32 = 3;
             for y in 1..w - 1 {
                 for x in 1..w - 1 {
@@ -286,9 +288,9 @@ impl Talus {
                                 break;
                             }
                         }
-                        let (ox, oy) = (px - N as i64, py - N as i64);
-                        if !gone && (0..N as i64).contains(&ox) && (0..N as i64).contains(&oy) && flat[(py * w + px) as usize].1 > 0.70 {
-                            dep[big][oy as usize * N + ox as usize] += (give / WALKS as f64) as f32;
+                        let (ox, oy) = (px - N as i64 + 1, py - N as i64 + 1);
+                        if !gone && (0..M as i64).contains(&ox) && (0..M as i64).contains(&oy) && flat[(py * w + px) as usize].1 > 0.70 {
+                            dep[big][oy as usize * M + ox as usize] += (give / WALKS as f64) as f32;
                         }
                     }
                 }
@@ -298,17 +300,13 @@ impl Talus {
                 for x in 0..N as i64 {
                     let (c, k) = at(x + N as i64, y + N as i64);
                     let blur = |d: &[f32]| {
-                        let (mut a, mut n) = (0.0f64, 0.0);
-                        for (oy, wy) in [(-1, 1.0), (0, 2.0), (1, 1.0)] {
-                            for (ox, wx) in [(-1, 1.0), (0, 2.0), (1, 1.0)] {
-                                let (u, v) = (x + ox, y + oy);
-                                if (0..N as i64).contains(&u) && (0..N as i64).contains(&v) {
-                                    a += wx * wy * d[v as usize * N + u as usize] as f64;
-                                    n += wx * wy;
-                                }
+                        let mut a = 0.0f64;
+                        for (oy, wy) in [(0, 1.0), (1, 2.0), (2, 1.0)] {
+                            for (ox, wx) in [(0, 1.0), (1, 2.0), (2, 1.0)] {
+                                a += wx * wy * d[(y as usize + oy) * M + x as usize + ox] as f64;
                             }
                         }
-                        a / n
+                        a / 16.0
                     };
                     let (f, cos) = (c.rock[k] as f64, c.cos[k] as f64);
                     let bare = ramp(0.0, 0.45, f);
