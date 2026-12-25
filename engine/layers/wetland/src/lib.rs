@@ -10,6 +10,8 @@
 //!    ray (depth and a small G-buffer) and rasterizes the plants; `wetland.ground` shades mud
 //!    and still water before the river pass; `wetland.plants` shades the plants after it.
 
+#[cfg(test)]
+mod contract;
 pub mod field;
 pub mod pass;
 pub mod plants;

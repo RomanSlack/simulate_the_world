@@ -407,7 +407,7 @@ impl Rivers {
     }
 
     /// Rebuilds the cell lists: every segment within half width + pad of the cell.
-    fn index(&mut self) {
+    pub(crate) fn index(&mut self) {
         let mut lists: Vec<Vec<u32>> = vec![Vec::new(); self.rows * self.cols];
         for (i, s) in self.segments.iter().enumerate() {
             let pad = s.half_width() as f64 + self.pad_m;
