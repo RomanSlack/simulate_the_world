@@ -305,6 +305,13 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                 // one head for shadows and for crowns of about 8 pixels and less
                 uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
                 foot += up * (ground_up(foot) - dot(foot, up));
+                // a ray that passes over the plant needs no more work
+                float3 by = a + d * dot(foot + up * (0.5 * hm) - a, d);
+                if (dot(by - foot, up) - abs(dup) * hm > hm)
+                    lobes = 0u;
+                // ragged outline of twigs, or of upright leaves: once for the plant
+                float f = fm * length(by);
+                float rag = lobes > 0u && f > 0.0 ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0;
                 // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
                 // both reach below the ground so they never float.
                 float turn = tone * 6.2832;
@@ -326,11 +333,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
                     float m2 = dot(m, m);
                     if (m2 < 1.0 && tc > 0.0)
                     {
-                        // ragged outline of twigs, or of upright leaves
-                        float3 x = a + d * tc;
-                        float f = fm * length(x);
-                        x = shrub ? sprig(x, up) : upright(x, up);
-                        float edge = 0.70 + (shrub ? 0.58 : 0.42) * (f > 0.0 ? 1.4 * twig(x, f) : 0.0);
+                        float edge = 0.70 + (shrub ? 0.81 : 0.59) * rag;
                         float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
                         // the foot frays into the grass around it
                         float low = dot(a + d * th - foot, up) / hm;
@@ -367,14 +370,15 @@ SteppeHit nearest(SteppeHit a, SteppeHit b)
     return a;
 }
 
-// The nearest sagebrush on the ray, both lattices; a ray that runs out of steps goes on once.
+// The nearest sagebrush on the ray, both lattices. A ray that runs out of steps goes on: skimming
+// a flat it crosses 250 m, and the mean there is a flat olive strip where bushes stand far apart.
 SteppeHit shrub_on(Lattice la, Lattice lb, float3 a, float3 v, float tmax, float3 up, float fm)
 {
     SteppeHit h;
     h.hit = 0.0;
     h.t = 0.0;
     float from = 0.0;
-    for (uint i = 0u; i < 2u; i++)
+    for (uint i = 0u; i < 8u; i++)
     {
         if (i == 0u || (h.hit < 0.5 && h.t < 0.0))
         {
