@@ -33,8 +33,9 @@ ground, mean of eight sun azimuths, seen from above, as a ratio to level 23. Cas
 
 - **Mean height agrees**: 0.03 m or less down to 38 m cells. The -1.8 m and more from level 15 up is partly the
   square's edge (cells reach over it), so it is not a fault by itself.
-- **Slope lost in coarse levels does not come back as normal spread.** Light seen from above grows at most 4.7 %
-  from one level to the next (level 17 to 16, sun 45), under the 5 % limit, and 1.6 % in all by level 19.
+- **Slope lost in coarse levels does not come back as normal spread.** Light seen from above grows by
+  at most 1.7 % per level down to level 19 (3.1 % in all, sun 65) and at most 4.7 % per level down to level 15. The one step over 5 % is
+  Twin Peaks from level 15 to 14 (6.8 %, sun 45): 305 to 611 m cells, seen only from orbit, and there the square's edge counts too.
   A pixel is 19 m wide at 18 km for the owner's 60 degree view, so nearer than that this is not a visible step.
 - Seen from 15 degrees up with the sun in front, the ratio reaches 1.07 at 9.5 m and 1.15 at 19 m cells on Olympus.
   That number leaves out cast shadows and ground hidden behind ground, so it is an upper guess, not a finding.
