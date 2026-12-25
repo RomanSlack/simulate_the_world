@@ -19,7 +19,7 @@ from olympus_joints import P, bp
 
 # L21 page centre and full width (even), inside the survey.
 WINDOWS = {"face": (936, 8475, 10),  # a quick trial piece of Olympus
-           "olympus": (938, 8476, 24), "twin": (964, 8486, 28), "lone": (996, 8482, 10)}
+           "olympus": (938, 8476, 24), "twin": (968, 8494, 16), "lone": (996, 8482, 10)}
 SEED = np.uint64(oj.SEED)
 
 # Unit normals (east, north, up): two steep joint families and the beds. Read from the lidar
