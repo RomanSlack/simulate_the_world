@@ -327,10 +327,10 @@ impl ShadowPass {
         let fade_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("clouds.shadow_fade"),
             entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 37, visibility: vis, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(32) }, count: None },
-                map_entry(38),
-                map_entry(39),
-                wgpu::BindGroupLayoutEntry { binding: 40, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry { binding: 45, visibility: vis, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(32) }, count: None },
+                map_entry(46),
+                map_entry(47),
+                wgpu::BindGroupLayoutEntry { binding: 48, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             ],
         });
         let fade_pipeline = pipeline("clouds.shadow_fade", &fade_layout, "fs_fade", FORMAT);
@@ -342,10 +342,10 @@ impl ShadowPass {
             label: Some("clouds.shadow_fade"),
             layout: &fade_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 37, resource: fade_uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&fade_views[0]) },
-                wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(&fade_views[1]) },
-                wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::Sampler(&fade_sampler) },
+                wgpu::BindGroupEntry { binding: 45, resource: fade_uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 46, resource: wgpu::BindingResource::TextureView(&fade_views[0]) },
+                wgpu::BindGroupEntry { binding: 47, resource: wgpu::BindingResource::TextureView(&fade_views[1]) },
+                wgpu::BindGroupEntry { binding: 48, resource: wgpu::BindingResource::Sampler(&fade_sampler) },
             ],
         });
         ShadowPass {

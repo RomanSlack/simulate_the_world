@@ -222,10 +222,10 @@ struct FadeFrame
     float4 pu; // previous map's u = pu.x u + pu.y v + pu.z; w: weight of the new map
     float4 pv; // previous map's v, the same way
 };
-[[vk::binding(37, 0)]] ConstantBuffer<FadeFrame> ff;
-[[vk::binding(38, 0)]] Texture2D<float> fade_prev;
-[[vk::binding(39, 0)]] Texture2D<float> fade_next;
-[[vk::binding(40, 0)]] SamplerState fade_sampler;
+[[vk::binding(45, 0)]] ConstantBuffer<FadeFrame> ff;
+[[vk::binding(46, 0)]] Texture2D<float> fade_prev;
+[[vk::binding(47, 0)]] Texture2D<float> fade_next;
+[[vk::binding(48, 0)]] SamplerState fade_sampler;
 
 [shader("fragment")]
 float fs_fade(VsOut i) : SV_Target
