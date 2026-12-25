@@ -1,0 +1,72 @@
+--- a/engine/layers/flowers/src/mesh.rs	2026-12-25 00:27:07.274531670 -0700
++++ b/engine/layers/flowers/src/mesh.rs	2026-12-25 00:27:07.301716913 -0700
+@@ -9,6 +9,7 @@
+ use stw_procgen_core::pcg4d;
+ 
+ use crate::forms::ferns::{Fern, frond, fronds, leaflets};
++use crate::forms::penstemon_paintbrush;
+ use crate::species::{ACCENT, CENTRE, Form, LEAF, PETAL, SPECIES, STEM, Species};
+ 
+ /// Variants in flower, and all of them: the last is the first without its flowers.
+@@ -463,6 +464,19 @@
+             });
+             continue;
+         }
++        if let Some(kind) = penstemon_paintbrush::kind(s.code) {
++            // measured whorls (docs/research/species/penstemon-paintbrush.md)
++            let keep = b.pick([1usize, 1, 2, 1]);
++            for f in penstemon_paintbrush::flowers(kind, b.r.0, 0, k as u32).into_iter().step_by(keep) {
++                let o = lerp3(p, 1.0 - f.below_tip_m / h);
++                let out = polar(az + f.az, f.el);
++                if b.lod == 0 {
++                    b.tube([o, o + out * (f.stalk_m * 0.5), o + out * f.stalk_m], 0.0006, 0.0006, STEM, [0.6, 0.7]);
++                }
++                penstemon_flower(b, Frame::new(o + out * f.stalk_m, out, UP), f.len_m);
++            }
++            continue;
++        }
+         let nf = b.pick([s.parts, s.parts, s.parts / 2, 0]);
+         for i in 0..nf {
+             let q = (i as f32 + 0.5) / nf as f32;
+@@ -545,6 +559,41 @@
+             let (nu, nv) = b.pick([(2, 5), (2, 2), (1, 1), (1, 1)]);
+             b.blade(Frame::new(lerp3(p, v), polar(a, 0.85), UP), bl, nu, nv, |v| oval(v, 0.3).max(0.4 * (1.0 - v)));
+         }
++        if let Some(kind) = penstemon_paintbrush::kind(s.code) {
++            // measured bracts (docs/research/species/penstemon-paintbrush.md)
++            let all = penstemon_paintbrush::bracts(kind, b.r.0, 0, k as u32);
++            let step = b.pick([1, 1, 2, (all.len() / 6).max(1)]);
++            let (nu, nv) = b.pick([(2, 6), (2, 3), (1, 1), (1, 1)]);
++            let hw = b.pick([1.0, 1.0, 2.2, 3.0]);
++            for x in all.into_iter().step_by(step) {
++                let o = lerp3(p, 1.0 - x.below_tip_m / h);
++                let fr = Frame::new(o, polar(az + x.az, x.el), axis);
++                let bract = Blade { len: x.len_m, hw: x.half_width_m * hw, droop: -0.35, cup: 0.5, slot: PETAL, ao: [0.55, 1.0], ..Default::default() };
++                b.blade(fr, bract, nu, nv, |v| (0.55 + v).min(1.0) * (1.0 - v.powi(5) * 0.9));
++                if b.lod > 1 {
++                    continue;
++                }
++                // side lobes part from the blade: accent colour, as they have no green foot
++                for i in 0..x.side_lobes {
++                    let a = x.lobe_angle * if i < 2 { 1.0 } else { 1.7 } * if i % 2 == 0 { 1.0 } else { -1.0 };
++                    let from = x.lobe_from * if i < 2 { 1.0 } else { 0.7 };
++                    let t = fr.t * a.cos() + fr.s() * a.sin();
++                    let lobe = Blade { len: x.len_m * (1.0 - from), hw: x.half_width_m * 0.45, slot: ACCENT, ..bract };
++                    b.blade(Frame::new(o + fr.t * (x.len_m * from), t, fr.n), lobe, nu, nv, |v| 1.0 - v.powi(4) * 0.9);
++                }
++                if b.lod == 0 {
++                    // the coloured calyx above its bract, and the beak standing out of it
++                    let up = (fr.t + axis * 0.35).normalize();
++                    let calyx = Blade { len: x.calyx_m, hw: 0.0022, cup: 0.9, ..bract };
++                    b.blade(Frame::new(o, up, axis), calyx, nu, nv, |v| 1.0 - v.powi(4) * 0.6);
++                    if x.beak_m > 0.001 {
++                        let (e, tip) = (o + up * (x.calyx_m * 0.8), o + up * (x.calyx_m + x.beak_m));
++                        b.tube([e, (e + tip) * 0.5, tip], 0.0012, 0.0006, CENTRE, [0.6, 1.0]);
++                    }
++                }
++            }
++            continue;
++        }
+         let n = b.pick([s.parts, s.parts, s.parts / 2, 6]);
+         for i in 0..n {
+             let q = (i as f32 + 0.5) / n as f32;

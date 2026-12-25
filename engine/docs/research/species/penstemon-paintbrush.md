@@ -21,7 +21,7 @@ Around Alta, Albion and Brighton GBIF holds 48 records of *P. humilis*, 8 of *P.
 |---|---|---|---|---|---|---|
 | height, cm | 20 to 70 (90) | 5 to 25 | 18 to 100 (200) | 15 to 45 | 25 to 60 | measured: [OSU cyananthus](https://wolfelab.asc.ohio-state.edu/database/penstemon-cyananthus-var-cyananthus.php), OSU humilis, [FNA*] and [Wikipedia after FNA](https://en.wikipedia.org/wiki/Castilleja_linariifolia), [chromosa](https://en.wikipedia.org/wiki/Castilleja_chromosa), [FNA*] |
 | stems, words | few or one | not found | few to many, branched above | several to many | few to several | measured: [Wikipedia](https://en.wikipedia.org/wiki/Penstemon_cyananthus), [FNA*] |
-| stems, used | 1 to 5 | 6 to 16 | 2 to 8 | 4 to 10 | 2 to 8 | estimate from the words and about 25 photos |
+| stems, used | 1 to 5 | 6 to 16 | 2 to 8 | 4 to 10 | 2 to 8 | estimate from the words and 36 photos |
 | flowering part, cm | 4 to 30 | not found | 4 to 20 | 2.5 to 15 | 2.5 to 15 | measured [FNA*] |
 | head width, cm | | | 2 to 7.5 | 1.5 to 5.5 | 1.5 to 4.5 | measured [FNA*] |
 | corolla, mm | 16 to 25 (28) | 8 to 13 | 25 to 45 | 18 to 35 (40) | 15 to 30 (36) | measured [FNA*] |
@@ -35,7 +35,7 @@ Around Alta, Albion and Brighton GBIF holds 48 records of *P. humilis*, 8 of *P.
 | leaf width used, mm | 28 | 7 | 2.5 | 3 | 11 | PECY2 derived (middle of 5 to 45, rounded up after photos); others estimate |
 
 **Which way penstemon flowers face.** The lane brief says "whorls facing one side". Flora of North America says "cylindric
-to subsecund", and in five of our photos of plants in flower most whorls go all round. The form turns half of
+to subsecund", and in the four photos that show a whole plant in flower the whorls go all round. The form turns half of
 the plants to one side (the share is an estimate).
 
 **What makes the paintbrush colour.** Bracts and calyx, not petals: the corolla is a yellow-green tube. In
@@ -98,9 +98,20 @@ That the forms exist is measured ([FNA*]); the shares are not. Leaves: `measured
 3. Plant size scales the flowers too (`place.rs`, 0.50 + 0.92 r): a 24 mm corolla comes out at 12 to 34 mm, measured 16 to 28.
 4. Penstemon bloom ends 12 days late and has 5 stems for "few or one"; leaves are 17 mm wide, measured up to 45.
 5. Far tint: paintbrush counts the pure bract colour (`flowers.slang`, `pet = S.rgbt[1].rgb`), but near bracts have
-   a green foot (`smoothstep(0.10, 0.50, v)`, about 0.3 of the length). Far red is about a third too strong.
+   a green foot (`smoothstep(0.10, 0.50, v)`, 0.28 of the area by hand integral). Far red is about a quarter too strong (0.56 against 0.44).
 6. Already right: whorls of about five on `swarm/flowers`, about 35 flowers per stem, elevation 1,350 to 3,150 m, 3.3 days per 100 m.
 
 ## Wiring
 
-See "Wiring" at the end; the mesh change is `layers/flowers/src/forms/penstemon_paintbrush.patch.txt`.
+
+
+1. `species.rs`: entries `PECY2`, `CARH4`, `CACH7`, `CALI4`, `PEHUB` from the form file, in this order of use. `kind()` also knows the old code `PECY3`.
+2. `mesh.rs`: `git apply engine/layers/flowers/src/forms/penstemon_paintbrush.patch.txt` (from the repository root, against `swarm/col-herbs` 83df1e101).
+   Measured whorls and bracts replace the generic loops for these species only; all others keep theirs.
+3. `flowers.slang`, `drift_fs`, so that far paintbrush keeps the green foot of its bracts:
+   `if (form == PAINTBRUSH) pet = lerp(float3(0.10, 0.13, 0.035), lerp(pet, S.rgbt[4].rgb, 0.275), 0.72);`
+4. Not wired: `has_host` (placement would need the distance to the nearest shrub crown, which no contract offers),
+   `flower_rgb` (one colour per plant; the shader blends petal and accent colour by plant instead), `herb`, `cover`, `mean_reflectance`.
+
+Checked: with step 2 on the swarm branch and all five entries in the table, the crate's mesh tests pass (pod, debug build):
+flower area at levels 1 to 3 stays within 5 % of level 0 for these species, leaf area within 4 %. `PEHUB` has 124,000 triangles at level 0. Nothing was rendered.

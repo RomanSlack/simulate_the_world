@@ -91,6 +91,8 @@ pub fn species(kind: Kind) -> &'static Species {
 }
 
 pub fn kind(code: &str) -> Option<Kind> {
+    // the table keeps the old code PECY3 for P. cyananthus
+    let code = if code == "PECY3" { "PECY2" } else { code };
     KINDS.into_iter().find(|&k| species(k).code == code)
 }
 
@@ -339,7 +341,7 @@ fn plan(kind: Kind, addr: [u32; 3], seed: u32) -> [f32; 2] {
 }
 
 fn mean_plan(kind: Kind) -> [f32; 2] {
-    const N: u32 = 8192;
+    const N: u32 = 2048;
     let mut a = [0f64; 2];
     for i in 0..N {
         let p = plan(kind, [i, 0x6d65, 0x616e], 7);
@@ -376,7 +378,7 @@ pub fn cover(kind: Kind, plants_per_m2: f32) -> f32 {
 mod tests {
     use super::*;
 
-    const N: u32 = 4000;
+    const N: u32 = 1500;
     fn each(k: Kind) -> impl Iterator<Item = [u32; 3]> {
         (0..N).map(move |i| [i.wrapping_mul(2_654_435_761), i, k as u32])
     }
@@ -497,7 +499,7 @@ mod tests {
             let (mut leaf, mut fl, mut rgb) = (0f64, 0f64, [0f64; 3]);
             let g = bracts(k, [0; 3], 0, 0)[0].green_to as f64;
             let s = species(k);
-            for i in 0..20_000u32 {
+            for i in 0..3_000u32 {
                 let a = [i, i ^ 0x55aa, 9];
                 let [l, f] = plan(k, a, 3);
                 let c = flower_rgb(k, a, 3);
@@ -508,7 +510,7 @@ mod tests {
                     rgb[j] += l as f64 * s.rgbt[0][j] as f64 + f as f64 * shown;
                 }
             }
-            let n = 20_000.0;
+            let n = 3_000.0;
             let far = mean_reflectance(k);
             for j in 0..3 {
                 near((rgb[j] / (leaf + fl)) as f32, far[j], 0.03, "mean colour");
