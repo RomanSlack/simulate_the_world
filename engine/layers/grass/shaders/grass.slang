@@ -496,7 +496,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             // frustum: sphere of radius `reach` against the clip planes
             float4 cp = mul(fr.view_proj, float4(c, 1.0));
             float rr = reach * 1.2;
-            bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
+            // metres to clip units across each side plane, for any lens
+            float2 edge = rr * float2(length(fr.view_proj[0].xyz - fr.view_proj[3].xyz), length(fr.view_proj[1].xyz - fr.view_proj[3].xyz));
+            bool vis = cp.w > -rr && all(abs(cp.xy) < cp.w + edge);
             if (alive && vis)
             {
                 // cured vs green patches
