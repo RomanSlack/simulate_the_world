@@ -508,7 +508,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 AspenFar asp;
                 asp.grove = 0.0;
                 asp.season = float3(1.0, 1.0, 1.0);
-                float asp_share = forms[id0 * FORM_STRIDE + 7u].w * w0 + (id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].w * (1.0 - w0) : 0.0);
+                float asp_share = max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
                 if (asp_share > 0.0 && !on_rock)
                 {
                     asp = aspen_far(key, asp_share, foot, F.crown_sway.w);
