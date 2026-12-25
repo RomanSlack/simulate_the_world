@@ -23,7 +23,7 @@ In: `LitterFrame` (camera, sun and terrain's shade weights, day, snow depth, `pl
 
 ### Switch it on
 
-`STW_LITTER=1` with `--trees --grass`. A new species: append one row to `SHEDS` with its USDA symbol; `apps/stw/src/litter.rs` finds it by the symbol of its tree. Another ground shader: include `litter_field.slang`, bind `Litter::field_view()` and `Litter::view_buffer()`, call `litter_at()`.
+On by default with `--trees --grass`, `STW_LITTER=0` turns it off. A new species: append one row to `SHEDS` with its USDA symbol; `apps/stw/src/litter.rs` finds it by the symbol of its tree. Another ground shader: include `litter_field.slang`, bind `Litter::field_view()` and `Litter::view_buffer()`, call `litter_at()`.
 
 ### Measured inputs
 

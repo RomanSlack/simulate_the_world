@@ -1,5 +1,5 @@
 //! Feeds `stw-ground-litter` with the trees the broadleaf pass has placed (its own species and
-//! the near conifers). `STW_LITTER=1`; needs trees and grass.
+//! the near conifers). On by default (`STW_LITTER=0` turns it off); needs trees and grass.
 
 use std::sync::Arc;
 

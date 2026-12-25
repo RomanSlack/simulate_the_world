@@ -205,7 +205,9 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         float furrow = noise3(o * float3(14.0, 95.0, 95.0), salt + 1u, foot * 95.0);
         float fine = noise3(o * float3(60.0, 380.0, 380.0), salt + 2u, foot * 380.0);
         // bark goes first in patches, then altogether: classes 2, 3 and 4 of 5
-        float bare = shape < 5u ? smoothstep(-0.12, 0.12, decay * 1.9 - 0.28 - big) : 0.0;
+        // in long strips along the grain, with a torn edge
+        float strip = noise3(o * float3(1.6, 11.0, 11.0), salt + 6u, foot * 11.0) + 0.45 * (furrow - 0.5) + 0.25 * (big - 0.5);
+        float bare = shape < 5u ? smoothstep(-0.05, 0.05, decay * 1.9 - 0.28 - strip) : 0.0;
         if (mat == WOOD) bare = 1.0;
         float3 bark = p.rgb.rgb * (0.45 + 1.1 * furrow) * (0.85 + 0.3 * fine);
         float crack = smoothstep(0.62, 0.80, noise3(o * float3(3.0, 120.0, 120.0), salt + 3u, foot * 120.0));
@@ -214,7 +216,8 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         if (mat == WOOD) wood = lerp(wood, float3(0.26, 0.17, 0.09), 0.6 * (1.0 - decay)); // broken ends show fresher wood
         wood *= (0.70 + 0.6 * furrow) * (0.88 + 0.24 * fine) * (1.0 - 0.6 * crack);
         // rotten wood breaks into cubes
-        float cube = decay > 0.6 ? smoothstep(0.60, 0.72, noise3(o * float3(45.0, 50.0, 50.0), salt + 4u, foot * 50.0)) : 0.0;
+        // along cracks across the grain
+        float cube = decay > 0.6 ? saturate(1.0 - 11.0 * abs(noise3(o * float3(26.0, 7.0, 7.0), salt + 4u, foot * 26.0) - 0.5)) * saturate(1.3 - 26.0 * foot) : 0.0;
         wood *= 1.0 - 0.5 * cube;
         R = lerp(bark, wood, bare);
         bump = lerp(0.005 * furrow + 0.002 * fine, 0.002 * furrow - 0.004 * crack - 0.004 * cube, bare);
@@ -222,7 +225,7 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         {
             // litter and moss settle on old wood; moss is about 1% of Wasatch ground (README)
             float lies = saturate(dot(i.n, up)) * smoothstep(0.45, 0.95, decay);
-            float duff = smoothstep(0.50, 0.62, noise3(o * 26.0, salt + 5u, foot * 26.0) + 0.45 * lies - 0.35);
+            float duff = smoothstep(0.40, 0.80, 0.6 * noise3(o * float3(4.0, 16.0, 16.0), salt + 5u, foot * 16.0) + 0.4 * fine + 0.45 * lies - 0.30);
             R = lerp(R, float3(0.120, 0.078, 0.047) * (0.6 + 0.8 * fine), duff * step(0.01, lies));
             if (hp > 0.94)
                 R = lerp(R, float3(0.062, 0.066, 0.024) * (0.6 + 0.8 * furrow), smoothstep(0.55, 0.70, big + 0.25 * dot(i.n, up) * lies) * step(0.4, decay));
@@ -231,6 +234,12 @@ Targets item_fs(VOut i, bool front : SV_IsFrontFace)
         }
         else
             R = DEAD_TWIG * (0.6 + 0.6 * furrow);
+        // branch pieces lie half in the duff: browned by it, dark on the under side
+        if (shape == 3u)
+        {
+            R = lerp(R, float3(0.105, 0.070, 0.044) * (0.6 + 0.8 * furrow), 0.35 + 0.5 * hp);
+            open *= 0.45 + 0.55 * smoothstep(-0.3, 0.8, dot(i.n, up));
+        }
     }
     else if (mat == NEEDLES)
     {
