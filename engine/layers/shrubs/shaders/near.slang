@@ -249,22 +249,27 @@ float4 near_fs(VOut i) : SV_Target0
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;
     float3 refl = i.refl * (1.0 + 0.35 * rib);
     float3 trans = i.trans * (1.0 - 0.5 * rib);
+    float sun_in = i.light.x;
     if (i.light.z > 1.5)
     {
         // long uneven ridges with dark furrows between them, prefiltered to their mean
-        float2 q = float2(i.uv.x * 3.2, i.uv.y * 9.0);
+        float2 q = float2(i.uv.x * 4.6, i.uv.y * 12.0);
         q.x += 0.9 * bark_noise(q * float2(0.4, 1.7) + 31.0);
         float ridge = 0.65 * bark_noise(q) + 0.35 * bark_noise(q * float2(2.3, 3.1) + 11.0);
         float near_k = saturate(1.5 - 1.2 * fwidth(q.x));
-        refl *= lerp(0.80, 0.35 + 0.95 * smoothstep(0.25, 0.7, ridge), near_k);
+        refl *= lerp(0.80, 0.48 + 0.72 * smoothstep(0.2, 0.75, ridge), near_k);
+        // the sun reaches a stem through the leaves as flecks a hand wide, not as a glow
+        float2 fq = float2(i.uv.x * 0.8, i.uv.y * 8.0);
+        float fleck = 0.6 * bark_noise(fq + 57.0) + 0.4 * bark_noise(fq * 2.1 + 83.0);
+        sun_in = lerp(sun_in, smoothstep(-0.10, 0.10, sun_in - (0.15 + 0.75 * fleck)), saturate(1.5 - 1.2 * fwidth(fq.y)));
     }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));
     float spec = 0.045 * pow(nh, 18.0) * saturate(nl) * (i.light.z < 0.5 ? 1.0 : 0.35);
-    float3 direct = F.sun_w.rgb * i.light.x * (refl * saturate(nl) + trans * saturate(-nl) + spec);
+    float3 direct = F.sun_w.rgb * sun_in * (refl * saturate(nl) + trans * saturate(-nl) + spec);
     // light that already met leaves: greener, reaches into the shade
     float3 rt = refl + trans;
-    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * i.light.x) * i.light.y * rt * rt * 0.9;
+    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * 0.9;
     float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
     direct += inner;
     float3 sum = direct + sky;
