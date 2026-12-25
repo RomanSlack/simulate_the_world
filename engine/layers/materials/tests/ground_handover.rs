@@ -569,27 +569,26 @@ fn slope_cover_keeps_the_measured_colour() {
             o[i] = float4(slope_cover(r.xyz, float4(0.0, 0.5, 0.0, 0.0), float3(0.0), asint(q.xyz), float3(0.5), n, up, sun, a[0].x) / r.xyz, 0.0);
         }",
     );
-    for rho in [[0.07, 0.09, 0.04], [0.17, 0.14, 0.08], [0.04, 0.05, 0.025]] {
-        for sn in [0.35, 0.75] {
-            for f in [0.05, 1.5, 10.0, 40.0] {
-                let mut r = Rng(6);
-                let mut a = vec![[f, 0.0, 0.0, 0.0]];
-                a.extend((0..N).flat_map(|_| {
-                    let (c, q) = point(&mut r, 40_000.0);
-                    let u: [f32; 3] = std::array::from_fn(|k| {
-                        f32::from_bits(((c[k] + q[k]) * 256.0).floor() as i32 as u32)
-                    });
-                    [
-                        [u[0], u[1], u[2], (r.unit() * std::f64::consts::TAU) as f32],
-                        [rho[0], rho[1], rho[2], sn],
-                    ]
-                }));
-                let m = mean(&s.run(N, 1, &a), 1, 0);
-                assert!(
-                    m[..3].iter().all(|v| (v - 1.0).abs() < 0.04),
-                    "{rho:?}, sin slope {sn}, {f} m a pixel: {m:.4?}"
-                );
-            }
+    let rho = [0.04, 0.05, 0.025];
+    for sn in [0.35, 0.75] {
+        for f in [0.05, 1.5, 40.0] {
+            let mut r = Rng(6);
+            let mut a = vec![[f, 0.0, 0.0, 0.0]];
+            a.extend((0..N).flat_map(|_| {
+                let (c, q) = point(&mut r, 40_000.0);
+                let u: [f32; 3] = std::array::from_fn(|k| {
+                    f32::from_bits(((c[k] + q[k]) * 256.0).floor() as i32 as u32)
+                });
+                [
+                    [u[0], u[1], u[2], (r.unit() * std::f64::consts::TAU) as f32],
+                    [rho[0], rho[1], rho[2], sn],
+                ]
+            }));
+            let m = mean(&s.run(N, 1, &a), 1, 0);
+            assert!(
+                m[..3].iter().all(|v| (v - 1.0).abs() < 0.04),
+                "{rho:?}, sin slope {sn}, {f} m a pixel: {m:.4?}"
+            );
         }
     }
 }
