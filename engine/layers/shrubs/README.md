@@ -151,3 +151,16 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.21 against 0.10 in the photo; it was 0.27 before the far statistics came from `veg_view` and the openings from ADR 0122). Crowns at vv014's lower edge read as trees: about half the size would fit, which needs a finer lattice. Far conifers among the brush are not drawn. The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
+
+### 2026-12-25, the promises of ADR 0031, 0095 and 0122 held on the CPU (swarm lane hold-shrubs)
+
+`src/contract.rs` runs the real `shrubs.slang` and `near.slang` as C++ (slangc, no GPU) on a made hillside beside `NearPlacement`.
+Numbers are the share of pixels well inside a near crown that the far form shows as ground / well outside that it shows as crown.
+
+- **Fixed: far crowns torn and misplaced.** Whether a crown exists, and how tall it is, was read from the noise at the pixel or at the ray's station and carried on along a gradient. It is now read at the crown's own base. 25 degree slope: 7.4% / 16.4% to 0.3% / 0.2%.
+- **Fixed: near crowns took the nearest 38 m lidar cell and community**, the far form a blend, so crowns came and went at cell edges. Cells of 10% beside 75% shrub: 17% / 28% to 0.4% / 0.4%. In closed cells near crowns also stood up to 1.2 times as tall.
+- **Fixed: on slopes far crowns leaned out square to the ground**, leaf crowns stand upright. 25 degrees, both measured upright: 1.9% / 6.3% to 0.1% / 0.5%.
+- **Found, not fixed: leaves are brighter than the far crowns they replace** (`oak_slope_keeps_its_colour_in_the_handover`, ignored). Seen from above at 105 m: 1.11 to 1.19 times in half open brush, 1.9 to 2.0 times in a closed thicket.
+- Held: share of the ground, patch size and place at 0.5 to 16 m a pixel, 6 m canopy below 2,150 m, conifer groves, split of mixed cells, what the stand leaves, the opening ceiling, one form per crown in the handover, whole shadows, the height shadows use against the height drawn (16% lower in the sparsest cover, equal in closed cover). Each was seen to fail on a wrong value.
+- About 0.25 crowns per m2 of thicket, near 1 trunk per m2; Chalmers has 1.6 to 5.5 stems per m2. No ADR here promises a number.
+- Not held, and why: head of `src/contract.rs`.

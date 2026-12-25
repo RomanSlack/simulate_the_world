@@ -630,6 +630,8 @@ fn oak_slope_keeps_its_colour_in_the_handover() {
         let whole = ratio(m(&near, &|_| true).0, m(&far, &|_| true).0);
         let ((leaf, a), (drawn, b)) = (m(&top, &|k| top[k][3] != 0.0), m(&far, &|k| crown[k][0] > 1e-3));
         eprintln!("{name}: near over far {whole:.3?}, on the crowns alone {:.3?}; leaves over {a:.3} of the ground, far crowns over {b:.3}", ratio(leaf, drawn));
+        // as reflectance (measured whole crowns from the air: 0.043, 0.041, 0.018)
+        eprintln!("   leaves {:.3?}, far crowns {:.3?}", leaf.map(|c| c / hill.shade(1.0) as f64), drawn.map(|c| c / hill.shade(1.0) as f64));
         assert!(whole.iter().all(|r| (0.85..1.15).contains(r)), "{name}: {whole:?}");
     }
 }
