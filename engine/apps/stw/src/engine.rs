@@ -2151,6 +2151,7 @@ impl Engine {
                     month: self.utc.1,
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
+                    wind_field,
                 },
             );
         }
