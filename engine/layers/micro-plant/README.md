@@ -71,5 +71,5 @@ Writes the near-vegetation surface (ADR 0101). `Blade::view(distance)` gives the
 
 ## Log
 
-- 2026-12-24 micro-plant-0002: first zoom, 60 cm to 0.12 mm, one representation. Two of the first 15 renders were black. Suspected a NaN from `pow` of a slightly negative number spreading through TAA; after the guard, none in 24 stills and two 500-frame recordings. The cause itself was not confirmed.
+- 2026-12-24 micro-plant-0002: first zoom, 60 cm to 0.12 mm, one representation. Two of the first 18 stills were black. Suspected a NaN from `pow` of a slightly negative number spreading through TAA; after the guard, none in 68 stills and a 500-frame recording. The cause itself was not confirmed.
 - 2026-12-24 micro-plant-0002: two blind reviews, both won by the newer version. Still open: cells too regular, no narrow focus zone, little gloss along the ribs.
