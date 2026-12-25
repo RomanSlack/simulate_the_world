@@ -4,7 +4,8 @@
 set -uo pipefail
 OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"
 if [ -z "${NOBUILD:-}" ]; then
-  cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|slangc failed|error\[|error:|-->" -A6 && exit 1
+  # the build's own exit code: with pipefail, "cargo | grep && exit" went on with the old binary after an error
+  LOG=$(cargo build --release -p stw-app 2>&1) || { grep -E "^error|slangc failed|error\[|error:|-->" -A6 <<< "$LOG"; exit 1; }
 fi
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
