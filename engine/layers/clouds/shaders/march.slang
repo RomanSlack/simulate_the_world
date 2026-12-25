@@ -418,6 +418,8 @@ float cl_stop(float cos_s)
     return lerp(0.01, 1e-6, smoothstep(0.9994, 0.99985, cos_s));
 }
 
+static const float CL_STEP_FALL = 600.0;
+
 Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, float3 e_sky_cam)
 {
     Seg s;
@@ -432,7 +434,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float pa = cf.cam.z;
     // Keep the primary sample grid continuous through orbital descent.
     // Only the last interval grows from zero as another step comes in.
-    float steps = clamp(len / max(max(ta, 1.0) * pa, 1.0), 4.0, nmax);
+    // From far up a footprint is wider than the clouds are deep: four steps of 5 km from 3,000 km
+    // passed over most of every 800 m deck. So a step also falls at most CL_STEP_FALL metres.
+    float fall = len * abs(dot(dir, normalize(cl_pf3(0u) + dir * ta)));
+    float steps = clamp(max(len / max(max(ta, 1.0) * pa, 1.0), fall / CL_STEP_FALL), 4.0, nmax);
     CloudCol c = cl_column(dir * ta);
     float base = max(ta, 50.0);
     // Rain shafts have kilometre-scale structure. Below the shelf,
