@@ -93,22 +93,22 @@ mod tests {
         let gpu = GpuContext::headless().unwrap();
         let counts = [700u32, 0, 5000, 60_001];
         let buf = |size, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let clumps = buf(BUCKETS * CAPACITY * 32, wgpu::BufferUsages::STORAGE);
+        let clumps = buf(BUCKETS * CAPACITY * crate::CLUMP_BYTES, wgpu::BufferUsages::STORAGE);
         let args = buf(BUCKETS * 36, wgpu::BufferUsages::STORAGE);
         let mut dist = vec![Vec::new(); 4];
         let mut want = vec![Vec::new(); 4]; // every (clump, group of 8 blades)
         for b in 0..4u32 {
-            let c: Vec<[f32; 8]> = (0..counts[b as usize])
+            let c: Vec<[f32; 12]> = (0..counts[b as usize])
                 .map(|k| {
                     let h = (k ^ 0x5bd1).wrapping_mul(0x9e37_79b1).wrapping_add(b * 77);
                     let d = 0.3 * 900f32.powf((h >> 8) as f32 / 16_777_216.0); // 0.3 to 270 m
                     dist[b as usize].push(d);
                     let blades = 1 + (h >> 4) % if b == 3 { 6 } else { 40 };
                     want[b as usize].extend((0..blades.min([128, 64, 16, 6][b as usize]).div_ceil(8)).map(|g| k | g << 18));
-                    [0.6 * d, -0.8 * d, 0.0, 5.0, f32::from_bits(blades << 8), 0.0, 0.0, 0.0]
+                    [0.6 * d, -0.8 * d, 0.0, 5.0, f32::from_bits(blades << 8), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
                 })
                 .collect();
-            gpu.queue.write_buffer(&clumps, u64::from(b) * CAPACITY * 32, bytemuck::cast_slice(&c));
+            gpu.queue.write_buffer(&clumps, u64::from(b) * CAPACITY * crate::CLUMP_BYTES, bytemuck::cast_slice(&c));
             gpu.queue.write_buffer(&args, u64::from(b) * 16, bytemuck::cast_slice(&[6u32, counts[b as usize], 0, 0]));
         }
         let mut g = FrameGraph::new(&gpu, 2);
