@@ -1,6 +1,6 @@
 # Conifers and broadleaf trees: what each rival solves, and what fits together
 
-**port-conifers, 2026-12-25, version 2.** Read from the branches at 00:50. Verdicts are the blind
+**port-conifers, 2026-12-25, version 3.** Read from the branches at 01:07. Verdicts are the blind
 critics' (`review/out`, decoded with `review/key`); this lane judged no picture and rendered none.
 
 ## Conifers
@@ -19,6 +19,12 @@ outline, width and base in `near.rs`. b2 changes the first three, b3 the last tw
 coverage and b3's march are alternatives for one mapped tree; beyond the map conifer-b stays alone.
 
 ## Do b2 and b3 fit together?
+
+**Newer commits not on this branch:** b2 65cafe18d (cracks and ledges first on rock, the cover left over goes to small
+trees in cracks) and b3 021ccc93f (rock crowns vary more, denser stand crowns, its own fix for reach plus
+lean and for rock heights). Both now turn their half **on** by default. Landing both as they stand brings the
+first three faults below: take `placed()` and `trees()` in map.rs, `given_height`, `settle` and `Site::measured` from here. The conflicts
+are in groups.rs, map.rs and crowns.rs.
 
 Yes, in one order: place, then shape. b3 reads its neighbours from the finished placement, so groups
 give it what an even grid cannot: dark sides inside a group, long low boughs around it. Merging the
@@ -66,6 +72,9 @@ measured cover), and the near trees' stored optical depths, which stay those of 
 2. b3's shaping, once its cost is known. It is judged and wins on either placement.
 3. b2's groups behind their switch until a pair with the repaired clefts wins.
 4. conifer-near's or near-b2's foliage, fitted to the map's crown. The two are rivals only for the foliage.
+
+aspen-b2 also writes its map origin into `F.hand.w`, which is the switch for shaped crowns here and in b3
+(reviewer 3): one of them must move before both land.
 
 Open for whoever goes on: aspen-b2 puts aspens into the same map (species 5 to 7). Shaping counts any
 species past the conifers as a dead tree that shades little, and groups do not know that a cell is taken.
