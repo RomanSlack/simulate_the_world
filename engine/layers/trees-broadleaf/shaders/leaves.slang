@@ -82,6 +82,15 @@ float cell_hash(float3 p, uint seed)
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
 
+// Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
+// The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
+// full count, where every leaf has its own size.
+float2 leaf_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
 [shader("vertex")]
 VOut leaves_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
@@ -105,9 +114,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     if (fr.leaf.y > 0.0)
         want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
     float k = clamp(want, min(24.0, full), full);
-    // The last fifth of the drawn leaves grow in, so nothing pops.
-    float grow = k >= full ? 1.0 : saturate((k - float(rank)) / (0.2 * k));
-    float area = k >= full ? 1.0 : full / (k * 0.867); // 0.8 + 0.2 / 3
+    float2 lod = leaf_lod(float(rank), k, full);
+    float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
     bool twig = ((rec.z >> 8u) & 255u) == 255u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);
@@ -190,8 +198,6 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     return o;
 }
 
-#include "../../lighting-gi/shaders/foliage_light.slang"
-
 float3 ground_bounce(float3 n)
 {
     float3 rho = lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w);
@@ -246,8 +252,6 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 r = s.refl.rgb + s.trans.rgb;
     float3 inner = fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * r * r * 0.5;
     sky += ground_bounce(n) * refl * (0.25 + 0.75 * i.light.y) * 0.7;
-    // Sky light that met other leaves first (ADR 0115): most in the shaded crown.
-    sky *= foliage_gain(r, float3(0.0, 0.0, 0.0), i.light.y);
     direct += inner;
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);

@@ -158,6 +158,9 @@ pub struct SunParams {
     pub near_footprint: f32,
     pub near_range_texels: f32,
     pub near_start_cells: f32,
+    /// The near march starts at least this many pixel footprints out (lighting-gi-0016;
+    /// 1 before: occluders closer than a footprint were left to the material).
+    pub near_start_footprints: f32,
     /// Write `light.sky_vis` from the same horizons in this pass (lighting-gi-0010: the
     /// far-field part of `lighting.sky`; the layer then skips the `lighting.sky` stub).
     pub sky_from_horizon: bool,
@@ -188,6 +191,7 @@ impl Default for SunParams {
             near_footprint: 1.0,
             near_range_texels: 4.4,
             near_start_cells: 1.0,
+            near_start_footprints: 1.0,
             sky_from_horizon: true,
             sky_near_steps: 8,
         }
@@ -1436,7 +1440,7 @@ impl SunShared {
                 p.near_max_levels,
                 (self.height_pool.is_some() && p.near_steps > 0) as u32,
             ],
-            march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, 0.0],
+            march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, p.near_start_footprints],
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
