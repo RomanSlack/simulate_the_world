@@ -15,7 +15,7 @@ use glam::{DMat3, DQuat, DVec2, DVec3};
 use stw_core_coords::CameraState;
 use stw_planet_shape::{cube::normal_to_key, offset::OffsetAnchor};
 use stw_procgen_core::pcg4d;
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_terrain::Terrain;
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/micro_plant.spv"));
@@ -198,7 +198,11 @@ impl MicroPlant {
                 module: &m,
                 entry_point: Some("blade_fs"),
                 compilation_options: Default::default(),
-                targets: &[target(stw_terrain::gpu::COLOR_FORMAT), target(wgpu::TextureFormat::Rgba16Float)],
+                targets: &[
+                    target(stw_terrain::gpu::COLOR_FORMAT),
+                    target(wgpu::TextureFormat::Rgba16Float),
+                    Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ],
             }),
             multiview_mask: None,
             cache: None,
@@ -248,6 +252,7 @@ impl MicroPlant {
 const TARGETS: &[ColorTarget] = &[
     ColorTarget { id: ResourceId::Shared("app.surface_ldr"), clear: None },
     ColorTarget { id: ResourceId::Shared("grass.surface"), clear: None },
+    ColorTarget { id: MOTION, clear: None },
 ];
 
 struct BladePass {
@@ -288,6 +293,13 @@ mod tests {
         let up = DVec3::new(-0.28, -0.70, 0.65).normalize();
         let out = up.cross(DVec3::Z).normalize();
         Blade { root: DVec3::new(-1_795_000.0, -4_490_000.0, 4_148_000.0), out, up, seed: 7 }
+    }
+
+    /// The leaf stands still: left alone, vis.motion keeps the swaying grass behind it and TAA
+    /// smears the leaf along with that.
+    #[test]
+    fn the_leaf_writes_its_own_motion() {
+        assert!(TARGETS.iter().any(|t| t.id == MOTION));
     }
 
     #[test]
