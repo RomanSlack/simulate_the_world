@@ -325,7 +325,8 @@ fn parse_args() -> Args {
         sky_bounce: !has("--no-sky-bounce"),
         sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
-        clouds_snapshot: val("--clouds-snapshot"),
+        // A prescribed storm brings its own sky unless one is named.
+        clouds_snapshot: val("--clouds-snapshot").or_else(|| val("--weather").filter(|w| w.starts_with("storm")).map(|_| "wasatch-shower".into())),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         debug_levels: has("--debug-levels"),
@@ -1532,7 +1533,7 @@ impl Run {
         let mut tc = self.all_terrain_cpu_ms.clone();
         let mut g = serde_json::Map::new();
         for (n, v) in groups.iter_mut() {
-            g.insert(n.to_string(), serde_json::json!({"p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
+            g.insert(n.to_string(), serde_json::json!({"min": pct(v, 0.0), "p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
         }
         serde_json::json!({
             "frames": self.frames, "gpu_frames": self.all_gpu.len(), "wall_s": self.started.elapsed().as_secs_f64(),
