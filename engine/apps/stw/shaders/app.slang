@@ -457,6 +457,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
             return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
         }
     }
+    // A mapped conifer (alpha -4, ADR 0090) covers the pixel: everything below ends in its colour.
+    // Not in the study scenes, with explicit stone, or where shrubs own a share (ADR 0095).
+    if (rp.trees.z > 0.5 && gb.r <= 0.0 && rp.scale.w < 1.5 && rp.rock.y < 0.5 && rp.substrate.w == 0.0
+        && (rp.block_sun[3][3] == 0.0 || rp.sky_w.w > 0.5))
+    {
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a < -3.5 && (rp.trees.w < 0.5 || shrubs_surface.Load(int3(px, 0)).a <= 1.0))
+            return float4(st.rgb * rp.scale.rgb, 1.0);
+    }
     // Approximate forward transmission below a crown with the same
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
