@@ -104,6 +104,11 @@ fn centre(c: u32) -> u64 {
     ((c as u64) << SH) + (1 << (SH - 1))
 }
 
+/// Finest-unit coordinate of a stem in cell `c` with jitter `j`.
+fn stem(c: u32, j: u8) -> u64 {
+    ((c as u64) << SH) + (((j as u64) * 2 + 1) << (SH - 9))
+}
+
 /// Runs `f(row)` for every row on a few threads and returns the rows in order.
 fn rows<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6usize).clamp(1, 16);
@@ -160,14 +165,6 @@ impl Ground {
         let (x0, y0) = ((x + PAD as i64 - r) as usize, (y + PAD as i64 - r) as usize);
         let (x1, y1, s) = (x0 + 2 * r as usize + 1, y0 + 2 * r as usize + 1, self.w + 1);
         ((self.sum[y1 * s + x1] - self.sum[y0 * s + x1] - self.sum[y1 * s + x0] + self.sum[y0 * s + x0]) as f64 / (1_000 * (2 * r + 1) * (2 * r + 1)) as f64) as f32
-    }
-    /// Bilinear height at a position within cell (x, y).
-    fn within(&self, x: i64, y: i64, jit: [u8; 2]) -> f32 {
-        let f = jit.map(|v| (v as f32 + 0.5) / 256.0 - 0.5);
-        let (x0, y0) = (x - (f[0] < 0.0) as i64, y - (f[1] < 0.0) as i64);
-        let t = f.map(|v| if v < 0.0 { v + 1.0 } else { v });
-        let row = |yy: i64| self.at(x0, yy) + (self.at(x0 + 1, yy) - self.at(x0, yy)) * t[0];
-        row(y0) + (row(y0 + 1) - row(y0)) * t[1]
     }
 }
 
@@ -302,7 +299,8 @@ impl NearPlacement {
             variant,
             fade: (h2[0] >> 8) as u8,
             hash: h[1] ^ h2[2],
-            ground: g.within(x, y, jit),
+            // At the stem itself: between cell centres 4.5 m apart the ground bends.
+            ground: (self.height_key)(face, stem(ci, jit[0]), stem(cj, jit[1])) as f32,
         })
     }
 
@@ -332,8 +330,7 @@ impl NearPlacement {
         w.trees
             .iter()
             .filter_map(|t| {
-                let f = |c: u32, j: u8| ((c as u64) << SH) + (((j as u64) * 2 + 1) << (SH - 9));
-                let (la1, lo1) = geodetic_from_normal(finest_to_normal(w.face, f(w.i0 + t.ci, t.jit[0]), f(w.j0 + t.cj, t.jit[1])));
+                let (la1, lo1) = geodetic_from_normal(finest_to_normal(w.face, stem(w.i0 + t.ci, t.jit[0]), stem(w.j0 + t.cj, t.jit[1])));
                 let p = geodetic_to_ecef(la1, lo1, t.ground as f64);
                 let d = p - geodetic_to_ecef(la, lo, t.ground as f64);
                 (d.length() <= radius_m).then_some((p, *t))
