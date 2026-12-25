@@ -4,7 +4,8 @@
 // pixels and their size grows to keep the crown's leaf area.
 // Output: trees_broadleaf.surface: rgb as in broadleaf.slang, a = fol_shares.
 
-#include "../../weather/shaders/crown.slang"
+#include "../../plant-motion/shaders/sway.slang"
+#include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
 {
@@ -17,7 +18,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 sky_w;  // sky weight K; w snow-covered ground
     float4 misc;
     float4 plant_snow;
-    float4 crown_gust[2];
+    float4 wind_field[WIND_ROWS]; // layers/wind
     float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound
 };
 
@@ -48,10 +49,14 @@ struct VOut
     float3 n : NRM;                          // upper side normal (ENU)
     float3 wp : WP;                          // camera-relative ENU
     float2 blade : BLADE;                    // x across (-1 to 1), y along
+    nointerpolation float2 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point
     nointerpolation float4 light : LIGHT;    // sun reaching the leaf, sun depth, sky depth, resolved
     nointerpolation float3 tint : TINT;
+    nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
+    nointerpolation float3 fall_trans : FALL_TRANS;
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
+    float2 motion : MOTION;                  // NDC, this frame to the last (vis.motion)
 };
 
 uint hash(uint x)
@@ -65,6 +70,14 @@ uint hash(uint x)
 }
 float h01(uint x) { return float(hash(x) >> 8) * (1.0 / 16777216.0); }
 float3 yaw(float3 v, float2 r) { return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z); }
+
+// The unit sun direction in the crown's own frame. The length of `r` is the width of a thinned
+// aspen stem (pass.rs), which must not count as a longer way through the leaves.
+float3 sun_in_crown(float3 sun, float2 r)
+{
+    float w = max(length(r), 1e-6);
+    return yaw(sun, float2(r.x / w, -r.y / w));
+}
 
 float3 unoct(uint x, uint y)
 {
@@ -81,6 +94,9 @@ float cell_hash(float3 p, uint seed)
     int3 q = int3(floor(p));
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
+
+// Width of the kite that holds a cut outline, over the width of the blade.
+static const float CUT_W = 1.34;
 
 // Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
 // The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
@@ -122,6 +138,9 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float height = a.crown_c.w * scale;
     float px = height / (max(length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)), 0.5) * fr.sun.w);
     float want = fr.leaf.x * px * px;
+    // Most of an aspen's height is bare stem: count leaves by the crown's own pixels (pass.rs).
+    if (uint(a.crown_r.w) == SP_ASPEN)
+        want *= min(5.0 * a.crown_r.x * a.crown_r.z / (a.crown_c.w * a.crown_c.w), 1.0);
     if (fr.leaf.y > 0.0)
         want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
     float k = clamp(want, min(24.0, full), full);
@@ -140,32 +159,66 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 along = ta * cos(ang) + bi * sin(ang);
     float3 across = cross(n, along);
 
+    // From about 5 to 12 pixels long, a leaf changes from the kite to a cut outline
+    // (leaves_near_fs) on a wider kite that holds its rounded shoulders.
+    float span = len / (max(length(yaw(lp * scale, irot) + ipos.xyz), 0.3) * fr.sun.w);
+    float cut = twig || fr.leaf.y > 0.0 ? 0.0 : smoothstep(5.0, 12.0, span);
+    o.cut = float2(cut, s.trans.w);
+
     // Kite with a raised rim: corner 0 stalk, 1 right, 2 tip, 3 left.
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
-    float half_w = 0.5 * s.under.w;
+    float half_w = 0.5 * s.under.w * lerp(1.0, CUT_W, cut);
     float fold = 0.25;
-    float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
+    // Wind (layers/plant-motion): the crown moves as its wood does, and each blade twists and
+    // swings on its flat stalk, faster than any branch. Merged far leaves keep still.
+    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
+    float3 off = yaw(lp * scale, irot);
+    float tall = max((a.crown_c.z + a.crown_r.z) * scale, 0.5);
+    float4 rnd = float4(h01(iseed), h01(iseed + 1u), h01(iseed + 2u), h01(iseed + 3u));
+    float loose = twig ? 0.0 : saturate(1.6 - sqrt(area) * 0.22);
+    float4 air = wind_pair(fr.wind_field, root, 1.2);
+    float blow = length(air.xy);
+    float2 twist; // this frame, last frame (rad)
+    twist.x = 0.75 * loose * leaf_flutter(fr.wind_field, 0u, blow, h01(index ^ iseed));
+    twist.y = 0.75 * loose * leaf_flutter(fr.wind_field, 1u, blow, h01(index ^ iseed));
+    float2x3 qs;
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float c1 = cos(twist[f]), s1 = sin(twist[f]);
+        float3 ac = across * c1 + n * s1;
+        float3 nt = n * c1 - across * s1;
+        qs[f] = along * (t - 0.4) + ac * (side * half_w + 0.35 * s1 * t) + nt * (abs(side) * half_w * fold - 0.10 * t * t);
+    }
+    float3 q = qs[0];
     if (twig)
     {
-        // A bare shoot, 5 mm across. Fewer twigs are drawn wider, never longer.
+        // A bare shoot, 6 mm across, turned to the camera: a flat ribbon would vanish edge on.
+        // Fewer twigs are drawn wider, never longer, and a near one stays at least 0.7 pixels
+        // wide (up to 2 cm) so that it does not break up.
+        if (fr.leaf.y == 0.0)
+        {
+            float3 view = yaw(yaw(lp * scale, irot) + ipos.xyz, float2(irot.x, -irot.y));
+            across = normalize(cross(along, view) + 1e-5 * across);
+            n = cross(along, across);
+            n *= dot(n, view) > 0.0 ? -1.0 : 1.0;
+        }
+        t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.65);
         len = asfloat(a.range.z);
-        q = along * (t - 0.5) + across * (side * min(0.0028 * area * grow, 0.06) / len);
+        float hair = fr.leaf.y > 0.0 ? 0.0 : min(0.35 * length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)) * fr.sun.w, 0.010);
+        q = along * (t - 0.5) + across * (side * grow * max(min(0.0032 * area, 0.06), hair) / len);
+        qs[1] = q;
     }
-    float3 nv = normalize(n - across * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
+    float3 across_now = across * cos(twist.x) + n * sin(twist.x);
+    float3 n_now = n * cos(twist.x) - across * sin(twist.x);
+    float3 nv = normalize(n_now - across_now * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
-    float3 w = yaw(lp * scale + q * len, irot);
-    // Wind: the stem bend of broadleaf.slang, and each blade trembles on its stalk.
-    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-    float speed = length(air);
-    float up = max(0.0, lp.z * scale);
-    float flex = .0012 + .0008 * (float(iseed & 255u) / 255.);
-    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
-    float gust = crown_pressure(root, fr.crown_gust);
-    w += ipos.xyz;
-    w.xy += gust * air * (flex * up * up / ((3. + up) * (1. + .035 * speed)));
+    float3 b = off + yaw(qs[1] * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, false);
+    float3 w = off + yaw(q * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, false);
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    float3 was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
+    o.motion = object_motion(fr.view_proj, e, was);
     o.wp = w;
     o.n = yaw(nv, irot);
     o.blade = float2(side, t);
@@ -176,7 +229,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // Optical depth toward the sun and the sky from the six stored axes.
     float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) / 28.0;
     float3 dn = float3(float(rec.z >> 24u), float((rec.w >> 8u) & 255u), float(rec.w >> 24u)) / 28.0;
-    float3 sl = yaw(fr.sun.xyz, float2(irot.x, -irot.y));
+    float3 sl = sun_in_crown(fr.sun.xyz, irot);
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
     // The rest of the crown: the tree sun map where it reaches, else the mean density.
@@ -208,17 +261,31 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
     float warm = (ht - 0.5) * 0.16 + hb * 0.09 + hl * 0.12 * resolved;
+    // One genotype per grove: aspen stems share their hue.
+    warm *= o.species < SP_ASPEN ? 1.0 : 0.45;
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
-    if (h01(id + 11u) < 0.006 * resolved)
+    if (o.species < SP_ASPEN && h01(id + 11u) < 0.006 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
+    LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
+    tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
+    o.fall_refl = float4(season.refl, season.turned);
+    o.fall_trans = season.trans;
+    if (!season.on && !twig)
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }
 
 float3 ground_albedo() { return lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w); }
 
+struct FsOut
+{
+    float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
 [shader("fragment")]
-float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
+FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
 {
     Spec s = specs[i.species];
     float3 v = -normalize(i.wp);
@@ -231,9 +298,15 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 l = fr.sun.xyz;
     float resolved = i.light.w;
 
-    // Measured reflectance holds the gloss; every order of scattering comes from foliage.slang.
-    float3 refl = max((top ? s.refl.rgb : s.under.rgb) - FOL_GLOSS, 0.0) * i.tint;
-    float3 trans = s.trans.rgb * i.tint;
+    // The upper side and the autumn colours are stored without the gloss, the lower side with it.
+    // Every order of scattering comes from foliage.slang. Autumn colours are pigments in the blade: both sides show them.
+    float turned = i.fall_refl.w;
+    float3 refl = lerp(top ? s.refl.rgb : s.under.rgb - FOL_GLOSS, i.fall_refl.rgb, turned) * i.tint;
+    float3 trans = lerp(s.trans.rgb, i.fall_trans, turned) * i.tint;
+    // A leaf gives back at most 95% of the light it meets.
+    float3 spare = min(0.95 / max(refl + trans, 0.95), 1.0);
+    refl *= spare;
+    trans *= spare;
     if (i.twig != 0u)
     {
         refl = (s.bark.rgb + 0.02) * i.tint;
@@ -257,5 +330,25 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 below = ground_albedo() * refl * ((0.5 - 0.5 * n.z) * (0.25 + 0.75 * open) * 0.7);
     float3 bounced = fr.sun_w.rgb * (w * fol_fill_sun(w, tau, ts) + below * max(l.z, 0.0));
     float3 sky = fr.sky_w.rgb * (fol_sky(refl, trans, n.z, tau, 0.0) + open * sheen * (0.6 + 0.4 * n.z) + below);
-    return float4(direct + bounced + sky, fol_shares(direct, bounced, sky));
+    FsOut o;
+    o.shade = float4(direct + bounced + sky, fol_shares(direct, bounced, sky));
+    o.motion = i.motion;
+    return o;
+}
+
+// Near trees, where every leaf is drawn: the blade's outline, cut out of the kite.
+[shader("fragment")]
+FsOut leaves_near_fs(VOut i, bool front : SV_IsFrontFace)
+{
+    // Half width of the kite at t, and of a blade with a rounded base, full shoulders and a
+    // short tip above its stalk.
+    float t = i.blade.y, x = abs(i.blade.x);
+    float kite = t < i.cut.y ? t / i.cut.y : (1.0 - t) / (1.0 - i.cut.y);
+    float b = saturate((t - 0.15) / 0.85);
+    float w = (i.cut.y - 0.15) / 0.85;
+    float blade = b < w ? sqrt(saturate(b * (2.0 * w - b))) / w : 1.0 - pow((b - w) / (1.0 - w), 1.6);
+    float outline = max(blade, t < 0.2 ? 0.035 : 0.0) / CUT_W;
+    if (i.cut.x > 0.0 && x > lerp(kite + 0.02, outline, i.cut.x))
+        discard;
+    return leaves_fs(i, front);
 }
