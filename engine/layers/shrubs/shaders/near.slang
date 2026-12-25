@@ -109,32 +109,29 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float3 root = float3(tl.xy * (kind == 0u ? 0.45 : 0.18), -0.12);
         float3 hk = rnd3(seed + tk, 21u);
         float3 mid = lerp(root, float3(tl.xy, max(tl.z, 0.5 * h)), 0.5) + float3((hk.xy - 0.5) * 0.2 * r, 0.06 * h) - float3(tl.xy * 0.14, 0.0);
-        // The node before the segment, its two ends and the node after it. Neighbouring strips turn
-        // to the camera about the same direction at the node they share, so they share its edge.
-        float3 q[4];
-        float w0 = (kind == 0u ? 0.0065 : 0.0060) * h * (0.6 + 0.8 * hk.z);
-        [unroll] for (uint t = 0u; t < 4u; ++t)
+        float3 a = j <= half_n ? lerp(root, mid, float(j) / float(half_n)) : lerp(mid, tip, float(j - half_n) / float(half_n));
+        float3 b = j + 1u <= half_n ? lerp(root, mid, float(j + 1u) / float(half_n)) : lerp(mid, tip, float(j + 1u - half_n) / float(half_n));
+        if (kind == 0u)
         {
-            uint m = min(j + t, segs + 1u);
-            m = m > 0u ? m - 1u : 0u;
-            q[t] = m <= half_n ? lerp(root, mid, float(m) / float(half_n)) : lerp(mid, tip, float(m - half_n) / float(half_n));
             // crooks at the inner nodes, from the trunk's hash up to the bend and the bough's above it
-            if (kind == 0u && m > 0u && m < segs)
-                q[t].xy += (rnd3(seed + (m <= 2u ? tk : k), 31u + m).xy - 0.5) * (0.10 * h);
+            float3 ja = rnd3(seed + (j <= 2u ? tk : k), 31u + j), jb = rnd3(seed + (j + 1u <= 2u ? tk : k), 32u + j);
+            a.xy += (ja.xy - 0.5) * (j == 0u ? 0.0 : 0.10 * h);
+            b.xy += (jb.xy - 0.5) * (j == 3u ? 0.0 : 0.10 * h);
         }
+        float w0 = (kind == 0u ? 0.0065 : 0.0060) * h * (0.6 + 0.8 * hk.z);
+        float wa = w0 * (j < half_n ? 1.0 - 0.3 * float(j) / float(half_n) : lerp(0.55, 0.2, float(j - half_n) / float(half_n)));
+        float wb = w0 * (j < half_n ? 1.0 - 0.3 * float(j + 1u) / float(half_n) : lerp(0.55, 0.2, float(j + 1u - half_n) / float(half_n)));
         bool end = corner >= 2u;
         float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
-        float3 at = end ? q[2] : q[1];
-        float along_stem = float(j + (end ? 1u : 0u)) / float(segs);
-        float3 ax = normalize(end ? q[3] - q[1] : q[2] - q[0]);
-        float3 across = normalize(cross(ax, normalize(eye - at)));
-        p = at + across * (sd * w0 * (along_stem < 0.5 ? lerp(1.0, 0.62, 2.0 * along_stem) : lerp(0.62, 0.2, 2.0 * along_stem - 1.0)));
+        float3 ax = normalize(b - a);
+        float3 across = normalize(cross(ax, normalize(eye - a)));
+        p = (end ? b : a) + across * (sd * (end ? wb : wa));
         n = normalize(cross(across, ax) + 0.0001);
-        n = dot(n, eye - at) < 0.0 ? -n : n;
+        n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
         o.refl = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
         o.trans = float3(0.0, 0.0, 0.0);
-        o.uv = float2(sd, at.z); // y: metres up the stem
+        o.uv = float2(sd, end ? b.z : a.z); // y: metres up the stem
         o.light.z = kind == 0u ? 2.0 : 1.0;  // 2: scaly bark
         gone = float(k) >= drawn * 0.05 || (j < half_n && tk != k);
     }

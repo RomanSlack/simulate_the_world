@@ -80,7 +80,7 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
 // Mean reflectance of the weathered faces (the means of geology's rockface.slang palettes)
 float3 rock_mean(uint lith)
 {
-    if (lith == 5u) return float3(0.233, 0.207, 0.162); // granite, docs/research/rocks/granite.md
+    if (lith == 5u) return float3(0.36, 0.33, 0.29);  // granite
     if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale
     if (lith == 3u) return float3(0.30, 0.28, 0.25);  // limestone
     return float3(0.35, 0.27, 0.19);                  // quartzite and the rest
