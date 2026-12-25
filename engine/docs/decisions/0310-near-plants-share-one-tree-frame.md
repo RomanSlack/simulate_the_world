@@ -16,7 +16,7 @@ shrubs draws into the same frame, but repeats the three resource names as string
 
 What it costs today:
 - A change to the clear, the format, the units or the pass order in one layer can break the plants of two others. The list has already drifted: `ExtInst::casts` lacks the 3 m margin that broadleaf trees got later (task trees-broadleaf-0013).
-- The conifers' wood meshes are uploaded twice. trees-broadleaf still puts them in its own buffers, 55 of the 105 archetypes there (50.4 MB for all 105, start-up log), and never draws them. The conifers' share of the 50.4 MB is not counted yet.
+- The conifers' wood meshes are uploaded twice. trees-broadleaf still puts them in its own buffers, 55 of the 105 archetypes there (50.4 MB for all 105, start-up log), and never draws them. Counted from the meshes at 6d547165, the second copy is 27.8 MB (516,418 vertices, 766,860 triangles). Train F9 has since given old stems more sides, so today it is more; not counted again.
 - The sun maps are drawn again every frame. Conifers alone took 2.78 ms at 88 m in the Dive (e08097b9, L40S, before the second map). Keeping a map while nothing moves needs one owner who hears from every caster.
 
 ## Decision
