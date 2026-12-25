@@ -10,7 +10,7 @@ The frame has two gates: 10.0 ms p99 for the Dive and 41.7 ms p99 for Valley Vie
 
 - `group_budget`, which the HUD and the bench read, adds up to 19.19 ms and mixes Dive and Valley View numbers.
 - ADR 0019's factor of 4.17 turns the lines into 53.1 ms, 44.0 without the passes the review views leave off.
-- Near conifers, near shrubs, loose rock, wetland, local weather, local light and all plant sun maps have no line. On the L40S (exclusive, camera still, build hd10) those of them that ran took 4.99 of 12.24 ms at 88 m above the summit.
+- Near conifers, near shrubs, loose rock, wetland, local weather, local light and all plant sun maps have no line. On the L40S (exclusive, camera still, e08097b9) those of them that ran took 4.99 of 12.24 ms at 88 m above the summit.
 - ADR 0017's 3.9 ms for vegetation needs clouds at 0.6 ms below 1 km. That split was never accepted.
 - Headroom of 0.30 ms carries claims of 0.43.
 

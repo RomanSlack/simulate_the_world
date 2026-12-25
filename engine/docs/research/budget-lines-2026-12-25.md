@@ -1,13 +1,13 @@
 # Budget lines side by side, 2026-12-25 (lane doc-budgets, written 00:40 MST)
 
-**Marks.** M = measured by the perf lane on an NVIDIA L40S, exclusive lock, 1920x1080, camera still, p99 of the last 240 frames. R = read in code or docs at 6d5471657. Nobody has timed the RTX 4070 SUPER on this build, so no line below is met or missed on the card that counts. Raw runs: pod 1, `/root/perf-out/t10, t12, t13, t14b, t15`; summed by me per frame, then p99.
+**Marks.** M = measured by the perf lane on an NVIDIA L40S, exclusive lock, 1920x1080, camera still, p99 of the last 240 frames. Builds: t10 0b4e29da, t12 and t13 40c8a450, t14b 1e2b7bcb, t15 e08097b9. R = read in code or docs at 6d5471657. Nobody has timed the RTX 4070 SUPER on this build, so no line below is met or missed on the card that counts. Raw runs: pod 1, `/root/perf-out/t10, t12, t13, t14b, t15`; summed by me per frame, then p99.
 **Gates.** 10.0 ms p99 for the Dive with default flags, the larger of CPU and GPU (ADR 0005, 0019). 41.7 ms p99 for `valley-walk` (ADR 0019). The Dive with every layer on is the target, not the gate. The proposed split is [ADR 0311](../decisions/0311-one-budget-table-per-band-and-profile.md).
 
 ## Findings first
 1. **No table sums to a gate.** `group_budget` adds up to 19.19 ms and mixes the two profiles: `shrubs` 3.13, `trees_broadleaf`, `trees_conifer_stand` and `flowers` are Valley View lines, the rest are Dive lines. The HUD colours red or green against the same number in both.
 2. **Scaled to Valley View by ADR 0019's 4.17, the lines give 53.1 ms**, or 44.0 without the passes that are off in the ten review views (terrain-micro, snow, page bake, micro-plant). The gate is 41.7. The summed table that ADR 0019 decision 3 places in the goal doc does not exist.
 3. **Near conifers, near shrubs, loose rock, wetland, local weather, local light and every plant sun map have no line** (section 2). At 88 m above the summit they are 4.99 ms of 12.24 (M, p50, newest build): `shoots_sun` 2.78, `shoots` 1.80, talus and its sun map 0.39, `shrubs.near` with its sun map 0.02.
-4. **The target Dive no longer fits 10 ms even on the L40S:** 12.24 p50, 12.44 p99 at 88 m (run t15, build hd10), against 9.23 / 9.40 at 40c8a450. The growth is in shoots (0.86 to 1.80) and their sun map (1.27 to 2.78). perf has not published this run yet; its commit is my inference (no `lighting.local` in it, so without sky train S6).
+4. **The target Dive no longer fits 10 ms even on the L40S:** 12.24 p50, 12.43 p99 at 88 m (e08097b9), against 9.23 / 9.40 at 40c8a450. The growth is in shoots (0.86 to 1.80) and their sun map (1.27 to 2.78). perf (BLOCKS-MAIN, 00:34) suspects that the older run missed trees, so the plant figures at the other Dive heights, all at 40c8a450, may be too low too.
 5. **The clouds split was never accepted.** ADR 0017's 3.9 ms for vegetation below 1 km depends on clouds taking 0.6 there. The clouds README still calls it proposed and the code says 1.5. Read strictly, ADR 0017's fallback of 3.0 ms is in force.
 
 ## 1. The table (ms)
@@ -65,7 +65,7 @@
 11. BLOCKS-MAIN calls the all-layers Dive "the 10 ms gate"; LEAD5-AGENTS (00:08) and budget.md call it the target. It converts to the 4070 SUPER with 1.5; budget.md uses 1.5 to 2.45 by kind of pass, from measured pairs.
 
 ## 4. READMEs whose timings were older than tonight's merges
-Every layer below had only numbers from 2026-12-10 to 13, from shared runs, or none. I added one dated line of M values (40c8a450; snow at 0b4e29da) to: atmosphere, camera-optics, celestial, clouds, flowers, geology, grass, lighting-gi, materials, render-core, shrubs, snow-ice, terrain, terrain-micro, trees-broadleaf, trees-conifer, water-lakes. Old numbers stay as history. Wording errors (4, 6, 9 above) are left to the owners.
+Every layer below had only numbers from 2026-12-10 to 13, from shared runs, or none. I added one dated line of M values, each with its commit, to: atmosphere, camera-optics, celestial, clouds, flowers, geology, grass, lighting-gi, materials, render-core, shrubs, snow-ice, terrain, terrain-micro, trees-broadleaf, trees-conifer, water-lakes. Old numbers stay as history. Wording errors (4, 6, 9 above) are left to the owners.
 Still without an exclusive time: wetland, weather, micro-plant, `terrain_micro.detail` on this build, `lighting.local`, rivers, and everything sky train S6 changed.
 
 ## 5. Proposed split (lines for the RTX 4070 SUPER, not measurements)
@@ -82,7 +82,7 @@ Still without an exclusive time: wetland, weather, micro-plant, `terrain_micro.d
 | headroom | 2.25 | 0.15 | 0.15 | 3.3 |
 | **sum** | **10.00** | **10.00** | **10.00** | **41.7** |
 
-M p99 against the lines, worst pose per band (bands top to bottom as above: 40c8a450, 40c8a450, hd10 or summit at 40c8a450; Valley View over all timed runs):
+M p99 against the lines, worst pose per band (left to right: 40c8a450, 40c8a450, the higher of e08097b9 at 88 m and 40c8a450 at the summit; Valley View over all timed runs):
 | Line | above 10 km | 10 to 1 km | below 1 km | Valley View |
 |---|---|---|---|---|
 | terrain | 0.29 | 0.38 | 0.91 | 0.94 |
@@ -91,4 +91,4 @@ M p99 against the lines, worst pose per band (bands top to bottom as above: 40c8
 | lighting | 0.32 | 0.20 | **3.06** | about 1.0 |
 | vegetation | **3.35** | **4.05** | **4.58** | 4.93 |
 | ground and water | 0.67 | 1.20 | **2.69** | 2.36 |
-Bold: over the line already on the L40S, which is the faster card. So below 1 km four lines must come down, by excess on the L40S: ground and water 1.7 ms, lighting 1.1 (all of it `shoots_sun`), vegetation 0.7, clouds 0.3. Above 10 km perf's grass change (8dc10eb40, not in the swarm branch) takes vegetation from 1.96 to 0.67 at 31 km.
+Bold: over the line already on the L40S, which is the faster card. So below 1 km four lines must come down, by excess on the L40S: ground and water 1.7 ms, lighting 1.1 (all of it `shoots_sun`), vegetation 0.7, clouds 0.3. Above 10 km the grass change in swarm/int-perf-night2 (ready, not merged) takes vegetation from 1.96 to 0.67 at 31 km (M p99, base 1e2b7bcb).
