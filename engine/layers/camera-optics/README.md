@@ -223,7 +223,7 @@ Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p
 
 ### Contract tests
 
-`src/contract_tests.rs` compiles `optics.slang`'s own text as C++ (`render-core/tests/support/slang_cpu.*`) and runs meter, observe, blur and finish on the CPU, so no GPU is needed. render-core's `tests/taau_contract.rs` does the same for ADR 0024 and lists its promises itself.
+`src/contract_tests.rs` compiles `optics.slang`'s own text as C++ (`render-core/tests/support/slang_cpu.*`) and runs meter, observe, blur and finish on the CPU, so no GPU is needed; where the one-pass `direct` replaces them, every picture must come out of it bit for bit the same. render-core's `tests/taau_contract.rs` does the same for ADR 0024 and lists its promises itself.
 
 | Promise | Test |
 |---|---|
