@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-24
-**Affects:** ecology (owner), app resolve, grass, trees-broadleaf placement, water-lakes data
+**Affects:** ecology (owner), app resolve (binding 38), grass, trees-broadleaf placement, water-lakes data
 
 ## Context
 
@@ -10,11 +10,11 @@ Above about 2,800 m the Wasatch basins are glacier-polished slab, talus, sedge a
 
 ## Decision
 
-1. **One field decides what the ground is.** `stw_ecology::alpine::bake` derives eight weights from the terrain height and the 30 m July albedo on a 4 m grid of 8.2 km around a fixed 1/40 degree lattice point: rock score, talus, snow persistence, wetness, zone, ice flow direction (two) and greenness. It is a function of (anchor, terrain), never of the camera.
-2. **The zone fades in from 2,760 to 2,920 m** (ellipsoidal). Mount Olympus (2,751 m) stays outside.
-3. **The shader adds planet-fixed detail** below 4 m (`shaders/alpine.slang`): three joint sets, striations along the ice flow, lichen, three block sizes of talus, turf, sun-cupped snow. Reflectances are the measured medians in `docs/research/measured-optics.md`.
+1. **One field decides what the ground is.** `stw_ecology::alpine::bake` derives eight weights from the terrain height and the 30 m July albedo on a 4 m grid of 8.2 km around a fixed 1/40 degree lattice point: rock score, talus, snow persistence, wetness, zone, ice flow direction (two) and plant cover. Plant cover comes from the red reflectance of the July composite (0.18 bare to 0.06 covered); height roughness at 4 m tells bedrock from scree. The grid is laid out in ellipsoidal metres, the same as the shader's plane. It is a function of (anchor, terrain, albedo), never of the camera.
+2. **The zone fades in from 2,760 to 2,920 m** (ellipsoidal). Mount Olympus (2,751 m) stays outside. Ground from 2,560 to 2,660 m upwards also belongs to the zone where terrain above 2,960 to 3,060 m stands within 1.5 km: valley ice scoured those floors (Lake Blanche, view-lake).
+3. **The shader adds planet-fixed detail** below 4 m (`shaders/alpine.slang`): three joint sets, striations along the ice flow, lichen, three block sizes of talus, turf, sun-cupped snow. Outcrops end on joint blocks, with rubble along their foot. Reflectances are the measured medians in `docs/research/measured-optics.md`.
 4. **`Field::mix` is the CPU twin of the edges.** Grass keeps its roots off slab, talus and snow with it, and takes its sedge profile on the turf. Tree islands use the same field.
-5. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`). It is separate from snow-ice, which owns fallen snow and storms.
+5. **Lasting snow follows a threshold that rises with the day of the year** (`snow_threshold`), periodic over the year. It is separate from snow-ice, which owns fallen snow and storms.
 
 ## Alternatives considered
 
