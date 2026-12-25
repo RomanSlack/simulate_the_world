@@ -1059,40 +1059,20 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
-<<<<<<< e96427e7de81ad32e966cf00fddc2bb3eb280158
-        let (river_data, wet_field) = river_job.map_or((None, None), |j| {
-            let (r, f) = j.join().expect("river worker");
-            (Some(r.map(Arc::new)), f)
-        });
+        let river_dir = stw_water_rivers::default_dir();
+        let (river_data, wet_field) = match river_job {
+            Some(j) => {
+                let (r, f) = j.join().expect("river worker");
+                let r = crate::data::optional(r, &river_dir, "its rivers, creeks and wetland", "layers/water-rivers/tools/bake_segments.py")?;
+                (r.map(|r| Ok(Arc::new(r))), f)
+            }
+            None => (None, None),
+        };
         // No plant roots in a creek, the river or a marsh pool (`margin` m around it).
         let in_water = river_data.as_ref().and_then(|r| r.as_ref().ok()).map(|r| {
             let r = r.clone();
             Arc::new(move |p: DVec3, margin: f32| r.distance_to_water_m(p, 4.0) < margin)
         });
-=======
-        let river_dir = stw_water_rivers::default_dir();
-        let mut river_data = d.rivers.then(|| crate::data::optional(stw_water_rivers::Rivers::open(&river_dir), &river_dir,
-            "its rivers, creeks and wetland", "layers/water-rivers/tools/bake_segments.py")).transpose()?.flatten().map(Ok);
-        // wetland-0001: the valley river takes a natural course before anything reads it.
-        let wet_field = match (&mut river_data, std::env::var("STW_WETLAND").as_deref()) {
-            (Some(Ok(r)), v) if v != Ok("0") => {
-                let t0 = Instant::now();
-                let plane = r.plane_axes();
-                let ground = |e: f64, n: f64| {
-                    let (lat, lon) = plane.geodetic(e, n);
-                    terrain.height_at(lat, lon, 20).0
-                };
-                r.naturalize(&ground);
-                let f = stw_wetland::field::WetField::build(r, &ground);
-                eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
-                let f = Arc::new(f);
-                let map = f.clone();
-                r.natural.marsh = Some(stw_water_rivers::planform::MarshMap(Arc::new(move |e, n| map.at(e, n).map(|w| (w.still, w.cover())))));
-                Some((f, plane))
-            }
-            _ => None,
-        };
->>>>>>> 872b6f49e
         crate::blocks::set_creek(d.rivers);
         let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_deref().ok()))).transpose()?;
