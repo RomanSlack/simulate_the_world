@@ -2134,7 +2134,9 @@ float4 canopy_main(FsIn i, out float share)
         float3 near_foot = tuft_foot(loc.xy, sun_l);
         foot_light = lerp(foot_mean, near_foot, float3(seen, seen, 1.0 - smoothstep(9.0, 26.0, d)));
     }
-    foot_light.x = lerp(foot_light.x, 1.0, contact_share(foot));
+    // Half of it stays: contact rays miss the blades hidden behind a full tuft's front ones, and
+    // without it sunlit tufts lost their dark feet (blind critic, 2026-12-25).
+    foot_light.x = lerp(foot_light.x, 1.0, 0.5 * contact_share(foot));
     float per_m = length(fr.l2f.xy);
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.
