@@ -30,6 +30,8 @@ const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/outcrop.spv"));
 const PAGES: usize = 4096;
 /// Tiles asked for per frame.
 const BUDGET: usize = 64;
+/// Pages uploaded per frame when flying live.
+const UPLOAD_PAGES: usize = 64;
 /// A blunt edge (m), a small and a middle block, and the pixels each needs to be drawn.
 const DETAIL: [(f64, f64); 3] = [(0.07, 1.2), (0.95, 3.5), (3.3, 3.2)];
 const FAR_M: f64 = 4500.0;
@@ -71,6 +73,8 @@ struct State {
     frame: u64,
     listed: u32,
     full: bool,
+    /// Shortens every distance while the pool is too small for the view.
+    scale: f64,
 }
 
 struct Shared {
@@ -95,6 +99,8 @@ pub struct OutcropGpu {
     list: wgpu::Buffer,
     tx: mpsc::Sender<(OutcropKey, Vec<Page>)>,
     rx: mpsc::Receiver<(OutcropKey, Vec<Page>)>,
+    /// Its own threads: a long tile must not hold up the main thread's parallel loops.
+    workers: rayon::ThreadPool,
     axes: [DVec3; 3],
     anchor: DVec3,
     pub deterministic: bool,
@@ -166,7 +172,7 @@ impl OutcropGpu {
                 entries: &buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect::<Vec<_>>(),
             })
         };
-        let state = State { tiles: HashMap::new(), places: HashMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, listed: 0, full: false };
+        let state = State { tiles: HashMap::new(), places: HashMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, listed: 0, full: false, scale: 1.0 };
         let shared = Rc::new(Shared {
             cull_bind: bind(cull.get_bind_group_layout(0), &[&frame_buf, &pages, &list, &args, &counts]),
             bind: bind(pipe.get_bind_group_layout(0), &[&frame_buf, &pages]),
@@ -186,7 +192,8 @@ impl OutcropGpu {
         }
         let (tx, rx) = mpsc::channel();
         let (anchor, axes) = frame();
-        OutcropGpu { shared, field: Arc::new(Outcrops::new(ground, margin)), frame: frame_buf, pages, list, tx, rx, axes, anchor, deterministic: true }
+        let workers = rayon::ThreadPoolBuilder::new().num_threads(3).thread_name(|i| format!("outcrop-{i}")).build().expect("outcrop threads");
+        OutcropGpu { shared, field: Arc::new(Outcrops::new(ground, margin)), frame: frame_buf, pages, list, tx, rx, workers, axes, anchor, deterministic: true }
     }
 
     /// The tile's distance, if it can hold rock that is seen or shades what is seen.
@@ -204,7 +211,7 @@ impl OutcropGpu {
 
     /// Lists the pages of a tile, or of its parts where it is close enough for them. False if
     /// something is still missing.
-    fn choose(&self, st: &mut State, v: &View, key: OutcropKey, asked: &mut Vec<(f64, OutcropKey)>, out: &mut Vec<OutcropKey>) -> bool {
+    fn choose(&self, st: &mut State, v: &View, key: OutcropKey, asked: &mut Vec<(f64, OutcropKey)>, out: &mut Vec<OutcropKey>, keep: &mut Vec<OutcropKey>) -> bool {
         let Some(dist) = self.near(st, v, key) else { return true };
         if key.0 > 0 && dist < v.far[key.0 as usize - 1] {
             let n = 1u32 << (TILE_LEVEL[key.0 as usize - 1] - TILE_LEVEL[key.0 as usize]);
@@ -212,13 +219,13 @@ impl OutcropGpu {
             let mut all = true;
             for b in 0..n {
                 for a in 0..n {
-                    all &= self.choose(st, v, (key.0 - 1, key.1, key.2 * n + a, key.3 * n + b), asked, out);
+                    all &= self.choose(st, v, (key.0 - 1, key.1, key.2 * n + a, key.3 * n + b), asked, out, keep);
                 }
             }
             if all {
                 return true;
             }
-            out.truncate(mark);
+            keep.extend(out.drain(mark..)); // the parts that are ready wait for the others
         }
         match st.tiles.get(&key) {
             Some(Some(_)) => {
@@ -241,7 +248,7 @@ impl OutcropGpu {
         st.frame += 1;
         let m = f.view_proj.transpose();
         let planes = [m.w_axis + m.x_axis, m.w_axis - m.x_axis, m.w_axis + m.y_axis, m.w_axis - m.y_axis].map(|p| p / p.truncate().length());
-        let v = View { f, planes, far: DETAIL.map(|(size, px)| (size / (px * f.px_angle)).min(FAR_M)) };
+        let v = View { f, planes, far: DETAIL.map(|(size, px)| (size / (px * f.px_angle)).min(FAR_M) / st.scale) };
         let far = v.far[2];
         let up = DVec3::new(f.camera.x, f.camera.y, f.camera.z * 1.006_739_50).normalize();
         let (c, _) = normal_to_key(up, TILE_LEVEL[2] as u8);
@@ -251,13 +258,13 @@ impl OutcropGpu {
         if st.places.len() > 200_000 {
             st.places.clear();
         }
-        let (mut asked, mut chosen) = (Vec::new(), Vec::new());
+        let (mut asked, mut chosen, mut keep) = (Vec::new(), Vec::new(), Vec::new());
         if f.height_m < far {
             for b in -rj..=rj {
                 for a in -ri..=ri {
                     let (i, j) = (c.i as i64 + a, c.j as i64 + b);
                     if i >= 0 && j >= 0 && i < max && j < max {
-                        self.choose(st, &v, (2, c.face, i as u32, j as u32), &mut asked, &mut chosen);
+                        self.choose(st, &v, (2, c.face, i as u32, j as u32), &mut asked, &mut chosen, &mut keep);
                     }
                 }
             }
@@ -267,7 +274,7 @@ impl OutcropGpu {
         for &(_, key) in &asked {
             st.tiles.insert(key, None);
             let (field, tx) = (self.field.clone(), self.tx.clone());
-            rayon::spawn(move || {
+            self.workers.spawn(move || {
                 let _ = tx.send((key, pack(field.tile(key))));
             });
         }
@@ -275,7 +282,13 @@ impl OutcropGpu {
         for _ in 0..if self.deterministic { asked.len() } else { 0 } {
             ready.extend(self.rx.recv());
         }
-        ready.extend(self.rx.try_iter().take(BUDGET));
+        // live, about 2 MB of uploads per frame; the rest waits in the channel
+        let mut room = UPLOAD_PAGES;
+        while room > 0 {
+            let Ok(r) = self.rx.try_recv() else { break };
+            room = room.saturating_sub(r.1.len().max(1));
+            ready.push(r);
+        }
         ready.sort_by_key(|r| r.0);
         for (key, pages) in ready {
             if pages.len() > st.free.len() {
@@ -311,6 +324,16 @@ impl OutcropGpu {
         }
         st.listed = list.len() as u32;
         // give back what has been out of view for a while, at once when the pool runs low
+        for key in &keep {
+            if let Some(Some(t)) = st.tiles.get_mut(key) {
+                t.last = st.frame;
+            }
+        }
+        if st.full {
+            st.scale = (st.scale * 1.04).min(8.0);
+        } else if st.free.len() > PAGES / 2 {
+            st.scale = (st.scale / 1.01).max(1.0);
+        }
         let patience = if st.full || st.free.len() < PAGES / 8 { 2 } else { 600 };
         let (now, free) = (st.frame, &mut st.free);
         st.tiles.retain(|_, t| match t {
