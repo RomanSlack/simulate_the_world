@@ -39,7 +39,7 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 
 - `ecology`: `CommunityField` (state and cover pages), community table (tree cover per community). Species weights within riparian communities are a PLACEHOLDER here (`species.rs`) until ecology publishes them (ecology-0006).
 - `procgen-core`: `PlacementSpec`, `candidates`, `survives_q`, `LayerSeed`.
-- `terrain`: CPU `height_at(lat, lon, 22)` for tree bases (through the app, as a closure).
+- `terrain`: CPU `height_at(lat, lon, STAND_LEVEL)` for tree bases (through the app, as a closure).
 - Per frame from the app: camera, camera-relative view-projection, sun direction, terrain's direct and sky weights (`TreeFrameInput`).
 
 ## Outputs (contract)

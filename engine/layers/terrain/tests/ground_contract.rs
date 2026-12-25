@@ -313,9 +313,16 @@ fn one_surface_for_heights_normals_and_page_edges() {
         if page(i - 2, j - 2) != page(i + 2, j + 2) {
             continue;
         }
-        let p = |i: u64, j: u64| stw_planet_shape::WGS84.point_from_normal(up(i, j), t.height_at_key(face, i, j, DVec2::ZERO, STAND_LEVEL).0);
-        let m = (p(i + 2, j) - p(i - 2, j)).cross(p(i, j + 2) - p(i, j - 2)).normalize();
-        assert!(n.dot(m).abs() > 0.9994, "normal off by {:.1} deg", n.dot(m).abs().min(1.0).acos().to_degrees());
+        // Below the page level the noise is scaled by the local slope, and the analytic normal
+        // (CPU and shader) leaves that factor's own change out: up to 3 degrees on steep ground.
+        for level in [23, STAND_LEVEL] {
+            let limit = if t.page_for(face, i, j, level).level == level { 0.2f64 } else { 4.0 };
+            let n = t.height_at_key(face, i, j, DVec2::ZERO, level).1;
+            let p = |i: u64, j: u64| stw_planet_shape::WGS84.point_from_normal(up(i, j), t.height_at_key(face, i, j, DVec2::ZERO, level).0);
+            let m = (p(i + 2, j) - p(i - 2, j)).cross(p(i, j + 2) - p(i, j - 2)).normalize();
+            let off = n.dot(m).abs().min(1.0).acos().to_degrees();
+            assert!(off < limit, "level {level}: normal off by {off:.1} deg");
+        }
     }
     // a step of one unit (2 mm) over the edge between two level-23 pages
     for k in 1..PATCH / 32_768 {

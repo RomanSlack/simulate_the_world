@@ -92,7 +92,7 @@ fn AlbedoStore::regional_mean(lat_rad: f64, lon_rad: f64, radius_m: f64) -> ([f3
 
 Guarantees:
 1. CPU `height_at` and GPU `terrain_height` agree within 1 mm + 10^-6 of the height (f64 vs f32 evaluation of the same function).
-2. At a given level, the query returns the same surface the clusters render at that level (dependents that place objects choose the level; placing at the render level keeps grass on the visible ground).
+2. At a given level, the query returns the same surface the clusters render at that level (dependents that place objects choose the level; placing at the render level keeps grass on the visible ground). Whatever stands on the ground asks for `STAND_LEVEL` (26) at its own foot: near the camera terrain draws levels 24 to 32 from the finest page there is. `tests/ground_contract.rs` lists every reader and its level.
 3. Heights are ellipsoidal metres; orthometric height via `planet-shape`.
 4. Consistency contract: for every node and its four children, the mean height over the node's footprint differs by at most 1% of the node's cell size, and the mean normal by at most 1 degree.
 5. No holes: every visible part of the surface is covered every frame (ancestor fallback).
