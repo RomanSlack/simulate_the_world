@@ -24,6 +24,7 @@ pub mod profile_table;
 pub mod season;
 pub mod sun_band_table;
 pub mod sh9;
+pub mod shafts;
 pub mod sky_pass;
 
 pub use model::{sun_band_transmittance, sun_by_height, sunset_by_height, sun_irradiance_at, transmittance};

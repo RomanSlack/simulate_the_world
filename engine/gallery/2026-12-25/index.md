@@ -30,6 +30,7 @@
 - `boulders-01-summit-talus.jpg`: live engine, loose rock as geometry (ADR 0112) near the Olympus summit at eye level, June 25 18 UTC. Before: blocks off (`STW_TALUS=0`). After: on.
 - `boulders-02-gully-floor.jpg`: live engine, the floor of an Olympus gully, same time, blocks off and on.
 - `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
+- `goldenhour-01-shaded-air.jpg`: live engine, home, 2012-06-26 02:20 UTC, sun 6 degrees up. Top into the sun, bottom away from it. Before: `STW_SHAFTS=0`. After: air shaded by clouds and mountains no longer glows.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
@@ -82,3 +83,4 @@
 - `night-10-dusk-grass-bands.jpg`: dusk grass enlarged 3 times. Red and green bands came from an 8-bit shade normalised by a beam with no blue in it.
 - `light-03-shadow-fill-in.jpg`: vv014, mountain shadows after 120 frames, before and after, with the photo. Shadows arrive sooner; settled pictures are the same. Live engine, L40S.
 - `light-07-navy-shade-cause.jpg`: Lake Blanche scene, sun 5 degrees up: shaded air off and on, with and without automatic white balance. Shows that white balance makes the navy shade. A test, not the default picture. Live engine with an unmerged goldenhour build, RTX PRO 4500.
+- `goldenhour-02-low-sun.jpg`: live engine, 2012-06-26 02:20 UTC, sun 6 degrees up. Rows: home wide, home telephoto, creek tree, past the tree. Before: swarm branch 1cdb7686d. After: swarm/goldenhour 4631d1d4 (shaded air does not glow, no black bar at the horizon).

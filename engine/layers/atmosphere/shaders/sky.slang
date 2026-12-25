@@ -282,32 +282,18 @@ float4 composite_add_fs(VsOut i) : SV_Target0
     float d_km;
     float3 dir = pixel_dir(i.pos.xy, z, d_km);
     if (z <= 0.0)
+    {
+        // Land lower than the ground under the camera leaves sky pixels below the model
+        // sphere's horizon: they see the sky at that horizon, not the sphere's ground.
+        float h = atmo_frame.cam.x, r = atmo.radii.x + h;
+        float mu = dot(dir, atmo_frame.up.xyz);
+        float mu_h = 1e-4 - sqrt(max(h, 0.0) * (2.0 * atmo.radii.x + h)) / r;
+        if (h < 14.0 && mu < mu_h && mu > mu_h - 0.035)
+            dir = normalize(dir + atmo_frame.up.xyz * (mu_h - mu));
         return float4(sky_radiance_scaled(dir), 0.0);
+    }
     float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
     float3 light = aerial_inscatter_scaled(uv, dir, d_km);
-    float mu = dot(dir, atmo_frame.sun.xyz);
-    float2 source = float2(atmo_frame.east.w, atmo_frame.north.w);
-    if (mu > FORWARD_PEAK_COS && all(source > 0.0) && all(source < 1.0))
-    {
-        // The atmosphere march has no terrain. Estimate how much of the
-        // foreground column is in shadow along the ray toward the key.
-        // At screen fraction t toward infinity reversed depth is z*(1-t)
-        // for the endpoint, or z*(1-t)/f for sample distance fraction f.
-        float shadow = 0.0;
-        [unroll] for (int j = 1; j <= 4; j++)
-        {
-            float t = float(j) * .24;
-            int2 px = int2(lerp(uv, source, t) * float2(atmo_frame.size.xy));
-            float blocker = depth.Load(int3(px, 0));
-            shadow = max(shadow, saturate(1.0 - z * (1.0 - t) / max(blocker, 1e-15)));
-        }
-        // Preserve the diffuse pedestal of the Mie phase function. Fade
-        // the estimate out before its screen-space evidence disappears.
-        float3 peak = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, mu);
-        float3 base = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, FORWARD_PEAK_COS);
-        float2 edge = min(source, 1.0 - source);
-        light *= 1.0 - shadow * smoothstep(0.0, .04, min(edge.x,edge.y)) * saturate(1.0 - base / max(peak, .00001));
-    }
     return float4(light, 0.0);
 }
 
