@@ -50,3 +50,4 @@ air against a rough estimate of 60%). `STW_DUST` stays a test switch until a lib
 
 Dust under the default breeze or in more than about 5 days a year; blue dust; a dark hill still clear at the reported
 visibility; fluff that jumps when the eye moves, or shines with the sun behind it.
+- Open (air-sum, 2026-12-25): on the haze stirred to 3 km (ADR 0301) the fold error rises from 5.3% to 11.5% (limit 7%), so its test is ignored. Dust and fluff stay off by default; the first pictures of both failed.
