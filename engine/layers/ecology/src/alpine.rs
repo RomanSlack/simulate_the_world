@@ -213,7 +213,9 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             let snow = 0.42 * (-t40 / 3.5).clamp(-0.6, 1.0) + 0.25 * (-t120 / 12.0).clamp(-0.6, 1.0)
                 + 0.18 * north + 0.18 * above + 0.12 * smooth(2_900.0, 3_300.0, h[k])
                 // the melt climbs: basin floors near 2,700 m are clear weeks before the cirques
-                - 0.28 * (1.0 - smooth(2_680.0, 2_980.0, h[k]));
+                - 0.28 * (1.0 - smooth(2_680.0, 2_980.0, h[k]))
+                // it slides off walls, by the slope over some ten metres and not by each ledge
+                - 0.7 * smooth(42.0, 54.0, deg(grad(&h12, x, y, cells(8.0).max(1))));
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
             let f = grad(&h120, x, y, cells(32.0));
             let fl = f.0.hypot(f.1).max(1e-4);
@@ -222,7 +224,8 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * open * source(x, y);
             // lake beds and the wave-washed rim keep their stones
             let (la, lo) = at(x as f64 + 0.5, y as f64 + 0.5);
-            let dry = water(la, lo).map_or(1.0, |w| smooth(0.0, 0.5, h[k] - w as f32));
+            // (ground far below the level inside the padded mask is the slope under the outlet)
+            let dry = water(la, lo).map_or(1.0, |w| if h[k] < w as f32 - 1.05 { 1.0 } else { smooth(0.0, 0.5, h[k] - w as f32) });
             let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured) * dry;
             [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, sward[k]]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -390,7 +393,7 @@ impl Field {
         let slab = smooth(-soft, soft, rock);
         let foot = smooth(-0.13, -0.03, rock) * smooth(-0.15, 0.25, n9 + 0.5 * n11);
         let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green).max(foot) * (1.0 - slab);
-        let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.035 * n11 + 0.018 * n9 - snow_at) * smooth(0.55, 0.72, nu);
+        let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.022 * n11 + 0.008 * n9 - snow_at) * smooth(0.36, 0.52, nu);
         let lush = (0.10 + 0.60 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
         Mix { w: t[4], slab, talus, snow, lush }
     }

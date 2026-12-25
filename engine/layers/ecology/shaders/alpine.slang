@@ -234,8 +234,8 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float talus = smoothstep(-soft_b, soft_b, land.y + 0.24 * brk - 0.28 - 0.40 * green);
     // blocks shed from an outcrop lie along its foot
     talus = max(talus, smoothstep(-0.13, -0.03, rock) * smoothstep(-0.15, 0.25, n9.w + 0.5 * n11.w)) * (1.0 - slab);
-    float snow = smoothstep(-soft_s, soft_s, land.z + 0.045 * n13.w + 0.035 * n11.w + 0.018 * n9.w - A.sub.w)
-               * smoothstep(0.55, 0.72, nu);
+    float snow = smoothstep(-soft_s, soft_s, land.z + 0.045 * n13.w + 0.022 * n11.w + 0.008 * n9.w - A.sub.w)
+               * smoothstep(0.36, 0.52, nu);
     float turf = saturate(1.0 - slab - talus);
 
     // --- turf: sedges and forbs over dark soil, wetter and greener in the hollows

@@ -239,7 +239,7 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
         // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-0.6..0.7).contains(&(h - s)));
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-1.05..0.7).contains(&(h - s)));
         all.retain(|t| {
             // the ground's height: a base is sunk by a share of the tree's height
             let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(t.base);
