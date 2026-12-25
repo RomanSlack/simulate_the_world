@@ -354,3 +354,20 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-25, what the broadleaf passes spend (cost-broadleaf)
+
+Counted on the CPU (flat ground, 1920x1080, perf's swept caster test, leaves and triangles submitted per frame):
+
+| view | trees in view | leaves, camera | wood triangles, camera (under 25 px) | casters | leaves, sun map |
+|---|---|---|---|---|---|
+| backlit | 11,842 | 1.67 M | 3.17 M (3.06 M) | 3,075 | 11.0 M |
+| Olympus air | 23,366 | 0.99 M | 2.05 M (2.03 M) | 3,723 | 5.2 M |
+| above an aspen grove | 38,936 | 1.44 M | 6.46 M (6.46 M) | 19 | 0.004 M |
+| inside it | 50,302 | 16.4 M | 9.18 M (7.16 M) | 12,327 | 4.6 M |
+
+- Draws halved in length from level to level, so 18 to 38% of the leaves sent were past the tree's count and thrown away in the vertex stage. Four levels per octave leave 5 to 14% (`leaf_level`).
+- A tree 4 pixels tall drew up to 870 wood triangles (an aspen about 200). Under 12 pixels (aspens 30) a tree in leaf now draws its heavy stems alone in four steps, 12 to 144 triangles (`far_wood`). Bare trees keep their limbs.
+- The sun map ran the bark's fragment shader for nothing (opaque, no colour target) and computed light, colour and last frame's motion for every leaf. `leaves_sun_vs` and `tree_sun_vs` return the position alone (SPIR-V instructions 2,256 to 1,577 and 1,659 to 1,357).
+- The far shadow drew every placed tree into both rings, though 13 to 61% stand in the inner one. It now draws by cells that reach the ring, and the outer ring leaves out the middle that nobody reads.
+- The conifer archetypes' meshes were uploaded here and never drawn (their own layer draws them).
