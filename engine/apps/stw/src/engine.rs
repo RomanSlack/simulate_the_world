@@ -743,6 +743,8 @@ pub struct Engine {
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
     pub shrubs: Option<stw_shrubs::Shrubs>,
+    /// Their crowns near the camera as leaves (ADR 0095), with `--trees`.
+    near_shrubs: Option<stw_shrubs::near::NearShrubs>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -940,13 +942,33 @@ impl Engine {
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                // ADR 0095: no conifers inside the foothill thickets `shrubs` draws.
+                if let Some(cover) = d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten() {
+                    let place = x.place.clone();
+                    x.place = Arc::new(move |lat, lon, r| place(lat, lon, r).into_iter().filter(|t| !cover.owns(t.base)).collect());
+                }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
+            if d.shrubs {
+                tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
+            }
             Some(tb)
         } else {
             None
+        };
+        // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
+        let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
+            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
+                let t = terrain.clone();
+                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
+                n
+            }),
+            _ => None,
         };
         // Grass (grass-0002, `--grass`): after the bridge, on `app.surface_ldr` and `vis.depth`,
         // in place of the vegetation.envelope placeholder.
@@ -1314,6 +1336,7 @@ impl Engine {
             rivers,
             forest,
             shrubs,
+            near_shrubs,
             star_profile,
             utc,
             world_t: crate::clock::to_seconds(utc),
@@ -1803,6 +1826,18 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
+        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+            n.set_frame(gpu, &stw_shrubs::near::NearInput {
+                camera_ecef: cam.pos,
+                view_proj: vp,
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
+                wind: tree_wind,
+            });
+        }
         if let Some(snowfall) = &mut self.snowfall {
             let mut weather = match event {
                 Some((q, _)) => crate::snowfall::Weather {
@@ -1896,6 +1931,7 @@ impl Engine {
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
+                    near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_response: crate::wind::response(wind, self.world_t, 0.38),
                     shelter,
                     camera_ecef: cam.pos,

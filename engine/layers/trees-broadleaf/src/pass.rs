@@ -278,6 +278,8 @@ struct Draw {
 }
 
 struct State {
+    /// Species left to another layer.
+    left: Option<u8>,
     roots: [[f32; 4]; 16],
     collars: Vec<Vec<[f32; 3]>>, // local x, y and radius per stem at soil height
     canopy: Vec<canopy::Patch>,
@@ -643,7 +645,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -669,6 +671,11 @@ impl TreesBroadleaf {
         }
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: false, bind: None }));
         TreesBroadleaf { shared }
+    }
+
+    /// A species another layer draws (Gambel oak, `shrubs`, ADR 0095): not placed here.
+    pub fn leave(&self, species: u8) {
+        self.shared.state.borrow_mut().left = Some(species);
     }
 
     /// Off: apply background placements as soon as they are ready (windowed app, never
@@ -741,10 +748,12 @@ impl TreesBroadleaf {
             // the independent ecology sample over the same flight.
             let measured = !st.canopy.is_empty();
             let extra = st.extra_place.clone();
+            let left = st.left;
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
+                let mut trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
+                trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees, ext)
