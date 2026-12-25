@@ -98,11 +98,11 @@ RfPalette rf_palette(uint lith)
     RfPalette p;
     // measured (docs/research/measured-optics.md): grey to buff quartzite near its 90th
     // percentile, pink quartzite, between pink and iron red; varnish; dark Lecidea crust
-    p.pale = float3(0.440, 0.375, 0.305);
-    p.body = float3(0.356, 0.280, 0.234);
+    p.pale = float3(0.450, 0.370, 0.305);
+    p.body = float3(0.375, 0.280, 0.225);
     p.iron = float3(0.350, 0.205, 0.150);
     p.varnish = float3(0.084, 0.066, 0.053);
-    p.crust = float3(0.100, 0.087, 0.064);
+    p.crust = float3(0.100, 0.090, 0.076);
     p.stretch = uint3(0u, 1u, 0u);
     p.joints = 1.0;
     p.stain = 1.0;
@@ -310,7 +310,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     col = lerp(col, pal.crust, 0.80 * lerp(0.07, crust, near_patch * (0.4 + 0.6 * w05)));
     // pale green-grey foliose lichen on what is left
     float foliose = smoothstep(0.30, 0.36, -specks - 0.1 * n8.x) * w05;
-    col = lerp(col, float3(0.270, 0.272, 0.215), 0.45 * foliose);
+    col = lerp(col, float3(0.270, 0.272, 0.215), 0.22 * foliose);
 
     RfOut o;
     o.refl = col * tone / (pal.mean * 0.70);
