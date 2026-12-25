@@ -3,7 +3,8 @@
 # Run it yourself when you want to test: tools/valley-view-live [extra stw flags]
 # Extra flags pass straight to stw, for example the cinematic look at golden hour:
 #   tools/valley-view-live --look cinematic --utc 2012-06-26T02:30
-# (--look off|agx|cinematic, camera-optics-0014; any flag you give replaces its default.)
+# (--look off|agx|cinematic|photo, camera-optics-0014/0015; any flag you give replaces its default.
+#  --look photo is a photographer's grade for shots to post: lens glare, vignette, split tone.)
 # Controls: WASD walk, Shift run, hold a mouse button + drag to look, V walk/fly, Q/E down/up
 # in flight, Esc quits (until the new controller lands). The log goes to $STW_DATA/live/last.log.
 # Time and season (ADR 0039): T/G +-30 min (Shift 5 min), . and , +-1 day (Shift: month),
