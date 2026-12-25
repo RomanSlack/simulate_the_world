@@ -1,0 +1,21 @@
+[package]
+name = "stw-deadwood"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "deadwood: snags, fallen trunks in five decay classes, stumps, root plates and dropped branches"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+libm.workspace = true
+rayon.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-procgen-core = { path = "../procgen-core" }
+stw-trees-broadleaf = { path = "../trees-broadleaf" }
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+//! Compiles `shaders/deadwood.slang` to SPIR-V in `$OUT_DIR` (ADR 0001). slangc: `$SLANGC`, else
+//! `$STW_DATA/tools/slang/<pinned>/bin/slangc`.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+const SLANG_VERSION: &str = "2026.23.1"; // pinned in ADR 0001
+
+fn main() {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    println!("cargo:rerun-if-changed=shaders");
+    println!("cargo:rerun-if-env-changed=SLANGC");
+    println!("cargo:rerun-if-env-changed=STW_DATA");
+    let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {
+        let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+        data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
+    });
+    let r = Command::new(&slangc)
+        .arg(root.join("shaders/deadwood.slang"))
+        .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-o"])
+        .arg(out.join("deadwood.spv"))
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
+    assert!(r.status.success(), "slangc failed:\n{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+}
