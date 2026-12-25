@@ -12,7 +12,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::pass::{SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, tree_shadows};
 use wgpu::util::DeviceExt;
 
-use crate::mesh::{ALL, LODS, SHAPES, Shape, VARIANTS, Vertex, build};
+use crate::mesh::{ALL, DRIFT, LODS, SOIL, SHAPES, Shape, VARIANTS, Vertex, build};
 use crate::place::{Ground, Item, Kind, Stem, place};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/deadwood.spv"));
@@ -85,8 +85,10 @@ struct Shared {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     /// First index, index count, base vertex per mesh.
-    ranges: Vec<(u32, u32, i32)>,
-    pipes: [Option<wgpu::RenderPipeline>; 2],
+    /// First index, solid indices, all indices, base vertex.
+    ranges: Vec<(u32, u32, u32, i32)>,
+    /// Solid wood, the sun map, frayed pieces.
+    pipes: [Option<wgpu::RenderPipeline>; 3],
     /// Mesh and instance range of each draw: view, sun.
     draws: [Vec<(usize, std::ops::Range<u32>)>; 2],
     current: Option<Built>,
@@ -154,10 +156,11 @@ fn build_at(ground: &dyn Ground, stems: &[Stem], key: Key) -> Built {
     Built { key, off, items, blocks }
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool) -> wgpu::RenderPipeline {
+/// `fragment`: the entry point, none for the sun map.
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fragment: Option<&str>) -> wgpu::RenderPipeline {
     let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Snorm8x4, 2 => Snorm8x4, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if sun { PASS_SUN } else { PASS_NAME }),
+        label: Some(fragment.map_or(PASS_SUN, |_| PASS_NAME)),
         layout: None,
         vertex: wgpu::VertexState {
             module,
@@ -174,9 +177,9 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool) -> wgpu::R
             bias: Default::default(),
         }),
         multisample: Default::default(),
-        fragment: (!sun).then_some(wgpu::FragmentState {
+        fragment: fragment.map(|entry| wgpu::FragmentState {
             module,
-            entry_point: Some("wood_fs"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
         }),
@@ -195,9 +198,10 @@ impl Deadwood {
             for v in 0..VARIANTS {
                 for lod in 0..LODS {
                     let m = build(s, v, lod);
-                    ranges.push((idx.len() as u32, m.idx.len() as u32, vtx.len() as i32));
+                    let (solid, frayed): (Vec<_>, Vec<_>) = m.idx.chunks_exact(3).partition(|t| !matches!(m.vtx[t[0] as usize].mat, SOIL | DRIFT));
+                    ranges.push((idx.len() as u32, 3 * solid.len() as u32, m.idx.len() as u32, vtx.len() as i32));
                     vtx.extend(m.vtx);
-                    idx.extend(m.idx);
+                    idx.extend(solid.into_iter().chain(frayed).flatten());
                 }
             }
         }
@@ -213,7 +217,7 @@ impl Deadwood {
             vertices: init("deadwood.vertices", bytemuck::cast_slice(&vtx), U::VERTEX),
             indices: init("deadwood.indices", bytemuck::cast_slice(&idx), U::INDEX),
             ranges,
-            pipes: [Some(pipeline(gpu, &module, false)), sun.then(|| pipeline(gpu, &module, true))],
+            pipes: [Some(pipeline(gpu, &module, Some("wood_fs"))), sun.then(|| pipeline(gpu, &module, None)), Some(pipeline(gpu, &module, Some("frayed_fs")))],
             draws: Default::default(),
             current: None,
             pending: None,
@@ -221,9 +225,9 @@ impl Deadwood {
             deterministic: true,
         }));
         if sun {
-            graph.add_pass(Box::new(WoodPass { sun: true, shared: shared.clone(), bind: None }));
+            graph.add_pass(Box::new(WoodPass { sun: true, shared: shared.clone(), bind: [None, None] }));
         }
-        graph.add_pass(Box::new(WoodPass { sun: false, shared: shared.clone(), bind: None }));
+        graph.add_pass(Box::new(WoodPass { sun: false, shared: shared.clone(), bind: [None, None] }));
         Self { shared }
     }
 
@@ -382,7 +386,7 @@ fn snag_item(t: &Snag, turn: glam::Mat3, anchor: Vec3) -> Item {
 struct WoodPass {
     sun: bool,
     shared: Rc<RefCell<Shared>>,
-    bind: Option<wgpu::BindGroup>,
+    bind: [Option<wgpu::BindGroup>; 2],
 }
 
 const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
@@ -404,19 +408,26 @@ impl Pass for WoodPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
-        let Some(pipe) = &s.pipes[self.sun as usize] else { return };
-        let bind = self.bind.get_or_insert_with(|| {
-            let e: Vec<_> = [&s.frames[self.sun as usize], &s.items, &s.list].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
-            ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
-        });
+        let gpu = ctx.gpu;
         let mut e = ctx.raster();
-        e.set_pipeline(pipe);
-        e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, s.vertices.slice(..));
         e.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (mesh, inst) in &s.draws[self.sun as usize] {
-            let (first, n, base) = s.ranges[*mesh];
-            e.draw_indexed(first..first + n, base, inst.clone());
+        let steps: &[usize] = if self.sun { &[1] } else { &[0, 2] };
+        for (&step, bind) in steps.iter().zip(&mut self.bind) {
+            let Some(pipe) = &s.pipes[step] else { return };
+            let bind = bind.get_or_insert_with(|| {
+                let e: Vec<_> = [&s.frames[self.sun as usize], &s.items, &s.list].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+                gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
+            });
+            e.set_pipeline(pipe);
+            e.set_bind_group(0, &*bind, &[]);
+            for (mesh, inst) in &s.draws[self.sun as usize] {
+                let (first, solid, all, base) = s.ranges[*mesh];
+                let part = [0..solid, 0..all, solid..all][step].clone();
+                if !part.is_empty() {
+                    e.draw_indexed(first + part.start..first + part.end, base, inst.clone());
+                }
+            }
         }
     }
 }

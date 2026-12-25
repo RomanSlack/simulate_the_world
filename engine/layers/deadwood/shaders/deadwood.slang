@@ -214,8 +214,9 @@ struct Lit
     float4 shade : SV_Target0;
 };
 
-[shader("fragment")]
-Lit wood_fs(VOut i)
+// Frayed pieces cut their edge with discard; that would cost solid wood its early depth test
+// (0.97 against 0.61 ms in the gap view), so it has its own entry point without one.
+Lit shade_wood<let FRAYED : bool>(VOut i)
 {
     Item p = items[i.id.x];
     uint mat = i.id.y;
@@ -251,11 +252,11 @@ Lit wood_fs(VOut i)
         rho = mat == SOIL ? soil * (0.85 + 0.45 * a + 0.35 * b + 0.25 * c) : lerp(lerp(soil, TWIG, 0.35), lerp(GREY, SILVER, 0.6), smoothstep(0.12, 0.42, decay)) * (0.80 + 0.30 * a + 0.20 * b);
         ao = mat == SOIL ? 0.62 + 0.3 * saturate(a + 0.5 * b) : 0.8;
         // rain washes an old plate down to its roots, from the rim inwards
-        if (shape == PLATE && mat == SOIL && i.size.z + 0.45 * a + 0.30 * b > 1.35 - 1.1 * decay)
+        if (FRAYED && shape == PLATE && mat == SOIL && i.size.z + 0.45 * a + 0.30 * b > 1.35 - 1.1 * decay)
             discard;
         if (shape == PIT)
         {
-            if (i.size.z + 0.22 * a + 0.12 * b > 0.86)
+            if (FRAYED && i.size.z + 0.22 * a + 0.12 * b > 0.86)
                 discard;
             // the middle is the deep part; needles drift in over the years
             ao *= lerp(0.30, 1.0, smoothstep(0.05, 0.70, i.size.z));
@@ -271,7 +272,7 @@ Lit wood_fs(VOut i)
         float a = vnoise(q * 9.0, 4096, seed + 1u), b = vnoise(q * 31.0, 4096, seed + 2u);
         float c = near * vnoise(float2(q.x + 0.7 * q.y, q.y - 0.7 * q.x) * float2(60.0, 420.0), 65536, seed + 3u);
         float d = near * vnoise(float2(q.x - 0.9 * q.y, q.y + 0.9 * q.x) * float2(420.0, 60.0), 65536, seed + 4u);
-        if (i.size.z + 0.34 * a + 0.22 * b + 0.16 * max(c, d) > 0.60)
+        if (FRAYED && i.size.z + 0.34 * a + 0.22 * b + 0.16 * max(c, d) > 0.60)
             discard;
         rho = DUFF * (0.80 + 0.30 * a + 0.25 * b + 0.45 * max(c, d));
         ao = lerp(0.40, 1.0, smoothstep(0.0, 0.5, i.size.z));
@@ -383,3 +384,9 @@ Lit wood_fs(VOut i)
     o.shade = float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
     return o;
 }
+
+[shader("fragment")]
+Lit wood_fs(VOut i) { return shade_wood<false>(i); }
+
+[shader("fragment")]
+Lit frayed_fs(VOut i) { return shade_wood<true>(i); }
