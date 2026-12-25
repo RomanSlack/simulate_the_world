@@ -55,7 +55,7 @@ int main(int c,char**v){
       int room=n-nb;if(room>nf)room=nf;
       if(nb>1&&room>0){long mf=memfree();if(mf>=0&&(mf<num(D"/minfree",4500)))room=0;if(num(D"/hold",0))room=0;}
       for(int i=0;i<k&&room>0;i++){int u=0;for(int j=0;j<nb;j++)if(!strcmp(bl[j],q[i].lane))u++;
-        if(u>=cap&&!q[i].first)continue;
+        if(u>=(q[i].first?cap+2:cap))continue;
         if(q[i].pid==me){char gr[64];snprintf(gr,64,D"/g.%d",fr[0]);FILE*x=fopen(gr,"w");if(x){fprintf(x,"%s %d\n",ln,me);fclose(x);}{double up=0;FILE*u=fopen("/proc/uptime","r");if(u){if(fscanf(u,"%lf",&up)!=1)up=0;fclose(u);}FILE*y=fopen(D"/log","a");if(y){fprintf(y,"%ld %s %.0f\n",(long)now,ln,up-st/100.0);fclose(y);}}unlink(tf);printf("%d\n",fr[0]);fflush(stdout);return 0;}
         break;}
     }

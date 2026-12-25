@@ -1,0 +1,23 @@
+#!/bin/bash
+# pod operator, 2026-12-25, in front of cargo on pods 2 to 8. Undo: ln -sfn rustup cargo
+# 1. From 01:15 MST only merge work builds (lead 1): lanes in /root/merge.only (one grep -E pattern per line).
+# 2. Short disk: /root/disk.limits = "A B": under A GB no new build folder, under B GB only merge work.
+# 3. New debug folders get no debug info (much smaller).
+case " $* " in *" build "*|*" test "*|*" check "*|*" clippy "*|*" run "*|*" bench "*)
+  t=${CARGO_TARGET_DIR:-target}; m=0
+  for l in $(printf '%s\n%s/\n' "$PWD/" "$t" | sed -n 's#^.*/\(wt[^/]*\|target\)/\([^/]*\)/.*#\2#p'); do echo "$l" | grep -qxEf /root/merge.only 2>/dev/null && m=1; done
+  if [ $m = 0 ] && [ "$(date +%s)" -ge 1798186500 ]; then
+    echo "From 01:15 only merge work builds (captains, bundles, mx-build, pairs that a look waits for). Finish with the programs you have. If your build is merge work: write it to live/NOTE-<lane>-to-pods.txt." >&2; exit 75
+  fi
+  read -r A B 2>/dev/null < /root/disk.limits || { A=40; B=10; }
+  f=$(df --output=avail -BG /root | tail -1 | tr -dc 0-9); f=${f:-999}
+  if [ $m = 0 ]; then
+    if [ "$f" -lt "$B" ] || { [ "$f" -lt "$A" ] && [ ! -d "$t/release/deps" ] && [ ! -d "$t/debug/deps" ]; }; then
+      echo "This pod has $f GB of disk left: no build here for $t. Move the lane: echo stw-pod4 > /data/stw/runpod/pod-of/<lane> on the desktop, then tools/remote builds there. No rm." >&2; exit 75
+    fi
+  fi
+  if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+    [ -d "$t/debug/deps" ] || { mkdir -p "$t" 2>/dev/null && : > "$t/.nodebug"; }
+    [ -e "$t/.nodebug" ] && export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+  fi;; esac
+exec -a cargo /workspace/cargo/bin/rustup "$@"
