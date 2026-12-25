@@ -300,6 +300,10 @@ fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<st
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
 pub const SNOW_FIELD_MAX_MINUTES: i64 = 12 * 60;
+/// June to August: no snow map is needed, slides left in shaded clefts are drawn (ADR 0176).
+pub fn summer(utc: (i32, u32, u32)) -> bool {
+    (152..=243).contains(&(day_of_year(utc.0, utc.1, utc.2) as i32))
+}
 
 /// Budget lines (GPU ms) shown next to each timing group, with their source.
 pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
@@ -358,6 +362,12 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
     }
     metered_luminance(hist, 0.05, 0.95)
 }
+
+/// Exposure of a daylit Earth from orbit. Metering a clear disc against space opens up
+/// until the ocean (6% reflectance with the air above it) turns pale grey; a photographer
+/// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
+/// found 15.3 about a stop too dark (terrain-0038).
+pub const ORBIT_EV100: f64 = 14.6;
 
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
@@ -441,12 +451,14 @@ impl Exposure {
     }
 
     /// Lock the daylight exposure above the planet, where black space dominates
-    /// the histogram. Hand back to the continuously adapting meter on descent.
-    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64) {
-        let u = ((distance_m - 1.0e6) / 2.0e6).clamp(0.0, 1.0);
+    /// the histogram. Hand back to the continuously adapting meter on descent, in log
+    /// distance (the frame fills with haze-lit ground by degrees). `day` 0 keeps the meter.
+    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64, day: f64) {
+        let u = ((distance_m / 1.5e5).ln() / 20f64.ln()).clamp(0.0, 1.0);
+        let u = u * u * (3.0 - 2.0 * u) * day;
         self.fixed = (u > 0.0).then(|| {
             let metered = self.program.settings_for(self.log_l.exp()).ev100();
-            let stops = metered + u * u * (3.0 - 2.0 * u) * (ev - metered);
+            let stops = metered + u * (ev - metered);
             CameraSettings { f_number: 8.0, shutter_s: 64.0 / stops.exp2(), iso: 100.0 }
         });
     }
@@ -801,12 +813,14 @@ pub struct Engine {
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
     taa: Option<wgpu::Buffer>,
-    taa_prev: Option<(glam::DMat4, DVec3)>,
+    pub taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
+    /// Clip near rest (`taau::REST`); `STW_TAA_REST=gamma,px` overrides.
+    taa_rest: [f32; 2],
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).
     pub ref_spp: u64,
@@ -928,7 +942,8 @@ impl Engine {
             }
             _ => None,
         };
-        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
+        crate::blocks::set_creek(d.rivers);
+        let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
@@ -1017,6 +1032,7 @@ impl Engine {
                 }
             }
             let t = terrain.clone();
+            let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let wet = wet_field.clone();
                 Arc::new(move |lat, lon| {
@@ -1033,14 +1049,15 @@ impl Engine {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
                 if crate::alpine::enabled() {
-                    crate::alpine::add_islands(&mut x, terrain.clone(), level.clone());
+                    rock = Some(crate::alpine::add_islands(&mut x, terrain.clone(), level.clone()));
                 }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
-            if let Some(l) = &level {
-                tb.set_lakes(l.clone());
+            if let Some(l) = level.clone() {
+                // no shrub roots on polished slab or boulders
+                tb.set_lakes(Arc::new(move |la, lo| l(la, lo).filter(|_| !rock.as_ref().is_some_and(|f| f(la, lo)))));
             }
             if d.shrubs {
                 tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
@@ -1169,7 +1186,7 @@ impl Engine {
         }
         let snow = match d.snow {
             Some(utc) => {
-                let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
+                let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES).or_else(|e| if summer((utc.0, utc.1, utc.2)) { Ok((SnowField::bare(utc), 0)) } else { Err(e) })?;
                 eprintln!("stw: snow field {} ({off:+} min from the world date)", field.key);
                 let s = SnowIce::new(gpu, &mut graph, w, h, field, grass.is_some());
                 let t = terrain.clone();
@@ -1187,7 +1204,7 @@ impl Engine {
                 m.steppe_near.set((30.0, 60.0));
             }
             let t = terrain.clone();
-            m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
+            m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
             if mode == stw_materials::Mode::Pvt {
                 graph.set_timing_group(stw_materials::FEEDBACK_PASS, "materials");
@@ -1234,7 +1251,7 @@ impl Engine {
             None
         };
         let forest = if let Some(field) = forest_field {
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some() && !d.snow.is_some_and(|u| summer((u.0, u.1, u.2))));
             if near_conifers.is_some() {
                 s.placement = near_conifers.clone();
             }
@@ -1288,8 +1305,9 @@ impl Engine {
         };
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_deref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
-        if let (Some(r), Some(b)) = (&rivers, &blocks) {
-            r.set_obstacles(gpu, b.obstacles());
+        if let (Some(r), Some(b)) = (&rivers, &mut blocks) {
+            b.follow(terrain.clone(), r.rivers.clone());
+            r.set_obstacles(gpu, b.obstacles(), &r.rivers.wakes(b.obstacles()));
         }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
@@ -1500,6 +1518,10 @@ impl Engine {
                 let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
                 [v[0], v[1], v[2], v[3]]
             }),
+            taa_rest: std::env::var("STW_TAA_REST").map_or(stw_render_core::taau::REST, |s| {
+                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA_REST gamma,px")).collect();
+                [v[0], v[1]]
+            }),
         })
     }
 
@@ -1588,10 +1610,31 @@ impl Engine {
             .map_or(6000., |l| l.top_m + 250.)
     }
 
+    /// The orbital exposure at `pos` (`ev`, default [`ORBIT_EV100`]), on the day side only.
+    pub fn meter_orbit(&mut self, ev: Option<f64>, pos: DVec3, distance_m: f64) {
+        let sin_el = self.celestial.sun_dir_from(pos).dot(pos.normalize());
+        let day = ((sin_el + 0.05) / 0.25).clamp(0.0, 1.0);
+        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, day * day * (3.0 - 2.0 * day));
+    }
+
     /// Reject delayed meter samples from before a time jump.
     pub fn reset_light_history(&mut self) {
         self.meter_after = Some(self.frame);
         self.taa_reset = true;
+    }
+
+    /// Takes over what runs on from `old`, the engine this one replaces (season reload): the
+    /// clouds stay where they drifted and the exposure stays adapted.
+    pub fn carry_on(&mut self, old: &mut Engine) {
+        std::mem::swap(&mut self.exposure, &mut old.exposure);
+        self.weather = old.weather;
+        self.cloud_time_s = old.cloud_time_s;
+        self.grass_time_s = old.grass_time_s;
+        self.wind_epoch = old.wind_epoch;
+        self.wind_before = old.wind_before;
+        self.debug_levels = old.debug_levels;
+        self.ref_spp = old.ref_spp;
+        self.overlay_on.set(old.overlay_on.get());
     }
 
     /// Everything that carries over from earlier frames back to its state at startup, so each
@@ -1602,10 +1645,14 @@ impl Engine {
         self.sun_cache = None;
         self.albedo_cache = None;
         self.wind_epoch = None;
+        self.wind_before = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
         if let Some(s) = &self.snow {
             s.restart();
+        }
+        if let Some(f) = &mut self.forest {
+            f.restart_map();
         }
     }
 
@@ -1861,8 +1908,11 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
-        if let Some(blocks) = &self.blocks {
-            blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+        if let Some(blocks) = &mut self.blocks {
+            let wakes = blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
+            if let (Some(w), Some(r)) = (wakes, &self.rivers) {
+                r.set_obstacles(gpu, blocks.obstacles(), &w);
+            }
         }
         if let Some(t) = &self.talus {
             t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
@@ -1955,7 +2005,8 @@ impl Engine {
                 DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)
             }).as_vec3().extend(self.substrate).to_array(),
             micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
-            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, damp, snow_depth_m - base_depth_m],
+            // 0.6: snow is mixed in, the summer ground keeps its own detail.
+            snow: [if self.snow.is_none() { 0.0 } else if summer((self.utc.0, self.utc.1, self.utc.2)) { 0.6 } else { 1.0 }, snow_depth_m, damp, snow_depth_m - base_depth_m],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
@@ -2331,10 +2382,10 @@ impl Engine {
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {
-            let (vp_prev, delta, reset) = match self.taa_prev {
+            let (vp_prev, delta, reset, pre_prev) = match self.taa_prev {
                 // teleports (more than 1 km in a frame) drop the history
-                Some((v, p)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0),
-                _ => (vp_unjit, DVec3::ZERO, 1.0),
+                Some((v, p, e)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0, e),
+                _ => (vp_unjit, DVec3::ZERO, 1.0, pre),
             };
             let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
             let tp = stw_render_core::taau::TaauParams {
@@ -2345,10 +2396,16 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 0.0],
+                tune: [
+                    self.taa_tune[2],
+                    self.taa_tune[3],
+                    if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 },
+                    (pre / pre_prev) as f32,
+                ],
+                rest: [self.taa_rest[0], self.taa_rest[1], 0.0, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
-            self.taa_prev = Some((vp_unjit, cam.pos));
+            self.taa_prev = Some((vp_unjit, cam.pos, pre));
         }
         // Clouds also consume this flag, even when temporal AA is off.
         self.taa_reset = false;

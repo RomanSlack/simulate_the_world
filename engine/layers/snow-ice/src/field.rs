@@ -92,6 +92,11 @@ impl SnowField {
         })
     }
 
+    /// No measured snow anywhere (summer): 1 degree round the Wasatch at the region resolution.
+    pub fn bare(instant: (i32, u32, u32, u32, u32)) -> Self {
+        SnowField { key: key_of(instant), instant, box_deg: [40.0, 41.0, -112.0, -111.0], res_deg: 1.0 / 120.0, width: 120, height: 120, region: vec![[0, 255, 0, 255]; 120 * 120], global: vec![0; Self::GLOBAL_W * Self::GLOBAL_H], meta: serde_json::Value::Null }
+    }
+
     /// The field built for the world instant `utc`, or the nearest one within
     /// `max_minutes` (ADR 0020: a dated layer never silently uses another date; the
     /// offset is returned so the app can report it).

@@ -298,7 +298,7 @@ fn bake_lay(ground: &lay::Ground, pack: Option<&SnowField>, key: LayKey, winds: 
     let day = f64::from(key.1 * LAY_DAYS);
     let season = lay::Season::new(day, winds);
     if let Some(f) = pack {
-        let of = |la: f64, lo: f64| { let s = f.sample(la, lo); (s.depth_m, s.f_ground) };
+        let of = |la: f64, lo: f64| { let s = f.sample(la, lo); (s.depth_m, s.age_days.unwrap_or(12.0)) };
         let grids: Vec<_> = (0..3).map(|k| depth::bake(ground, &of, key.0, lay::N, lay::CELL_M[k], day, &season)).collect();
         let share = |l: &depth::Depth| l.cover.iter().sum::<f32>() / l.cover.len() as f32;
         eprintln!("stw: snow thickness at {:?}, melt {:.2}, cover {:.3} {:.3} {:.3}: {:.1} s", lay::anchor_deg(key.0), season.melt, share(&grids[0]), share(&grids[1]), share(&grids[2]), t0.elapsed().as_secs_f64());
@@ -328,12 +328,12 @@ impl LayField {
 
 impl SnowIce {
     /// Gives the pass the ground it lies on: from the next frame snow follows wind shelter,
-    /// hollows and sun instead of isotropic noise. `STW_SNOW_LAY=0` keeps the old cover (A/B).
+    /// hollows and sun instead of isotropic noise. A/B: `STW_SNOW_DEPTH=0` ranks (`crate::lay`), `STW_SNOW_LAY=0` the old cover.
     pub fn set_ground(&self, ground: std::sync::Arc<lay::Ground>) {
         if std::env::var("STW_SNOW_LAY").as_deref() != Ok("0") {
             let mut l = self.lay.borrow_mut();
             l.ground = Some(ground);
-            if std::env::var("STW_SNOW_DEPTH").as_deref() == Ok("1") {
+            if std::env::var("STW_SNOW_DEPTH").as_deref() != Ok("0") {
                 l.pack = Some(std::sync::Arc::new(self.field.clone()));
             }
         }

@@ -347,6 +347,13 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
+    // Summer: only what the slides left in the clefts. Everything else is done here.
+    if (F.lay_oct.w > 0.5 && F.lay_n.w > 0.0 && f_ground <= 0.0 && F.domain.w == 0.0 && pack_at(p, foot).cover < 0.002)
+    {
+        out_snow.Store(id.xy, float4(0.0, 0.0, 0.0, 0.0));
+        out_ground.Store(id.xy, float4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
     float compression = 0.;
     float accumulation = 0.;
     float tread = 0.;
@@ -508,6 +515,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     Lay lay = (Lay)0;
     if (!thick)
         lay = lay_at(p, foot);
+    SnowPack pk = (SnowPack)0;
+    if (thick)
+        pk = pack_at(p, foot);
     steep = lerp(steep, max(steep, lay.steep), lay.w * smoothstep(1.0, 6.0, foot));
     // Fresh snow clings to cracks and ledges; settled snow has left the faces.
     float settled = smoothstep(1.0, 8.0, age);
@@ -516,7 +526,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float f_eff = f_ground * (1.0 - shed * steep) * smoothstep(0.0, 0.17, dot(n, up));
     float s = f_eff;
     float thin = 0.0; // 1 at the edge of a drift, 0 in its middle
-    if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 0.995 && lay.w > 0.99)
+    if (pk.w < 1.0 && F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 0.995 && lay.w > 0.99)
     {
         // Rank by terrain, then by the noise octaves it does not hold. Unit variance is shared
         // between both; what the footprint averages away widens the threshold instead, so the
@@ -577,7 +587,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         s = phi((z + zf) / sqrt(lost + 0.0009)); // lay::EDGE_SD squared, edges about 0.1 m wide
         thin = 1.0 - smoothstep(0.1, 1.1, z + zf);
     }
-    else if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
+    else if (pk.w < 1.0 && F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
     {
         // Octaves are ordered coarse to fine (src/lib.rs). The threshold in z for this F is
         // zf = phi^-1(F) - shed; once the octaves left cannot move z across it by more than
@@ -623,7 +633,6 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     }
     if (thick && f_ground > 0.0 || thick && F.lay_n.w > 0.0)
     {
-        SnowPack pk = pack_at(p, foot);
         if (pk.w > 0.0)
         {
             // Roughness the snow has to bury (depth::roughness), and the storm's own fall on it.
@@ -640,7 +649,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 float3 q = F.lay_rel.xyz + p;
                 float2 qh = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz));
                 float h = dot(q, cross(F.lay_e.xyz, F.lay_n.xyz)) + dot(qh, qh) / (2.0 * 6374000.0);
-                lw.p = (lp.p >> 2) + int3(0, 0, int(round(h * 256.0)));
+                lw.p = (lp.p >> 3) + int3(0, 0, int(round(h * 256.0)));
                 lw.sub = 0.0;
             }
             float mixRms = rsqrt(wall * wall + (1.0 - wall) * (1.0 - wall));
@@ -649,7 +658,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             for (uint o = 0u; o < no; o++)
             {
                 uint w = F.oct[o].w;
-                float amp = asfloat(F.off[o].w) * saturate(pk.top + 1.0 - float(w));
+                // Flatter spectrum than depth itself: clods, stones and ledges break the edge up. On
+                // open ground nothing rougher than 2 m; longer drifts are in the thickness.
+                float amp = asfloat(F.off[o].w) * exp2((8.0 - float(w)) * 0.3) * saturate(lerp(9.0, pk.top, wall) + 1.0 - float(w));
                 float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
                 all += amp * amp;
                 if (amp * m > 0.0)

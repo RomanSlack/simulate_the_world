@@ -19,7 +19,7 @@ use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 use crate::lay::{Grid, Ground, M_PER_DEG, N, Season, anchor_deg, blur, ecef, ramp, suns};
 use crate::{GNOISE3_RMS, Octaves};
 
-/// Measured snow at latitude, longitude: depth (m) and covered share of the cell.
+/// Measured snow at latitude, longitude: depth (m) and age (days since the last fall).
 pub type Pack<'a> = dyn Fn(f64, f64) -> (f32, f32) + Send + Sync + 'a;
 
 /// Height scale (m) of the ground's own roughness under grass: clods, thatch, small stones
@@ -29,22 +29,25 @@ pub const Z_GROUND: f32 = 0.015;
 pub const Z_LEDGE: f32 = 0.30;
 /// Thickness is stored as sqrt(d / D_MAX).
 pub const D_MAX: f32 = 8.0;
+/// New snow keeps this much on the ledges of a wall (m, area mean), gone with an age of 6 days
+/// (estimate; photos of Sundial: about a quarter white after a storm, 3% in May).
+const LEDGE_FRESH: f32 = 0.08;
 /// Drift octaves on open ground (w, 2^(w - 8) m): 16 to 128 m, and their strength.
 const DRIFT_W: std::ops::RangeInclusive<u32> = 12..=15;
-const DRIFT: f32 = 0.35;
+const DRIFT: f32 = 0.22;
 
 /// Greatest thickness (m) that stays on a slope: metres at 35 degrees, a dusting past 60. Between
 /// the 50 to 55 degree limit of continuous cover (McClung and Schaerer 2006) and the ledges that
-/// keep some on every wall. `coarse_deg` makes up for slope lost to the cell size.
-pub fn holds(slope_deg: f32, coarse_deg: f32) -> f32 {
-    2.5 * (-(slope_deg + coarse_deg - 35.0) / 6.0).exp()
+/// keep `ledge_m` on every wall. `coarse_deg` makes up for slope lost to the cell size.
+pub fn holds(slope_deg: f32, coarse_deg: f32, ledge_m: f32) -> f32 {
+    2.5 * (-(slope_deg + coarse_deg - 35.0) / 6.0).exp() + ledge_m * ramp(85.0, 60.0, slope_deg)
 }
 
 /// Wasatch snow depth at the peak (about 1 April) and the depth a flat open field could lose by
 /// `day`, at a height above sea (m). Shape from SNOTEL peak dates; numbers are estimates.
 fn spring(z: f32, day: f64) -> (f32, f32) {
     let up = (z - 1700.0) / 1100.0;
-    (((0.4 + 2.2 * up).clamp(0.0, 3.5)), 5.5 * ramp(75.0, 163.0, day as f32) * (1.0 - 0.42 * up).clamp(0.2, 1.2))
+    (((0.4 + 2.2 * up).clamp(0.0, 3.5)), 5.5 * ((day as f32 - 75.0) / 88.0).max(0.0) * (1.0 - 0.42 * up).clamp(0.2, 1.2))
 }
 
 /// One grid, row 0 = south.
@@ -126,7 +129,7 @@ pub fn bake(ground: &Ground, pack: &Pack<'_>, a: (i32, i32), n: usize, cell_m: f
     for &k in &order {
         let k = k as usize;
         let (x, y) = (k % n, k / n);
-        let over = d[k] - holds(cos[k].acos().to_degrees(), coarse);
+        let over = d[k] - holds(cos[k].acos().to_degrees(), coarse, LEDGE_FRESH * (-measured[k].1 / 6.0).exp());
         if over <= 0.0 || x == 0 || y == 0 || x == n - 1 || y == n - 1 {
             continue;
         }
@@ -141,7 +144,12 @@ pub fn bake(ground: &Ground, pack: &Pack<'_>, a: (i32, i32), n: usize, cell_m: f
     let dose: Vec<f32> = (0..n * n).into_par_iter().map(|k| half[(k / n / 2).min(m - 1) * m + (k % n / 2).min(m - 1)].0).collect();
     // 3. Melt: the air takes a third everywhere, the sun the rest.
     if melt > 0.0 {
-        d.par_iter_mut().enumerate().for_each(|(k, v)| *v = (*v - melt * peak(k).1 * (0.35 + 0.65 * dose[k])).max(0.0));
+        // Where snow is measured, no more than takes the peak down to it.
+        d.par_iter_mut().enumerate().for_each(|(k, v)| {
+            let ((top, could), d0) = (peak(k), measured[k].0);
+            let loss = if d0 > 0.01 { could.min((top - d0).max(0.0)) } else { could };
+            *v = (*v - melt * loss * (0.35 + 0.65 * dose[k])).max(0.0);
+        });|(k, v)| *v = (*v - melt * peak(k).1 * (0.35 + 0.65 * dose[k])).max(0.0));
         let left = blur(&d, n, km);
         d.par_iter_mut().enumerate().for_each(|(k, v)| {
             if measured[k].0 > 0.01 {
@@ -192,8 +200,8 @@ mod tests {
         (2300.0 + face - 0.12 * (-x).clamp(0.0, 400.0) + 0.02 * y) as f32
     }
 
-    fn world(day: f64, d: f32, f: f32) -> Depth {
-        bake(&wall, &move |_, _| (d, f), A, 512, CELL, day, &Season::new(day, vec![(90.0, 1.0)]))
+    fn world(day: f64, d: f32, age: f32) -> Depth {
+        bake(&wall, &move |_, _| (d, age), A, 512, CELL, day, &Season::new(day, vec![(90.0, 1.0)]))
     }
 
     fn mean(l: &Depth, v: &[f32], x0: f64, x1: f64) -> f32 {
@@ -209,7 +217,7 @@ mod tests {
 
     #[test]
     fn walls_shed_onto_the_fan_below() {
-        let l = world(20.0, 0.6, 1.0);
+        let l = world(20.0, 0.6, 10.0);
         let (face, foot, plain) = (mean(&l, &l.d, 16.0, 76.0), mean(&l, &l.d, -24.0, 0.0), mean(&l, &l.d, -700.0, -500.0));
         assert!(face < 0.1 && foot > 1.3 * plain, "face {face} foot {foot} plain {plain}");
         assert!(mean(&l, &l.cover, 16.0, 76.0) < 0.3 && mean(&l, &l.cover, -700.0, -500.0) > 0.98);
@@ -217,7 +225,7 @@ mod tests {
 
     #[test]
     fn snow_is_moved_not_made() {
-        let l = world(20.0, 0.6, 1.0);
+        let l = world(20.0, 0.6, 10.0);
         let total = mean(&l, &l.d, -900.0, 900.0);
         assert!((total - 0.6).abs() < 0.05, "{total}");
     }
@@ -225,14 +233,14 @@ mod tests {
     #[test]
     fn a_thin_fall_covers_open_ground() {
         // Valley floor of 2026-12-07: 4.2 cm.
-        let l = world(341.0, 0.042, 0.37);
+        let l = world(341.0, 0.042, 1.5);
         let c = mean(&l, &l.cover, -900.0, -400.0);
         assert!(c > 0.93, "{c}");
     }
 
     #[test]
     fn mips_keep_cover_and_thickness() {
-        let l = world(20.0, 0.3, 0.9);
+        let l = world(20.0, 0.3, 1.5);
         let m = encode(&l, 7);
         let mean = |t: &[u8], c: usize, f: fn(f32) -> f32| t.chunks_exact(4).map(|p| f(f32::from(p[c]) / 255.0)).sum::<f32>() / (t.len() / 4) as f32;
         for t in &m {
@@ -243,7 +251,7 @@ mod tests {
 
     #[test]
     fn june_leaves_little_and_only_where_it_gathered() {
-        let l = world(163.0, 0.0, 0.0);
+        let l = world(163.0, 0.0, 63.0);
         let share = mean(&l, &l.cover, -900.0, 900.0);
         assert!(share < 0.05, "{share}");
     }
