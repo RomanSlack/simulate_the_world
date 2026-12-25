@@ -97,9 +97,9 @@ const BRANCH_CELL: u32 = 9;
 const BRANCH_SLOTS: u32 = 4;
 const BRANCH_REACH_M: f64 = 32.0;
 /// Branch pieces: length (m, assumed) and thick end 30 mm x 2.4^u; thin end 0.55 of it. The mean
-/// section turns the measured volume into a count.
+/// section turns the measured volume into a count (4.76 / ln 5.76 is the mean of 2.4^2u).
 const BRANCH_M: f32 = 0.9;
-const BRANCH_M2: f32 = 0.785 * 0.0009 * 2.718 * 0.6175;
+const BRANCH_M2: f32 = 0.785 * 0.0009 * (4.76 / 1.751) * 0.6175;
 /// Crown cover (x 256) of a stand with the inventory's mean load. Assumed: the plots' stands are
 /// neither the closed nor the open ones. A denser stand has up to 1.4 times as much.
 const MEAN_COVER: u32 = 128;

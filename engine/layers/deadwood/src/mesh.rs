@@ -127,8 +127,9 @@ impl Break {
         let h = |k: u32| (pcg4d([k % N, ring, self.salt, 7])[0] >> 8) as f32 / 16_777_216.0;
         let (k, f) = (x as u32, x.fract());
         let v = h(k) + (h(k + 1) - h(k)) * f;
-        // a few long splinters, most of the wood torn short, hollow in the middle
-        self.tilt * q * (a - self.az).cos() + self.jag * (1.5 * v * v * v - 0.35 * (1.0 - q * q))
+        // a few long splinters round the rim, the middle torn off between them (a hollow there
+        // looks like a pipe)
+        self.tilt * q * (a - self.az).cos() + self.jag * (1.5 * v * v * v * (0.45 + 0.55 * q) + 0.22 * (1.0 - q * q))
     }
 }
 

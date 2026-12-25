@@ -313,8 +313,8 @@ Lit wood_fs(VOut i)
             float f = vnoise(float2(i.uv.x * 90.0, i.size.z * 3.0), 90, seed + 51u), d = vnoise(float2(i.uv.x * 23.0, i.size.z * 9.0), 23, seed + 52u);
             rho = lerp(FRESH * 0.85, GREY * 1.15, smoothstep(0.0, 0.35, decay));
             rho = lerp(rho, ROT, smoothstep(0.35, 0.8, decay) * (1.0 - 0.5 * i.size.z));
-            rho *= (0.85 + 0.35 * f * detail + 0.25 * d) * (0.35 + 0.65 * i.size.z);
-            ao = 0.45 + 0.55 * i.size.z;
+            rho *= (0.85 + 0.35 * f * detail + 0.25 * d) * (0.70 + 0.30 * i.size.z);
+            ao = 0.70 + 0.30 * i.size.z;
             n = normalize(ng + 0.5 * detail * float3(f, d, f * d));
         }
         // Lichen crusts on sound old wood, moss only where it is damp and shaded (about 1% of

@@ -39,7 +39,7 @@ impl Pass for Clear {
         PassDesc { name: self.2, kind: PassKind::Raster(RasterTargets { color: self.0, depth: Some(stw_render_core::DepthTarget { id: self.1, clear: Some(0.0) }) }), reads: &[], writes: &[], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
-        drop(ctx.raster());
+        let _ = ctx.raster();
     }
 }
 struct Show(Slot);
@@ -131,7 +131,8 @@ fn main() {
         Snag { rel: [x as f32, y as f32, (SLOPE * y) as f32], height_m: 9.0 + 14.0 * (h[2] % 1000) as f32 / 1000.0, variant: h[3] % 4, seed: h[2] ^ h[3].rotate_left(9) }
     }).collect();
     // name, kind, eye (east, north, height over the slope), heading, pitch, field of view
-    let shots: [(&str, Kind, [f64; 3], f64, f64, f64); 9] = [
+    type Shot = (&'static str, Kind, [f64; 3], f64, f64, f64);
+    let shots: [Shot; 9] = [
         ("eye", Kind::SpruceFir, [0.0, 0.0, 1.7], 20.0, -8.0, 60.0),
         ("eye2", Kind::SpruceFir, [31.0, -22.0, 1.7], 250.0, -10.0, 60.0),
         ("down", Kind::SpruceFir, [6.0, 14.0, 2.2], 100.0, -35.0, 55.0),
@@ -165,7 +166,7 @@ fn main() {
         // as trees-broadleaf's sun map: 512 m wide
         let right = sun.cross(DVec3::Z).normalize();
         let sun_proj = DMat4::from_cols((right / 256.0).extend(0.0), (sun.cross(right) / 256.0).extend(0.0), (sun / 1024.0).extend(0.5), DVec4::W).transpose();
-        let input = TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: fov.to_radians() / SIZE.y as f64, sun_dir: sun, sun_w, sky_w, leaf_off: false, plant_snow: [0.0; 4], wind_response: [0.0; 2], crown_gust: [[0.0; 4]; 2], snow_depth_m: 0.0 };
+        let input = TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: fov.to_radians() / SIZE.y as f64, sun_dir: sun, sun_w, sky_w, leaf_off: false, plant_snow: [0.0; 4], wind_field: bytemuck::Zeroable::zeroed(), doy: 176.0, snow_depth_m: 0.0 };
         let rel: Vec<Snag> = if kind as u8 <= 2 { dead.iter().map(|s| Snag { rel: [s.rel[0] - eye.x as f32, s.rel[1] - eye.y as f32, s.rel[2] - eye.z as f32], ..*s }).collect() } else { Vec::new() };
         let nrm = (b * DVec3::new(0.0, -SLOPE, 1.0)).normalize();
         let v4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
