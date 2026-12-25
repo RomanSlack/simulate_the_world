@@ -92,6 +92,7 @@ Not carried yet: slope steepness (ninebark needs it), a second accent (rose hips
 These come from ADR 0017 (vegetation frame budget), which already has a `shrubs` line. No amendment is needed:
 - fixed-cost cap: 0.05 ms at B2, 0.15 ms below 1 km (reference GPU, p99, 1920 x 1080);
 - full-screen target T: 0.75 ms at B2, 2.75 ms below 1 km.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `shrubs.surface`: olympus-air 2.21 / 2.26, vv014 1.83 / 1.88, vv001 0.34 / 0.35, owner 0.14 / 0.15, Dive at 1.7 km 0.47 / 0.48, 88 m 0.32 / 0.37. Near shrubs with their sun map: vv014 0.11 / 0.11. The RTX 4070 SUPER has not been timed on this build.
 
 The L2 clump pass aims at 0.25 ms when thickets fill the lower half of vv014. It must return early on pixels without shrubs, so that its fixed part stays under the cap. In the Valley View profile, ADR 0019 allows 4.17 times these.
 

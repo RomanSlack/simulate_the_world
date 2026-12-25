@@ -28,6 +28,7 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as the stand and snow-ice.
@@ -52,6 +53,7 @@ struct ShrubFrame {
     limits: [f32; 4],
     rock: [f32; 4],
     plant_snow: [f32; 4],
+    season: [f32; 4],
     rock_ends: [[f32; 4]; 9],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
@@ -62,6 +64,8 @@ struct ShrubFrame {
 /// Per-frame inputs (the app's per-frame state, as the stand's).
 #[derive(Clone, Copy, Debug)]
 pub struct ShrubFrameInput {
+    /// Day of year of the world date (ADR 0130).
+    pub doy: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
@@ -71,8 +75,6 @@ pub struct ShrubFrameInput {
     pub snow_depth_m: f32,
     /// Cured share of the grass in the openings (`grass_cured`).
     pub grass_cured: f32,
-    /// Day of the year, for the kinds' leaves, flowers and fruit.
-    pub day: f32,
     /// `shrubs.near` draws the crowns close to the camera.
     pub near_leaves: bool,
     pub camera_ecef: DVec3,
@@ -113,7 +115,7 @@ pub struct Shrubs {
     debug: u32,
     mix: Mix,
     /// Day the kinds' colours in the buffer are of.
-    day: f32,
+    doy: f32,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -198,17 +200,18 @@ impl Shrubs {
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug, mix, day: -1.0 }
+        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug, mix, doy: -1.0 }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
-        if self.day != f.day {
-            self.day = f.day;
+        if self.doy != f.doy {
+            self.doy = f.doy;
             let at = 2 * (self.grid[3] * self.grid_nj) as usize + mix::AT_TINT;
-            gpu.queue.write_buffer(&self.shared.cover, 4 * at as u64, bytemuck::cast_slice(&self.mix.tints(f.day)));
+            gpu.queue.write_buffer(&self.shared.cover, 4 * at as u64, bytemuck::cast_slice(&self.mix.tints(f.doy)));
         }
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
+        u.season = [f.doy, 0.0, 0.0, 0.0];
         u.shelter = f.shelter;
         u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
@@ -258,16 +261,16 @@ struct ShrubsPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, GRASS_SURFACE];
-const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GRASS_SURFACE];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GEOLOGY_ROCK, GRASS_SURFACE];
+const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GRASS_SURFACE];
 
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
         let reads = match (self.shared.rock.is_some(), self.shared.grass) {
             (true, true) => READS,
-            (true, false) => &READS[..5],
+            (true, false) => &READS[..7],
             (false, true) => READS_GRASS,
-            (false, false) => &READS[..4],
+            (false, false) => &READS[..6],
         };
         PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 1 }
     }
@@ -289,6 +292,8 @@ impl Pass for ShrubsPass {
                     tv(5, r.view(SHRUBS_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
                 ],

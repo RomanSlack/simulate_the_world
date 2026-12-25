@@ -73,7 +73,8 @@ const CHOKECHERRY: ShrubKind = ShrubKind {
     accent_share: 0.06,
     accent_days: [124.0, 146.0],
     clonal: true,
-    share: [0.05, 0.08, 0.01, 0.02, 0.12, 0.08],
+    // none at creeks and in aspen (0.12 and 0.08 fitted): trees-broadleaf draws it there
+    share: [0.05, 0.08, 0.01, 0.02, 0.0, 0.0],
     elev_m: [1350.0, 1500.0, 2700.0, 3100.0],
     north: 0.3,
 };
@@ -105,7 +106,8 @@ const COYOTE_WILLOW: ShrubKind = ShrubKind {
     accent_share: 0.0,
     accent_days: [0.0, 0.0],
     clonal: true,
-    share: [0.0, 0.0, 0.0, 0.0, 0.25, 0.0],
+    // 0.25 at creeks fitted; trees-broadleaf draws it there, so none here
+    share: [0.0; 6],
     elev_m: [1200.0, 1280.0, 2100.0, 2500.0],
     north: 0.0,
 };
