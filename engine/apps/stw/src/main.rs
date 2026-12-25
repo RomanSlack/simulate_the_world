@@ -156,6 +156,9 @@ struct Args {
     stand: Option<(f64, f64, f64, f64)>,
     /// Vertical field of view, degrees (default: the path's; 40 with `--stand`).
     fov_deg: Option<f64>,
+    /// `--blade-zoom D0[,D1,SECONDS]`: look at one grass blade from D0 metres and zoom to D1
+    /// (micro-plant-0002, with `--stand`).
+    blade_zoom: Option<stw_micro_plant::Zoom>,
     eye_m: f64,
     /// Window: replay this input script (`script.rs`) instead of the keyboard and mouse.
     input_script: Option<PathBuf>,
@@ -370,6 +373,7 @@ fn parse_args() -> Args {
             assert!(v.len() == 3 || v.len() == 4, "--stand LAT,LON,HEADING[,PITCH]");
             (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0))
         }),
+        blade_zoom: val("--blade-zoom").map(|s| stw_micro_plant::Zoom::parse(&s).unwrap_or_else(|e| panic!("{e}"))),
         fov_deg: val("--fov").map(|s| s.parse().expect("--fov degrees")),
         eye_m: val("--eye").map_or(camera::EYE_M, |s| s.parse().expect("--eye metres")),
         input_script: val("--input-script").map(PathBuf::from),
@@ -431,6 +435,26 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
     );
     let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
     PathFile::parse_with_planet(&text, planet).expect("stand path")
+}
+
+/// `--stops "lat,lon,heading,pitch,eye,fov;..."` (with `--stand`, which sets the world and the
+/// profile): several still poses in one run, so a review set loads the world once. Stop k is
+/// held around path frame 1000 k + 500 (`--shots 500,1500,...`).
+fn stops_path(stops: &str, surface: &TerrainSurface) -> PathFile {
+    use stw_flight_camera::SurfaceQuery;
+    let mut text = "format = \"stw.path/1\"\nname = \"stops\"\nplanet = \"wgs84\"\ndescription = \"still poses\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stops\"\n\n".to_string();
+    for (k, s) in stops.split(';').enumerate() {
+        let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().expect("--stops numbers")).collect();
+        let &[lat, lon, heading, pitch, eye, fov] = v.as_slice() else { panic!("--stops lat,lon,heading,pitch,eye,fov;...") };
+        let h = eye - surface.distance(stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0)).expect("terrain height").0;
+        eprintln!("stw: stop {k} at {lat:.5}, {lon:.5}: eye {h:.2} m");
+        // four equal keys: the camera is at rest between the middle two
+        for t in [0, 3, 6, 9] {
+            text += &format!("[[segment.key]]\nt = {}.0\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov}\n\n", 10 * k + t);
+        }
+    }
+    let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
+    PathFile::parse_with_planet(&text, planet).expect("stops path")
 }
 
 /// Live start at a standpoint: from the still path into the interactive camera, on foot
@@ -668,6 +692,8 @@ impl Run {
             trees: args.trees,
             grass: args.grass,
             shrubs: args.shrubs,
+            flowers: args.grass && !std::env::args().any(|a| a == "--no-flowers"),
+            micro_plant: args.blade_zoom.and(args.stand).map(|s| stw_planet_shape::geodetic_to_ecef(s.0.to_radians(), s.1.to_radians(), 0.0)),
             forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
             // ADR 0024: on in the Valley View profile, live and headless alike, so stills match
@@ -695,6 +721,9 @@ impl Run {
         }
         if let Some(f) = &mut engine.forest {
             f.deterministic = !args.live(); // same rule as trees
+        }
+        if let Some(f) = &engine.flowers {
+            f.set_deterministic(!args.live());
         }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
@@ -814,7 +843,9 @@ impl Run {
         let season = season_key(&args, world);
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
+        let stops = std::env::args().skip_while(|a| a != "--stops").nth(1);
         let path = match args.stand {
+            Some(_) if stops.is_some() => stops_path(&stops.unwrap(), &surface),
             Some(mut st) => {
                 let mut eye = args.eye_m;
                 if args.plane {
@@ -1072,7 +1103,14 @@ impl Run {
             self.creative_hint_until = self.t_last + 1.5;
         }
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
-        let Some((cs, sim_dt)) = next else { return false };
+        let Some((mut cs, sim_dt)) = next else { return false };
+        if let (Some(z), Some(m)) = (self.args.blade_zoom, &self.engine.micro_plant) {
+            use stw_flight_camera::SurfaceQuery;
+            let d = z.distance(cs.frame_index as f64 * 0.01);
+            (cs.position, cs.orientation) = m.blade.view(d);
+            cs.near_m = stw_core_coords::near_plane(d);
+            cs.d_raw_m = self.surface.distance(cs.position).map_or(d, |h| h.0);
+        }
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
         if let Some(log) = self.pose_log.as_mut()
             && !self.dt_zero

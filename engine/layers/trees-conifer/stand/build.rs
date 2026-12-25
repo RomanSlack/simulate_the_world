@@ -1,4 +1,4 @@
-//! Compiles `shaders/stand.slang` to SPIR-V in `$OUT_DIR` (ADR 0001: Slang -> SPIR-V -> naga),
+//! Compiles `shaders/stand.slang` and `shaders/shoots.slang` to SPIR-V in `$OUT_DIR` (ADR 0001: Slang -> SPIR-V -> naga),
 //! with `procgen-core`'s (seeds, 3D noise) and `ecology`'s (community field) shader modules on
 //! the include path. slangc: `$SLANGC`, else `$STW_DATA/tools/slang/<pinned>/bin/slangc`.
 
@@ -12,8 +12,11 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let layers = root.parent().unwrap().parent().unwrap();
     println!("cargo:rerun-if-changed=shaders");
-    println!("cargo:rerun-if-changed=../../weather/shaders/crown.slang");
+    println!("cargo:rerun-if-changed=../../wind/shaders/wind.slang");
+    println!("cargo:rerun-if-changed=../../plant-motion/shaders/sway.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/ecology.slang");
+    println!("cargo:rerun-if-changed=../../ecology/shaders/clones.slang");
+    println!("cargo:rerun-if-changed=../../ecology/shaders/season.slang");
     println!("cargo:rerun-if-changed=../../procgen-core/shaders/procgen.slang");
     println!("cargo:rerun-if-changed=../../geology/shaders/rock_unmix.slang");
     println!("cargo:rerun-if-changed=../../lighting-gi/shaders/one_light.slang");
@@ -24,8 +27,7 @@ fn main() {
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
     assert!(slangc.is_file(), "stw-trees-conifer-stand: slangc not found at {} (see render-core build.rs)", slangc.display());
-    {
-        let name = "stand";
+    for name in ["stand", "shoots"] {
         let result = Command::new(&slangc)
             .arg(root.join(format!("shaders/{name}.slang")))
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])

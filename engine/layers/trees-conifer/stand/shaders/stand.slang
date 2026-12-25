@@ -20,6 +20,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "aspen_far.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
@@ -34,7 +35,7 @@ static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FO
 static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
-#include "../../../weather/shaders/crown.slang"
+#include "../../../plant-motion/shaders/sway.slang"
 
 struct StandFrame
 {
@@ -60,9 +61,7 @@ struct StandFrame
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
-    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
-    float4 crown_gust[2];
-    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
+    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z day of year
     // The tree map (ADR 0090, spires.slang)
     float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
     float4 map_e;  // east axis; w: the anchor's height
@@ -74,6 +73,7 @@ struct StandFrame
     float4 map_j1;
     float4 map_rho; // needle crowns' reflectance
     float4 map_tau; // and transmittance
+    float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -600,6 +600,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
             if (id0 < ECO_W_WATER)
             {
+                // Aspen groves by clone (ADR 0113): the June albedo of a grove or its glade.
+                AspenFar asp;
+                asp.grove = 0.0;
+                asp.season = float3(1.0, 1.0, 1.0);
+                float asp_share = max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
+                if (asp_share > 0.0 && !on_rock)
+                {
+                    asp = aspen_far(key, asp_share, foot, F.crowns_v.z);
+                    alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
+                }
                 float4 f0 = forms[id0 * FORM_STRIDE];
                 float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
                 float4 c0 = forms[id0 * FORM_STRIDE + 1u];
@@ -658,6 +668,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+                    // The canopy closes behind the drawn aspen stems, which thin with distance.
+                    w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
 
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
@@ -865,6 +877,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // albedo is June's); the deciduous share then keeps LEAF_OFF_COVER of its
                     // cover as bare stems at bark reflectance (not scaled by the June pins),
                     // opaque. The solved ground stays.
+                    if (asp.grove > 0.0 && F.refl.y < 0.5)
+                    {
+                        float3 k = lerp(float3(1.0, 1.0, 1.0), asp.season, asp.grove);
+                        rho_c *= k;
+                        tau_c *= k;
+                        rg *= lerp(float3(1.0, 1.0, 1.0), k, 0.6); // litter and small stems
+                        lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    }
                     float dec = lerp(dec0, dec1, t1);
                     if (F.refl.y > 0.5 && dec > 0.0)
                     {
@@ -941,8 +961,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
-                        // The wind leans the stems; the hashed base cells stay put.
-                        float3 crownCenter = form.z * (up + F.crown_sway.xyz * crown_pressure(p, F.crown_gust) * (form.z / (3. + form.z)));
+                        // Project the same bent crown centre into both rays.
+                        // The search point moves, the hashed base cells stay put.
+                        float3 crownCenter = form.z * up + stand_sway(F.wind_field, p, form.z);
+                        float centerHeight = dot(crownCenter, n);
                         float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float tm = member_threshold(occ, c_s, form.x);
@@ -1097,9 +1119,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float depth = lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t));
                     // Shoots shade one another inside a bough, which the smooth cone does not show:
                     // 0.82 brings its sunlit side to the photo's and to the instances' level.
+                    // Deep in a band the neighbours take the sky; the tips stand clear.
+                    float open = sky_open(at, c.w);
                     float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
-                              + rho * sqrt(depth) * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
+                              + rho * sqrt(depth) * open * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
                     outv = float4(lc, -4.0);
                 }
                 else
@@ -1111,7 +1135,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 sdir = F.sun_w.rgb * ndl * vis;
                     float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     // Close by, the instances' own shadow map draws their shadows.
-                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + ground_open(mp) * (1.0 - ds)));
+                    float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds)));
                     if (outv.a > 0.0)
                         outv.rgb *= 1.0 - dark;
                     else
