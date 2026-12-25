@@ -350,7 +350,7 @@ impl Snowfall {
     ) -> Result<Option<Self>, String> {
         let (standalone, habit) = match std::env::var("STW_SNOWFALL") {
             Ok(s) => parse(&s)?,
-            Err(_) if std::env::var_os("STW_SNOW_EVENT").is_some() || std::env::var_os("STW_WIND").is_some() => {
+            Err(_) if std::env::var_os("STW_SNOW_EVENT").is_some() || std::env::var_os("STW_WIND").is_some() || std::env::args().any(|a| a.starts_with("storm")) => {
                 (Weather::default(), Habit::Auto)
             }
             Err(_) => return Ok(None),
