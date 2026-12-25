@@ -1107,9 +1107,24 @@ impl Engine {
         } else {
             None
         };
+        // Which kinds of shrub each cell of the cover grid holds, shared by the near and the far crowns (ADR 0251).
+        let shrub_field = if d.shrubs || forest_field.is_some() {
+            forest_field.clone().map_or_else(|| mountain_field("its shrubs and the plants' season"), |f| Ok(Some(f)))?
+        } else {
+            None
+        };
+        let shrub_rows = match (&shrub_field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
+            (Some(field), Ok(cover)) if d.shrubs => {
+                let t = terrain.clone();
+                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 17).0);
+                Arc::new(stw_shrubs::mix::cell_rows(&cover, field, &ground))
+            }
+            _ => Default::default(),
+        };
         // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
-            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
+            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|mut cover| {
+                cover.rows = shrub_rows.clone();
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground);
@@ -1281,11 +1296,7 @@ impl Engine {
             g
         });
         // Autumn of plants and ground (proposed ADR 0130): read by shrubs, the stand and the resolve.
-        let season_field = if d.shrubs || forest_field.is_some() {
-            forest_field.clone().map_or_else(|| mountain_field("its shrubs and the plants' season"), |f| Ok(Some(f)))?
-        } else {
-            None
-        };
+        let season_field = shrub_field;
         let season = season_field.as_ref().map(|field| {
             graph.set_timing_group(stw_ecology::season::PASS_NAME, "ecology.season");
             stw_ecology::season::Season::new(gpu, &mut graph, w, h, field)
@@ -1298,7 +1309,8 @@ impl Engine {
             let cover = crate::data::optional(stw_shrubs::ShrubCover::open(&dir), &dir,
                 "its shrubs and oak thickets, near and far (conifers stand in their place)", "layers/shrubs/tools/build_cover.py")?;
             match (field, cover) {
-                (Some(field), Some(cover)) => {
+                (Some(field), Some(mut cover)) => {
+                    cover.rows = shrub_rows;
                     let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some());
                     graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
                     Some(s)

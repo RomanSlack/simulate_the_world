@@ -160,6 +160,7 @@ pub struct SteppePlacement {
     shares: Vec<[f32; 4]>,
     /// Its community pages (level 18, the whole valley), for ground outside `field`'s crop.
     wide: Option<stw_ecology::PageSet>,
+    mix: mix::Mix,
 }
 
 impl SteppePlacement {
@@ -167,7 +168,7 @@ impl SteppePlacement {
         let shares = stw_ecology::table::communities().iter().map(|c| stw_ecology::landcover::shares(&c.name)).collect();
         let wide = CommunityField::default_dir().join("S18.pages");
         let wide = stw_ecology::PageSet::read(&wide).map_err(|e| eprintln!("shrubs.steppe: no plants outside the community crop: {}: {e}", wide.display())).ok();
-        Self { cover, field, height, keep_out: None, forms: forms_table(), shares, wide }
+        Self { cover, field, height, keep_out: None, forms: forms_table(), shares, wide, mix: mix::Mix::new(table::KINDS) }
     }
 
     /// Steppe plants within `radius` of `centre`: the lattice's steppe crowns, and in cells it
@@ -264,7 +265,7 @@ impl SteppePlacement {
             let warm = 0.10 * (u24(h3[2]) - 0.5);
             let tint = [lum * (1.0 + warm), lum, lum * (1.0 - warm)];
             let (kind, h, r) = if here {
-                let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
+                let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt, &self.mix, 0);
                 let kind = species(hs[1] >> 28 == 0, us, hh as f32, moist);
                 let (h, r) = size_of(kind, cr.h, cr.r, hh as f32);
                 (kind, h, r)
