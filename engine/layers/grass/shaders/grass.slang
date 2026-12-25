@@ -222,6 +222,19 @@ float green_delay(float altitude)
     return smoothstep(1750., 2700., altitude);
 }
 
+// Budgets follow what the lens resolves: under a long lens a tuft at 40 m is as large as one at
+// 12 m. No change up to 40 degrees at 2160 lines.
+float lens_dist(float dist)
+{
+    return dist / max(1.0, fr.anchor_rel.w / LENS_REF);
+}
+
+// Draw bucket by that distance. Far tufts use it too: the buckets are drawn far to near.
+uint lod_bucket(float lod_d)
+{
+    return lod_d < 6.0 ? 0u : (lod_d < 20.0 ? 1u : (lod_d < 60.0 ? 2u : 3u));
+}
+
 float explicit_weight(float d)
 {
     float b = 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
@@ -488,10 +501,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 // 0.6 px from 20 m out: sub-pixel blades toggling on and off was the flicker.
                 float dist = max(length(dl), 0.05);
                 float ppm = fr.anchor_rel.w / dist; // px per metre
-                // Budgets follow what the lens resolves: under a long lens a tuft at 40 m is as
-                // large as one at 12 m. No change up to 40 degrees at 2160 lines.
-                float lod_d = dist / max(1.0, fr.anchor_rel.w / LENS_REF);
-                uint bucket = lod_d < 6.0 ? 0u : (lod_d < 20.0 ? 1u : (lod_d < 60.0 ? 2u : 3u));
+                float lod_d = lens_dist(dist);
+                uint bucket = lod_bucket(lod_d);
                 uint nl = S.count.x;
                 uint nc = S.count.y;
                 float fl = float(nl) * saturate(S.shape.z * ppm / WMIN_PX);
@@ -516,7 +527,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     fl /= over;
                     fcn /= over;
                 }
-                fl = max(fl, 0.5);
+                // The last stalk needs a blade of its own, or the tuft loses its seed heads.
+                fl = max(min(fl, float(BUCKET_BLADES[bucket]) - ceil(fcn)), 0.5);
                 uint dl_n = min(uint(ceil(fl)), nl);
                 uint dc_n = nc == 0u ? 0u : min(uint(ceil(fcn)), nc);
                 // One bucket across the whole near band keeps stem and leaf
@@ -639,14 +651,16 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
-    InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
+    uint bucket = lod_bucket(lens_dist(length(pos)));
+    InterlockedAdd(args[bucket * 4u + 1u], 1u, slot);
     if (slot >= CAPACITY) return;
     int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
     uint pc = uint(clamp(int(patch8(absu, 0x3c5eu)) - 3 * growth / 4, 0, 255));
     Clump o;
     o.pos = float4(pos, fade);
-    o.info = uint4(131u | (q << 8u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
-    clumps[3u * CAPACITY + slot] = o;
+    // six wisps in the blade count, as for a clump
+    o.info = uint4(131u | (q << 8u) | (6u << 16u) | (pc << 24u), h.z, h.w, asuint(1.0 + float(growth) * (.72 / 128.)));
+    clumps[bucket * CAPACITY + slot] = o;
 }
 
 [shader("compute")]
@@ -896,7 +910,12 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
     if (sp == 129u) return fallen_vertex(c,blade,seg,cs);
-    if (sp == 131u) return wisp_vertex(c, blade, cs);
+    if (sp == 131u)
+    {
+        o = wisp_vertex(c, blade, cs);
+        if (blade >= 6u) o.pos = float4(0.0, 0.0, -1.0, 1.0); // nearer buckets draw more blades
+        return o;
+    }
     bool sage = sp == 130u;
     bool forest = sp == 128u || sage;
     Species S = species[forest ? 0u : sp];
