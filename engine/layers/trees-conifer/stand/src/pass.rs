@@ -344,7 +344,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         }
     }
     for c in 0..n {
-        let f = comms.iter().find(|q| q.id as usize == c && !q.nonvegetated).map(|q| form_of(&q.name).0);
+        // Barren rock has the form its row above has: with zeros here the solve drew black patches.
+        let f = comms.iter().find(|q| q.id as usize == c).map(|q| form_of(if q.nonvegetated { "" } else { &q.name }).0);
         out.extend(reference_rows(f.as_ref()));
     }
     out
