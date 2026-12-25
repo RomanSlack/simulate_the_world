@@ -11,7 +11,7 @@ Wasatch wildflowers with their stems, leaves and flowers: which species grow whe
 
 ## What reality looks like
 
-Twelve species (`src/species.rs`), sizes in metres in the table there:
+Fourteen species (`src/species.rs`), sizes in metres in the table there:
 
 | Code | Species | Where | Bloom at 1,500 m |
 |---|---|---|---|
@@ -26,6 +26,8 @@ Twelve species (`src/species.rs`), sizes in metres in the table there:
 | HEMU3 | showy goldeneye | meadow, 1,500 to 3,250 m | July, August |
 | SETR | arrowleaf groundsel | wet meadow and aspen, 1,900 to 3,500 m | July, August (leafy from June) |
 | HEMA80 | cow parsnip | aspen and wet meadow, 1,500 to 3,200 m | June, July |
+| THFE | Fendler meadow-rue | aspen, 1,500 to 3,150 m | May to August |
+| MECI3 | mountain bluebells | aspen, spruce-fir, wet meadow, 1,800 to 3,450 m | June, July |
 | SPMU2 | Munro's globemallow | valley steppe to 2,200 m | May to July |
 
 - **Season:** bloom moves uphill about 4 days per 400 ft (Hopkins 1918, USDA), 3.3 days per 100 m here. The same date shows different species at different heights.
@@ -53,7 +55,7 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 
 ## Budgets
 
-- GPU: 1.0 ms proposed (Valley View profile, ADR 0019). Indicative only (L40S, shared GPU, 1080p): p50 0.40 ms in the July meadow (81,000 plants), but p99 4.4 ms, which other lanes' work inflates. Needs a run under the exclusive lock, and on the reference machine, before the 1.0 ms can be called met.
+- GPU: 1.0 ms proposed (Valley View profile, ADR 0019). Not known for the present density (118,000 plants placed at Albion in July). Shared runs at 1080p on an RTX PRO 4500 gave p50 3.6 to 20.6 ms with grass moving as much in the same frames, so they say nothing. Thinner scenes in quieter minutes: 0.84 ms with 93,000 plants, 0.28 ms on the bench, 0.11 ms at the owner view. At the earlier 82,000 plants Albion read 0.36 ms (L40S). Needs the exclusive lock and the reference machine.
 - VRAM: meshes and the bloom window (256 x 256 x 3 RGBA8, 0.8 MB). Total not measured.
 - Disk: none.
 
@@ -85,3 +87,4 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 - 2026-12-24 flowers-0002: after three blind reviews (all won by the newer version): leafy groundsel gives the July meadow its green volume, the stand shades its own lower leaves, plants differ in height and green.
 - 2026-12-24 flowers-0002: far tint calibrated against the plants on the same ground. It had been about twice too strong in petals on the bench and too dark in leaves in the meadow.
 - 2026-12-24 flowers-0002, review fixes. (1) Placement took its bloom density at a phase set by the anchor, so plants changed when the camera moved on; now by cell address, with a test that fails on the old code. (2) Petals in cloud shade were 3.4 times as red as the grass around them, now 1.5 times at a comparable shaded spot: the published sun share is that of a grey surface, and the grass around a plant takes part of its sky. (3) The far tint no longer lands on trees, hides forbs that are shorter than the grass at grazing views, and joins the canopy channel instead of posing as blades (the resolve lit crests with the sun on the mountain behind). (4) No forbs under more than 5 cm of snow. (5) Leaf colours within the measured range of lane `optics`.
+- 2026-12-24 flowers-0002, denser meadows. Fourteen species. The blue spikes that reviews called solid cones were penstemon: its flowers now sit in whorls and it grows on dry slopes. Stands shade the ground under them. The plant buffer holds every candidate cell; before, a dense meadow could lose plants at the cap without a word.

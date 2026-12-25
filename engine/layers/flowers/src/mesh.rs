@@ -239,7 +239,9 @@ impl B {
     /// A pea flower (lupine): standing banner, two wings closed over the keel.
     fn pea(&mut self, fr: Frame, s: f32) {
         if self.lod >= 2 {
-            let b = Blade { len: s, hw: s * 0.42, droop: 0.3, cup: 0.5, slot: PETAL, ao: [0.6, 1.0], ..Default::default() };
+            // the pale banner patch is about a fifth of what shows
+            let slot = if self.r.f() < 0.20 { ACCENT } else { PETAL };
+            let b = Blade { len: s, hw: s * 0.42, droop: 0.3, cup: 0.5, slot, ao: [0.6, 1.0], ..Default::default() };
             self.blade(fr, b, 1, 1, |_| 1.0);
             return;
         }
@@ -452,8 +454,11 @@ fn raceme(b: &mut B, s: &Species) {
         let nf = b.pick([s.parts, s.parts, s.parts / 2, 0]);
         for i in 0..nf {
             let q = (i as f32 + 0.5) / nf as f32;
-            // lupine flowers stand in separate whorls of five, with stem showing between
-            let ring = if s.form == Form::Lupine { ((i / 5) as f32 + 0.5 + b.r.range(-0.08, 0.08)) / nf.div_ceil(5) as f32 } else { q };
+            // lupine and penstemon flowers stand in separate whorls, with stem showing between
+            let ring = match s.form {
+                Form::Lupine | Form::Penstemon => ((i / 5) as f32 + 0.5 + b.r.range(-0.08, 0.08)) / nf.div_ceil(5) as f32,
+                _ => q,
+            };
             let v = v0 + (1.0 - v0) * ring;
             let o = lerp3(p, v);
             // young flowers and buds at the top are smaller
@@ -462,11 +467,11 @@ fn raceme(b: &mut B, s: &Species) {
                 Form::Lupine => {
                     let a = i as f32 * TAU / 5.0 + (i / 5) as f32 * 0.6 + b.r.range(-0.15, 0.15);
                     let out = polar(a, 0.35 + 0.5 * q);
-                    let st = o + out * 0.005;
+                    let st = o + out * (0.009 * size);
                     if b.lod == 0 {
-                        b.tube([o, o + out * 0.003, st], 0.0005, 0.0005, STEM, [0.6, 0.7]);
+                        b.tube([o, o + out * (0.005 * size), st], 0.0006, 0.0006, STEM, [0.6, 0.7]);
                     }
-                    b.pea(Frame::new(st, out, UP), 0.0108 * size * b.pick([1.0, 1.0, 1.3, 1.0]));
+                    b.pea(Frame::new(st, out, UP), 0.0125 * size * b.pick([1.0, 1.0, 1.3, 1.0]));
                 }
                 Form::Penstemon => {
                     let a = az + b.r.range(-1.5, 1.5);
