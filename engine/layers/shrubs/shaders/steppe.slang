@@ -4,6 +4,7 @@
 // a = 1 + direct share.
 
 #include "../../procgen-core/shaders/procgen.slang"
+#include "../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
@@ -11,7 +12,7 @@ struct Frame
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;       // w individuals in the density atlas
     float4 sky_w;       // w 1: drawing the trees' sun depth map
-    float4 wind;        // filtered wind (ECEF m/s)
+    float4 wind_field[WIND_ROWS]; // layers/wind
     float4 season[16];  // per leaf type: share present, share turned
 };
 struct Arch
@@ -88,6 +89,7 @@ struct VOut
     nointerpolation float4 light : LIGHT; // sun reaching it, sky access, height in the plant, type
     nointerpolation float4 more : MORE;   // underside factor, hash, width (m), closeness
     float3 across : ACROSS;
+    float2 motion : MOTION;               // NDC, this frame to the last (vis.motion)
 };
 
 float3 snorm(uint v)
@@ -145,10 +147,31 @@ float2 leaf_lod(float rank, float k, float full)
     return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
 }
 
-float3 sway(float3 w, float z)
+// Lean of a point z metres up (this frame, the last), as near.slang: the wind is read at the
+// plant's root. Under a tenth of a pixel past 60 m.
+void lean_of(float3 root, float z, out float3 now, out float3 before)
 {
-    float hz = max(z, 0.0);
-    return w + F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+    now = before = float3(0.0, 0.0, 0.0);
+    if (dot(root, root) < 3600.0)
+    {
+        float hz = max(z, 0.0), k = 0.004 * hz * hz * (1.0 - smoothstep(40.0, 60.0, length(root)));
+        float2 a = wind_velocity(F.wind_field, root, 0u, 0.4), b = wind_velocity(F.wind_field, root, 1u, 0.4);
+        now = (F.wind_field[0].xyz * a.x + F.wind_field[1].xyz * a.y) * (k / (1.0 + 0.05 * length(a)));
+        before = (F.wind_field[0].xyz * b.x + F.wind_field[1].xyz * b.y) * (k / (1.0 + 0.05 * length(b)));
+    }
+}
+
+struct Out
+{
+    float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
+};
+Out out_of(float4 c, float2 motion)
+{
+    Out o;
+    o.shade = c;
+    o.motion = motion;
+    return o;
 }
 
 [shader("vertex")]
@@ -233,7 +256,10 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     o.more = float4(UNDER[kind], h.y, W, dev);
     if (caster)
         p *= CASTER_SQUASH;
-    float3 w = sway(pos.xyz + to_world(q, p), p.z);
+    float3 lean, lean0, still = pos.xyz + to_world(q, p);
+    lean_of(pos.xyz, p.z, lean, lean0);
+    float3 w = still + lean;
+    o.motion = object_motion(F.view_proj, w, still + lean0);
     gone = gone || (!caster && dot(w, w) < 0.0225); // no leaf against the lens
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     o.wp = w;
@@ -284,9 +310,9 @@ float4 shade(VOut i, float rib)
 
 [shader("fragment")]
 [earlydepthstencil]
-float4 leaf_fs(VOut i) : SV_Target0
+Out leaf_fs(VOut i)
 {
-    return shade(i, 0.0);
+    return out_of(shade(i, 0.0), i.motion);
 }
 
 // Outline of each leaf in its box; negative inside is not needed, only the test.
@@ -326,7 +352,7 @@ bool outside(uint kind, float2 uv, float h)
 }
 
 [shader("fragment")]
-float4 shape_fs(VOut i) : SV_Target0
+Out shape_fs(VOut i)
 {
     uint kind = uint(i.light.w + 0.5);
     if (outside(kind, i.uv, i.more.y))
@@ -341,7 +367,7 @@ float4 shape_fs(VOut i) : SV_Target0
     }
     float fw = fwidth(i.uv.x);
     float rib = (kind == 3u || kind == 4u) ? 1.0 - smoothstep(0.03, 0.03 + max(fw, 0.06), abs(i.uv.x)) : 0.0;
-    return shade(i, rib * saturate(1.0 - fw));
+    return out_of(shade(i, rib * saturate(1.0 - fw)), i.motion);
 }
 
 // Wood: strips that face the camera, joined at the nodes, shaded round.
@@ -364,7 +390,10 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     bool end = corner >= 2u;
     float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
     float3 lp = end ? s.b : s.a;
-    float3 w = sway(pos.xyz + to_world(q, lp * q.scale * (caster ? CASTER_SQUASH : float3(1.0, 1.0, 1.0))), lp.z * q.scale.z);
+    float3 lean, lean0, still = pos.xyz + to_world(q, lp * q.scale * (caster ? CASTER_SQUASH : float3(1.0, 1.0, 1.0)));
+    lean_of(pos.xyz, lp.z * q.scale.z, lean, lean0);
+    float3 w = still + lean;
+    o.motion = object_motion(F.view_proj, w, still + lean0);
     float3 tg = normalize(to_world(q, snorm(end ? s.tb : s.ta) * q.scale));
     float3 toeye = caster ? F.sun.xyz : -normalize(w);
     float3 across = cross(tg, toeye);
@@ -414,7 +443,7 @@ float vnoise(float2 p, uint seed)
 
 [shader("fragment")]
 [earlydepthstencil]
-float4 wood_fs(VOut i) : SV_Target0
+Out wood_fs(VOut i)
 {
     float x = clamp(i.uv.x, -0.98, 0.98);
     float3 n0 = normalize(i.n), ac = normalize(i.across);
@@ -441,5 +470,5 @@ float4 wood_fs(VOut i) : SV_Target0
     float3 n = normalize(n0 * sqrt(1.0 - x * x) + ac * (x + tilt));
     float share;
     float3 c = light_leaf(i, n, refl, float3(0.0, 0.0, 0.0), relief, 1.0, share);
-    return float4(c, 1.0 + share);
+    return out_of(float4(c, 1.0 + share), i.motion);
 }

@@ -17,7 +17,7 @@ use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::grow::{GRID, KINDS, Kind, Leaf, Plant, Seg, VARIANTS, grow, leaf};
 use crate::near::{HeightFn, NearInput, Raster, TREES_SUN, TREES_SURFACE, ground_within, near_u, up_of};
@@ -63,7 +63,7 @@ struct Frame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
-    wind: [f32; 4],
+    wind_field: stw_wind::FieldRows,
     /// Per leaf type: share present, share turned.
     season: [[f32; 4]; 16],
 }
@@ -189,7 +189,7 @@ impl SteppePlacement {
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
-            let site = Site::of([f0, f1], w0, cv, hh as f32)?;
+            let site = Site::of_with([f0, f1], w0, cv, hh as f32, true)?;
             let e = DVec3::Z.cross(up).normalize();
             let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
@@ -430,7 +430,10 @@ impl SteppeShrubs {
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                targets: if sun { &[] } else { &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL })] },
+                targets: if sun { &[] } else { &[
+                    Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                    Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ] },
             }),
             multiview_mask: None,
             cache: None,
@@ -577,16 +580,13 @@ impl SteppeShrubs {
         if !all.is_empty() {
             gpu.queue.write_buffer(&sh.inst, 0, bytemuck::cast_slice(&all));
         }
-        let up = normal_from_geodetic(lat, lon);
-        let e = DVec3::Z.cross(up).normalize();
-        let w = e * f.wind[0] as f64 + up.cross(e) * f.wind[1] as f64;
         let v = |a: DVec3, w: f32| [a.x as f32, a.y as f32, a.z as f32, w];
         let u = Frame {
             view_proj: m.as_mat4().to_cols_array_2d(),
             sun: v(f.sun_dir, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], na as f32],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
-            wind: v(w, 0.0),
+            wind_field: f.wind_field,
             season: season(day),
         };
         gpu.queue.write_buffer(&sh.frame, 0, bytemuck::bytes_of(&u));
@@ -604,7 +604,7 @@ struct SteppePass {
     bind: Option<wgpu::BindGroup>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None }];
+const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for SteppePass {
     fn desc(&self) -> PassDesc {

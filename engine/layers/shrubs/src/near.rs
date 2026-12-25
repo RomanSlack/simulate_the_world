@@ -17,7 +17,7 @@ use stw_ecology::{CommunityField, field::W_WATER};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::*;
 
@@ -71,7 +71,7 @@ struct NearFrame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
-    wind: [f32; 4],
+    wind_field: stw_wind::FieldRows,
 }
 
 pub struct NearInput {
@@ -83,8 +83,8 @@ pub struct NearInput {
     pub sky_w: [f32; 3],
     /// The trees' sun projection (`TreesBroadleaf::sun_projection`); None without their map.
     pub sun_proj: Option<glam::DMat4>,
-    /// Filtered wind (east, north m/s).
-    pub wind: [f32; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
 }
 
 pub struct NearPlacement {
@@ -344,7 +344,10 @@ impl NearShrubs {
                 module: &module,
                 entry_point: Some("near_fs"),
                 compilation_options: Default::default(),
-                targets: if sun { &[] } else { &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL })] },
+                targets: if sun { &[] } else { &[
+                    Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                    Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ] },
             }),
             multiview_mask: None,
             cache: None,
@@ -443,16 +446,13 @@ impl NearShrubs {
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
-        let up = normal_from_geodetic(lat, lon);
-        let e = DVec3::Z.cross(up).normalize();
-        let w = e * f.wind[0] as f64 + up.cross(e) * f.wind[1] as f64;
         let v = |a: DVec3, w: f32| [a.x as f32, a.y as f32, a.z as f32, w];
         let u = NearFrame {
             view_proj: m.as_mat4().to_cols_array_2d(),
             sun: v(f.sun_dir, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
-            wind: v(w, 0.0),
+            wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(p) = f.sun_proj {
@@ -470,7 +470,7 @@ struct NearPass {
     bind: Option<wgpu::BindGroup>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None }];
+const TARGET: &[ColorTarget] = &[ColorTarget { id: TREES_SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for NearPass {
     fn desc(&self) -> PassDesc {

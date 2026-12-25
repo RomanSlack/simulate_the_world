@@ -84,6 +84,9 @@ pub const ZONE_M: [f32; 2] = [2150.0, 2450.0];
 /// measured canopy is the city's street trees.
 pub const FLOOR_M: f32 = 1480.0;
 pub const ZONE_CLOSE: f32 = 0.8;
+/// Steppe sagebrush as single plants, near and far. Off (train F3): torn black band where the near
+/// crowns end, leaves too broad, pale at low sun. While off, the valley floor keeps bare grass.
+pub const SAGE_ON: bool = false;
 /// Ground reflectance bounds of the solved gap, relative to terrain's albedo.
 pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
 /// Soft ceiling of an opening's luminance on oak slopes, and how far its hue turns to cured
@@ -238,6 +241,11 @@ pub struct Site {
 impl Site {
     /// Forms rows 0 of the two communities, the first one's weight, the lidar cell, the height.
     pub fn of(f: [[f32; 4]; 2], w0: f32, cv: Option<[f32; 4]>, h_m: f32) -> Option<Site> {
+        Self::of_with(f, w0, cv, h_m, SAGE_ON)
+    }
+
+    /// `of` with sagebrush steppe as single plants or not: `steppe.rs` draws them itself (ADR 0126).
+    pub fn of_with(f: [[f32; 4]; 2], w0: f32, cv: Option<[f32; 4]>, h_m: f32, sage_on: bool) -> Option<Site> {
         let w = [w0, 1.0 - w0];
         let sum = |g: &dyn Fn(&[f32; 4]) -> f32| w[0] * g(&f[0]) + w[1] * g(&f[1]);
         let any = sum(&|r| (r[2] > 0.5) as u32 as f32);
@@ -251,7 +259,11 @@ impl Site {
         let tall = thk.max(zone);
         let sl = 1.0 - (1.0 - (r + g * tall + b * thk).min(0.98)).powf(1.0 + ZONE_CLOSE * zone);
         let s = if cv.is_some() { sl } else { 1.0 - (1.0 - sum(&|r| r[1] * r[0]).min(0.98)).powf(1.0 + ZONE_CLOSE * zone) };
-        if s < SAGE_COVER * sage || (sage > 0.5 && h_m < FLOOR_M) {
+        let floor = sage > 0.5 && h_m < FLOOR_M;
+        if !sage_on && floor {
+            return None;
+        }
+        if sage_on && (s < SAGE_COVER * sage || floor) {
             // open sagebrush steppe: measured cover below the community's
             return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
         }
@@ -302,8 +314,7 @@ impl Crown {
     }
 }
 
-/// Share of the foothill zone's ground without conifer groves, for the near conifers. The far
-/// pass draws brush in the groves too: the stand painted them as flat lawns (experiments n17).
+/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
 pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
     use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
     let (oct, _) = pass::seeds();
@@ -383,8 +394,8 @@ impl ShrubCover {
     }
 
     /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
-    /// grove (ADR 0095; the app drops near conifers there). At full resolution, with
-    /// the cover of the point's own cell.
+    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
+    /// the shader at full resolution, with the cover of the point's own cell.
     pub fn owns(&self, ecef: glam::DVec3) -> bool {
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
         let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
@@ -484,6 +495,7 @@ mod tests {
             let v = line.split_once('=').unwrap().1.split(';').next().unwrap();
             v.replace("float2(", "").replace("float4(", "").replace(')', "").split(',').map(|x| x.trim().parse().unwrap()).collect()
         };
+        assert!(src.contains(&format!("static const bool SAGE_ON = {SAGE_ON};")));
         assert_eq!(get("SAGE_COVER"), [SAGE_COVER]);
         assert_eq!(get("SAGE_OCC"), [SAGE_OCC]);
         assert_eq!(get("SAGE_H_M"), [SAGE_H_M]);
@@ -506,8 +518,9 @@ mod tests {
     #[test]
     fn site_rules() {
         let sage = [1.0, 0.2, 3.0, 0.0];
-        let s = Site::of([[0.0, 0.2, 3.0, 0.0], sage], 1.0, None, 1300.0).expect("sage steppe outside the lidar box");
-        assert!(s.sage && (s.occ_mean * s.c_in - SAGE_COVER).abs() < 1e-6);
+        let s = Site::of([[0.0, 0.2, 3.0, 0.0], sage], 1.0, None, 1300.0);
+        assert_eq!(s.is_some(), SAGE_ON, "sage steppe outside the lidar box");
+        assert!(s.is_none_or(|s| s.sage && (s.occ_mean * s.c_in - SAGE_COVER).abs() < 1e-6));
         // foothill zone: a conifer community's 3 to 6 m canopy is thicket; above it, it is not
         let conifer = [[0.0; 4]; 2];
         let cell = Some([0.2, 0.26, 0.1, 0.1]);

@@ -41,6 +41,7 @@ fn main() {
             texture_binding_view_dimension: None,
         })
     };
+    graph.import_texture(stw_render_core::taau::MOTION, tex("motion", stw_render_core::taau::MOTION_FORMAT));
     graph.import_texture(TREES_SURFACE, tex("surface", wgpu::TextureFormat::Rgba16Float));
     graph.import_texture(VIS_DEPTH, tex("depth", wgpu::TextureFormat::Depth32Float));
     let cover = stw_shrubs::ShrubCover { face: 9, ci0: 0, cj0: 0, ni: 0, nj: 0, texels: Vec::new() };
@@ -113,7 +114,7 @@ fn main() {
     let sun_l = DVec3::new(az.sin() * el.cos(), az.cos() * el.cos(), el.sin());
     let sun = enu(sun_l);
     let (sw, kw) = ([1.0f32, 0.93, 0.82], [0.13f32, 0.17, 0.25]);
-    steppe.set_frame(&gpu, &NearInput { camera_ecef: cam, view_proj: vp, px_angle: fov / h as f64, sun_dir: sun, sun_w: sw, sky_w: kw, sun_proj: None, wind: [0.0; 2] }, Some(day));
+    steppe.set_frame(&gpu, &NearInput { camera_ecef: cam, view_proj: vp, px_angle: fov / h as f64, sun_dir: sun, sun_w: sw, sky_w: kw, sun_proj: None, wind_field: [[0.0; 4]; stw_wind::ROWS] }, Some(day));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     {
         let (s, d) = (graph.resources().view(TREES_SURFACE), graph.resources().view(VIS_DEPTH));
