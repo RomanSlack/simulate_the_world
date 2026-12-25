@@ -1,7 +1,7 @@
 #!/bin/bash
 # flight.sh COMMIT [PREVIOUS]: exact commit from git plus patch.py -> pod build, four clips, measure against PREVIOUS (its clips must still be on the pod).
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); C=$(git -C "$HERE" rev-parse --short=8 "$1"); P=${2:-}; NAME=$C${TAG:-}
+HERE=$(cd "$(dirname "$0")" && pwd); C=$(git -C "$HERE" rev-parse --short=8 "$1"); P=${2:-}; P=${P:0:8}; NAME=$C${TAG:-}
 CFG=/data/stw/runpod/ssh_config; POD=$(cat /data/stw/runpod/pod-of/flight); SSH="ssh -F $CFG"
 SRC=/home/roman/stw-swarm/flight-src; rm -rf "$SRC"; mkdir -p "$SRC"
 git -C "$HERE/../../.." archive "$C" engine ':(exclude)engine/gallery' | tar -x -C "$SRC"
