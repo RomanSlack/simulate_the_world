@@ -2269,6 +2269,7 @@ dependencies = [
  "half",
  "rayon",
  "stw-atmosphere",
+ "stw-ecology",
  "stw-planet-shape",
  "stw-render-core",
  "stw-terrain",

@@ -1023,6 +1023,9 @@ impl Engine {
                     Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
                 }
             }
+            if let Some((wet, plane)) = &wet_field {
+                stw_wetland::riparian::plant(&mut field, wet, plane);
+            }
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let water = in_water.clone();
