@@ -2302,11 +2302,16 @@ float4 canopy_main(FsIn i, out float share)
         float per_m = length(fr.l2f.xy);
         float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
         // Average across and along the footprint: thin things vanish at grazing views first.
-        SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
-        if (montane > 0.0)
+        float fu = max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05);
+        float wood = montane / grass_share;
+        SteppeFloor fl0;
+        fl0.rho = float3(0.0);
+        fl0.slope = float2(0.0);
+        fl0.open = 1.0;
+        if (wood < 1.0 || !cut(64u)) fl0 = steppe_floor(gp, origin, fu, ground, foot_light.z, low2);
+        if (wood > 0.0)
         {
-            float wood = montane / grass_share;
-            SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05));
+            SteppeFloor fl1 = forest_floor(gp, origin, fu);
             fl0.rho = lerp(fl0.rho, fl1.rho, wood);
             fl0.slope = lerp(fl0.slope, fl1.slope, wood);
             fl0.open = lerp(fl0.open, fl1.open, wood);
