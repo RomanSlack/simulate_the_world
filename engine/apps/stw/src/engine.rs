@@ -1180,13 +1180,18 @@ impl Engine {
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
-            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, trees.is_some());
             if grass.is_some() {
                 m.steppe_near.set((30.0, 60.0));
             }
-            let t = terrain.clone();
-            m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
+            let (t, ta) = (terrain.clone(), terrain.clone());
+            m.set_ground(
+                Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)),
+                Box::new(move |n| ta.albedo.as_ref().and_then(|a| a.at_normal(n, 18)).map_or([0.16, 0.14, 0.10], |a| a.0)),
+            );
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
+            graph.set_timing_group(stw_materials::plants::CULL_PASS, "materials.plants");
+            graph.set_timing_group(stw_materials::plants::DRAW_PASS, "materials.plants");
             if mode == stw_materials::Mode::Pvt {
                 graph.set_timing_group(stw_materials::FEEDBACK_PASS, "materials");
                 graph.set_timing_group(stw_materials::BAKE_PASS, "materials.bake");
@@ -2122,7 +2127,7 @@ impl Engine {
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
-            info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
+            info.pvt = m.set_frame(gpu, &cam, sun, sw, light.sky, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);

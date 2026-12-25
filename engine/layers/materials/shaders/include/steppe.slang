@@ -10,8 +10,7 @@
 //
 // Loops have constant trip counts and no `break` or `continue` (they hung the L40S).
 
-static const float SHRUB_H = 1.0;   // tallest plant (m)
-static const float TUFT_H = 0.62;
+#include "steppe_place.slang"
 
 struct SteppeHit
 {
@@ -29,35 +28,6 @@ struct SteppeOut
     float plant; // share of the pixel that is a plant (no ground relief there)
     float solid; // share that is a plant the ray hit, wherever the ground behind it is
 };
-
-float cell_noise(int2 c, uint seed)
-{
-    return rand01(pcg3d(uint3(asuint(c.x), asuint(c.y), seed)).x);
-}
-
-// Value noise in [-1, 1] of the absolute lattice point (cell, fraction).
-float field_noise(int2 i, float2 f, uint seed)
-{
-    float2 u = f * f * (3.0 - 2.0 * f);
-    float a = lerp(cell_noise(i, seed), cell_noise(i + int2(1, 0), seed), u.x);
-    float b = lerp(cell_noise(i + int2(0, 1), seed), cell_noise(i + int2(1, 1), seed), u.x);
-    return lerp(a, b, u.y) * 2.0 - 1.0;
-}
-
-// Field of wavelength 2^shift units at `du` units from the camera's lattice point.
-float field_at(float2 du, uint shift, uint seed)
-{
-    int2 cam = int2(F.steppe_ij.xy);
-    float span = float(1u << shift);
-    float2 x = (float2(cam & int2((1 << shift) - 1)) + du) / span;
-    float2 fl = floor(x);
-    return field_noise((cam >> shift) + int2(fl), x - fl, seed);
-}
-
-float2 lattice_uv(float3 x)
-{
-    return float2(dot(F.steppe_ri.xyz, x) + F.steppe_ri.w, dot(F.steppe_rj.xyz, x) + F.steppe_rj.w);
-}
 
 // `field_at` faded out before its wavelength falls under the pixel's length on the ground (m).
 float octave(float2 du, uint shift, uint seed, float along)
@@ -86,42 +56,6 @@ float headcount(float2 du, uint seed, float along, float per_m2)
     return a * lerp(field_at(du, s, seed), 0.5 * field_at(du, s + 1u, seed), o - floor(o));
 }
 
-// One plant per cell leaves the cell edges bare, and rows of edges read as planted lanes. Each
-// stratum therefore grows in two lattices: the cube grid (I, J) and the same grid turned by the
-// 3-4-5 triangle, (4 I + 3 J, 4 J - 3 I), which is exact in wrapping integers.
-struct Lattice
-{
-    uint2 cam;       // camera's lattice point
-    float2 frac;     // its fraction
-    float3 ri, rj;   // units per metre
-    float3 ei, ej;   // metres per unit
-    float unit;      // edge of a unit (m)
-};
-
-Lattice lattice_of(bool turned)
-{
-    Lattice l;
-    l.cam = F.steppe_ij.xy;
-    l.frac = float2(F.steppe_ri.w, F.steppe_rj.w);
-    l.ri = F.steppe_ri.xyz;
-    l.rj = F.steppe_rj.xyz;
-    l.ei = F.steppe_ei.xyz;
-    l.ej = F.steppe_ej.xyz;
-    l.unit = F.steppe_ei.w;
-    if (turned)
-    {
-        l.cam = uint2(4u * l.cam.x + 3u * l.cam.y, 4u * l.cam.y - 3u * l.cam.x);
-        l.frac = float2(4.0 * l.frac.x + 3.0 * l.frac.y, 4.0 * l.frac.y - 3.0 * l.frac.x);
-        float3 r = l.ri, e = l.ei;
-        l.ri = 4.0 * r + 3.0 * l.rj;
-        l.rj = 4.0 * l.rj - 3.0 * r;
-        l.ei = (4.0 * e + 3.0 * l.ej) / 25.0;
-        l.ej = (4.0 * l.ej - 3.0 * e) / 25.0;
-        l.unit *= 0.2;
-    }
-    return l;
-}
-
 // Ecology's cover at `du` finest units from the camera: shrubs, moisture, salt, and the share of
 // the ground that is steppe (0 off the map). `along`: the pixel's length on the ground (m).
 float4 cover_at(float2 du, float along)
@@ -148,24 +82,6 @@ float tuft_share(float4 lc, float stand, float fine)
     return saturate(0.62 + 0.35 * lc.y - 0.25 * lc.z - 0.12 * stand + 0.40 * fine) * (1.0 - 0.9 * pan_share(lc, stand));
 }
 
-// Smooth ground height (m above the ellipsoid) at `du` units from the camera, from the wrapped
-// grids lib.rs keeps around it: 2.2 m nodes to 550 m, 8.8 m nodes to 2.2 km. Every pixel reads the
-// same height for the same plant. Each pixel's own ground plane tore the crowns into slices: a
-// 5 cm bump is 5 m along a 1 degree ray, and so is one row of depth.
-float ground_height(float2 du)
-{
-    float2 q = abs(du);
-    uint l = max(q.x, q.y) < 250.0 * 1024.0 ? 0u : 1u;
-    uint shift = 10u + 2u * l;
-    float2 x = (float2(F.steppe_ij.xy & ((1u << shift) - 1u)) + du) / float(1u << shift);
-    float2 fl = floor(x);
-    int2 i = int2(F.steppe_ij.xy >> shift) + int2(fl);
-    float2 w = x - fl;
-    float4 h = float4(ground.Load(int4(i & 511, int(l), 0)), ground.Load(int4((i + int2(1, 0)) & 511, int(l), 0)),
-        ground.Load(int4((i + int2(0, 1)) & 511, int(l), 0)), ground.Load(int4((i + int2(1, 1)) & 511, int(l), 0)));
-    return lerp(lerp(h.x, h.y, w.x), lerp(h.z, h.w, w.x), w.y);
-}
-
 // The same at the nearest node: one load instead of four, for finding where to look.
 float ground_near(float2 du)
 {
@@ -174,43 +90,6 @@ float ground_near(float2 du)
     uint shift = 10u + 2u * l;
     int2 i = int2(F.steppe_ij.xy >> shift) + int2(floor((float2(F.steppe_ij.xy & ((1u << shift) - 1u)) + du) / float(1u << shift) + 0.5));
     return ground.Load(int4(i & 511, int(l), 0));
-}
-
-// 1 where the grids reach, falling to 0 at their edge.
-float ground_known(float2 du)
-{
-    float2 q = abs(du);
-    return F.steppe_ej.w > -1e6 ? 1.0 - smooth01(200.0, 245.0, max(q.x, q.y) / 4096.0) : 0.0;
-}
-
-int2 floor_div(int2 a, int b)
-{
-    return a / b - int2((a % b) < 0);
-}
-
-// The bytes lib.rs baked (steppe.rs) at a node near the cell: 8.8 m apart, dithered by the hash so
-// the nodes do not show as squares.
-uint4 node_at(int2 rel, bool turned, uint shift, uint3 r)
-{
-    uint2 cam = F.steppe_ij.xy;
-    int2 o = turned ? int2(uint2(4u * cam.x + 3u * cam.y, 4u * cam.y - 3u * cam.x) & ((1u << shift) - 1u)) : int2(cam & ((1u << shift) - 1u));
-    int2 x = rel * int(1u << shift) - o; // the cell's corner from the camera, in the lattice's units
-    if (turned)
-        x = floor_div(int2(4 * x.x - 3 * x.y, 3 * x.x + 4 * x.y), 25);
-    int2 at = int2(cam) + x + int2(r.yz & 4095u);
-    return density.Load(int3((at >> 12) & 511, 0));
-}
-
-float half01(uint x)
-{
-    return float(x & 65535u) / 65536.0;
-}
-
-// Height above the camera's tangent plane of the ground under x (camera-relative).
-float ground_up(float3 x)
-{
-    float3 f = x - F.steppe_up.xyz * dot(x, F.steppe_up.xyz);
-    return ground_height(lattice_uv(x)) - F.steppe_ej.w - dot(f, f) / 12742000.0;
 }
 
 // Slope of the smooth ground under x, over `r` metres.
@@ -267,9 +146,7 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
     h.rise = 0.0;
     h.tone = 0.5;
     float cs = float(1u << shift);
-    float cell_m = cs * l.unit;
     float2 base = float2(l.cam & ((1u << shift) - 1u)) + l.frac;
-    int2 cam_cell = int2(l.cam >> shift);
     float2 u0 = (float2(dot(l.ri, a), dot(l.rj, a)) + base) / cs;
     float2 du = float2(dot(l.ri, d), dot(l.rj, d)) / cs;
     du = select(abs(du) < 1e-6, float2(1e-6, 1e-6), du);
@@ -286,19 +163,10 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
     {
         if (h.hit < 0.5 && t < tmax)
         {
-            int2 id = cam_cell + int2(c);
-            uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
-            uint4 node = node_at(int2(c), turned, shift, r);
-            // does the cell hold a plant? Integers only
-            bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);
-            float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
-            if (shrub)
-                tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
-            float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
-            float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
-            float room = 0.5 - rad / cell_m;
-            float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
-            float2 off = cu * cs - base; // units from the camera
+            Plant pl = plant_of(l, int2(c), turned, shrub, shift);
+            bool grows = pl.grows;
+            float hm = pl.hm, rad = pl.rad, wide = pl.wide, tone = pl.tone;
+            float2 off = pl.off;
             float3 foot = l.ei * off.x + l.ej * off.y;
             if (grows && abs(dot(foot - a, side)) < rad)
             {
@@ -428,6 +296,54 @@ float2 rise_at(float3 v, float far)
     return float2(from, to);
 }
 
+// Ground below the drawn plants (ADR 0168, ../steppe_plants.slang): open soil with their shadows
+// while they are drawn, and what is left of them as shares of lit and shaded crown, lit soil and
+// shadow for this sun and this view once they are not. The shares and lights are the drawn
+// plants' own, so the mean does not change where one takes over from the other.
+SteppeOut under_plants(float3 p, float3 n0, float3 n, float f, float known, float shr, float grs, float fs, float ft, float3 soil, float3 straw, float3 sage)
+{
+    float dist = length(p);
+    float3 v = p / dist;
+    float3 up = F.steppe_up.xyz;
+    float3 l = F.steppe_sun.xyz;
+    float ds = known * shrubs_drawn(f, dist), dt = known * tufts_drawn(f, dist);
+    float near_s = smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
+    fs *= near_s;
+    float3 ws = F.steppe_sun_w.rgb, wk = F.steppe_sky_w.rgb;
+    float3 den = ws * max(dot(n, l), 0.05) + wk;
+
+    // soil: the share the sun reaches between the plants
+    float sl = max(dot(l, up), 0.05);
+    float cots = min(sqrt(max(1.0 - sl * sl, 0.0)) / sl, 12.0);
+    float open_s = exp(-shr * near_s * (0.35 + 0.45 * cots) * 0.50), open_t = exp(-grs * (0.10 + 0.17 * cots) * 3.0);
+    float fine = known * (1.0 - smooth01(0.03, 0.09, f));
+    if (fine > 0.0 && ds > 0.0)
+    {
+        // near, each plant's own shadow
+        Lattice la = lattice_of(false), lb = lattice_of(true);
+        float3 x = p + up * 0.02;
+        float hit_s = max(march(la, x, l, 5.0, up, false, true, 0.0, 10u, 4u).hit, march(lb, x, l, 5.0, up, true, true, 0.0, 12u, 5u).hit) * near_s;
+        float hit_t = march(la, x, l, 2.5, up, false, false, 0.0, 8u, 5u).hit;
+        open_s = lerp(open_s, 1.0 - 0.85 * hit_s, fine);
+        open_t = lerp(open_t, 1.0 - 0.6 * hit_t, fine);
+    }
+    float3 ground_c = soil * (ws * max(dot(n, l), 0.05) * open_s * open_t + wk * SOIL_SKY) / den;
+
+    // crowns as Lambert spheres seen at the phase angle, in the drawn plants' light
+    float ca = clamp(-dot(v, l), -1.0, 1.0);
+    float phase = 0.6667 * (sqrt(1.0 - ca * ca) + (3.14159 - acos(ca)) * ca) / 3.14159;
+    float3 crown_c = sage * (ws * (CROWN_SUN * phase + CROWN_THROUGH) + wk * CROWN_SKY) / den;
+    float3 tuft_c = straw * (ws * (TUFT_SUN * (0.5 * phase + 0.6 * sl)) + wk * TUFT_SKY) / den;
+
+    float gt = ft * (1.0 - dt), gs = fs * (1.0 - ds);
+    SteppeOut o;
+    o.ratio = lerp(lerp(ground_c, tuft_c, gt), crown_c, gs);
+    o.n = normalize(lerp(n0, n, max(gt, gs)));
+    o.plant = 1.0 - (1.0 - gt) * (1.0 - gs);
+    o.solid = 0.0;
+    return o;
+}
+
 SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 {
     float dist = length(p);
@@ -456,13 +372,15 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
     // older, greyer and greener patches of grass, 4 to 35 m
     float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
-    float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
-    float3 sage = lerp(float3(0.74, 0.83, 0.82), float3(0.62, 0.76, 0.62), green);
+    float3 straw = straw_ratio(green, patch);
+    float3 sage = sage_ratio(green);
 
     // projected shares seen along the ray (Boolean canopy, both lattices)
     float cot = sqrt(max(1.0 - g * g, 0.0)) / g;
     float fs = 1.0 - exp(-shr * (0.35 + 0.45 * cot) * 0.50);
     float ft = 1.0 - exp(-grs * (0.10 + 0.17 * cot) * 8.0);
+    if (F.steppe_ij.w == 2u)
+        return under_plants(p, n0, n, f, known, shr, grs, fs, ft, soil, straw, sage);
     float3 toward = normalize(-v - up * dot(-v, up) + up * 2.2);
 
     Lattice la = lattice_of(false), lb = lattice_of(true);

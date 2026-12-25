@@ -33,7 +33,7 @@ struct MatFrame
     int4 lvl_page[24];      // per level: xy camera texel index (integer), zw: window origin page (integer)
     float4 lvl_frac[24];    // per level: xy camera texel fraction, zw: unused
     // standing steppe (include/steppe.slang): the cube-face lattice linearised at the camera
-    uint4 steppe_ij;        // xy: finest units (integer), z: face, w: 1 = on
+    uint4 steppe_ij;        // xy: finest units (integer), z: face, w: 1 = marched here, 2 = drawn (steppe_plants.slang)
     float4 steppe_ri;       // xyz: finest units of I per metre (ECEF), w: camera's fraction
     float4 steppe_rj;
     float4 steppe_ei;       // xyz: metres per unit of I (ECEF), w: metres per unit (mean edge)
@@ -42,6 +42,8 @@ struct MatFrame
     float4 steppe_sun;      // xyz: direction to the sun, w: distance where it is complete
         float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
     float4 steppe_sage;     // xy: distances over which sagebrush fades in (m)
+    float4 steppe_sun_w;    // sun and sky weights of the frame (terrain's units)
+    float4 steppe_sky_w;    // w: 1 = trees_surface is the trees' surface
 };
 
 struct Oct
@@ -76,6 +78,7 @@ struct Oct
 [[vk::binding(18, 0)]] Texture2D<uint4> density;             // on the 8.8 m nodes: shrubs and tussocks per cell / 256, shrub size
 [[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
 [[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
+[[vk::binding(21, 0)]] Texture2D<float4> trees_surface;     // trees_broadleaf.surface: a >= 1 where a plant owns the pixel
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 
@@ -362,6 +365,8 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     // Gentle ground carries standing plants; `w` over 1 tells the resolve by how much.
     float stand = 0.0;
     float start = F.steppe_ij.w == 0u ? 0.0 : smooth01(F.steppe_up.w, F.steppe_sun.w, length(p));
+    if (F.steppe_sky_w.w > 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0)
+        start = 0.0; // a drawn plant hides the ground here
     if (start > 0.0)
     {
         // Up to about 28 degrees where the grid knows the ground; beyond it the slopes' own
