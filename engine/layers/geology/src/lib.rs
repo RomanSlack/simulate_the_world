@@ -1,4 +1,4 @@
-let window = |label: &str, side: usize, squares: u32, mips: u32|//! `stw-geology`: what the ground is made of (geology-0001: rock exposure).
+//! `stw-geology`: what the ground is made of (geology-0001: rock exposure).
 //!
 //! Spec: `layers/geology/README.md`. Two parts:
 //!
@@ -492,7 +492,7 @@ impl Geology {
         let masks = nonempty(&field.masks);
         let cover_base = nonempty(&field.cover_base);
         let cover = nonempty(&field.cover);
-        let window = |label: &str, side: usize, mips: u32| {
+        let window = |label: &str, side: usize, squares: u32, mips: u32| {
             gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d { width: side as u32, height: side as u32 * squares, depth_or_array_layers: 1 },
