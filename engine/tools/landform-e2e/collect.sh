@@ -12,7 +12,7 @@ put() { # lane file
     else echo "$2 $1 $from LEFT OUT: no raw(s, seed) and weight(s)" >> "$here/gen/SOURCES.txt"; mv "$here/gen/$2.rs" "$here/gen/$2.left-out"; fi
 }
 put form-place fields need
-cp "$here/../../$g/site.rs" "$here/gen/site.rs"
+put form-place site need
 for l in badlands benches chutes cirques creep crests debrisflows deltas dunes fans faults flatirons gullies hillfoot karst landslides ledges moraines nivation pediments playa ribs rivers rockglaciers scree slabs springs taluscones tors troughs washes; do put form-$l $l; done
 cat "$here/gen/SOURCES.txt"
 for f in blend take_means_out; do

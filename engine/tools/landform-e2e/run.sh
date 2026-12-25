@@ -24,5 +24,9 @@ echo "$mods
 use crate::site::Site; pub const ALL: &[(&str, fn(&Site, [u32; 4]) -> f32, fn(&Site) -> f32)] = &[$list];" > gens.rs
 $rc --extern stw_procgen_core=libstw_procgen_core.rlib main.rs -o e2e
 echo "generators:$list" | sed -E 's/, r#[^)]*\)//g'
-for s in A B; do nice -n 15 ./e2e "$data" $s; cp "$data/out$s.f32" "out$s.f32"; $py "$here/score.py" "$data" $s; done
+q=; [ -n "$E2E_QUICK" ] && q=q
+score() { for s in A B; do OMP_NUM_THREADS=1 $py "$here/score.py" "$data" $s$q; done > "$1" 2>&1; }
+nice -n ${E2E_NICE:-15} ./e2e "$data" | while read -r line; do echo "$line" | tee -a log.txt; case $line in *"start B"*) score partial.txt;; esac; done
+score table.txt; cat table.txt
+for s in A B; do cp "$data/out$s$q.f32" .; done
 echo "build kept in $b"

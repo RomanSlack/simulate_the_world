@@ -138,7 +138,8 @@ def main():
             if zone:
                 zones[zone].append(dict(key=h, zone=zone, e=e, n=n, i=i, j=j, elev=round(el, 1), slope=round(float(sl), 1)))
     print({k: len(v) for k, v in zones.items()}, "candidates")
-    wins = [w for z in zones.values() for w in sorted(z, key=lambda w: w["key"])[:PER_ZONE]]
+    first = [sorted(z, key=lambda w: w["key"])[:PER_ZONE] for z in zones.values()]
+    wins = [w for turn in zip(*first) for w in turn]  # zone by zone in turn, so an unfinished run covers all three
 
     # level-19 ground for all drainage tiles the windows touch, on whole level-18 cells
     lo = [min(w[k] for w in wins) * 2 - 1100 & ~1 for k in "ij"]

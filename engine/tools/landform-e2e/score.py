@@ -10,6 +10,7 @@ Fixed before the first result:
   taken off, so the tilt does not count. Curvature (second difference) is taken on the full height.
 - A window is won by the smaller factor. Noise against landforms is the question; coarse alone is the floor.
 """
+import hashlib
 import heapq
 import json
 import sys
@@ -101,10 +102,21 @@ def degrees(h, m):
 def main():
     k = len(META["windows"])
     truth = np.fromfile(D / "truth.f32", "<f4").reshape(k, N, N).astype(np.float64)
-    built = np.fromfile(D / f"out{START}.f32", "<f4").reshape(k, 4, N, N).astype(np.float64)
+    built = np.fromfile(D / f"out{START}.f32", "<f4")
+    built = built[:built.size // (4 * N * N) * 4 * N * N].reshape(-1, 4, N, N).astype(np.float64)
+    if len(built) < k:
+        print(f"ONLY {len(built)} OF {k} WINDOWS FINISHED")
+        k = len(built)
     rows, trees = [], []
     for w in range(k):
         meta, m = META["windows"][w], META["windows"][w]["metric"]
+        # one file per finished window, named by what was scored, so a rerun reads it instead of scoring again
+        kept = D / f"score{START}-{w}-{hashlib.sha256(built[w].tobytes()).hexdigest()[:12]}.json"
+        if kept.exists():
+            c = json.load(open(kept))
+            rows.append(c["row"])
+            trees.append((np.array(c["err"]), np.array(c["wood"]), np.array(c["raw"])))
+            continue
         off = np.median(means(truth[w]) - means(built[w, 0]))  # datum and offset, one number per window
         sm = smooth(truth[w])
         e, n = grad(ndimage.gaussian_filter(sm, 16), m)
@@ -129,6 +141,7 @@ def main():
         rows.append(row)
         d = (means(built[w, 0]) - means(truth[w]) + off)[P:P + W, P:P + W]
         trees.append((d, np.fromfile(D / f"forest{w}.u1", "u1").reshape(W, W).astype(bool), means(built[w, 0])[P:P + W, P:P + W] - means(truth[w])[P:P + W, P:P + W]))
+        json.dump(dict(row=row, err=trees[-1][0].tolist(), wood=trees[-1][1].tolist(), raw=trees[-1][2].tolist()), open(kept, "w"))
     json.dump(rows, open(D / f"score{START}.json", "w"), indent=1)
 
     print(f"\nSTART {START}  factor off, 1.0 = like the lidar (slope and curvature, along and across the fall, 2 to 35 m)")

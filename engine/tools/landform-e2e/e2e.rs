@@ -1,5 +1,5 @@
 //! End-to-end landform test, step 2: builds the ground from 30 m heights, as form-sum's pages would.
-//!   e2e DATA_DIR A|B
+//!   e2e DATA_DIR
 //! `blend` and `take_means_out` are copies of `landforms/mod.rs` (form-sum); run.sh says so when they differ.
 //! Writes, per window, level-23 heights: coarse alone | today's noise octaves | landforms with the noise
 //! where no landform is | landforms alone.
@@ -7,7 +7,7 @@
 mod site;
 mod fields;
 mod gens;
-use fields::{Fields, Source};
+use fields::{Source, Tiles};
 use gens::ALL;
 use site::Site;
 use stw_procgen_core::{noise::{gnoise_ref, octave_seed}, seed::LayerSeed};
@@ -107,18 +107,23 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let text = std::fs::read_to_string(format!("{}/windows.txt", a[1])).unwrap();
     let v: Vec<i64> = text.split_whitespace().map(|x| x.parse().unwrap()).collect();
-    let g = Grid { i0: v[0], j0: v[1], ni: v[2] as usize, nj: v[3] as usize,
-        h: std::fs::read(format!("{}/start{}.f32", a[1], a[2])).unwrap().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect() };
+    let read = |s: &str| Grid { i0: v[0], j0: v[1], ni: v[2] as usize, nj: v[3] as usize,
+        h: std::fs::read(format!("{}/start{s}.f32", a[1])).unwrap().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect() };
+    let mut starts = ["A", "B"].map(|s| (s, read(s), Tiles::default()));
     let ls = LayerSeed::new(0x5354_575f_4e50_3031, 9, 1, 3); // height.rs: WORLD_SEED, LAYER_ID
     let gens: Vec<Generator> = ALL.iter().map(|&(name, raw, weight)| Generator { name, raw, weight }).collect();
     let refs: Vec<&Generator> = gens.iter().collect();
-    // window plus margin, plus the cells form-sum fades out at a region's rim
-    let cells = v[4] as usize + 2 * v[5] as usize + 2 * RIM;
+    // window plus margin; the outermost RIM cells get no relief, the score does not read them
+    let cells = v[4] as usize + 2 * v[5] as usize;
+    // places per level-23 cell: form-sum takes 4 (2 x 2); 1 (the middle) is the quick mode
+    let quick = std::env::var("E2E_QUICK").is_ok();
+    let (many, first, step) = if quick { (1u32, 256u32, 0u32) } else { (4, 128, 256) };
     let side = cells * SUB;
-    let mut out = vec![];
-    for (k, w) in v[6..].chunks(2).enumerate() {
-        let (ci, cj) = (w[0] - v[5] - RIM as i64, w[1] - v[5] - RIM as i64);
-        let fields = Fields::new(&g, 4, ci * 2, cj * 2, cells * 2);
+    let mut files = starts.each_ref().map(|s| std::fs::File::create(format!("{}/out{}{}.f32", a[1], s.0, if quick { "q" } else { "" })).unwrap());
+    for (k, w) in v[6..].chunks(2).enumerate() { for ((start, g, tiles), out) in starts.iter_mut().zip(&mut files) {
+        let g = &*g;
+        let (ci, cj) = (w[0] - v[5], w[1] - v[5]);
+        let fields = tiles.window(g, 4, ci * 2, cj * 2, cells * 2);
         let (i0, j0) = ((ci as u32) << 14, (cj as u32) << 14);
         let mid = fields.site(i0 + (cells as u32 / 2 << 14), j0 + (cells as u32 / 2 << 14));
         let finest = f64::from((mid.metric[0][0].hypot(mid.metric[0][1]) * mid.metric[1][0].hypot(mid.metric[1][1])).sqrt()) / 16384.0;
@@ -128,14 +133,15 @@ fn main() {
             let (mut h, mut share, mut each) = (vec![], vec![], vec![[0.0f64; 2]; gens.len()]);
             for y in (y0..side).step_by(2) { for x in 0..side {
                 let (mut a, mut b) = (0.0, 0.0);
-                for q in 0..4u32 {
-                    let (i, j) = (i0 + x as u32 * 512 + 128 + (q & 1) * 256, j0 + y as u32 * 512 + 128 + (q >> 1) * 256);
+                let rim = |c: usize| c < RIM * SUB || c >= side - RIM * SUB;
+                for q in 0..if rim(x) || rim(y) { 0 } else { many } {
+                    let (i, j) = (i0 + x as u32 * 512 + first + (q & 1) * step, j0 + y as u32 * 512 + first + (q >> 1) * step);
                     let s = fields.site(i, j);
                     let (kinds, n) = fields.grounds(i, j);
                     for &(ground, part) in &kinds[..n] {
                         let s = Site { ground, ..s };
                         let (v, w) = blend(&refs, &s, ls.state);
-                        a += v * part / 4.0; b += w * part / 4.0;
+                        a += v * part / many as f32; b += w * part / many as f32;
                         if q == 0 && x % 8 == 0 && y / 2 % 4 == 0 { for (e, g) in each.iter_mut().zip(&gens) {
                             let w = (g.weight)(&s);
                             if w > 0.0 { let r = f64::from(w * (g.raw)(&s, ls.state)); e[0] += f64::from(w * part); e[1] += r * r * f64::from(part); }
@@ -154,19 +160,18 @@ fn main() {
         } }
         assert!(h.iter().all(|v| v.is_finite()), "window {k}: not a number");
         take_means_out(&mut h, cells);
-        let n = (side / 8 * side / 8) as f64;
+        let n = 2.0 * ((side - 2 * RIM * SUB) / 8).pow(2) as f64; // two threads
         let who: Vec<String> = gens.iter().zip(p.2.iter().zip(&q.2)).filter(|(_, (a, b))| a[0] + b[0] > 0.002 * n)
             .map(|(g, (a, b))| format!("{} {:.2}/{:.2}", g.name, (a[0] + b[0]) / n, ((a[1] + b[1]) / n).sqrt())).collect();
-        println!("window {k} start {}: share with a landform {:.2}, {:.1} s; weight / rms of w raw, m: {}", a[2], share.iter().sum::<f32>() / (side * side) as f32, t0.elapsed().as_secs_f32(), who.join(", "));
-        let m = RIM * SUB;
+        println!("window {k} start {}: share with a landform {:.2}, {:.1} s; weight / rms of w raw, m: {}", start, share.iter().sum::<f32>() / (side - 2 * RIM * SUB).pow(2) as f32, t0.elapsed().as_secs_f32(), who.join(", "));
         let mut four: [Vec<f32>; 4] = Default::default();
-        for y in m..side - m { for x in m..side - m {
-            let (z, n) = eval(&g, &ls, finest, i0 + x as u32 * 512 + 256, j0 + y as u32 * 512 + 256);
+        for y in 0..side { for x in 0..side {
+            let (z, n) = eval(g, &ls, finest, i0 + x as u32 * 512 + 256, j0 + y as u32 * 512 + 256);
             let c = y * side + x;
             let d = f64::from(h[c]);
             for (o, v) in four.iter_mut().zip([z, z + n, z + n * f64::from(1.0 - share[c]) + d, z + d]) { o.push(v as f32); }
         } }
-        four.iter().for_each(|f| out.extend(f.iter().flat_map(|v| v.to_le_bytes())));
-    }
-    std::fs::write(format!("{}/out{}.f32", a[1], a[2]), out).unwrap();
+        let bytes: Vec<u8> = four.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        std::io::Write::write_all(out, &bytes).unwrap(); // kept window by window
+    } }
 }
