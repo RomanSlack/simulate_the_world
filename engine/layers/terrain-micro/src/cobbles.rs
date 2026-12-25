@@ -154,8 +154,8 @@ mod tests {
     /// Stony colluvium: survey fragments 38 % by volume, `stony` 0.62 in soil_map.py.
     const STONY: f32 = 0.62;
 
-    fn patch(rule: &Rule, seed: u32, step: i32, t: f32) -> Vec<Ground> {
-        (0..N * N).map(|c| ground([(c % N) as i32 * step - 40_000, (c / N) as i32 * step + 90_000], t, STONY, 0.2, rule, seed)).collect()
+    fn patch(rule: &Rule, stony: f32, seed: u32, step: i32, t: f32) -> Vec<Ground> {
+        (0..N * N).map(|c| ground([(c % N) as i32 * step - 40_000, (c / N) as i32 * step + 90_000], t, stony, 0.2, rule, seed)).collect()
     }
     /// RMS height (m) by wavelength: 3.1 to 6.2 cm, then octave by octave to 1 to 2 m (2D, Hann window, as
     /// research 05). Block means, the measure of landforms/site.rs, leak: the tilt of a 2 m wave shows up in
@@ -195,10 +195,11 @@ mod tests {
     }
     struct Seen { share: [f32; 7], rms: Vec<f32>, mean: f32, top: f32, stone: f32 }
     /// Cover in % by class, RMS per octave in mm, mean height in mm, highest point in m, mean stone colour.
-    fn see(rule: &Rule, step: i32, t: f32, seeds: u32) -> Seen {
+    fn see(rule: &Rule, step: i32, t: f32, seeds: u32) -> Seen { see_on(rule, STONY, step, t, seeds) }
+    fn see_on(rule: &Rule, stony: f32, step: i32, t: f32, seeds: u32) -> Seen {
         let runs: Vec<Seen> = std::thread::scope(|sc| {
             let j: Vec<_> = (0..seeds).map(|s| sc.spawn(move || {
-                let g = patch(rule, 0x1234_5678 ^ mix(s + 1), step, t);
+                let g = patch(rule, stony, 0x1234_5678 ^ mix(s + 1), step, t);
                 let h: Vec<f32> = g.iter().map(|q| q.h).collect();
                 let mut share = [0f32; 7];
                 for q in &g { if let Some(i) = q.class { share[i] += 100.0 / (N * N) as f32; } }
@@ -233,6 +234,14 @@ mod tests {
     fn sizes_follow_the_survey() {
         assert_eq!(misses(&NEW), 0);
         assert!(misses(&OLD) >= 5);
+    }
+    /// The covers were fitted on stony ground only. On the area mean of all soils (`stony` 0.32) the
+    /// survey has 18.7 % stones.
+    #[test]
+    fn holds_on_the_mean_soil() {
+        let all = |r: &Rule| { let s = see_on(r, 0.32, 2, 2.0 * UNIT, 12).share; println!("mean soil, % 250..4 mm {s:.1?}, survey [3.4, 3.2, 2.5, 2.5, 2.5, 2.5, 2.3]"); s.iter().sum::<f32>() / 18.7 };
+        assert!((all(&NEW) - 1.0).abs() < 0.2);
+        assert!(all(&OLD) < 0.5);
     }
 
     /// The noise terrain's `height.rs` adds below its data (geometry, lattices of 1.2 to 0.15 m), at a slope.
@@ -305,7 +314,7 @@ mod tests {
     fn look() {
         let mut img = vec![0u8; 2 * N * N * 3];
         for (side, rule) in [&OLD, &NEW].into_iter().enumerate() {
-            let g = patch(rule, 0x1234_5678 ^ mix(2), 8, 8.0 * UNIT);
+            let g = patch(rule, STONY, 0x1234_5678 ^ mix(2), 8, 8.0 * UNIT);
             let dx = 8.0 * UNIT;
             for y in 1..N - 1 { for x in 1..N - 1 {
                 let c = y * N + x;

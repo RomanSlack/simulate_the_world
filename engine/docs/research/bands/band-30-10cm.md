@@ -62,6 +62,16 @@ the clods, cracks, prints and litter). On stony colluvium (`stony` 0.62), mean o
 | soil branch now | **0** | **0.2** | 1.2 | 4.3 | 8.2 | 8.9 | 6.3 | 29.1 |
 | with the patch | 7.3 | 7.6 | 4.4 | 3.8 | 4.0 | 3.7 | 3.1 | 33.9 |
 
+The covers were fitted on that ground only. Elsewhere, all stones together, % of the ground (margin 20 %, set after a first look):
+
+| | survey | soil branch now | patch |
+|---|---|---|---|
+| mean of all soils (`stony` 0.32) | 18.7 | 8.3 | 16.1 |
+| lake beds (0.08) | 3.9 | **0.0** | 3.3, but cobbles twice too many (0.5 against 0.25 to 0.3 per class) |
+
+band-3-1cm and bind-sorting propose other tables for the same line. Run in the same twin, seen covers from 125 mm down, stony ground: band-3-1cm
+5.2 3.7 3.4 3.9 4.8 7.0, bind-sorting 3.1 4.8 4.5 3.4 1.5 0.1; on lake beds both show no stone at all, because of cause 1.
+
 Three causes, all in `s_grains` and the stone loop:
 1. `sh -= 1.3 * (1 - saturate((occ - u) * 7))` sinks a stone near the limit of its chance `occ`. For a rare class (`occ` under 1/7) that is
    every stone. Relative to `occ` it does what its comment says.
@@ -69,14 +79,14 @@ Three causes, all in `s_grains` and the stone loop:
 3. A class too small to draw adds its full asked cover of clean stone colour; drawn stones are part buried, dusty and hide each other. So
    the soil **brightens by 26 %** (green 0.104 to 0.132) from a 1 mm to a 62 mm texel. With the factor 0.42: 2.5 %.
 
-The patch is `band-30-10cm-soil.patch` beside this file, against soil ed76b52a: five lines in `soil_gen.slang` and `TOP` 0.09 to 0.16 m in
+The patch is `band-30-10cm-soil.patch` beside this file, against soil ed76b52a (also applies to 715ae7b0): five lines in `soil_gen.slang` and `TOP` 0.09 to 0.16 m in
 `soil.slang` (a 25 cm stone stands up to 0.12 m over a bed up to 0.045 m). It compiles to SPIR-V with slangc 2026.23.1. **Not run on a GPU, not
 seen in the engine.** Bake: one more class, one more s_grains call of 12. March: starts 7 cm higher, a few more steps on grazing rays (E).
 The relative margin also shows more of the rare 31 mm clods.
 
 ## 4. Neighbours agree
 
-Tests in `cobbles.rs` (5, run on pod 8 in 29 s, all pass; three also show that the present values, or an unsunk bed, fail):
+Tests in `cobbles.rs` (6, run on pod 8 in 29 s, all pass; four also show that the present values, or an unsunk bed, fail):
 
 | Check | Margin | Now | Patch |
 |---|---|---|---|
