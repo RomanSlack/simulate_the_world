@@ -18,7 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use stw_core_coords::CameraState;
 use stw_procgen_core::CellKey;
 use stw_terrain::pages::{PageKey, PageStore, SIDE};
-use stw_terrain::plan::{Wanted, page_distance, predict, wanted_pages};
+use stw_terrain::plan::{PLAN_AHEAD, Wanted, page_distance, page_width_m, predict, wanted_pages};
 use stw_terrain::select::{Fate, SelectParams, View, eval_node, roots};
 use stw_terrain::view::{Pose, camera_heading, dive_cameras};
 use stw_terrain::Terrain;
@@ -83,7 +83,8 @@ fn needed(t: &Terrain, cam: &CameraState, p: &SelectParams) -> Vec<(PageKey, u8)
 #[derive(Clone, Copy)]
 struct Policy {
     name: &'static str,
-    /// Warm 17 x 17 pages of every level up to this one around the eye and the eye in 1 s (terrain-0021).
+    /// 0: none, 32: warm 17 x 17 pages of every level around the eye and the eye in 1 s
+    /// (terrain-0021), 33: only levels whose pages pass slower than the plan looks ahead.
     warm: u8,
     /// Highest rank first and requests older than 16 frames dropped; else first in first out.
     ranked: bool,
@@ -219,7 +220,10 @@ fn run(t: &Terrain, cams: &[CameraState], need: &[Vec<(PageKey, u8)>], plans: &F
             for (pt, p) in [(0u8, cams[n].pos), (1, cams[n].pos + vel)] {
                 let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
                 let k = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32).0;
-                for (&level, _) in t.store.levels.range(..=pol.warm) {
+                for &level in t.store.levels.keys() {
+                    if pol.warm == 33 && page_width_m(level) < vel.length() * FRAME_MS / 1e3 * PLAN_AHEAD {
+                        continue;
+                    }
                     let sh = 38 - level as u32;
                     let (ci, cj) = ((k.i as u64 >> sh) as i64, (k.j as u64 >> sh) as i64);
                     if centre.insert((pt, level), (k.face, ci, cj)) == Some((k.face, ci, cj)) {
@@ -390,7 +394,7 @@ fn main() {
         (Policy { name: "plan 0.15 s", warm: 0, ranked: true, plan: Some((AHEAD[0], 4)), ..base }, 0),
         (Policy { name: "plan 0.3 s", warm: 0, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
         (Policy { name: "plan 0.5 s", warm: 0, ranked: true, plan: Some((AHEAD[2], 4)), ..base }, 2),
-        (Policy { name: "plan 0.3 s, warm to 16", warm: 16, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
+        (Policy { name: "plan 0.3 s, slow warm", warm: 33, ranked: true, plan: Some((AHEAD[1], 4)), ..base }, 1),
     ];
     for disk_ms in [0.0, 0.1, 1.0, 5.0] {
         println!("disk {disk_ms} ms a read | missing page-frames % | late frames mean p50 p99 | never came | read | unused % | twice | disk MB/s | reads/s | uploads (max a frame)");

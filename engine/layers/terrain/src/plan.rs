@@ -121,6 +121,11 @@ pub fn wanted_pages(store: &PageStore, cam: &CameraState, p: &SelectParams, pinn
     out.sort_unstable_by(by_rank);
 }
 
+/// Mean width of a page of `level`, m.
+pub fn page_width_m(level: u8) -> f64 {
+    std::f64::consts::FRAC_PI_2 * WGS84.a / (1u64 << (level - MIN_PAGE_LEVEL)) as f64
+}
+
 /// Distance from `eye` to the centre of page `key`, m (load order of the GPU's own requests).
 pub fn page_distance(store: &PageStore, key: PageKey, eye: DVec3) -> f64 {
     let size = 1u64 << (32 - key.level as u32 + 6);
@@ -130,7 +135,7 @@ pub fn page_distance(store: &PageStore, key: PageKey, eye: DVec3) -> f64 {
 }
 
 /// Frames ahead the planner looks: a request's round trip (4 frames) plus time to read.
-const PLAN_AHEAD: f64 = 30.0;
+pub const PLAN_AHEAD: f64 = 30.0;
 /// Frames between plans.
 const PLAN_EVERY: u32 = 4;
 /// Pages a plan lists at most (half the page pool).
