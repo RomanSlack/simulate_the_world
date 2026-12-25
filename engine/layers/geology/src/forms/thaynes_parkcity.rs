@@ -407,7 +407,7 @@ pub const FORMATIONS: [Formation; 3] = [
         Shares { fresh: 0.15, stained: 0.02, varnish: 0.0, lichen_dark: 0.01, lichen_green: 0.0 },
         range(0.003, 0.006, 0.015),
     ),
-    row("Thaynes Formation", 3, range(0.05, 0.36, 0.85), 65.0, 340.0, tint(BLUE_GREY, 0.20), &THAYNES, tint(BUFF, 0.15), SHARE, range(0.004, 0.010, 0.030)),
+    row("Thaynes Formation", 3, range(0.047, 0.33, 0.68), 65.0, 340.0, tint(BLUE_GREY, 0.20), &THAYNES, tint(BUFF, 0.15), SHARE, range(0.004, 0.010, 0.030)),
 ];
 
 #[cfg(test)]

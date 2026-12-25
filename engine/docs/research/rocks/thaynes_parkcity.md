@@ -21,12 +21,12 @@ Feet are the source's; 1 ft = 0.3048 m. Order from below: Weber Sandstone, Park 
 | Thickness, Big Cottonwood | 575 ft (175 m), M [3] | 1,090 ft (332 m), M [3] | 1,180 ft (360 m), M [3]; the parts in [4] add to 1,190, its text says 1,290 |
 | Thickness in the form | 974 ft | 700 ft (D, middle of [1]) | 1,946 ft (D: Granger's beds as printed add to 14.5 ft more than his total) |
 | Rock | sandy limestone and dolomite, limy sandstone, dark grey phosphatic shale in the middle; nodular and bedded chert, M [1] | shale, siltstone, fine sandstone, M [1]; under 6 to 9 ft of greenish shale at the base, M [1] | limestone, very fine sandstone and siltstone, some olive and light red shale, M [1] |
-| Shale share | 28% (D: 272 of 974 ft [2]) | over 90% (D from "without material exception" [4]) | 35% in beds named shale (D: 676 of 1,946 ft [2]); 41% in the form |
+| Shale share | 28% (D: 272 of 974 ft [2]) | over 90% (D from "without material exception" [4]) | 35% in beds named shale (D: 676 of 1,946 ft [2]); 38% in the form |
 | Pure bluish-white limestone | - | a few feet, M [2] | 15% (D: 289 of 1,946 ft [2]), more as lenses |
 | Red shale inside | "very little", M [3] | - | "mid-red" 114 ft (D: 20 + 30 + 64) about 500 ft over the base in Big Cottonwood, M [3]; three reddish-brown units of 18, 46 and part of 125 ft at Red Butte, M [2] |
 | Bed thickness | thin to massive; one very resistant bed of 75 ft, M [2]; Grandeur member mostly thick to massive, M [5] | thin laminae; layers up to several inches, M [4], [6] | medium to thick; the marker limestone thick to very thick, M [1] |
-| Bed thickness in the form, p10 / median / p90 by height (D, targets E) | 0.10 / 0.33 / 0.93 m | 0.031 / 0.047 / 0.070 m | 0.05 / 0.36 / 0.85 m |
-| Mean bed attitude near Grandeur Peak (D from [1], see below) | 53 toward 352, n 30, R 0.56 | 48 toward 328, n 8, R 0.71 | 65 toward 340, n 18, R about 0.87 |
+| Bed thickness in the form, p10 / median / p90 by height (D, targets E) | 0.10 / 0.33 / 0.93 m | 0.031 / 0.047 / 0.070 m | 0.047 / 0.33 / 0.68 m |
+| Mean bed attitude near Grandeur Peak (D from [1], see below) | 53 toward 352, n 30, R 0.56 | 48 toward 328, n 8, R 0.71 | 65 toward 340, n 18, R 0.87 |
 | Habit | slope to ledge, weaker than the Weber below, M [1], [3] | "slope former with very few outcrops", M [1]; even slope "densely overgrown with grasses, shrubs, and aspen", M [4] | ledge to cliff, M [1]; sandstone and limestone "stand out as reefs" in the upper part, M [3]; "brushy and ledgy", M [4] |
 | Share of the ground that is bare rock | 15%, E | 3%, E | 30%, E |
 | Chert | 9% of the Grandeur member (D from [5]: 25 of 278 ft); 20 to 40% in the richest units; nodules up to 0.8 ft thick, layers 0.2 ft on average, M [5]; one bed of 52 ft of grey and white banded chert, M [3] | none | light brown-grey, thin and discontinuous, M [1]; not in the form |
@@ -70,7 +70,7 @@ The south side of Mill Creek and everything older leans one way (Tintic 46 towar
 `bed_at(column, z, seed)` gives member, rock, base, thickness, recess and tone. A member is a mix of up to three rocks and each bed is one of them, picked by its hash. `face_rgb` adds chert nodules. `member_rgb` and `column_rgb` are the exact means for far views. The Park City and Thaynes columns are Granger's sections, member by member, base first. Mix shares inside a member ("interbedded", "some white lenses"), recess depths and the tone spread of 18% are E.
 `OUTCROP` is the share of ground that shows rock (E).
 
-Tests (8, plain `rustc`, pod 7): thickness, tiling, same bed from any height, bed percentiles over 1,000 seeds within 12% of the rows, rock shares against the measured feet, chert size and share, bands and redness, near mean against far mean within 3% for every member. The bed percentile test failed on my first guess for the Woodside (0.08 against 0.070 m) and the row was then set from the column, so that test holds rows and column together, not against nature.
+Tests (8, plain `rustc`, pod 7): thickness, tiling, same bed from any height, bed percentiles over 1,000 seeds within 12% of the rows, rock shares against the measured feet, chert size and share, bands and redness, near mean against far mean within 3% for every member. The bed percentile test failed on my first guesses for the Woodside (0.08 against 0.070 m) and the Thaynes (0.85 against 0.68 m), and the rows were then set from the column, so that test holds rows and column together, not against nature.
 
 ## Wiring
 
@@ -95,7 +95,7 @@ Joint counts, talus angles, block sizes, lichen cover and a measured spectrum of
 
 ## Sources (all opened)
 
-1. McKean, *Geologic map of the Sugar House quadrangle*, Utah Geological Survey Map 285DM, read as data (unit descriptions, bedding symbols): https://webmaps.geology.utah.gov/arcgis/rest/services/GeolMap/7_5_Quads/MapServer (layer 3162, units in 3177). The PDF did not download.
+1. McKean, *Geologic map of the Sugar House quadrangle*, Utah Geological Survey Map 285DM, read as data (unit descriptions, bedding symbols): https://webmaps.geology.utah.gov/arcgis/rest/services/GeolMap/7_5_Quads/MapServer (symbols in layer 3176, units in 3177). The PDF did not download.
 2. Granger 1953, *Stratigraphy of the Wasatch Range near Salt Lake City*, USGS Circular 296. https://pubs.usgs.gov/circ/1953/0296/report.pdf
 3. Calkins and Butler 1943, USGS Professional Paper 201, pages 30 to 32. https://pubs.usgs.gov/pp/0201/report.pdf
 4. Boutwell 1912, *Geology and ore deposits of the Park City district*, USGS Professional Paper 77, sections on the Woodside and Thaynes. https://pubs.usgs.gov/pp/0077/report.pdf
