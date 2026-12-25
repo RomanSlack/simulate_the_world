@@ -111,14 +111,14 @@ fn cast(g: &impl Ground, a: &Anchor, o: DVec3, az: f64, el: f64, far: f64) -> Op
     let mut d = 5.0;
     while d < far {
         if above(d).0 < 0.0 {
-            let (mut lo, mut hi) = (d / 1.002, d);
+            let (mut lo, mut hi) = (d / 1.004, d);
             for _ in 0..20 {
                 let m = 0.5 * (lo + hi);
                 if above(m).0 < 0.0 { hi = m } else { lo = m }
             }
             return Some(above(hi).1);
         }
-        d *= 1.002;
+        d *= 1.004;
     }
     None
 }
@@ -295,7 +295,7 @@ fn parallax_finds_the_same_mountain_from_every_water_point() {
                 let aim = DVec3::new(d * az.sin() + side * s * az.cos(), d * az.cos() - side * s * az.sin(), 0.0) - o;
                 let raz = aim.x.atan2(aim.y);
                 let (mut lo, mut hi) = (0.0, 0.6);
-                for _ in 0..12 {
+                for _ in 0..10 {
                     let m = 0.5 * (lo + hi);
                     if cast(&g, &a, o, raz, m, 40_000.0).is_some() { lo = m } else { hi = m }
                 }

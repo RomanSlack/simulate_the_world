@@ -292,8 +292,9 @@ mod tests {
     #[test]
     fn water_reads_a_cloud_where_it_stands() {
         use std::f32::consts::TAU;
-        // Brightest towards east-north-east at 35 degrees up; clear sky through it: 0.25.
-        let field = |d: [f32; 3]| (2.0 * (0.74 * d[0] + 0.34 * d[1] + 0.574 * d[2])).exp();
+        // Brightest towards east-north-east at 35 degrees up; clear sky through it: 0.25. The
+        // 22.5 degree cells blur it by 5%, half a cell of misplacement would show as 16%.
+        let field = |d: [f32; 3]| (0.74 * d[0] + 0.34 * d[1] + 0.574 * d[2]).exp();
         for turn in [0.0f32, 0.3, 0.618, 0.97] {
             let mut v = vec![[0., 0., 0., 1.]; DIRS as usize * (PARTS + 1)];
             for i in 0..DIRS as usize {
@@ -322,7 +323,7 @@ mod tests {
                     let (sa, ca) = (TAU * k as f32 / 24.).sin_cos();
                     let d = [ce * ca, ce * sa, se];
                     let (l, t) = read(d);
-                    assert!((l / field(d) - 1.).abs() < 0.12 && (t - 0.25).abs() < 1e-5, "turn {turn}, {el} up, {k}/24 round: {l} for {}", field(d));
+                    assert!((l / field(d) - 1.).abs() < 0.07 && (t - 0.25).abs() < 1e-5, "turn {turn}, {el} up, {k}/24 round: {l} for {}", field(d));
                 }
             }
         }
