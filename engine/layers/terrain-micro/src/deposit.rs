@@ -224,6 +224,10 @@ mod tests {
         ramp(a, b, x)
     }
 
+    fn own_shade(rise: f64) -> f64 {
+        0.20 + 0.033 / rise.max(0.12)
+    }
+
     /// deposit.slang's shading of one pixel of footprint `fp` at (x, y) metres on an even, fully
     /// covered 34 deg slope: the light it returns, as a share of a white plane's sun.
     fn shade(x: f64, y: f64, fp: f64, coarse: f64, sun: DVec3) -> f64 {
@@ -236,7 +240,6 @@ mod tests {
             let r = SMALLEST_M * 2f64.powi(k) / fp;
             let w = sstep(0.8, 1.7, r) * (1.0 - sstep(6.0, 9.0, r));
             let p = occupancy(k as f64, coarse);
-            seen = seen.max(w * (4.0 * p).min(1.0));
             let step = (1u64 << (4 + k)) as f64 * M;
             let (cx, cy) = ((x / step).floor() as i64, (y / step).floor() as i64);
             for c in 0..if w > 0.0 { 9 } else { 0 } {
@@ -261,6 +264,7 @@ mod tests {
                     let axis = |c: DVec2| (x0 * c.x + x0.perp() * c.y) * q.dot(c).signum();
                     let out = axis([DVec2::X, DVec2::Y, c1, c2][(0..4).find(|&m| e[m] == edge).unwrap()]);
                     h = top;
+                    seen = w;
                     tilt = w * (-lean.x * x0 - lean.y * x0.perp()).lerp(1.15 * out, sstep(0.70, 0.80, edge));
                 }
                 let ts = at.dot(sh);
@@ -271,12 +275,10 @@ mod tests {
                 }
             }
         }
-        let mut dark = (0.46 / (1.0 + 1.6 * rise) * (1.0 - 0.75 * seen)).max(0.92 * sstep(0.0, fp.max(0.01), shadow - h));
-        if h <= 0.0 {
-            dark = dark.max(0.45 * seen);
-        }
+        let dark = (own_shade(rise) * (1.0 - seen)).max(0.92 * sstep(0.0, fp.max(0.01), shadow - h));
         let n = tilt.extend(1.0).normalize();
-        n.dot(sun).max(0.0) * (1.0 - dark) + 0.25 * (1.0 - 0.38 * dark)
+        // geology.rock takes the shadow from the sun and, by 0.38 of it, from the reflectance
+        (1.0 - 0.38 * dark) * (n.dot(sun).max(0.0) * (1.0 - dark) + 0.25)
     }
 
     /// The same slope returns the same light at every distance (rule 4).
@@ -287,7 +289,7 @@ mod tests {
             let mean = |fp: f64| (0..6000u32).map(|k| shade(900.0 + 300.0 * unit(k * 2 + 1), 900.0 + 300.0 * unit(k * 2 + 2), fp, coarse, sun)).sum::<f64>() / 6000.0;
             let m: Vec<f64> = [0.02, 0.05, 0.12, 0.3, 0.7, 1.5, 4.0, 12.0].map(mean).to_vec();
             let (lo, hi) = m.iter().fold((9.0f64, 0.0f64), |(a, b), &v| (a.min(v), b.max(v)));
-            assert!(hi / lo < 1.12, "sun {sun:.2} coarse {coarse}: {m:.3?}");
+            assert!(hi / lo < 1.06, "sun {sun:.2} coarse {coarse}: {m:.3?}");
         }
     }
 }

@@ -34,8 +34,10 @@ float occupancy(float k, float coarse)
     return min(0.13 * pow(1.7, x), 0.92) * smoothstep(-0.9, 0.3, x);
 }
 
-// Sun share that a pile of blocks takes from itself: 0.5 rise is a low sun
-float own_shade(float rise) { return 0.46 / (1.0 + 1.6 * rise); }
+// What a pile of stones too small to see takes from the sun by its own shadows and tilted faces.
+// Fitted so that the mean light is the same as with the stones drawn, within 2 % from 2 cm to 12 m a
+// pixel, sun 15 to 60 degrees up. rise: height of the sun per metre along the slope. Twin: deposit.rs.
+float own_shade(float rise) { return 0.20 + 0.033 / max(rise, 0.12); }
 
 // What a face has been through, 0 fresh break, then iron stain, varnish, lichen at 1
 float weathered(float age, float h, float skyward)
@@ -66,7 +68,7 @@ struct LooseTop
     float2 tilt;    // slope of the face, in the horizontal frame
     uint seed;      // that stone's
     float up;       // 1 on a top face, less on a flank
-    float w;        // share of the pile that is seen as single stones
+    float w;        // how far the highest stone here is drawn, 0 where only unseen ones lie
 };
 
 // Adds the stones of class k around `key`. m: metres per finest unit along i, along the axis
@@ -77,7 +79,6 @@ void loose_class(inout LooseTop t, uint k, uint face, int2 key, float2 sub, floa
     int2 cell = int2(uint2(key) >> sh); // unsigned: half of a face lies above 2^31
     float p = cover * occupancy(float(k), coarse);
     float step_ = float(1u << sh);
-    t.w = max(t.w, w * saturate(p * 4.0));
     [loop] for (int c = 0; c < 9; ++c)
     {
         int2 ci = cell + int2(c % 3 - 1, c / 3 - 1);
@@ -105,6 +106,7 @@ void loose_class(inout LooseTop t, uint k, uint face, int2 key, float2 sub, floa
                 float2 out_ = edge == e.x ? x0 * sign(q.x) : edge == e.y ? y0 * sign(q.y) : edge == e.z ? (x0 * c1.x + y0 * c1.y) * sign(dot(q, c1)) : (x0 * c2.x + y0 * c2.y) * sign(dot(q, c2));
                 float flank = smoothstep(0.70, 0.80, edge);
                 t.h = h;
+                t.w = w;
                 t.seed = seed;
                 t.tilt = w * lerp(-lean.x * x0 - lean.y * y0, 1.15 * out_, flank);
                 t.up = 1.0 - 0.7 * flank;

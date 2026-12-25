@@ -110,18 +110,18 @@ DepositPixel fs_deposit(float4 pos : SV_Position)
     float keep = 0.5 + 0.30 * (unit(hash(top.seed ^ 0x91u)) - 0.5);
     if (c < keep && top.h <= 0.0) discard;
 
-    // shadows between stones too small to see: the share of a rough pile's own shade
-    float unseen = own_shade(rise) * (1.0 - 0.75 * top.w);
+    // what stones too small to see take from the light, on all ground no drawn stone covers
+    float unseen = own_shade(rise) * (1.0 - top.w);
     float dark = max(unseen, 0.92 * smoothstep(0.0, max(fp, 0.01), top.shadow - top.h));
-    // gaps between stones see less sky
-    dark = max(dark, top.h <= 0.0 ? 0.45 * top.w : 0.0);
     float3 tilt = eu * top.tilt.x + ev * top.tilt.y;
     float3 nn = normalize(n + tilt);
 
     float h1 = unit(hash(top.seed ^ 0x3bu)), h2 = float(hash(top.seed ^ 0xa5u) & 255u) / 255.0;
     float age = saturate(a.z + 0.36 * (unit(top.seed + 13u * 0x9e3779b9u) - 0.5));
     float past = weathered(age, h1, saturate(dot(nn, up)) * top.up);
-    float tone = 0.80 + 0.40 * h2;
+    // the shadow travels in 3 bits: the tone takes up what the rounding adds or loses
+    float q = floor(dark * 7.0 + 0.5) / 7.0;
+    float tone = (0.80 + 0.40 * h2) * clamp((1.0 - 0.38 * dark) * (1.0 - dark) / max((1.0 - 0.38 * q) * (1.0 - q), 0.05), 0.85, 1.15);
     float3 light = F.sun.w * float3(1.0, 0.96, 0.90) * max(dot(nn, F.sun.xyz), 0.0) + F.sky.w * F.sky.rgb * (0.6 + 0.4 * dot(nn, up));
     o.color = float4(saturate(rock_mean(lith) * tone * light), pack(past, dark, lith));
     o.normal = float4(nn * 0.5 + 0.5, 2.0 / 3.0);
