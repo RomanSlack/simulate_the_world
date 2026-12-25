@@ -17,21 +17,21 @@ some are parts of cones. Neighbouring windows are not independent, and fit and t
 
 | Median (quartiles) of 130 test windows | Lidar | Generator, 96 places | |
 |---|---|---|---|
-| Relief, 1 m against 2 m blocks, m | 0.083 (0.068 to 0.097) | 0.085 | ok |
-| 2 against 4 m | 0.143 (0.117 to 0.174) | 0.149 | ok |
-| 4 against 8 m | 0.235 (0.189 to 0.305) | 0.247 | ok |
-| 8 against 16 m | 0.378 (0.298 to 0.505) | 0.354 | ok |
-| 16 against 32 m | 0.527 (0.387 to 0.828) | 0.329 | **38 % low** |
-| Slope on a 33 degree plane, quantiles 0.1 / 0.5 / 0.9 | 29.6 / 33.6 / 38.0 | 29.8 / 33.4 / 37.1 | ok |
-| Same, 0.99 | 42.7 | 40.6 | **2 degrees low** |
-| Height change over 8 m, along the fall over across it | 0.67 (0.55 to 0.85) | 0.6 | ok |
-| Gradient along over across, waves of 3 / 6 / 12 / 24 m | 1.03 / 0.93 / 0.76 / 0.63 | 0.80 / 0.68 / 0.56 / 0.58 | **too streaky under 12 m** |
-| Share of the relief that is stripes 56 m long | 0.50 | 0.43 | near |
+| Relief, 1 m against 2 m blocks, m | 0.083 (0.068 to 0.097) | 0.084 | ok |
+| 2 against 4 m | 0.143 (0.117 to 0.174) | 0.150 | ok |
+| 4 against 8 m | 0.235 (0.189 to 0.305) | 0.242 | ok |
+| 8 against 16 m | 0.378 (0.298 to 0.505) | 0.353 | ok |
+| 16 against 32 m | 0.527 (0.387 to 0.828) | 0.315 | **40 % low** |
+| Slope on a 33 degree plane, quantiles 0.1 / 0.5 / 0.9 | 29.6 / 33.6 / 38.0 | 29.5 / 33.4 / 37.3 | ok |
+| Same, 0.99 | 42.7 | 41.0 | **1.6 degrees low** |
+| Height change over 8 m, along the fall over across it | 0.67 (0.55 to 0.85) | 0.66 | ok |
+| Gradient along over across, waves of 3 / 6 / 12 / 24 m | 1.03 / 0.93 / 0.76 / 0.63 | 0.87 / 0.78 / 0.64 / 0.61 | 16 % too streaky up to 12 m |
+| Share of the relief that is stripes 56 m long | 0.50 | 0.42 | near |
 
 - Relief grows with wavelength to the power 0.7 and does not depend on slope between 30 and 38 degrees (correlation under 0.06). Rough
   windows are rough in all octaves (correlation of the logarithms 0.8 to 0.99): one roughness per place, spread (sd of the logarithm) 0.3 to 0.6.
 - The dominant form is not the lobe but the straight track down the fall: troughs 3 to 6 m wide, 0.2 to 0.5 m deep, some with levees.
-  Read off 5 windows. Fronts facing down are a little steeper than backs (skewness of the fall, waves under 8 m: -0.27 fit, -0.35 test).
+  Read off 5 windows. Fronts facing down are a little steeper than backs (skewness of the fall, waves under 8 m: -0.27 fit, -0.35 test). The generator reaches only -0.10: **its lobe fronts are too blunt**.
 - 0.5 m lidar 2013, five fit windows on tile 435 4501 (2,320 to 2,470 m): relief at 0.5 m is 0.54 to 0.60 of that at 1 m. Generator 0.56.
 
 ## Law
@@ -64,4 +64,4 @@ Each of the six kinds of test was seen to fail on a broken copy, except `no_jump
 - Broad one-sided ridges 25 m wide: same dots. Kept instead: a ridge between two hollows whose mean across the fall is zero.
 - Lobes with tall sharp fronts, for the steepest hundredth: looked like stamped bricks. Reverted.
 - Rock steps as plain boxes: doorsteps in a grid. Kept: tilted, edges bent by the 8 m and 4 m noise (no extra hash).
-- Next: 16 to 32 m relief belongs to the coarse level; a level-17 mean instead of level 18 would let it in.
+- Next: a steeper but irregular lobe front. And 16 to 32 m relief belongs to the coarse level; a level-17 mean instead of level 18 would let it in.

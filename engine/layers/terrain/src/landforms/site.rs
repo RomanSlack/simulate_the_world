@@ -144,7 +144,7 @@ pub fn pcg4d(v: [u32; 4]) -> [u32; 4] {
 /// Four random words for a cell. `stream` keeps a generator's draws apart; start yours at the
 /// number in your brief times 256.
 pub fn hash(seed: [u32; 4], face: u8, level: u32, ci: u32, cj: u32, stream: u32) -> [u32; 4] {
-    let s = pcg4d([seed[0] ^ ci, seed[1] ^ cj, seed[2] ^ (u32::from(face) | level << 8), seed[3] ^ stream]);
+    let s = pcg4d([seed[0] ^ ci, seed[1] ^ cj, seed[2] ^ (u32::from(face) | (level << 8)), seed[3] ^ stream]);
     pcg4d(s)
 }
 
@@ -161,7 +161,7 @@ pub fn zero_mean(s: &Site, f: impl Fn(&Site) -> f32) -> f32 {
     let to = |v: u32, t: u32| t as i32 - (v & low) as i32;
     let mut m = 0.0;
     for k in 0..64u32 {
-        let (a, b) = (k << 8 | (k * 27 & 63) << 2 | 2, (k * 19 & 63) << 8 | (k * 45 & 63) << 2 | 2);
+        let (a, b) = ((k << 8) | ((k * 27 & 63) << 2) | 2, ((k * 19 & 63) << 8) | ((k * 45 & 63) << 2) | 2);
         m += g(&s.moved(to(s.i, a), to(s.j, b)));
     }
     let [u, v] = s.uv(COARSE);

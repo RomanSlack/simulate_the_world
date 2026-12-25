@@ -23,7 +23,7 @@ const RUN: u32 = 19;
 const LOBE: u32 = 20;
 /// Uneven ground: level, relief in m, weight of gradients along the fall.
 const LUMPS: [(u32, f32, f32); 7] = [
-    (18, 1.8, 0.25), (19, 1.0, 0.45), (20, 0.27, 1.0), (21, 0.12, 1.5), (22, 0.065, 1.5), (23, 0.037, 1.4), (24, 0.024, 1.2),
+    (18, 1.8, 0.25), (19, 1.0, 0.65), (20, 0.33, 1.3), (21, 0.14, 1.5), (22, 0.065, 1.6), (23, 0.037, 1.4), (24, 0.024, 1.2),
 ];
 
 /// Wavelength of which the page below holds half the power (rule of `held.rs`, band-30-10). 80 m is a level-19
@@ -102,7 +102,7 @@ fn patch(s: &Site, seed: [u32; 4]) -> f32 {
         let k = |a: u32, b: u32| unit(hash(seed, s.face, level, ci.wrapping_add(a), cj.wrapping_add(b), S + 1)[0]);
         (k(0, 0) * (1.0 - u) + k(1, 0) * u) * (1.0 - v) + (k(0, 1) * (1.0 - u) + k(1, 1) * u) * v - 0.5
     };
-    (0.87 * (1.1 * at(18) + 1.4 * at(15)).exp()).min(1.7)
+    (0.83 * (1.1 * at(18) + 1.4 * at(15)).exp()).min(1.7)
 }
 
 /// One debris-flow track. `l` runs from -1 at the top to 1 at the end, `v` is 1 at the trough's edge.
@@ -165,7 +165,7 @@ fn sheet(s: &Site, seed: [u32; 4], half_wave: f32) -> Sheet {
         let l = (p[0] - e * (byte(r[0], 0) - 0.5)) / (e * (0.6 + 0.4 * byte(r[0], 1)));
         let v = (p[1] - e * (byte(r[0], 2) - 0.5)) / (0.7 + 1.8 * byte(r[0], 3));
         let on = bump(l) * bump(v);
-        o.dh += on * lacks(5.0, half_wave) * (0.03 + 0.13 * byte(r[1], 0));
+        o.dh += on * lacks(5.0, half_wave) * (0.02 + 0.08 * byte(r[1], 0));
         o.coarse *= 1.0 + 1.2 * on;
     }
     let mut rock = 0.0f32;
