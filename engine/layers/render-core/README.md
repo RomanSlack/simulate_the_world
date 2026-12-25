@@ -147,6 +147,30 @@ Rules the implementation keeps (shader comments in `shaders/cull.slang`):
 - `CullMode::DrawAll` draws every candidate through the same passes (brute force, the reference for `render.cull_false_negative`); `CullMode::Frustum` skips occlusion.
 - Not yet: GPU-written candidate count (the main dispatch is sized on the CPU), per-instance transforms (clusters are culled by their own bounds; instanced content such as trees needs an instance level first), wave-aggregated atomics (one global atomic per visible cluster is 0.017 ms for 76 k candidates today).
 
+### What the ground hides (2026-12-25)
+
+The culled visibility path above is not in the app: `apps/stw` never calls `add_visibility` or `add_culled_visibility` (only `bench`, `rc-bench`, this crate's tests and lighting-gi's scenes do), so in the ten review views `render.cull_main`, `cull_hzb`, `cull_post`, `vis_clear`, `vis_raster_hw` and `vis_resolve` run zero times and cost nothing. `vis.depth` is filled by the app's terrain bridge. No layer had a depth pyramid. Two tests serve them now. Neither uses anything from the last frame, so a turn or a cut cannot bring a plant in late.
+
+| Layer picks its instances on | Use | It answers from |
+|---|---|---|
+| the GPU (grass, flowers) | `hiz::add_hiz` (pass `render.hiz`) after the terrain; in the cull shader `hiz_hides(hiz, view_proj, centre, radius)` from `shaders/hiz_test.slang`; buffer `depth.hiz` in the pass's reads | this frame's terrain depth: farthest depth per 2 to 64 pixel block |
+| the CPU (broadleaf trees, conifer shoots, near shrubs, loose rock) | `skyline::GroundMin` once per placement, `skyline::Skyline` once per eye position, `Skyline::hides(foot, radius, height)` | the lowest terrain height per cell: steepest ground per direction and distance, for all headings |
+
+A hidden plant still throws its shadow: apply either test to the camera's draw only. `STW_HIZ=0` turns the GPU test off.
+
+Share hidden by the ground (`cargo run --release -p stw-app --example hidden_share`, engine placement, level 22 heights, 1.7 m or 300 m eye; "by leaves" weighs by squared pixel height; found is `skyline` with 12 m cells and 3 pixels of slack; none of 49,639 marched instances was dropped wrongly):
+
+| View | Layer | In view | Hidden | By leaves | Found by leaves |
+|---|---|---|---|---|---|
+| owner | broadleaf trees | 1,244 | 18.6% | 2.3% | 0.3% |
+| owner | ground 54 to 285 m, 1 m lattice (far tufts) | 45,053 | 46.1% | 37.6% | 3.9% |
+| vv001 | ground 54 to 285 m | 10,790 | 9.4% | 6.4% | 0.0% |
+| olympus-air | broadleaf trees | 2,186 | 68.6% | 43.4% | 43.1% |
+| olympus-air | loose rock | 6,931 | 27.4% | 21.4% | 19.2% |
+| vv014 | loose rock | 3,638 | 53.5% | 43.5% | 15.2% |
+
+No conifer or shrub instance stands in the camera's view there (they end at 420 m and 160 m; farther ones are shaded per pixel). Conifer placement in the tool lacks the app's June calibration and rock map; aspen groves are off, as in the app's default.
+
 ### Timings for the bench
 
 `FrameTimings { frame_index, cpu_ms_frame, cpu_ms_record, gpu_ms_total, passes: Vec<(name, gpu_ms)>, dispatches, draws }`, `passes` holds groups and ungrouped passes in `TimingMode::Groups` (default) and every pass in `TimingMode::PerPass`, delivered by `FrameGraph::drain_timings` once the GPU has finished the frame (typically 2 to 3 frames late with the default pacing), from a ring of query buffers mapped asynchronously (no waits in the frame loop). Without timestamp support (some software adapters) frames are delivered at once with NaN GPU times. This is what `bench` turns into scorecards.

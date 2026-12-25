@@ -136,11 +136,11 @@ fn main() {
         let zs: Vec<f32> = par(n * n, |k| { let [e, n] = GroundMin::at(half, cell, k); z(e, n) as f32 });
         let t_heights = t.elapsed();
         let t = Instant::now();
-        let low = GroundMin::new(half, cell, &zs);
+        let low = Arc::new(GroundMin::new(half, cell, &zs));
         let t_low = t.elapsed();
         let t = Instant::now();
-        let sky = Skyline::new(&low, cam, 3.0 * px_angle);
-        eprintln!("{name}: {} heights {t_heights:?} on all threads, cells {t_low:?}, skyline {:?}", n * n, t.elapsed());
+        let mut sky = Skyline::new(low, cam, 3.0 * px_angle);
+        eprintln!("{name}: {} heights {t_heights:?} on all threads, cells {t_low:?}", n * n);
 
         let mut layers: Vec<(&str, Vec<Thing>)> = Vec::new();
         let gd = |a: f64, b: f64| terrain.height_at(a, b, 22).0;
@@ -209,7 +209,7 @@ fn main() {
             let nth = list.len().div_ceil(40_000).max(1);
             let t = Instant::now();
             let found: Vec<bool> = list.iter().map(|t| sky.hides(t.foot, t.r, t.h)).collect();
-            let each = t.elapsed().as_nanos() as f64 / list.len().max(1) as f64;
+            let took = t.elapsed();
             let sums = par(list.len().div_ceil(nth), |i| {
                 let i = i * nth;
                 let t = &list[i];
@@ -232,7 +232,7 @@ fn main() {
                 [1.0, b(hidden), px2, px2 * b(hidden), b(found[i]), px2 * b(found[i]), b(found[i] && !hidden)]
             }).into_iter().fold([0.0; 7], |a: [f64; 7], b| std::array::from_fn(|k| a[k] + b[k]));
             let pc = |a: f64, b: f64| if b > 0.0 { 100.0 * a / b } else { 0.0 };
-            println!("{name} | {label} | {} | {:.1}% | {:.1}% | {:.1}% | {:.1}% | {} of {} ({each:.0} ns each)",
+            println!("{name} | {label} | {} | {:.1}% | {:.1}% | {:.1}% | {:.1}% | {} of {} ({took:.0?})",
                 list.len(), pc(sums[1], sums[0]), pc(sums[3], sums[2]), pc(sums[4], sums[0]), pc(sums[5], sums[2]), sums[6], sums[0]);
         }
     }
