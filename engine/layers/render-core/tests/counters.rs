@@ -84,7 +84,10 @@ impl Pass for Nested {
 fn counts_match_work_counted_by_hand() {
     let base = if std::env::var_os("STW_TEST_GPU").is_some() { ContextDesc::reference() } else { ContextDesc::software() };
     let desc = ContextDesc { optional: base.optional | wgpu::Features::PIPELINE_STATISTICS_QUERY, ..base };
-    let gpu = GpuContext::new(&desc).expect("adapter");
+    let gpu = match GpuContext::new(&desc) {
+        Err(e) if e.contains("no Software adapter") => return eprintln!("SKIP, nothing was tested: {e}"),
+        r => r.expect("adapter"),
+    };
     let mut g = FrameGraph::new(&gpu, 8);
     g.enable_counters(&gpu);
     for id in [T, U] {
@@ -122,7 +125,6 @@ fn counts_match_work_counted_by_hand() {
     g.finish(&gpu);
     assert_eq!(gpu.take_errors(), Vec::<String>::new());
     let t = g.counters().unwrap();
-    eprintln!("{t:#}");
     assert_eq!(t["frames"], 5);
     let row = |n: &str| t["passes"].as_array().unwrap().iter().find(|p| p["pass"] == n).unwrap().clone();
     let (full, nested, busy) = (row("test.full"), row("test.nested"), row("test.busy"));
