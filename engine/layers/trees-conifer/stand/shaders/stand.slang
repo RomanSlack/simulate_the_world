@@ -531,7 +531,7 @@ float3 aspen_crown(SpireHit c, MapPoint mp, float3 ve, float3 le, float foot, bo
     AspenLeaf l = aspen_leaf(face, c, F.crowns_v.z);
     // Leaves hang at every tilt: a mass is lit well past its terminator, and light comes through.
     float nl = dot(c.n, le);
-    float front = saturate(0.55 * nl + 0.35), back = saturate(0.35 - 0.45 * nl);
+    float front = saturate(0.66 * nl + 0.20), back = saturate(0.35 - 0.45 * nl);
     // Deeper leaves and the crown's foot lie in the shade of the others.
     float deep = lerp(0.22, 1.0, smoothstep(0.35, 1.0, c.inside)) * lerp(0.45, 1.0, smoothstep(0.45, 0.88, c.t));
     // Trembling leaves flash one by one: grain where they resolve, their mean where not.
@@ -1196,6 +1196,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     // Close by, the instances' own shadow map draws their shadows.
                     float dark = smoothstep(180.0, 250.0, dist) * (1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds)));
+                    if (F.map_tau.w > 0.5)
+                        dark = max(dark, smoothstep(180.0, 250.0, dist) * aspen_floor(mp));
                     if (outv.a > 0.0)
                         outv.rgb *= 1.0 - dark;
                     else
