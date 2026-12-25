@@ -4,19 +4,19 @@
 // trees_broadleaf.surface (rgb shade in terrain's units, a = 1 + direct share), as
 // broadleaf.slang does. No `continue` or `break` in loops (they hung the L40S).
 
-#include "../../../weather/shaders/crown.slang"
+#include "../../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
     float4x4 view_proj;
-    float4 enu_e; // w: wind east (m/s)
-    float4 enu_n; // w: wind north
+    float4 enu_e;
+    float4 enu_n;
     float4 enu_u;
     float4 sun;   // xyz: direction (ENU); w: radians per pixel
     float4 sun_w;
     float4 sky_w; // w: snow-covered ground fraction
     float4 plant_snow;
-    float4 crown_gust[2];
+    float4 wind_field[WIND_ROWS]; // layers/wind
     float4 misc;  // x: 1 in the sun map; y: 1 the sun map exists; z: debug
 };
 
@@ -54,6 +54,13 @@ struct VOut
     nointerpolation float3 tint : TINT;
     nointerpolation uint kind : KIND;    // element | species << 4 | shoot kind << 8
     nointerpolation float2 wide : WIDE;  // width over the true one, width in pixels
+    float2 motion : MOTION;              // NDC, this frame to the last (vis.motion)
+};
+
+struct FsOut
+{
+    float4 surface : SV_Target0;
+    float2 motion : SV_Target1;
 };
 
 uint hash(uint x)
@@ -67,6 +74,19 @@ uint hash(uint x)
 }
 float h01(uint x) { return float(hash(x) >> 8) * (1.0 / 16777216.0); }
 float3 yaw(float3 v, float2 r) { return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z); }
+float3 ecef(float3 v) { return v.x * fr.enu_e.xyz + v.y * fr.enu_n.xyz + v.z * fr.enu_u.xyz; }
+
+// Wind (layers/plant-motion), the same for wood, needles and their shadows, so they stay
+// joined. Moves `pw`, returns where the point was in the last frame. `tall`: tree height (m).
+float3 sway_point(inout float3 pw, float3 foot, float tall, uint seed)
+{
+    float4 rnd = float4(h01(seed), h01(seed + 1u), h01(seed + 2u), h01(seed + 3u));
+    float4 air = wind_pair(fr.wind_field, ecef(foot), 0.9);
+    float3 p = pw - foot;
+    float3 was = pw + tree_sway_in(fr.wind_field, 1u, air.zw, p, tall, rnd, true);
+    pw += tree_sway_in(fr.wind_field, 0u, air.xy, p, tall, rnd, true);
+    return was;
+}
 float vdc(uint i) { return float(reversebits(i)) * (1.0 / 4294967296.0); }
 
 float3 unoct(uint x, uint y)
@@ -289,14 +309,9 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     // Needles bend a little toward the light.
     float3 pw = local + ipos.xyz;
 
-    // Wind: the stem bend of broadleaf.slang, so wood and needles stay together; young shoots
-    // also tremble.
-    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-    float height = max(0.0, lp.z * scale);
-    float flex = .0012 + .0008 * (float(iseed & 255u) / 255.);
-    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
-    pw.xy += crown_pressure(root, fr.crown_gust) * air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
-    float3 e = pw.x * fr.enu_e.xyz + pw.y * fr.enu_n.xyz + pw.z * fr.enu_u.xyz;
+    float3 was = sway_point(pw, ipos.xyz, a.crown.x * scale, iseed);
+    float3 e = ecef(pw);
+    o.motion = object_motion(fr.view_proj, e, ecef(was));
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
     o.wp = pw;
     o.uv = float2(x, t);
@@ -359,7 +374,7 @@ float3 ground_bounce(float3 n)
 float schlick(float c) { float m = saturate(1.0 - c); float m2 = m * m; return 0.04 + 0.96 * m2 * m2 * m; }
 
 [shader("fragment")]
-float4 shoots_fs(VOut i) : SV_Target0
+FsOut shoots_fs(VOut i)
 {
     uint element = i.kind & 15u;
     Spec s = specs[(i.kind >> 4u) & 15u];
@@ -456,7 +471,10 @@ float4 shoots_fs(VOut i) : SV_Target0
     }
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    FsOut o;
+    o.surface = float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    o.motion = i.motion;
+    return o;
 }
 
 // ---- wood: stem, roots and boughs ----
@@ -472,6 +490,7 @@ struct WOut
     nointerpolation uint seed : SEED;
     nointerpolation uint arch : ARCH;
     nointerpolation float foot : FOOT; // radius where the stem or bough starts (m)
+    float2 motion : MOTION;
 };
 
 [shader("vertex")]
@@ -483,12 +502,9 @@ WOut wood_vs([[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
     WOut o;
     float scale = ipos.w;
     float3 pw = yaw(pos * scale, irot) + ipos.xyz;
-    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-    float height = max(0.0, pos.z * scale);
-    float flex = .0012 + .0008 * (float(iseed & 255u) / 255.);
-    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
-    pw.xy += crown_pressure(root, fr.crown_gust) * air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
-    float3 e = pw.x * fr.enu_e.xyz + pw.y * fr.enu_n.xyz + pw.z * fr.enu_u.xyz;
+    float3 was = sway_point(pw, ipos.xyz, archs[iarch].crown.x * scale, iseed);
+    float3 e = ecef(pw);
+    o.motion = object_motion(fr.view_proj, e, ecef(was));
     o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.wp = pw;
     o.n = yaw(nrm, irot);
@@ -615,7 +631,7 @@ Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed
 }
 
 [shader("fragment")]
-float4 wood_fs(WOut i) : SV_Target0
+FsOut wood_fs(WOut i)
 {
     Arch a = archs[i.arch];
     uint species = uint(a.crown.w);
@@ -733,5 +749,8 @@ float4 wood_fs(WOut i) : SV_Target0
     }
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    FsOut o;
+    o.surface = float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    o.motion = i.motion;
+    return o;
 }

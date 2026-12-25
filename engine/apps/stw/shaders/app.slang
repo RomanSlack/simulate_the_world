@@ -161,16 +161,6 @@ float stand_hides(float a, bool on_rock)
     return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
 }
 
-// Share of the grass canopy's pixel that is plants, as the blades it replaces covered it (their
-// drawn cover at 10, 30 and 90 degrees of view elevation, tools/handover-audit.py --only=grass).
-// Rain darkens the soil between them; without this the field went dark where the blades end.
-float canopy_plants(float3 p, float3 n)
-{
-    float d = length(p);
-    float mu = max(dot(n, -p / d), .05);
-    return smoothstep(22.0, 54.0, d) * (1.0 - exp(-(.36 + .24 * sqrt(max(1.0 - mu * mu, 0.0)) / mu)));
-}
-
 float4 slope_material(float3 pos, float footprint)
 {
     float2 uv = float2(2000, 1000) + float2(dot(pos, float3(.93007655, -.36528892, .00662825)),
@@ -439,8 +429,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
+    bool by_blade = gb.r > 0.0;
+    if (!by_blade && gb.a > 0.0)
+        by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
+                       max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
-    float incident = (gb.r > 0.0 || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float4x4 to_sun = rp.tree_sun;
     float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
     float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover)
@@ -932,9 +927,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // grass.surface b is the direct share the canopy pass actually shaded with: its tuft
             // shade must not darken the sky's part a second time.
             float gs = saturate(gb.b / max(1.0 - gb.r, 1e-3));
-            // Under a blade's edge the depth is the blade's, so sky_vis there was traced from a
-            // normal without meaning and the ground beside every stem went black.
-            float3 gsky = gb.r > 0.0 ? float3(root_access) : skf;
+            // sky_vis there was traced from a normal without meaning: the ground beside every
+            // stem went black in dashes.
+            float3 gsky = by_blade ? float3(root_access) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
             f = lerp(f, g, grass_cov);
         }
@@ -1067,7 +1062,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float wet = rp.shower.x * bare * root_access;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
-        exposed *= (1.0 - shrubCover) * (1.0 - grass_cov * canopy_plants(p, ns));
+        exposed *= 1.0 - shrubCover;
         float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
         float basin = 0.0;
@@ -1123,12 +1118,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // Meltwater darkens recently uncovered soil. Preserve snow radiance.
     if (rp.snow.z > 0.0)
-    {
-        float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
-        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
-        exposed *= 1.0 - grass_cov * canopy_plants(p, shading_normal(px, normalize(rp.camera.xyz + p)));
-        outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
-    }
+        outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * (1.0-saturate(gb.r)));
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
