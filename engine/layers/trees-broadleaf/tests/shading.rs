@@ -9,6 +9,15 @@ struct float2 { float x, y; float2(float a, float b) : x(a), y(b) {} };\n\
 static float min(float a, float b) { return a < b ? a : b; }\nstatic float max(float a, float b) { return a > b ? a : b; }\n\
 static float saturate(float x) { return min(max(x, 0.f), 1.f); }\n";
 
+/// Whether the shader text can be compiled here.
+fn compiler() -> bool {
+    let found = Command::new("c++").arg("--version").output().is_ok();
+    if !found {
+        eprintln!("skipped: no c++ compiler");
+    }
+    found
+}
+
 /// The numbers `body` prints, one per line, with function `name` of `source` in scope.
 fn run(source: &str, name: &str, body: &str) -> Vec<f32> {
     let at = source.find(&format!(" {name}(")).unwrap_or_else(|| panic!("no function {name}"));
@@ -28,6 +37,9 @@ fn run(source: &str, name: &str, body: &str) -> Vec<f32> {
 /// Before the fix a bare cottonwood kept its summer extinction: see the printed shade.
 #[test]
 fn bark_of_a_leafless_crown_is_not_shaded_by_leaves() {
+    if !compiler() {
+        return;
+    }
     let src = include_str!("../shaders/broadleaf.slang");
     for c in library().iter().filter(|c| c.arch.variant == 0) {
         let a = &c.arch;
@@ -48,6 +60,9 @@ fn bark_of_a_leafless_crown_is_not_shaded_by_leaves() {
 /// fifth of the leaves jumped from an average third of their area to all of it at the last step.
 #[test]
 fn leaves_do_not_pop_at_the_full_count() {
+    if !compiler() {
+        return;
+    }
     let src = include_str!("../shaders/leaves.slang");
     // Length factor of 1000 leaves at two counts one leaf in 2000 apart, over the whole range.
     let v = run(src, "leaf_lod", "for (int i = 50; i <= 1999; i++) { float worst = 0, sum = 0; for (int r = 0; r < 1000; r++) {
