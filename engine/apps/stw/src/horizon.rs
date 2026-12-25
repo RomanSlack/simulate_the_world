@@ -59,6 +59,20 @@ fn near_grid() -> (u32, u32) {
 fn fade_frames() -> u64 {
     std::env::var("STW_HZ_FADE").ok().and_then(|v| v.parse().ok()).unwrap_or(30).max(1)
 }
+/// A page's weight against the next coarser one, `n` frames per fade.
+fn page_weight(frame: u64, last: u64, born: u64, n: u64) -> f32 {
+    let fin = (frame - born) as f32 / n as f32;
+    let fout = 1.0 - (frame - last) as f32 / n as f32;
+    fin.min(fout).clamp(0.0, 1.0)
+}
+/// Birth frame of a page wanted again after a gap: it goes on from the weight it had faded to,
+/// instead of being whole in one frame.
+fn born_again(frame: u64, last: u64, born: u64, n: u64) -> u64 {
+    match frame - last {
+        0 | 1 => born,
+        gone => born.max((frame + gone.min(n)).saturating_sub(n)),
+    }
+}
 /// Data pages resident for the generator (9.2 KB each); the pool is cleared when full.
 const DATA_SLOTS: u32 = 6_144;
 /// Data pages uploaded per frame at most (96 cost 2.0 to 2.4 ms of CPU at startup on the
@@ -249,8 +263,10 @@ impl HorizonFeed {
         let extra: Vec<PageId> = self.targets.iter().copied().filter(|t| !wanted.contains(t)).collect();
         wanted.extend(extra);
         let mut st = HorizonStats { finest, wanted: wanted.len() as u32, targets: (wanted.len() - clip) as u32, ..Default::default() };
+        let fade_n = fade_frames();
         for id in &wanted {
             if let Some(p) = self.pages.get_mut(id) {
+                p.2 = born_again(frame, p.1, p.2, fade_n);
                 p.1 = frame;
             }
         }
@@ -404,16 +420,11 @@ impl HorizonFeed {
         }
         // Descriptors finest first: the pages wanted now and those still fading out, each
         // with its fade against the next coarser page.
-        let fade_n = fade_frames();
         let mut live: Vec<(PageId, u32, f32, bool)> = self
             .pages
             .iter()
             .filter(|(_, v)| v.1 + fade_n >= frame)
-            .map(|(id, &(slot, last, born, target))| {
-                let fin = (frame - born) as f32 / fade_n as f32;
-                let fout = 1.0 - (frame - last) as f32 / fade_n as f32;
-                (*id, slot, fin.min(fout).clamp(0.0, 1.0), target)
-            })
+            .map(|(id, &(slot, last, born, target))| (*id, slot, page_weight(frame, last, born, fade_n), target))
             .collect();
         live.sort_by_key(|(id, _, _, _)| (std::cmp::Reverse(id.level), id.face, id.pi, id.pj));
         let descs: Vec<HorizonPageDesc> =
@@ -611,5 +622,33 @@ impl Pass for HorizonPass {
         }
         let Some((j, n0, n1)) = f.job.take() else { return };
         f.hz.dispatch_page_levels(gpu, ctx.encoder(), &[j], n0, n1, &f.kp, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page that is wanted, left alone and wanted again never changes its weight by more than one
+    /// fade step per frame, however long the gap.
+    #[test]
+    fn a_page_that_comes_back_does_not_pop() {
+        let n = 30;
+        for first in [5, 100] {
+            for gap in [0, 1, 2, 10, 16, 29, 30, 31, 41, 200] {
+                let (mut last, mut born) = (50, 50);
+                let mut before = 0.0;
+                for frame in 51..50 + first + gap + 60 {
+                    if frame <= 50 + first || frame > 50 + first + gap {
+                        born = born_again(frame, last, born, n);
+                        last = frame;
+                    }
+                    let w = page_weight(frame, last, born, n);
+                    assert!((w - before).abs() <= 1.001 / n as f32, "wanted {first}, gone {gap}, frame {frame}: {before} to {w}");
+                    before = w;
+                }
+                assert_eq!(before, 1.0);
+            }
+        }
     }
 }
