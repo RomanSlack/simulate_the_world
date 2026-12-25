@@ -1,6 +1,7 @@
 //! Bounded ridge and shoreline studies. Closed joint blocks inserted before the terrain depth copy.
 use glam::{DMat4, DVec3, DVec4, Mat4};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
+use stw_render_core::later::Later;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets};
 use stw_terrain::{
     Terrain,
@@ -372,19 +373,23 @@ pub struct Blocks {
     obstacles: Vec<(DVec3, f32)>,
     rocks: wgpu::Buffer,
     stream: Option<Stream>,
+    /// Live runs never wait for a set: the stones land a few frames after the first picture.
+    pub live: bool,
 }
 
 /// Instances the creek buffer holds. The set is sorted by size, so the smallest drop out.
 const CREEK_STONES: usize = 24_576;
 /// The working set moves with the camera in steps of this many metres.
 const CREEK_STEP_M: f64 = 4.0;
+/// A fixed run (stills, recordings) changes to a new set this many frames after it was asked for.
+const FIXED_FRAMES: u32 = 24;
 const WAKE_REACH_M: f64 = 30.0;
 
 struct Stream {
     terrain: Arc<Terrain>,
     rivers: Arc<Rivers>,
     at: Option<DVec3>,
-    job: Option<std::sync::mpsc::Receiver<Set>>,
+    job: Option<Later<Set>>,
 }
 
 /// One working set, largest stone first.
@@ -564,7 +569,7 @@ impl Blocks {
             .ok()
             .and_then(|s| s.parse::<u8>().ok())
             .unwrap_or(if river.is_some() || creek { 3 } else { 0 }) as f32;
-        Ok(Self { origin, frame, radius, extents, split_count, obstacles, light_frame, material, rocks, stream: None, span: if bank || creek { 56.0 } else { 500.0 } })
+        Ok(Self { origin, frame, radius, extents, split_count, obstacles, light_frame, material, rocks, stream: None, live: false, span: if bank || creek { 56.0 } else { 500.0 } })
     }
 
     /// Let the channel stones follow the camera (no study flag set).
@@ -574,30 +579,22 @@ impl Blocks {
         }
     }
 
-    /// Move the working set with the camera. The first one is built in place, so a still has
-    /// its stones; later ones come from a worker. Returns the new set's flow map.
+    /// Move the working set with the camera. A worker builds each set and the old one stays
+    /// until the new one is there. A fixed run waits for the first, so a still has its stones.
+    /// Returns the new set's flow map.
     fn advance(&mut self, gpu: &GpuContext, eye: DVec3) -> Option<Wakes> {
         let s = self.stream.as_mut()?;
         let first = s.at.is_none();
         if s.job.is_none() && s.at.is_none_or(|p| p.distance(eye) > CREEK_STEP_M) {
-            let (tx, rx) = std::sync::mpsc::channel();
             let (terrain, rivers) = (s.terrain.clone(), s.rivers.clone());
-            let build = move || { let _ = tx.send(Set::creek(&terrain, &rivers, eye)); };
-            if first {
-                let t = std::time::Instant::now();
-                build();
-                eprintln!("stw: first creek stones built in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
-            } else {
-                std::thread::spawn(build);
-            }
-            s.job = Some(rx);
+            s.job = Some(Later::start(if first { 0 } else { FIXED_FRAMES }, move || Set::creek(&terrain, &rivers, eye)));
             s.at = Some(eye);
         }
-        let set = match s.job.as_ref()?.try_recv() {
-            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+        let set = match s.job.as_mut()?.take(self.live) {
+            Ok(None) => return None,
             r => { s.job = None; r }
         };
-        let Ok(set) = set else {
+        let Ok(Some(set)) = set else {
             eprintln!("stw: the creek stone worker died; trying again after the next step");
             return None;
         };

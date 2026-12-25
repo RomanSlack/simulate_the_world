@@ -719,6 +719,7 @@ impl Run {
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
         }
+        engine.stones_live(args.live());
         if let Some(t) = &mut engine.talus {
             t.deterministic = !args.live();
         }

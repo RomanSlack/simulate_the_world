@@ -1616,6 +1616,13 @@ impl Engine {
         self.taa_reset = true;
     }
 
+    /// Live runs never wait for a set of creek stones; others change sets at a fixed frame.
+    pub fn stones_live(&mut self, live: bool) {
+        if let Some(b) = &mut self.blocks {
+            b.live = live;
+        }
+    }
+
     /// Takes over what runs on from `old`, the engine this one replaces (season reload): the
     /// clouds stay where they drifted and the exposure stays adapted.
     pub fn carry_on(&mut self, old: &mut Engine) {
