@@ -242,6 +242,36 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
 - Evaluation ruler (trees-conifer-0010): `Optics::shoot_width_m` draws shoots 1.87 cm wide (Leaf area above); `--set legacy_star_pm=280` restores S5c's 3.0 cm and reproduces every earlier score exactly (`e00`). `eval/refs.py` segments S5c's 14 reference photos (and checks they reproduce `refstats-s5c.json`) plus this layer's additions in `eval/references-tc0010.json` into `refstats-tc0010.json`; `TC_REFSTATS=refstats-tc0010.json python score.py score <tag>` scores against it (written to `score-refstats-tc0010.json`). `refs.py` also writes `refstats-tc0012.json`, the same set plus `eval/references-tc0012.json` (trees-conifer-0012), scored with `TC_REFSTATS=refstats-tc0012.json`. Python: `/data/stw/.venv/bin/python`. The render is a 2D orthographic capsule rasterizer in f64 on tree-local coordinates (integer micrometres minus the stem base), with no ray-cylinder test; the f32 cancellation S12 found in its ray tracer does not apply (the only f32 is the colour depth buffer, which the scored coverage image does not use).
 - `conifer-eval nbprofile [--base growth@N] [--spacing-mm S] [--n 1 --address A]`: every 10 years, each stand member's foliage (the deposit rule), crown radius by three definitions, foliage by height decile and by radius; ground truth for captured neighbours. `compare` takes `--capture out` (crown-outline radius) and `--address A`.
 
+### Contract tests (lane hold-conifers, 2026-12-25)
+
+**Status: written, never compiled or run** (pod 6 restarted during the build). Treat no row as proven.
+
+`stand/src/contract.rs` holds the promises of ADR 0056, 0082, 0090, 0091 and 0106 that a CPU can
+check, on made-up ground at Mount Olympus. `map_point` and `spire_trace` run as they are written in
+`spires.slang` (their text is also C++; without `c++` those tests skip). When the map is built and
+swapped lives in `stand/src/keeper.rs`, apart from the GPU, so a test can fly a camera through it.
+
+| Promise | Test |
+|---|---|
+| 0090.1, .6 Any two maps hold the same trees and skip level where they overlap | `rebuilding_the_map_changes_nothing` |
+| 0090 A tree has one position, also after a rebuild | `trees_stay_in_place_when_the_map_is_rebuilt` |
+| 0090.3, 0106.1 Map and near instances: same cell, place, height, species, form, handover hash | `near_trees_are_the_maps_trees` |
+| 0106.1 Near crowns have the map's radius | `near_crowns_have_the_maps_width` |
+| 0090.2 Trees gather in hollows | `trees_gather_in_the_hollows` |
+| 0090.2, 0091 The map's trees cover the measured cover, which the stand shows past the map | `map_trees_cover_what_was_measured` |
+| 0090.4 A ray misses no tree, by row or by skip level | `rays_miss_no_tree` |
+| 0090.5, 0026.3 Each tree is drawn once between 420 and 300 m | `each_tree_is_drawn_once_across_the_handover` |
+| 0090.5 The near set reaches past 420 m from any camera | `near_trees_reach_past_the_handover`, `the_first_near_trees_reach_past_the_handover` |
+| 0090.6 The map on screen is never half written; stills lists, jumps, flights, the Dive | `a_restart_maps_the_new_place_at_once`, `a_jump_gets_its_map`, `a_flight_stays_on_the_map`, `the_dive_ends_on_the_map` |
+| 0090 The ragged edge of the mapped trees is planet-fixed; 0091 crown sizes and extinction | `volume_crowns_keep_the_adrs_numbers` (reads the shader's text) |
+| 0106.3 Thinned shoots keep their area | `tests/shoots_lod.rs` (existing) |
+| 0082 Placement uses the day 173 albedo in every season | `placement_keeps_the_same_calibration_after_a_season_swap` in apps/stw (existing) |
+
+No CPU test: equal colour across a handover (needs the shaded shoots: pictures, lane
+agree-conifers), sky light from neighbours and trees composited over rock (resolve), 0106's bark and
+needle light (blind reviews), pass times, 0082's June against fall comparison at Cecret (needs the
+data pages), 0056's grass half (lanes hold-grass, hold-broadleaf).
+
 ## Log
 
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-trees). Decisions proposed: one species model, three uses (growth simulation for promoted trees, offline archetype library grown by it, base generator instancing the library to ecology's targets); per-band chain crown proxy, cluster DAG with spray volumes, shoot volumes, explicit needles inside about 25 m, needle and bark lattices handed to `micro-plant`; budget 1.0 ms at the worst point. Spike S5b defines `arch_score` and `silhouette_score` and starts the realism climb. Follow-up tasks `trees-conifer-0002` to `0008`.
