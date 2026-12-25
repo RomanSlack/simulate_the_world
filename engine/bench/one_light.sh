@@ -16,6 +16,10 @@ for p in $POSES; do case $p in
   air)     p=air:40.6560,-111.7900,95,-8:300:45 ;;
   shore)   p=shore:40.60610,-111.69310,151,-1:1.7:56 ;;       # Lake Blanche
   lakeair) p=lakeair:40.60800,-111.69480,148,-12:90:45 ;;
+  salt)    p=salt:40.7340,-112.2130,299,-3:12:45 ;;           # Great Salt Lake, towards the setting sun
+  vv014)   p=$(python3 -c "
+import json;p=json.load(open('bench/mountains/views.json'))['vv014']['pose']
+print('vv014:%.6f,%.6f,%.3f,%.3f:%.2f:%.4f'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg']))") ;;
 esac; list="$list$p;"; done
 one() {
   local out=$1 bin=$2; shift 2; rm -rf "$out"; mkdir -p "$out/raw"

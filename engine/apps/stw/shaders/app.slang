@@ -372,6 +372,14 @@ float3 plant_sky(int2 px)
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
 
+// The stand and the shrubs are shaded with the ground's sun and come mixed with their sky light.
+// Crowns turn every way, so take their mean cosine to the sun, a half, for the sun's share.
+float3 crowns_height_k(float3 p, float vis)
+{
+    float3 s = 0.5 * vis * rp.sun_w.rgb;
+    return lerp(1.0, sun_height_k(p), s / max(s + rp.sky_w.rgb, 1e-6));
+}
+
 // grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
 // sunlight, so recover the share per channel from the two sources' own colours.
 float3 sun_share(float g)
@@ -433,7 +441,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         bool blade_over = rp.trees.y > 0.5 && grass_surface.Load(int3(px, 0)).r >= 0.5;
         if (tr.a >= 1.0 && !blade_over)
         {
-            float v = rp.scale.w > 0.5 ? sunlight : 1.0;
+            float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);
@@ -466,7 +474,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // through the rock unmix or relight it with a ground normal.
     if (gb.r >= 1.0 && rp.scale.w < 1.5)
     {
-        float vis = rp.scale.w > .5 ? sunlight : 1.0;
+        float3 vis = (rp.scale.w > .5 ? sunlight : 1.0) * sun_height_k(p);
         float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
         return float4(blade * lerp(root_access * plant_sky(px), float3(vis), sun_share(saturate(gb.g))) * rp.scale.rgb, 1.0);
     }
@@ -494,7 +502,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (gb.r > 0.0)
             {
                 float share = saturate(gb.g / gb.r);
-                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access * plant_sky(px), float3(vis), sun_share(share));
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access * plant_sky(px), vis * sun_height_k(p), sun_share(share));
                 lit = lerp(lit, blades, gb.r);
             }
             return float4(lit * rp.scale.rgb, 1.0);
@@ -941,7 +949,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     if (gb.r > 0.0)
     {
-        float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
+        float3 vb = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
         float share = saturate(gb.g / gb.r);
         f = lerp(f, lerp(root_access * plant_sky(px), float3(vb), sun_share(share)), saturate(gb.r));
     }
@@ -953,6 +961,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
         // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
+        sb.rgb *= crowns_height_k(p, sunlight);
         // The thicket estimate includes the soil between crowns. Transfer
         // it to the local ground only where the grass layer has coverage.
         // Match the explicit woody sprays disappearing over 15 to 36 m.
@@ -969,6 +978,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // trees-conifer-0015: the stand over terrain's shading; materials' albedo ratio
         // (mean 1) still carries the sub-stand detail.
         float4 st = stand_surface.Load(int3(px, 0));
+        st.rgb *= crowns_height_k(p, sunlight);
         if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
@@ -1004,6 +1014,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
             // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
+            st.rgb *= crowns_height_k(p, sunlight);
             outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
@@ -1014,6 +1025,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
         // class 1 their shadows darken whatever stands there (alpha -1 - share).
         float4 st = stand_surface.Load(int3(px, 0));
+        st.rgb *= crowns_height_k(p, sunlight);
         if (st.a < -3.5)
             outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
         else if (st.a < -1.0 && !on_rock1)
