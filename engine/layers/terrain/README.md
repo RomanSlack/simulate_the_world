@@ -72,11 +72,28 @@ fn terrain_height(p: LatticePoint, level: u32, h_ref: f32) -> (h_rel: f32, norma
 terrain.normal   Rgb10a2Unorm   per pixel of the forward pass (terrain-0025, ADR 0028 Proposed):
                                 xyz = 0.5 + 0.5 x the unit normal terrain.color was lit with (ECEF axes;
                                 terrain-0026: the data surface at levels V + 1 and V + 2 from the cluster's
-                                normal tile, footprint-blended with the interpolated vertex normal), w = 1;
-                                sky (0, 0, 0, 0)
+                                normal tile, footprint-blended with the interpolated vertex normal);
+                                w = 1 ground and `app.blocks`, 2/3 a loose stone (`terrain_micro.talus`); sky (0, 0, 0, 0)
 ```
 
 Read `terrain.normal`, not a normal from `vis.depth`, wherever terrain's shade is divided back to an albedo or detail is tilted off the ground. Terrain stops refining at level 32 (2.3 mm cells). At 2 cm, those mesh faces are about 100 px across and differ from the shading normal by up to about 0.1 rad.
+
+Frame textures for other layers. The resource name and format are the contract; `stw_terrain::gpu` holds them as constants, so that a Rust user need not repeat the string. Other layers use only the constants named here; the rest of that module (`SLOTS`, `VERTICES`, ...) is for terrain itself and for the app that drives it.
+
+| Constant (`stw_terrain::gpu`) | Resource, format | What it gives | Who uses it |
+|---|---|---|---|
+| `NORMAL`, `NORMAL_FORMAT` | `terrain.normal`, `Rgb10a2Unorm`, render size | Encoding above. Decode `2 xyz - 1` only where w > 0.5. It leaves out the snow bed's slope. `app.blocks` and the stones of `terrain-micro` draw over `terrain.color`, `terrain.normal` and `terrain.depth` together, so there it is the stone's normal. Test w > 0.5 for "drawn", never w == 1; geology takes 0.5 < w < 0.9 as "stone" and then reads the weathering of its face (0 fresh to 1 lichen) from the alpha of `terrain.color` (copied to `app.surface_ldr`), which is 1 on the ground. | flowers (far bloom drifts: slope limit and foreshortening), terrain-micro, geology, materials, snow-ice, lighting-gi, apps/stw |
+| `COLOR`, `COLOR_FORMAT`, `DEPTH` | `terrain.color`, `Rgba8UnormSrgb`; `terrain.depth`, `Depth32Float`, reversed Z, 0 is sky; render size | Terrain's own shade and depth, stones included, before any plant. `app.terrain_bridge` copies both to `app.surface_ldr` and `vis.depth`, so the formats must stay equal. | materials (colour), geology (alpha, through that copy), water-rivers and wetland (ground depth), apps/stw; grass, flowers and micro-plant take `COLOR_FORMAT` to draw into `app.surface_ldr` |
+| `SNOW_BED` | `terrain.snow_bed`, `Rgba16Float`, 512 x 512 | Snow relief around the eye, 12.8 m wide, 2.5 cm per texel (ADR 0062, Proposed). Channels and rules below. | terrain creates the texture, snow-ice fills it (`snow_ice.bed`); read by terrain's own draw, grass (blade draw: where a stem leaves the snow, how far a tread flattens it), snow-ice, apps/stw (blowing snow) |
+
+`terrain.snow_bed`, normative:
+- r: height of the snow surface over the flat snow plane, metres, signed, between -0.75 and +0.65 of the snow depth. g: compression by a footstep, 0 to 1. b: snow moved by wind, metres, positive where it gathers. a: 2 x (footstep slot, counted from 1; 0 is none) + shelter behind grass tufts, 0 to 1. Read a with `Load`, never filtered.
+- Lookup: uv = (dot(bed[0], (p, 1)), dot(bed[1], (p, 1))), p in metres from the camera, ECEF axes. The two rows come from `SnowIce::prepare_bed` each frame; the app hands the same rows to every reader (`TerrainGpu::bed`, `GrassFrame::bed`, the blowing snow).
+- `bed[0].w == 0` means off (snow under 1 mm, eye 7 m or more above the ground, no snow layer). The texture then keeps old contents, so a reader tests the row first.
+- Every reader fades by `1 - smoothstep(4, 6, distance from the eye in m)`. Another fade in one of them parts the grass from the snow it stands in.
+- `height_at` and the walker's collision do not contain it.
+
+Changing a format, channel, the window size, the fade or the normal's encoding needs terrain, snow-ice, grass, flowers and apps/stw in the same change.
 
 CPU (Rust crate `stw-terrain`):
 
@@ -105,6 +122,7 @@ Against the ARCHITECTURE §6 frame plan (Generation 1.5 ms, Culling + visibility
 
 - **GPU time (worst point of The Dive, 447 m/s at 100 m):** generation 0.3 ms (of 1.5); selection and culling 0.2 ms plus rasterization 0.7 ms = 0.9 ms (of 2.0). Total 1.2 ms.
   - S1 measured generation at about 0.06 ms for about 190 new clusters per frame (flat procedural noise only; data reads and the curved mapping will cost more).
+  - Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), all terrain passes: vv001 0.91 / 0.92, valley-trees 0.71 / 0.73, vv009 0.69 / 0.70, olympus-air 0.60 / 0.62, owner 0.49 / 0.50, Dive at 88 m 0.56 / 0.57, summit 0.90 / 0.91. A still camera generates no new nodes. The RTX 4070 SUPER has not been timed on this build.
   - S1 measured drawing at 0.8 to 1.1 ms (warm clocks) for 2.8 to 4.2 M triangles at the 4 px target, with forward shading and no occlusion culling. **The 0.7 ms raster target is below what S1 measured**; it assumes occlusion culling (most terrain behind the near ridge at 100 m altitude is hidden) and visibility-buffer output instead of shading. At a 2 px target S1 drew 10 to 15 M triangles in 4.4 to 8.4 ms: unaffordable with hardware rasterization, so the target stays at 4 px until a software rasterizer for small triangles exists.
   - Terrain taking 0.9 of the shared 2.0 ms leaves 1.1 ms for grass, shrubs, trees and rocks. That split is probably wrong for vegetation-heavy views; it must be revisited when the first vegetation layer is measured.
   - CPU: S1's single-threaded CPU selection costs 10 to 14 ms per frame, alone more than the whole frame. Target: at most 0.2 ms CPU per frame for terrain (GPU-driven selection).
@@ -405,7 +423,29 @@ where a page had neither coverage nor height above the geoid it drew the ocean s
 - **No built world**: WorldCover's cropland and built-up cells take the colour of flat, dry, natural
   ground around them. The first build printed Provo's blocks and the Bear River farms from 50 km.
   Reservoirs are still in the measured albedo (open).
-- `tools/wide_fetch.py dem|cover|modis|s2` downloads the sources (about 1 GB, public).
+- The new pages are scaled to the kept level 17 pages' broad colour where they meet, over about 5 km.
+- Sources: Copernicus DEM GLO-30 (free licence, credit DLR and Airbus, provided under Copernicus by the
+  EU and ESA), Sentinel-2 L2A (Copernicus open data), MODIS MCD43A4 v6.1 (NASA LP DAAC, public domain),
+  ESA WorldCover 2021 v200 (CC BY 4.0).
+- Rebuild, from `layers/terrain/tools` with numpy, scipy, rasterio, pyproj, requests, h5py and pillow, the
+  EGM2008 2.5 minute grid (`us_nga_egm08_25.tif`) in `$STW_DATA/proj`, `D=/dev/shm/orbit` and
+  `T=$STW_DATA/derived/terrain`: `wide_fetch.py dem`, `cover`, then `modis` and `s2` each with
+  `--season fall` and `--season june` (about 1 GB, 10 minutes); `wide_build.py heights --base $T/v4 --out
+  $D/v6raw`; `reborder_pages.py $D/v6raw $D/v6 --levels 6-16`; `wide_build.py albedo --season fall --base
+  $T/albedo/v1 --out $D/v6-fall`; the same with `--season june` for `v5-june` to `v6-june` and `v5-july`
+  to `v6-july` (5 to 10 minutes each).
+- Install on a machine (tested on pod 3 in a separate folder, 9 s; it checks `tools/v6.sha256` and never
+  touches a folder that exists):
+  `layers/terrain/tools/install_v6.sh SRC $STW_DATA/derived/terrain`, where SRC holds `v6`, `v6-fall`,
+  `v6-june` and `v6-july`. The desktop copy is `/home/roman/stw-swarm-keep/orbit`; copy it to a pod
+  with `rsync -a --no-links --include='/v6/***' --include='/v6-*/***' --exclude='*'`.
+  In the installed `v6`, levels 17 to 23 and `checkpoints.bin` are links to `../v4`.
+- With terrain-a's cliffs: give the folder of the build named in `tools/rock1.sha256` as a third argument.
+  That adds `v6-rock1`, which the engine takes only through `STW_TERRAIN_PAGES` while ADR 0092 is Proposed.
+  Do not run `wide_build.py heights --base ROCK1` for this: it ignores the overlays that hold rock1's
+  changes and writes an index naming files it does not make.
+- When a set that the build prefers is missing or cut short, the engine prints one line,
+  `stw: WARNING: terrain pages PATH: ...; using the older PATH`, and `bench/swarm_set.sh` repeats it.
 - Forcing each 500 m cell to MODIS was tried first and dropped: MODIS's gridding blurs over 1 to 2 km
   and that blur replaced the detail.
 - The sea stand-in has open-water colour and a Cox-Munk sun glint with a planet-fixed wind field
@@ -419,7 +459,9 @@ where a page had neither coverage nor height above the geoid it drew the ocean s
 rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
 L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
 olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
-agree within 12.1 mm and parents within 5.7 mm. The page set had no measurable pass cost at
+agree within 12.1 mm and parents within 5.7 mm. A second build added ledges
+(`--ledges`) and limited cliffs to measured bare rock (`--rock-field`). It won by a hair at Twin
+Peaks (fewer cracks on soil) but lost narrowly at vv014 (shallower clefts), so both stay options. The page set had no measurable pass cost at
 olympus-air (L40S, shared runs, indicative).
 
 Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
@@ -428,11 +470,16 @@ top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
         $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
 
-`--preview --window face` writes grey CPU stills in about a minute, for exploring.
+Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
+machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.
 
 The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
 instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
 indicative). On survey terrain alone a blind reviewer called that change a tie.
 
-Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
-cracks land on steep soil, and there is no talus at the foot of the walls.
+Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
+cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, published frame textures (doc-core, docs only)
+
+`gpu::NORMAL` and `gpu::SNOW_BED` are now under Outputs, with encoding, users and what may not change (hard rule 6). The alpha of `terrain.normal` was given as always 1 on the ground; loose stones have carried 2/3 there since ADR 0112, and geology depends on it.
