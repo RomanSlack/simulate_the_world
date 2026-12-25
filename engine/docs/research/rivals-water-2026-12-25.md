@@ -1,10 +1,10 @@
 # Water edges and snow: what each rival solves, and one source for both
 
-port-water, 2026-12-25, state of 00:35. Read: branches, ADRs, logs, notes, blind verdicts. Nothing rendered here, no picture judged here. "Ran" marks what was computed.
+port-water, 2026-12-25, state of 00:35, builds 01:20. Read: branches, ADRs, logs, notes, blind verdicts. Nothing rendered here, no picture judged here. "Ran" marks what was computed.
 
 ## Answers first
 
-1. **Water: yes, one rule, but not one table yet.** Trunks, crowns and the ground's rim can all ask "how far from a creek, how high above a lake" now (done on this branch, see below). The full shore field of `water-edge-b2` adds distance, stones and drift line, but only for lakes above 2,000 m. Creeks can join it when `form-creeks` cuts their beds into the terrain: until then "height above the water" is not a property of the drawn ground there.
+1. **Water: yes, one rule, but not one table yet.** Trunks, crowns and the ground's rim can all ask "how far from a creek, how high above a lake" now (written on this branch, not compiled yet, see below). The full shore field of `water-edge-b2` adds distance, stones and drift line, but only for lakes above 2,000 m. Creeks can join it when `form-creeks` cuts their beds into the terrain: until then "height above the water" is not a property of the drawn ground there.
 2. **Snow: yes for cover, slopes and melt; not for snow on branches.** One thickness in metres (`water-snow-b2`) can replace the ground's noise rule, the slope rule, the grass burial depth and the light from below. Snow on twigs follows days since the fall, wind and thaw, and stays its own state. The measured snow line then checks the result; it should not be painted in as a line.
 
 ## Water: who asks what
@@ -87,6 +87,8 @@ They share: the three nested grids (4, 12, 36 m), the bake worker, the drift oct
 - Snow above 2,900 m on 15 June 8.6 km2, on 15 July 0.04 km2 in a median year.
 
 ## On this branch
+
+State 01:20: none of these commits has been compiled or tested, and nobody has seen their pictures.
 
 | Commit | What | Changes a picture |
 |---|---|---|

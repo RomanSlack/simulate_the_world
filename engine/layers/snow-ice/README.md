@@ -229,3 +229,5 @@ Storm snapshots integrate signed horizontal displacement separately from scalar 
 the cell plus new snow on what was bare. Trees (light from below) and the lake mirror read it. Before, the trees worked the
 share out from the depth, 1 - exp(-depth / 2.8 cm): 0.78 where the ground shows 0.36 (2 to 5 cm deep cells, 2026-12-07).
 Mid-winter fields change by less than 0.05.
+
+Not compiled and no test has run (2026-12-25, 01:15: no build slot before the pods stopped builds). Nobody has seen the pictures. The two shares were computed from the 1 km fields alone.

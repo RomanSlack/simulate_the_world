@@ -501,3 +501,5 @@ month of the year? The slope below an outlet is not lake, as in `is_spill`. Tree
 rule uses the year's highest level (a tarn stands 0.7 m higher in June than from October to April). The app asks it for conifers
 (near and far), broadleaf trees and near shrubs; `STW_LAKE_ROOTS=0` turns it off. Still on their own rule: grass, flowers, loose
 stones, the far shrub shader. Comparison of all rules: `docs/research/rivals-water-2026-12-25.md`.
+
+Not compiled and no test has run (2026-12-25, 01:15: no build slot before the pods stopped builds). Nobody has seen the pictures.
