@@ -167,3 +167,9 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Two sources of cover left a hole.** The materials' steppe reads the whole community map, `shrubs` only its "wasatch" crop: at vv001 (West Jordan) no plant stood within 300 m while theirs were faded out. `SteppePlacement` now falls back to the same level-18 pages and the same shares.
 - Four indexed vertices per leaf instead of six, and dropped leaves leave before the light march: same image, owner view 1.89 to 1.25 ms (fastest frames, RTX 4090, shared pod). Medians on that pod are noise (1.2 to 36 ms for one build).
 - `STW_STEPPE_SHRUBS=0` turns these plants off; the standing steppe then draws all sagebrush.
+
+### 2026-12-25, one sagebrush population near and far (swarm lane port-ground)
+
+- `STW_SAGE_PLACE=1`: sagebrush and its companions on the open steppe stand where `materials` marches them (`stw_materials::steppe::bushes`, from sage-b2, ADR 0194), and the march takes over plant by plant from 160 to 220 m. Off: the crown lattice, and a hand-over at 240 to 300 m between two unrelated sets of plants.
+- With it both forms take one size law (mean 0.69 m, cover .14 at a map share of .50), one density by community and one slope limit; `size_of` with its bench and floor heights does not act there yet.
+- Which form draws what from 0 m to the horizon: `docs/research/rivals-ground-2026-12-25.md`. No picture and no timing yet.

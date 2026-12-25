@@ -1218,6 +1218,15 @@ impl Engine {
             if grass.is_some() {
                 m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
             }
+            if let Some(n) = &steppe_shrubs
+                && stw_shrubs::steppe::on_steppe()
+                && let Some(cover) = m.cover()
+            {
+                let t = terrain.clone();
+                let tilt = move |f, i, j| 1.0 - t.height_at_key(f, i, j, glam::DVec2::ZERO, 20).1.dot(stw_planet_shape::cube::finest_to_normal(f, i, j)) as f32;
+                n.stand_on(stw_shrubs::steppe::Standing { cover, tilt: Box::new(tilt) });
+                m.sage_sizes.set(true);
+            }
             let t = terrain.clone();
             m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
@@ -2106,7 +2115,8 @@ impl Engine {
             if let Some(n) = &self.steppe_shrubs {
                 // Past them the materials' standing steppe draws the sagebrush; in snow, all of it.
                 if let Some(m) = &self.materials {
-                    m.sage_near.set(if snow_depth_m <= 0.0 { (240.0, 300.0) } else { (0.0, 1.0) });
+                    let grown = if n.on_steppe() { stw_shrubs::steppe::GROWN_M.into() } else { (240.0, 300.0) };
+                    m.sage_near.set(if snow_depth_m <= 0.0 { grown } else { (0.0, 1.0) });
                 }
                 n.set_frame(gpu, &input, (snow_depth_m <= 0.0).then(|| day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32));
             }

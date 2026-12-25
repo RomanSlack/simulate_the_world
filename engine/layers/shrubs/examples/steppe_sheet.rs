@@ -53,7 +53,7 @@ fn main() {
     let up = normal_from_geodetic(lat, lon);
     let e = DVec3::Z.cross(up).normalize();
     let n = up.cross(e);
-    let spot = |x: f64, y: f64, kind: Kind, h: f32, r: f32, seed: u32| Spot { base: o + e * x + n * y, up: up.as_vec3(), kind, h, r, tint: [1.0; 3], seed, u: 0.0 };
+    let spot = |x: f64, y: f64, kind: Kind, h: f32, r: f32, seed: u32| Spot { base: o + e * x + n * y, up: up.as_vec3(), kind, h, r, tint: [1.0; 3], seed, u: 0.0, fade: [240.0, 300.0] };
     let dims = |k: Kind| match k {
         Kind::Sagebrush => (0.90, 0.58),
         Kind::Rabbitbrush => (0.85, 0.56),

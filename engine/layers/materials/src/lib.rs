@@ -14,7 +14,7 @@
 
 pub mod bands;
 pub mod measured;
-mod steppe;
+pub mod steppe;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
@@ -289,7 +289,7 @@ pub struct MatFrame {
 }
 
 /// Finest-unit coordinates (I, J) of the ground under `x` on `face`.
-fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
+pub fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
     use stw_planet_shape::cube::{face_xyz_to_uv, quadratic_uv_to_st};
     let (lat, lon, _) = ecef_to_geodetic(x);
     let uv = face_xyz_to_uv(face, normal_from_geodetic(lat, lon));
@@ -835,6 +835,8 @@ pub struct Materials {
     pub steppe_near: Cell<(f32, f32)>,
     /// Distances (m) over which the steppe's sagebrush fades in: past the ones `shrubs` draws.
     pub sage_near: Cell<(f32, f32)>,
+    /// The marched sagebrush has the sizes of `steppe::bushes`, for a layer that grows the same plants.
+    pub sage_sizes: Cell<bool>,
     cover: Option<Arc<stw_ecology::landcover::LandCover>>,
     ground: RefCell<Option<GroundGrid>>,
     deterministic: Cell<bool>,
@@ -942,7 +944,12 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), sage_sizes: Cell::new(false), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
+    }
+
+    /// The cover map the standing steppe reads, for a layer that grows its plants near the camera.
+    pub fn cover(&self) -> Option<Arc<stw_ecology::landcover::LandCover>> {
+        self.cover.clone()
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
@@ -973,7 +980,7 @@ impl Materials {
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_deref());
-        f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
+        f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, self.sage_sizes.get() as u32 as f32, 0.0];
         if let Some(g) = &*self.ground.borrow() {
             let h = ecef_to_geodetic(cam.pos).2;
             let face = f.steppe_ij[2] as u8;
