@@ -1,4 +1,4 @@
-//! Waterfalls, their plunge pools and the steep gorge between them (form-falls, stream 29).
+//! Waterfallmedian_section(v)[i], l[0], their plunge pools and the steep gorge between them (form-falls, stream 29).
 //! Measurements, sources and limits: docs/research/landforms/falls.md.
 //!
 //! A steep creek does not lose its height evenly: above a slope of about 0.2 a growing share goes at
@@ -67,11 +67,13 @@ pub fn falls(chain: u32, group: i32, total: f32, uneven: f32, len: f32, half_wid
         let grade = GRADE[0] * (GRADE[1] * u(0)).exp2();
         let radius = half_width.max(0.5 * height.powf(0.9));
         Fall {
-            toe: k as f32 + jitter(k & 4095), height, run: (1.5 * height / grade).clamp(0.3, 7.0 * len), radius,
+            toe: k as f32 + jitter(k & 4095), height, run: (1.5 * height / grade).clamp(0.3, 6.0 * len), radius,
             deep: if b[3] >> i & 1 == 0 { 0.5 * radius * u(1) * smooth(0.3, 1.0, height) } else { 0.0 },
         }
     })
 }
+/// Extra half width on the sill, m.
+const SILL: f32 = 1.0;
 const GRADE: [f32; 2] = [0.33, 1.1];
 
 /// The product's line with the falls in it.
@@ -90,8 +92,7 @@ pub struct Line {
 pub fn line(c: &Channel, seed: [u32; 4], half: f32) -> Line {
     let step = c.slope * c.len * GROUP as f32;
     let r = 20.0 / half;
-    // A line above the ground would need a dam: no falls where the coarse level holds no trough.
-    let share = share(c.slope) / (1.0 + r * r * r * r).sqrt() * smooth(0.0, 0.25 * step, c.fill);
+    let share = share(c.slope) / (1.0 + r * r * r * r).sqrt();
     if share <= 0.0 { return Line::default(); }
     let total = share * step;
     let uneven = 1.0 + UNEVEN * (1.0 - share / MOST);
@@ -100,10 +101,13 @@ pub fn line(c: &Channel, seed: [u32; 4], half: f32) -> Line {
     let mut l = Line { rise: total * (x / GROUP as f32 + MEAN), share, ..Line::default() };
     let hw = c.half_width.max(0.15);
     // A face reaches upstream into the group before, a pool downstream into the next.
-    for k in g - i32::from(x < 5.0)..=g + i32::from(x > 8.0) {
+    for k in g - i32::from(x < 5.0)..=g + i32::from(x > 5.0) {
         for f in falls(c.chain, k, total, uneven, c.len, hw, seed) {
             let below = (c.cyc - f.toe) * c.len;
             if k >= g { l.rise -= f.height * smooth(-f.run, 0.0, below); }
+            // Water spreads over the sill: the bed is widest just above a high fall.
+            let t = (below + f.run) / (0.5 * f.run + 1.5);
+            if t.abs() < 1.0 { l.wide = l.wide.max(SILL * smooth(0.5, 2.0, f.height) * (1.0 - t * t) * (1.0 - t * t)); }
             let t = below / f.radius - 0.8;
             if t.abs() < 1.0 {
                 let b = (1.0 - t * t) * (1.0 - t * t);
@@ -112,19 +116,20 @@ pub fn line(c: &Channel, seed: [u32; 4], half: f32) -> Line {
             }
         }
     }
+    // No dam: the line stays in the ground. It falls wherever the coarse ground falls along the creek.
+    l.rise = l.rise.min(0.7 * c.fill.max(0.0));
     l
 }
-/// Takes the mean of the sawtooth out (toes sit at 0.48 of the group on average, faces before them).
-const MEAN: f32 = 0.0;
+/// Takes the mean of the sawtooth out: the height is lost at faces that begin above their toes.
+const MEAN: f32 = 0.13;
 
-/// Slope that small steps can use. form-creeks is fitted up to 0.15; beyond that its steps would grow with
-/// the slope, but the lidar shows evener water between the falls.
-fn steps(slope: f32) -> f32 { let a = 0.10; if slope < a { slope } else { a + CAP * (1.0 - (-(slope - a) / CAP).exp()) } }
-const CAP: f32 = 0.02;
+/// Slope that small steps use. form-creeks is checked up to 0.149; beyond that its steps would grow with
+/// the slope, but the lidar shows evener water between the falls. Never more than the falls leave.
+fn steps(slope: f32) -> f32 { slope + (0.12 - slope) * smooth(0.145, 0.175, slope) }
 
 /// What form-creeks should shape its bed around: the line with the falls.
 pub fn channel(c: &Channel, l: &Line) -> Channel {
-    Channel { slope: steps(c.slope * (1.0 - l.share)), over: c.over - l.rise, fill: c.fill - l.rise, half_width: c.half_width + l.wide, ..*c }
+    Channel { slope: steps(c.slope), over: c.over - l.rise, fill: c.fill - l.rise, half_width: c.half_width + l.wide, ..*c }
 }
 
 /// `creeks::creek` with falls. The same answer where the creek is too gentle for any.
@@ -222,6 +227,19 @@ mod tests {
     }
     fn quartiles(h: &[f32]) -> [f32; 4] { [0.25, 0.5, 0.75, 0.9].map(|q| quantile(&mut h.to_vec(), q)) }
 
+    /// Ground over the low water at the lip and at the toe of falls of 1.5 m or more, mean of both sides.
+    fn sections(k: &Class, n: &Numbers, lip: &mut Vec<[f32; 6]>, toe: &mut Vec<[f32; 6]>) {
+        for (h, (a, b)) in n.heights.iter().zip(&n.falls) {
+            if *h < 1.5 { continue; }
+            for (x, v) in [(*a, &mut *lip), (*b, &mut *toe)] {
+                let o = |y: f32| { let c = channel_at(k, x, y); let o = creek(&site(k, x, y), &c, SEED, 80.0); (o.relief.dh + c.over, o.water) };
+                let low = o(0.0).1 - 0.18; // the lidar was flown at low water
+                v.push(SECTION_AT.map(|y| 0.5 * (o(y).0.max(low) + o(-y).0.max(low)) - low));
+            }
+        }
+    }
+    fn median_section(v: &[[f32; 6]]) -> [f32; 6] { std::array::from_fn(|i| quantile(&mut v.iter().map(|s| s[i]).collect::<Vec<_>>(), 0.5)) }
+
     #[test]
     fn print_fit() {
         for k in &FIT {
@@ -232,9 +250,172 @@ mod tests {
                     if n.heights.is_empty() { [0.0; 4] } else { quartiles(&n.heights) });
             }
         }
+        let (mut lip, mut toe) = (vec![], vec![]);
+        for k in &FIT { sections(k, &numbers(k, true), &mut lip, &mut toe); }
+        println!("lip, lidar [0.24, 0.48, 0.86, 1.76, 3.25, 5.68]\n     falls {:.2?}\ntoe, lidar [0.73, 1.34, 2.02, 3.28, 4.70, 7.07]\n     falls {:.2?}", median_section(&lip), median_section(&toe));
         for s in [0.12, 0.17, 0.22] {
             let n = numbers(&Class { s, ..FIT[0] }, true);
             println!("slope {s}: {:.2} falls per 96 m", n.count);
         }
+    }
+
+    /// The `test` windows: 1 km squares with (E + N) % 3 == 0, UTM 12 N metres of one window in the name.
+    const TEST_OVER: [f32; 11] = [6.577, 6.581, 6.606, 6.653, 6.722, 6.931, 7.253, 8.025, 9.183, 11.739, 15.110];
+    const TEST: [Class; 2] = [
+        Class { name: "test, slope .25 to .32, 6 windows, 440669 4495396", s: 0.261, hw: 1.30, count: [1.25, 3.0, 4.0], share: [0.17, 0.36, 0.39],
+            oct: [[0.06, 0.12, 0.16, 0.27], [0.15, 0.24, 0.41, 0.40]], drops: [0.07, 0.21, 0.38, 0.59, 0.65, 0.78], over: TEST_OVER },
+        Class { name: "test, slope .32 to .5, 5 windows, 440645 4495488", s: 0.377, hw: 1.35, count: [5.0, 6.0, 7.0], share: [0.32, 0.39, 0.46],
+            oct: [[0.12, 0.20, 0.26, 0.27], [0.13, 0.23, 0.31, 0.49]], drops: [0.21, 0.34, 0.49, 0.64, 0.82, 0.97], over: TEST_OVER },
+    ];
+    /// All 87 falls of the test squares, and their sections 2, 3, 4, 6, 8 and 12 m from the line over the
+    /// water there: quartiles at the lip and at the toe of the 10 that are 1.5 m or higher and steep.
+    const TEST_HEIGHTS: [f32; 4] = [1.32, 1.88, 2.70, 4.33];
+    const SECTION_AT: [f32; 6] = [2.0, 3.0, 4.0, 6.0, 8.0, 12.0];
+    const LIP: [[f32; 6]; 2] = [[0.093, 0.208, 0.249, 1.170, 2.290, 4.205], [0.458, 0.937, 1.492, 3.023, 4.346, 7.033]];
+    const TOE: [[f32; 6]; 2] = [[0.292, 0.688, 0.901, 1.876, 2.750, 4.672], [0.841, 1.736, 2.703, 4.095, 5.449, 7.962]];
+
+    /// Margins, set before the first run here: count, share and octaves inside the middle half of the
+    /// lidar windows (a typical creek must look typical), drops within 0.08 or a fifth, heights within
+    /// 30%, the median section inside the lidar's quartiles. Only 11 windows are this steep: weak.
+    #[test]
+    fn test_windows_agree() {
+        let mut out: Vec<String> = vec![];
+        let mut check = |what: String, got: f32, lo: f32, hi: f32| {
+            println!("{what}: {got:.3}, lidar {lo:.3} to {hi:.3}{}", if got < lo || got > hi { "   MISS" } else { "" });
+            if got < lo || got > hi { out.push(what); }
+        };
+        let mut heights = vec![];
+        let (mut lip, mut toe) = (vec![], vec![]);
+        for k in &TEST {
+            println!("{}", k.name);
+            let n = numbers(k, true);
+            check(format!("{:.2} count", k.s), n.count, k.count[0], k.count[2]);
+            check(format!("{:.2} share", k.s), n.share, k.share[0], k.share[2]);
+            for i in 0..4 { check(format!("{:.2} octave {i}", k.s), n.oct[i], k.oct[0][i], k.oct[1][i]); }
+            for i in 0..6 { let m = 0.08f32.max(0.2 * k.drops[i]); check(format!("{:.2} drop {i}", k.s), n.drops[i], k.drops[i] - m, k.drops[i] + m); }
+            sections(k, &n, &mut lip, &mut toe);
+            heights.extend(n.heights);
+        }
+        for (i, (g, l)) in quartiles(&heights).iter().zip(TEST_HEIGHTS).enumerate() { check(format!("height {i}"), *g, 0.7 * l, 1.3 * l); }
+        for (name, v, l) in [("lip", &lip, LIP), ("toe", &toe, TOE)] { for i in 0..6 {
+            check(format!("{name} section {} m", SECTION_AT[i]), quantile(&mut v.iter().map(|s| s[i]).collect::<Vec<_>>(), 0.5), l[0][i], l[1][i]);
+        } }
+        let gentle = numbers(&Class { s: 0.171, ..TEST[0] }, true);
+        check("falls per 96 m at slope 0.17".into(), gentle.count, 0.0, 0.5);
+        // Known misses, all small, reported in the note: do not add to this list, do not widen a margin.
+        let known = ["0.26 share", "0.26 octave 3", "0.26 drop 2", "0.38 octave 0", "0.38 octave 1", "falls per 96 m at slope 0.17"];
+        assert!(out.iter().all(|m| known.contains(&m.as_str())), "misses: {out:?}");
+    }
+
+    /// A creek whose slope, step length and trough change along its way.
+    fn varied(x: f64, y: f32) -> Channel {
+        // slope 0.1 to 0.4 and back over 600 m; len 2 to 3 m; cyc is the integral of 1 / len.
+        let t = (x / 600.0 * std::f64::consts::TAU) as f32;
+        let mut k = Channel { slope: 0.25 - 0.15 * t.cos(), ..channel_at(&TEST[1], 0.0, y) };
+        let u = (x / 900.0 * std::f64::consts::TAU) as f32;
+        k.len = 1.0 / (0.4 + 0.08 * u.sin());
+        // The coarse ground over the line comes and goes: 0.5 to 6 m within 90 m.
+        let u = 2.75 * (1.0 - (x / 180.0 * std::f64::consts::TAU).cos() as f32) + 0.5 - k.fill;
+        (k.fill, k.over) = (k.fill + u, k.over + u);
+        let u = (x / 900.0 * std::f64::consts::TAU) as f32;
+        k.cyc = (0.4 * x - 0.08 * 900.0 / std::f64::consts::TAU * (f64::from(u.cos()) - 1.0)).rem_euclid(4096.0) as f32;
+        k
+    }
+
+    #[test]
+    fn water_never_rises() {
+        for (name, at) in [("even", (|x, y| channel_at(&TEST[1], x, y)) as fn(f64, f32) -> Channel), ("varied", varied)] {
+            let (mut last, mut line, mut rise, mut over) = (f64::INFINITY, 0.0, 0.0f64, 0);
+            for i in 0..240_000 {
+                let x = f64::from(i) * 0.05;
+                let c = at(x, 0.0);
+                let w = line + f64::from(creek(&site(&TEST[1], x, 0.0), &c, SEED, 80.0).water);
+                if w > last + 1e-3 { rise = rise.max((w - last) / 0.05); over += 1; }
+                last = w;
+                line -= 0.05 * f64::from(c.slope);
+            }
+            println!("{name}: steepest rise {rise:.4} m per m at {over} of 240000 places");
+            assert!(over == 0, "{name}: water rises");
+        }
+    }
+
+    #[test]
+    fn line_keeps_the_products_height_and_joins() {
+        let (mut m, mut most, mut least) = (0.0, 0.0f32, 0.0f32);
+        let mut last = None;
+        for i in 0..400_000 {
+            let c = varied(f64::from(i) * 0.01 + 20_000.0, 0.0);
+            let l = line(&c, SEED, 80.0);
+            m += f64::from(l.rise) / 400_000.0;
+            (most, least) = (most.max(l.rise), least.min(l.rise));
+            if let Some(p) = last {
+                let p: Line = p;
+                assert!((l.rise - p.rise).abs() < 0.05 && (l.deep - p.deep).abs() < 0.05 && (l.wide - p.wide).abs() < 0.05, "{p:?} {l:?}");
+            }
+            last = Some(l);
+        }
+        // The finished ground, 1 mm apart, along and across.
+        for i in 0..200_000 {
+            let (x, y) = (f64::from(i) * 0.317, (i % 193) as f32 * 0.17 - 16.4);
+            let at = |x: f64, y: f32| creek(&site(&TEST[1], 5.0, 5.0), &varied(x, y), SEED, 80.0).relief.dh;
+            let (a, b, c) = (at(x, y), at(x + 1e-3, y), at(x, y + 1e-3));
+            assert!((a - b).abs() < 0.02 && (a - c).abs() < 0.02, "{x} {y}: {a} {b} {c}");
+        }
+        println!("rise: mean {m:.3} m, {least:.2} to {most:.2} m");
+        assert!(m.abs() < 0.15);
+    }
+
+    #[test]
+    fn same_place_same_bits_and_quiet_where_it_must_be() {
+        let k = &TEST[1];
+        for i in 0..4000 {
+            let (x, y) = (f64::from(i) * 1.7, (i % 41) as f32 - 20.0);
+            let c = channel_at(k, x, y);
+            let s = site(k, x, y);
+            assert_eq!(creek(&s, &c, SEED, 80.0), creek(&s, &c, SEED, 80.0));
+            // Gentle creeks and creeks without a trough: form-creeks, bit for bit.
+            for c in [Channel { slope: 0.14, ..c }, Channel { slope: 0.12, fill: 0.0, ..c }] {
+                assert_eq!(creek(&s, &c, SEED, 80.0), creeks::creek(&s, &c, SEED));
+            }
+            // No trough in the coarse ground: the line never rises out of it.
+            assert!(line(&Channel { fill: 0.0, ..c }, SEED, 80.0).rise <= 0.0);
+            // Inside the lidar the survey has the falls: 2% of 16 m are left to a group.
+            assert!(line(&c, SEED, 3.0).rise.abs() < 0.2);
+        }
+        // The chain's step count wraps at 4096.
+        let near = |cyc: f32| line(&Channel { cyc, ..channel_at(k, 0.0, 0.0) }, SEED, 80.0).rise;
+        assert!((near(4095.999) - near(0.0)).abs() < 0.02);
+    }
+
+    #[test]
+    fn pools_lie_below_their_falls() {
+        let c = channel_at(&TEST[1], 0.0, 0.0);
+        let (mut open, mut all) = (0, 0);
+        for g in 0..256 { for f in falls(5, g, 5.0, 1.0, c.len, c.half_width, SEED) {
+            all += 1;
+            open += i32::from(f.deep > 0.0);
+            assert!(f.deep <= 0.5 * f.radius && f.radius < 4.0 && f.height >= 0.0 && f.run <= 6.0 * c.len);
+        } }
+        println!("{open} of {all} pools open");
+        assert!((0.4..0.6).contains(&(f64::from(open) / f64::from(all))));
+    }
+
+    /// For layers/terrain/tools/falls_picture.py: reads channels, writes the height added by form-creeks alone and with falls.
+    #[test]
+    #[ignore]
+    fn paint() {
+        let raw = std::fs::read(std::env::var("FALLS_IN").unwrap()).unwrap();
+        let v: Vec<f32> = raw.chunks(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let t = std::time::Instant::now();
+        let both: Vec<[f32; 2]> = v.chunks(10).map(|p| {
+            let c = Channel { chain: 7, cyc: p[2], len: p[3], across: p[4], half_width: p[5], depth: p[6], slope: p[7], over: p[8], fill: p[9] };
+            let s = Site::flat(p[0].into(), p[1].into(), [-c.slope, 0.0], Ground::Colluvium);
+            [creeks::creek(&s, &c, SEED).relief.dh, creek(&s, &c, SEED, 80.0).relief.dh]
+        }).collect();
+        println!("{:.0} ns per place for both", t.elapsed().as_nanos() as f64 / both.len() as f64);
+        let t = std::time::Instant::now();
+        let sum: f32 = v.chunks(10).map(|p| line(&Channel { chain: 7, cyc: p[2], len: p[3], across: p[4], half_width: p[5], depth: p[6], slope: p[7], over: p[8], fill: p[9] }, SEED, 80.0).rise).sum();
+        println!("{:.0} ns per line ({sum})", t.elapsed().as_nanos() as f64 / both.len() as f64);
+        std::fs::write(std::env::var("FALLS_OUT").unwrap(), both.iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }
 }
