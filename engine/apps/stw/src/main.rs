@@ -518,6 +518,11 @@ const KEY_HELP: &str = "I GUIDE  M CREATIVE  Z ABOVE CLOUDS  X PLANE  Y WEATHER 
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
+/// Whether season data is reloaded this long after the last date change. Headless playback has
+/// no keys to wait for and must not depend on wall time (rule 3).
+fn season_settled(quiet_s: f64, live: bool) -> bool {
+    !live || quiet_s > SEASON_SETTLE_S
+}
 /// Where `--at` moments are solved without `--stand`: the Dive's target (Twin Peaks).
 const DIVE_TARGET: (f64, f64) = (40.5958, -111.7311);
 
@@ -925,8 +930,9 @@ impl Run {
         // clouds drift with the world clock when it runs faster than real time
         self.engine.clock_rate = self.clock.rate;
         self.engine.world_t = self.clock.t;
+        let live = self.args.live();
         if let Some(t) = self.season_pending
-            && t.elapsed().as_secs_f64() > SEASON_SETTLE_S
+            && season_settled(t.elapsed().as_secs_f64(), live)
         {
             self.season_pending = None;
             let key = season_key(&self.args, u);
@@ -936,8 +942,9 @@ impl Run {
                 self.season_job = Some((key, u, Instant::now(), SeasonPreload::load(&self.args, u)));
             }
         }
-        // The worker's data is in: build the engine for it on this thread (the hitch).
-        if self.season_job.as_ref().is_some_and(|j| j.3.is_finished()) {
+        // The worker's data is in: build the engine for it on this thread (the hitch). Playback
+        // waits for it, so the frame that switches does not depend on how fast the disk is.
+        if self.season_job.as_ref().is_some_and(|j| !live || j.3.is_finished()) {
             let (key, at, started, job) = self.season_job.take().unwrap();
             let pre = job.join().expect("season loader");
             if key == season_key(&self.args, self.clock.utc()) {
@@ -2256,6 +2263,12 @@ mod tests {
         assert_eq!(unknown_flag(&v(&["stw", "--grass", &typo])), Some(typo.as_str()));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
+    }
+
+    #[test]
+    fn playback_changes_season_on_the_frame_the_date_does() {
+        assert!(super::season_settled(0.0, false));
+        assert!(!super::season_settled(0.0, true) && super::season_settled(1.0, true));
     }
 
     #[test]
