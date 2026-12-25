@@ -157,9 +157,10 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, boo
 // Share of a pixel the stand's plants hide, so litter, rain and runoff stay on the ground. Positive
 // alpha is that share; -4 is a mapped tree (ADR 0090); -1 - a is the crowns and their shade over
 // class 1 rock (ADR 0025), and off that rock only a tree's shadow.
+// -5 - a: aspen trunks and the shade behind them (ADR 0189).
 float stand_hides(float a, bool on_rock)
 {
-    return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
+    return a > 0.0 ? saturate(a) : a < -4.5 ? saturate(-5.0 - a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
 }
 
 float4 slope_material(float3 pos, float footprint)
@@ -1053,7 +1054,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
             // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * mat_over * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * mat_over * stand_k, st.a < -4.5 ? 0.0 : saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;

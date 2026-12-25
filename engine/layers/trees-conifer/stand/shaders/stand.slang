@@ -65,14 +65,14 @@ struct StandFrame
     // The tree map (ADR 0090, spires.slang)
     float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
     float4 map_e;  // east axis; w: the anchor's height
-    float4 map_n;
+    float4 map_n;  // north axis; w: first map cell i, map_u.w: j (ADR 0189)
     float4 map_u;
     float4 map_i0; // cell i: constant, e, n, ee
     float4 map_i1; // en, nn
     float4 map_j0;
     float4 map_j1;
-    float4 map_rho; // needle crowns' reflectance
-    float4 map_tau; // and transmittance
+    float4 map_rho; // needle crowns' reflectance; w: aspen stems become trees inside this (m), 0 without groves
+    float4 map_tau; // and transmittance; w: aspen stems are all canopy past this (m)
     float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
 };
 

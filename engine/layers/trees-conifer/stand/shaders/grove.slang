@@ -60,13 +60,15 @@ void aspen_hit(inout SpireHit r, uint2 w, int2 c, float zb, float H, float R, fl
             float out2 = 1.45 * R * R;
             if (B0 * B0 - A * (dot(O, O) - out2) > 0.0)
             {
-                float res = 1.0 - smoothstep(0.7, 1.8, foot);
+                // One ball where a mass is under a pixel, and for shadows.
+                float res = view ? 1.0 - smoothstep(0.7, 1.8, foot) : 0.0;
+                int masses = res > 0.0 ? ASPEN_MASSES : 1;
                 float sgn = view ? 1.0 : -1.0;
                 float best = -1e9;
                 float3 bn = float3(0.0, 0.0, 1.0);
                 float3 bp = float3(0.0, 0.0, 0.0);
                 float turn = 6.2831853 * float(w.y & 255u) / 255.0;
-                for (int q = 0; q < ASPEN_MASSES; q++)
+                for (int q = 0; q < masses; q++)
                 {
                     uint3 hq = pcg3d(uint3(w.y, uint(q), 11u));
                     float z = 0.88 - 1.70 * (float(q) + 0.8 * unit24(hq.x) - 0.4) / float(ASPEN_MASSES - 1);
@@ -128,7 +130,7 @@ struct AspenLeaf
 AspenLeaf aspen_leaf(uint face, SpireHit c, float doy)
 {
     AspenLeaf o;
-    uint2 at = uint2(int2(F.crown_seed.w, uint(F.hand.w)) + c.c) * 2048u + uint2(c.w.y & 255u, (c.w.y >> 8u) & 255u) * 8u;
+    uint2 at = uint2(int2(int(F.map_n.w), int(F.map_u.w)) + c.c) * 2048u + uint2(c.w.y & 255u, (c.w.y >> 8u) & 255u) * 8u;
     uint2 cl = clone_at(face, at.x, at.y);
     float each = float((c.w.y >> 26u) & 7u) / 7.0 - 0.5;
     Season s = leaf_season(cl.x, doy + 12.0 * each, 0u);

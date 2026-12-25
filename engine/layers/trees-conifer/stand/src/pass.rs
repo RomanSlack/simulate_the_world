@@ -540,8 +540,8 @@ impl Stand {
                 // Aspen groves in the map (ADR 0189): handover of the stems, first cell.
                 u.map_rho[3] = stw_trees_broadleaf::groves::HAND_M[1] as f32;
                 u.map_tau[3] = stw_trees_broadleaf::groves::HAND_M[0] as f32;
-                u.crown_seed[3] = m.origin[0];
-                u.hand[3] = m.origin[1] as f32;
+                u.map_axes[1][3] = m.origin[0] as f32;
+                u.map_axes[2][3] = m.origin[1] as f32;
             }
         }
         if let Some(e) = self.shared.rock {
