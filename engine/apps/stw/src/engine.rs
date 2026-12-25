@@ -1944,7 +1944,7 @@ impl Engine {
                 sun_w: sw,
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
-                wind: tree_wind,
+                wind_field,
             });
         }
         if let Some(snowfall) = &mut self.snowfall {
