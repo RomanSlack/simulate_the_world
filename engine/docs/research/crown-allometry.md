@@ -45,10 +45,11 @@ Radius over the largest radius at height z in the crown (0 base, 1 top) follows 
 | species | a | b | widest at | at half height |
 |---|---|---|---|---|
 | Douglas fir | 0.2405 | 0.558 | 0.30 | 0.94 |
-| subalpine fir | 0.125 | 0.697 | 0.15 | 0.80 |
+| subalpine fir, lidar | 0.125 | 0.697 | 0.15 | 0.80 |
+| subalpine fir, lidar and 6 photographed crowns (used) | 0.137 | 0.745 | 0.16 | 0.79 |
 | Engelmann spruce, white fir | subalpine fir's | | | proxy, judged |
 
-A cone has 0.50 at half height. Own check (rough): 1,681 crowns segmented as isolated in the 2 Lake Blanche lidar tiles (spruce and fir, 19 to 22 points per m2), radius as the 90th percentile of the returns by height. At half the tree height the median crown keeps 0.70 to 0.72 of its largest radius, at three quarters 0.42 to 0.50. That is a bullet, not a cone. The same check gives radius over height falling from 0.34 at 3.5 to 6 m to 0.24 at 18 to 30 m: the trend agrees, but these radii are 1.5 to 2.4 times the table's. They are lone trees, and clumps of two or three stems and the shrubs under them count as one crown, so they are an upper bound. Only the engine's open-grown variant (1.4 times the stand median) leans on them, and on the 0.23 to 0.47 of six photographed lone firs.
+A cone has 0.50 at half height. At the very tip the curve is too blunt (0.8 m radius one metre under a Douglas fir's top; the paper's own error is about 0.26 m), so the engine lets a crown widen by at most 0.4 m per metre below the tip (judged; the photographed firs show 0.3 to 0.5). That also makes saplings cones. Own check (rough): 1,681 crowns segmented as isolated in the 2 Lake Blanche lidar tiles (spruce and fir, 19 to 22 points per m2), radius as the 90th percentile of the returns by height. At half the tree height the median crown keeps 0.70 to 0.72 of its largest radius, at three quarters 0.42 to 0.50. That is a bullet, not a cone. The same check gives radius over height falling from 0.34 at 3.5 to 6 m to 0.24 at 18 to 30 m: the trend agrees, but these radii are 1.5 to 2.4 times the table's. They are lone trees, and clumps of two or three stems and the shrubs under them count as one crown, so they are an upper bound. Only the engine's open-grown variant (1.4 times the stand median) leans on them, and on the 0.23 to 0.47 of six photographed lone firs.
 
 ## Boughs
 

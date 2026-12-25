@@ -110,7 +110,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "ABCO",
         form: MIXED_CONIFER,
         width: (0.391, 0.58),
-        profile: (0.125, 0.697),
+        profile: (0.137, 0.745),
         base: [0.30, 0.10, 0.04, 0.02],
         whorl_m: 0.40,
         per_whorl: (4, 5),
@@ -136,7 +136,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "ABLA",
         form: SPRUCE_FIR,
         width: (0.302, 0.55),
-        profile: (0.125, 0.697),
+        profile: (0.137, 0.745),
         base: [0.30, 0.15, 0.06, 0.02],
         whorl_m: 0.30,
         per_whorl: (4, 6),
@@ -162,7 +162,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "PIEN",
         form: SPRUCE_FIR,
         width: (0.565, 0.49),
-        profile: (0.125, 0.697),
+        profile: (0.137, 0.745),
         base: [0.26, 0.10, 0.04, 0.02],
         whorl_m: 0.35,
         per_whorl: (5, 7),
@@ -226,9 +226,11 @@ pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
 
 /// Crown radius over its largest at `z` (0 crown base, 1 top): the beta curve
 /// z^a (1 - z)^b / max. Real crowns are bullets, not cones: subalpine fir is widest at 0.15 of its
-/// crown and still 0.8 of that at half height (a cone: 0.5). Ferrarese, Affleck and Seielstad 2015
-/// (Silva Fennica 49(1) 1106, table 2, terrestrial lidar) for Douglas fir and subalpine fir. No
-/// measurement was found for the other two: both take the subalpine fir's curve (judged). Twin of `outline` in shaders/spires.slang.
+/// crown and still 0.8 of that at half height (a cone: 0.5). Douglas fir: Ferrarese, Affleck and
+/// Seielstad 2015 (Silva Fennica 49(1) 1106, table 2, terrestrial lidar). Subalpine fir: their
+/// curve and the silhouettes of 6 whole photographed crowns (layer README) fitted together; the
+/// two agree within 0.1. No measurement was found for the other two: both take the subalpine
+/// fir's (judged).
 pub fn outline(sp: &ConiferSpecies, z: f32) -> f32 {
     let (a, b) = sp.profile;
     let z = z.clamp(0.0, 1.0);
@@ -239,6 +241,18 @@ pub fn outline(sp: &ConiferSpecies, z: f32) -> f32 {
 
 /// Share of its height a snag of each variant still stands at (its top has snapped off).
 pub const SNAG_TOP: [f32; 4] = [0.95, 0.74, 0.86, 0.6];
+
+/// Crown radius gained per metre below the tip, at most. The beta curve is blunt at the very top
+/// (0.8 m wide a metre under a Douglas fir's tip, within its 0.26 m error), where the last years'
+/// side shoots are shorter than the leader and rise. Judged, and what the photographed firs show
+/// (0.3 to 0.5). It makes young crowns cones and leaves tall ones their pointed leader.
+pub const TIP_SLOPE: f32 = 0.4;
+
+/// Crown radius (m) at relative crown height `z` of a crown `r_max` wide and `len` long. Twin in
+/// shaders/spires.slang.
+pub fn crown_radius(sp: &ConiferSpecies, r_max: f32, len: f32, z: f32) -> f32 {
+    (r_max * outline(sp, z)).min(TIP_SLOPE * (1.0 - z).max(0.0) * len)
+}
 
 /// Projected spray (shoot silhouette) area per unit crown top-view area. Assumed: crown
 /// needle area index about 8 (the stand's [`crate::CROWN_PATH_LAI`] = 2 per half-crown beam
@@ -452,7 +466,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     let h = form_height(f);
     // Crown radius at relative height t; the widest whorl sets the outline.
     let (r_max, base) = crown_dims(sp, variant, h);
-    let radius_at = |t: f32| r_max * outline(sp, t);
+    let radius_at = |t: f32| crown_radius(sp, r_max, h - base, t);
 
     // Stem: a slight lean and sweep (wind, slope creep), per variant.
     let lean = rng.range(0.0, 0.05);
@@ -741,12 +755,18 @@ mod tests {
     /// 0.80 and 0.93 of that at half height, a point at the top.
     #[test]
     fn crowns_are_bullets_not_cones() {
-        for (s, widest, half) in [(SUBALPINE_FIR, 0.152, 0.803), (DOUGLAS_FIR, 0.301, 0.938)] {
+        for (s, widest, half) in [(SUBALPINE_FIR, 0.155, 0.794), (DOUGLAS_FIR, 0.301, 0.938)] {
             let sp = &CONIFERS[s as usize];
             let z = (0..=1000).map(|k| k as f32 / 1000.0).max_by(|a, b| outline(sp, *a).total_cmp(&outline(sp, *b))).unwrap();
             assert!((z - widest).abs() < 0.01, "{} widest at {z}", sp.name);
             assert!((outline(sp, 0.5) - half).abs() < 0.01, "{} at half height {}", sp.name, outline(sp, 0.5));
             assert!((outline(sp, z) - 1.0).abs() < 1e-4 && outline(sp, 1.0) == 0.0);
+            // A tall crown keeps the measured outline below its tip; a sapling is a cone.
+            let share = |h: f32, z: f32| {
+                let (r, base) = crown_dims(sp, 1, h);
+                crown_radius(sp, r, h - base, z) / (r * outline(sp, z))
+            };
+            assert!(share(18.0, 0.6) == 1.0 && share(18.0, 0.995) < 1.0 && share(2.5, 0.7) < 0.92, "{}: {} {} {}", sp.name, share(18.0, 0.6), share(18.0, 0.995), share(2.5, 0.7));
         }
     }
 
@@ -760,6 +780,7 @@ mod tests {
             body.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|t| t.contains('.')).map(|t| t.parse().unwrap()).collect()
         };
         let (ol, base) = (table("OUTLINE"), table("CROWN_BASE"));
+        assert!(src.contains(&format!("TIP_SLOPE = {TIP_SLOPE};")));
         for (k, sp) in CONIFERS.iter().chain([&SNAG]).enumerate() {
             assert_eq!(base[4 * k..4 * k + 4], sp.base, "{}", sp.name);
             if k < CONIFERS.len() {
