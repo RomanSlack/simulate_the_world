@@ -5,8 +5,8 @@
 
 static const float SUN_DISC = 0.00465;  // radius of the sun's disc (radians)
 static const float CROWN_TAU = 3.0;     // optical depth down a crown's axis: leaf area index 4 to 6 inside a crown, half of it facing the ray
-static const float THROUGH = 0.35;      // light through a crown's far side over the light it reflects (measured oak)
-static const float SCATTER = 0.16;      // direct light a shaded leaf gets from sunlit neighbours, share of the sun's
+static const float SIDE = 0.35;          // direct light on leaves of a crown face turned from the sun, over one turned to it
+static const float SCATTER = 0.10;       // direct light a shaded leaf gets from sunlit neighbours, share of the sun's
 static const int SUN_SLABS = 12;        // cells followed along the sun's ground track (24 m)
 
 struct Crown
@@ -78,11 +78,11 @@ float crown_passes(float3 x, float3 l, float3 n, float3 base, float h, float r, 
     return 1.0 - cov * (1.0 - exp(-CROWN_TAU / h * path));
 }
 
-// Share of the sun left at x behind every crown on its way, but for the crown of hash `self`.
+// Share of the sun left at x behind every crown on its way, its own included.
 // The crowns stand on the plane through p0 (lattice position P, sub) with normal n. The walk
 // follows the sun's ground track in slabs of cells across its main axis, four cells wide and
 // four deep, so each cell is met once and no crown up to 1.4 m beside the track is missed.
-float sun_left(int3 P, float3 sub, float3 p0, float3 x, float3 l, float3 n, float r, float3 cum, float hbar, float hmax, Patch pa0, float foot, bool sage, uint3 self)
+float sun_left(int3 P, float3 sub, float3 p0, float3 x, float3 l, float3 n, float r, float3 cum, float hbar, float hmax, Patch pa0, float foot, bool sage)
 {
     float cell = F.crown.x;
     int sh = int(F.crown.y);
@@ -137,7 +137,7 @@ float sun_left(int3 P, float3 sub, float3 p0, float3 x, float3 l, float3 n, floa
         if (abs(dot(cen, n)) < hn_max && abs(dot(cen, lat)) < lat_max)
         {
             Crown c;
-            if (crown_of(c0 + dc, G0 + float3(dc) * cell - f0, p0, n, r, cum, hbar, pa, at, sage, c) && any(c.hs != self))
+            if (crown_of(c0 + dc, G0 + float3(dc) * cell - f0, p0, n, r, cum, hbar, pa, at, sage, c))
                 left *= crown_passes(x, l, n, c.base, c.h, c.r, foot);
         }
     }
@@ -147,7 +147,7 @@ float sun_left(int3 P, float3 sub, float3 p0, float3 x, float3 l, float3 n, floa
 // Mean opacity of one crown to the sun over its outline: what a hard shadow is worth.
 float crown_opacity()
 {
-    return 1.0 - 2.0 / (CROWN_TAU * CROWN_TAU) * (1.0 - (1.0 + CROWN_TAU) * exp(-CROWN_TAU));
+    return 0.7 * (1.0 - 2.0 / (CROWN_TAU * CROWN_TAU) * (1.0 - (1.0 + CROWN_TAU) * exp(-CROWN_TAU))); // 0.7: crowns of unequal height shade one another (fit_far.sh)
 }
 
 // Sky seen from height z (-1 foot, 1 top) on a crown of a thicket of cover c, past its
@@ -168,9 +168,29 @@ float ground_open(float c, float s)
     return pow(max(d, 1e-20), 0.95 - 0.3 * saturate((s - 0.33) / 0.42));
 }
 
-// Direct light on the crowns a pixel sees, light through leaves and between them included.
-float crown_direct(VegView w)
+
+// Direct light on the leaves at one point of a crown: lit the share of the sun left there,
+// facing the cosine to it, open the sky it sees.
+float crown_point(float lit, float facing, float open)
+{
+    return lit * lerp(SIDE, 1.0, saturate(facing)) + SCATTER * (1.0 - lit) * open;
+}
+
+// Mean of crown_point over the crowns a pixel sees. veg_view knows equal, opaque crowns; the
+// drawn ones differ in height and let light through, and the factor carries that: a fit to
+// drawn crowns (tools/fit_far.sh: covers 0.3 to 0.92, sun 18 to 70, view 12 to 80 degrees;
+// 7 percent rms, sampling noise included). c: cover; v to the eye, l to the sun, n the slope.
+float crown_direct(VegView w, float c, float3 v, float3 l, float3 n)
 {
     float seen = max(1.0 - w.gv, 1e-4);
-    return (w.kc_dir + THROUGH * w.kc_tr + SCATTER * max(1.0 - w.crown_lit / seen, 0.0) * w.kc_sky) / seen;
+    float far = (w.kc_dir + SCATTER * max(1.0 - w.crown_lit / seen, 0.0) * w.kc_sky) / seen;
+    c = clamp(c, 0.3, 0.92);
+    float s = clamp(dot(l, n), 0.1, 1.0), e = clamp(dot(v, n), 0.1, 1.0), p = dot(l, v);
+    float k = 1.035 + s * (-0.512 + 0.382 * s - 0.055 * p - 0.928 * c + 0.447 * e) + e * (0.321 + 0.158 * p - 0.454 * e) + p * (-0.92 + 0.134 * p + 0.943 * c) + c * (-0.917 + 0.371 * c);
+    return far * exp(clamp(k, -0.8, 0.9));
+}
+// The same for the sky on crowns.
+float crown_sky(VegView w, float c)
+{
+    return w.kc_sky / max(1.0 - w.gv, 1e-4) * exp(0.02 - 0.305 * clamp(c, 0.3, 0.92));
 }

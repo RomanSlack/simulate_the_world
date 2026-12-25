@@ -32,16 +32,16 @@ export __extern_cpp void crown_at(int i, int j, int k, float3 n, float r, float3
     hr = float2(c.h, grows ? c.r : 0.0);
     id = c.hs;
 }
-export __extern_cpp float walk(float3 x, float3 l, float3 n, float r, float3 cum, float hbar, float hmax, float foot, uint3 self)
+export __extern_cpp float walk(float3 x, float3 l, float3 n, float r, float3 cum, float hbar, float hmax, float foot)
 {
-    return sun_left(AT, float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0), x, l, n, r, cum, hbar, hmax, everywhere(), foot, false, self);
+    return sun_left(AT, float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0), x, l, n, r, cum, hbar, hmax, everywhere(), foot, false);
 }
 export __extern_cpp float passes(float3 x, float3 l, float3 n, float3 base, float h, float r, float foot) { return crown_passes(x, l, n, base, h, r, foot); }
 // Far terms: visible ground, its sunlit share, the crowns' direct light, their sky.
 export __extern_cpp float4 far_terms(float c_in, float3 form, float3 v, float3 l, float3 n)
 {
     VegView w = veg_view(c_in, form, v, l, n, n);
-    return float4(w.gv, pow(max(w.kg / w.gv, 1e-6), crown_opacity()), crown_direct(w), w.kc_sky / max(1.0 - w.gv, 1e-4));
+    return float4(w.gv, pow(max(w.kg / w.gv, 1e-6), crown_opacity()), crown_direct(w, c_in, v, l, n), crown_sky(w, c_in));
 }
 export __extern_cpp float open_at(float z, float c, float s) { return crown_open(z, c, s); }
-export __extern_cpp float2 light_shares() { return float2(THROUGH, SCATTER); }
+export __extern_cpp float point_light(float lit, float facing, float open) { return crown_point(lit, facing, open); }

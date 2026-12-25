@@ -228,8 +228,6 @@ struct Hit
     float3 nrm;  // outward normal at the hit
     float3 tint; // rgb factor: clone tone (oak to maple) and crown brightness
     float hk;    // crown height (m)
-    float z;     // height of the hit on the crown, -1 foot to 1 top
-    uint3 id;    // the crown's hash
 };
 
 struct Patch
@@ -335,8 +333,6 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     h.nrm = n;
     h.tint = float3(1.0, 1.0, 1.0);
     h.hk = hbar;
-    h.z = 0.0;
-    h.id = uint3(0u, 0u, 0u);
     float dn = min(dot(ray, n), -0.03);
     float3 dt = (ray - n * dot(ray, n)) / -dn; // lateral run per metre of height
     int sh = int(F.crown.y);
@@ -412,8 +408,6 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             if (sage) // one in four is rabbitbrush
                                 h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 0.93, 0.70) : float3(lum, lum, lum);
                             h.hk = hk;
-                            h.z = clamp(pn, -1.0, 1.0);
-                            h.id = hs;
                         }
                     }
                 }
@@ -788,11 +782,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float ref_dir = (at_ref.kc_dir + 0.35 * at_ref.kc_tr) / max(1.0 - at_ref.gv, 1e-4);
                     if (walk)
                     {
-                        seen_dir = crown_direct(seen);
-                        ref_dir = crown_direct(at_ref);
+                        seen_dir = crown_direct(seen, cs, -v, l, n);
+                        ref_dir = crown_direct(at_ref, s, n, l_ref, n);
                     }
                     float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
                     float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
+                    if (walk)
+                        can_sky = crown_sky(seen, cs) / max(crown_sky(at_ref, s), 1e-3);
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
                     float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     if (dir_on && !sagey && wc < 1.0)
@@ -834,8 +830,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.nrm = n;
                         hv.tint = float3(1.0, 1.0, 1.0);
                         hv.hk = hbar;
-                        hv.z = 0.0;
-                        hv.id = uint3(0u, 0u, 0u);
                         if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
                         {
                             // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
@@ -855,7 +849,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float hh = max(dot(X - p, n), 0.0);
                             float lit = 0.0;
                             if (walk)
-                                lit = ndl > 0.02 ? sun_left(lp.p, lp.sub, p, X, -dsun, n, rc, cum, hbar, hmax, pa, foot, sagey, hv.id) : 0.0;
+                                lit = ndl > 0.02 ? sun_left(lp.p, lp.sub, p, X, -dsun, n, rc, cum, hbar, hmax, pa, foot, sagey) : 0.0;
                             else if (ndl > 0.04)
                             {
                                 Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
@@ -863,8 +857,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - 0.55 * gt);
-                            float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
+                            float3 nc = normalize(hv.nrm - (walk ? 0.30 : 0.55) * gt); // the crown's own round must read through its leaves
+                            float cav = clamp(1.0 + (walk ? 0.45 : 0.75) * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.82, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;
@@ -875,10 +869,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             {
                                 // the same terms veg_view averages, at this one point
                                 float facing = dot(nc, l);
-                                float open = crown_open(hv.z, c_in, form.x / form.y);
-                                shp.x = (lit * (max(facing, 0.0) + THROUGH * max(-facing, 0.0)) + SCATTER * (facing > 0.0 ? 1.0 - lit : 1.0) * open) * cav;
+                                float open = crown_open(clamp(hh / max(form.y, 0.1) - 1.0, -1.0, 1.0), c_in, form.x / form.y);
+                                shp.x = crown_point(lit, facing, open) * cav;
                                 shp.y = 0.5 * (1.0 + dot(nc, n)) * open * min(cav, 1.15);
-                                Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / ref_dir) + sky_k * sky_n * (shp.y * (1.0 - at_ref.gv) / max(at_ref.kc_sky, 1e-5)));
+                                Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / ref_dir) + sky_k * sky_n * (shp.y / max(crown_sky(at_ref, s), 1e-3)));
                             }
                             // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
                             else
@@ -901,7 +895,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             // ground: is the sun ray blocked by a crown?
                             float hid;
                             if (walk)
-                                hid = 1.0 - (ndl > 0.02 ? sun_left(lp.p, lp.sub, p, p, -dsun, n, rc, cum, hbar, hmax, pa, foot, sagey, uint3(0u, 0u, 0u)) : 1.0);
+                                hid = 1.0 - (ndl > 0.02 ? sun_left(lp.p, lp.sub, p, p, -dsun, n, rc, cum, hbar, hmax, pa, foot, sagey) : 1.0);
                             else
                                 hid = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey).hit;
                             float lit = 1.0 - (walk ? 1.0 : 0.92) * hid;
