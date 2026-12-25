@@ -20,12 +20,12 @@ pub fn share(w: &Wet, e: f64, n: f64) -> f32 {
     let cut = w.cut();
     // Plants start above the bare part of a bar, and a step back from a crumbling edge.
     let from = 0.45 * w.run * (1.0 - cut) + (w.width() + 1.0) * cut;
-    let to = 85.0 - 58.0 * cut;
+    let to = 90.0 - 52.0 * cut;
     let river = smooth(from - 2.0, from + 3.0, w.sd) * (1.0 - smooth(0.55 * to, to, w.sd));
-    let loops = 0.8 * smooth(1.0, 4.0, w.still) * (1.0 - smooth(9.0, 26.0, w.still));
+    let loops = 0.8 * smooth(1.0, 4.0, w.still) * (1.0 - smooth(12.0, 32.0, w.still));
     // Cohorts of seedlings that took: stands of 40 to 100 m with open meadow between.
     let stand = 0.62 * noise(e / 74.0, n / 74.0, 985) + 0.38 * noise(e / 29.0, n / 29.0, 986);
-    let stand = smooth(0.36 + 0.10 * cut, 0.52 + 0.10 * cut, stand as f32);
+    let stand = smooth(0.27 + 0.12 * cut, 0.43 + 0.12 * cut, stand as f32);
     river.max(loops) * stand * (1.0 - w.marsh)
 }
 

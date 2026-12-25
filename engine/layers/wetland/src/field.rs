@@ -387,7 +387,7 @@ fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground:
     }
     // A cut bank fails in bites: long stretches stand, others have slid back over their own foot.
     let bite = 0.62 * noise(e / 17.0, n / 17.0, 955) + 0.38 * noise(e / 8.5, n / 8.5, 957);
-    let stand = 0.7 + 3.6 * step(0.44, 0.66, bite);
+    let stand = 1.2 + 3.1 * step(0.44, 0.66, bite);
     let bar = 9.0 + 95.0 * (-bend).clamp(0.0, 0.3);
     let run = bar + (stand - bar) * step(-0.14, 0.03, bend);
     let fbm = |l: f64, s: u32| 0.62 * noise(e / l, n / l, s) + 0.38 * noise(e / l * 2.3 + 7.1, n / l * 2.3 - 3.7, s + 1);
@@ -421,7 +421,7 @@ fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground:
     let gap = noise(e / 46.0, n / 46.0, 973);
     // Emergent plants root from the wet margin out to a depth of about 0.7 m; a loop that
     // has silted up is covered all over, with a few pools left.
-    let width = 3.5 + 11.0 * gap + 60.0 * step(0.45, 0.8, fill);
+    let width = 2.0 + 6.5 * gap + 60.0 * step(0.60, 0.85, fill);
     let fringe = step(2.2, -0.6, still) * step(-width - 3.0, -width + 2.0, still);
     let pools = 1.0 - step(0.54, 0.72, 0.6 * noise(e / 21.0, n / 21.0, 975) + 0.4 * noise(e / 9.0, n / 9.0, 976)) * step(0.0, -7.0, still);
     let mut marsh = fringe * step(-0.5, 2.0, sd) * pools * step(0.22, 0.42, patch);

@@ -147,7 +147,7 @@ float bank(float run, float width, float rise, float cut, float x)
 float fallen(float2 q, float sd, float cut, float run, float foot, out float3 id)
 {
     id = 0.0;
-    float share = cut * smoothstep(-2.6, -0.6, sd) * (1.0 - smoothstep(run - 1.0, run - 0.2, sd)) * lerp(0.30, 0.85, smoothstep(0.9, 2.4, run));
+    float share = cut * smoothstep(-0.2, 0.5, sd) * (1.0 - smoothstep(run - 1.0, run - 0.2, sd)) * lerp(0.12, 0.50, smoothstep(1.3, 3.0, run));
     if (share <= 0.0 || foot > 0.25)
         return 0.0;
     float top = 0.0;
@@ -173,8 +173,8 @@ float fallen(float2 q, float sd, float cut, float run, float foot, out float3 id
             float2 half_ = cell * lerp(float2(0.16, 0.14), float2(0.44, 0.32), float(h2 >> 8 & 255u) / 255.0);
             float edge = max(abs(d.x) / half_.x, abs(d.y) / half_.y);
             float round = length(d / half_);
-            float body = 1.0 - smoothstep(0.72, 1.05, lerp(edge, round, 0.45));
-            float tall = half_.y * lerp(0.7, 1.5, float(h2 >> 16 & 255u) / 255.0) * (1.0 + 0.35 * d.x / half_.x);
+            float body = 1.0 - smoothstep(0.30, 1.05, lerp(edge, round, 0.75));
+            float tall = half_.y * lerp(0.6, 1.2, float(h2 >> 16 & 255u) / 255.0) * (1.0 + 0.35 * d.x / half_.x);
             if (here && body * tall > top)
             {
                 top = body * tall;
@@ -211,8 +211,8 @@ float carve(Wet w, float2 q, float ground, float foot)
     float still = w.still > 0.0 ? lerp(w.still_h, ground, smoothstep(0.0, 5.0, w.still))
                                 : w.still_h - min(-w.still * 0.09, 0.8);
     float3 id;
-    if (cut > 0.0 && w.sd < run && w.sd > -2.6)
-        river += fallen(q, w.sd, cut, run, foot, id);
+    if (cut > 0.0 && w.sd < run && w.sd > -0.2)
+        river += fallen(q, w.sd, cut * smoothstep(0.7, 1.4, rise), run, foot, id);
     float z = min(river, still);
     float near = 1.0 - smoothstep(ground - 0.2, ground, z);
     z += near * (0.035 * wave_f(q, 9, 31u, foot).x + 0.014 * wave_f(q, 11, 32u, foot).x);
@@ -463,7 +463,7 @@ GOut fs_cut(FsOut i)
     }
     // Fallen turf keeps its grass on top for a season; clods are bare earth.
     float3 piece;
-    if (cut_side(s) > 0.0 && fallen(at.xy, s.sd, cut_side(s), bank_width(s), foot, piece) > 0.05 && piece.y > 0.5 && piece.x < 0.6)
+    if (cut_side(s) > 0.0 && fallen(at.xy, s.sd, cut_side(s) * smoothstep(0.7, 1.4, s.ground - s.river), bank_width(s), foot, piece) > 0.05 && piece.y > 0.5 && piece.x < 0.6)
         alb = lerp(alb, lerp(float3(0.120, 0.112, 0.050), LITTER, saturate(0.5 + n3.x + piece.x)) * (1.0 + 0.5 * n4.x), 0.9 * (1.0 - smoothstep(0.5, 1.2, length(grad))) * piece.z);
     // Drift lines of straw and a thin salt bloom where the margin dries out.
     float drift = smoothstep(0.35, 0.75, n1.x + 0.5 * n3.x) * smoothstep(0.10, 0.25, above) * (1.0 - smoothstep(0.35, 0.75, above));
@@ -622,7 +622,7 @@ PlantOut blade(uint vid, uint iid, uint BLADES, uint SEG)
         alb = lerp(alb, float3(0.140, 0.085, 0.045), smoothstep(0.93, 0.97, t));
         wide *= 1.0 + 1.2 * smoothstep(0.90, 0.96, t);
         if (dead) { alb = straw * 0.9; lean += 0.4 * r3 * r3; }
-        else if (r3 > 0.54) alb = straw; // 57 to 61 % of the stems stand dead (FEIS)
+        else if (r3 > 0.76) alb = straw; // measured stands have more dead stems (FEIS: 59 %), but read as October
     }
     else
     {
