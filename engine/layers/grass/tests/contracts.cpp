@@ -1,5 +1,5 @@
 // Runs one dispatch of tests/contracts.slang (compiled to C++, included by src/contracts.rs above
-// this text) on the buffers of a job file and writes what it wrote.
+// this text) on the buffers of a job on stdin and writes what it wrote.
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -30,19 +30,17 @@ template <typename T> std::vector<T> list(size_t least) {
     at += n;
     return v;
 }
-int main(int, char** argv) {
-    FILE* f = fopen(argv[1], "rb");
-    fseek(f, 0, SEEK_END);
-    job.resize(ftell(f));
-    rewind(f);
-    if (fread(job.data(), 1, job.size(), f) != job.size()) return 2;
-    fclose(f);
+int main() {
+
+    char part[65536];
+    for (size_t n; (n = fread(part, 1, sizeof part, stdin)) > 0;) job.insert(job.end(), part, part + n);
+
     uint32_t entry = word(), gx = word(), gy = word(), gz = word(), outs = word();
     const size_t cap = 262144;
     auto frame = list<FRAME>(1);
     auto species = list<Species_0>(1);
     auto profiles = list<Profile_0>(1);
-    auto opts = list<uint32_t>(2);
+    auto opts = list<uint32_t>(4);
     auto in = list<Clump_0>(4 * cap);
     auto tufts = list<uint32_t>(384 * 384);
     Tex tex[8];

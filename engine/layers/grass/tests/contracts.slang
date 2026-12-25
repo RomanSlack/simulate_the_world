@@ -11,7 +11,7 @@
 #include "grass.slang"
 
 [[vk::binding(100, 0)]] RWStructuredBuffer<float4> probe;
-[[vk::binding(101, 0)]] StructuredBuffer<uint> opt; // [0] 1: blades are indexed strips; [1] first clump
+[[vk::binding(101, 0)]] StructuredBuffer<uint> opt; // [0] 1: blades are indexed strips; [1] bucket; [2] clumps; [3] layer height (mm)
 
 // The far or near end of a segment on one side of the blade.
 BladeOut corner(uint bucket, uint blade, uint seg, uint level, uint side, uint inst)
@@ -43,16 +43,17 @@ float covered_width(BladeOut o, float fp)
 }
 float c_fade(BladeOut o) { return saturate(o.aa / (o.ext.z > 8.5 ? .85 : .80 * lerp(1.0, .55, o.leaf.x))); }
 
-// One clump as the eye sees it: 0 (projected area m2, area x height, top m, load), 1 light x area
-// (rgb) and distance, 2 the sun's part x area, 3 reflectance x area, 4 root (camera-relative).
+// One clump as the eye sees it: 0 (projected area m2, area x height, top m, snow load), 1
+// reflectance x area, 2 root (camera-relative), then 16 layers of opt[3] mm above the ground
+// (light x area, area) and 16 of the sun's part, so a test can hide the lower layers.
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void plant_probe(uint3 tid : SV_DispatchThreadID)
 {
-    uint bucket = tid.y, inst = tid.x + opt[1];
+    uint bucket = opt[1], inst = tid.x, at = tid.x * 35u;
     Clump c = clumps_ro[bucket * CAPACITY + inst];
-    float4 a = 0.0, l = 0.0, s = 0.0, r = 0.0;
     float fp = length(c.pos.xyz) / fr.anchor_rel.w;
+    float4 a = 0.0, r = 0.0;
     for (uint blade = 0u; blade < BUCKET_BLADES[bucket]; blade++)
         for (uint seg = 0u; seg < BUCKET_SEGS[bucket]; seg++)
         {
@@ -62,38 +63,41 @@ void plant_probe(uint3 tid : SV_DispatchThreadID)
             if (w > 0.0)
             {
                 float3 v = -normalize(a0.rel);
-                float area = w * length(cross(.5 * (b0.rel + b1.rel - a0.rel - a1.rel), v));
-                float hf = .5 * (a1.misc.x + b1.misc.x), high = .5 * (a1.hab + b1.hab);
-                float3 refl = .5 * (a1.refl + b1.refl), sun;
-                float3 lit = leaf_shade2(normalize(a1.n + b1.n), normalize(a1.t + b1.t), v, refl, a1.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), a1.misc.w > .5, sun);
-                a.x += area;
-                a.y += area * high;
-                a.z = max(a.z, b1.hab);
+                float area = w * length(cross(.5 * (b0.rel + b1.rel - a0.rel - a1.rel), v)) / 4.0;
+                a.z = max(a.z, max(a1.hab, b1.hab));
                 a.w = max(a.w, max(a1.load, b1.load));
-                l.rgb += area * lit;
-                s.rgb += area * sun;
-                r.rgb += area * refl;
+                for (uint k = 0u; k < 4u; k++)
+                {
+                    float t = (float(k) + .5) / 4.0;
+                    float hf = lerp(a1.misc.x, b1.misc.x, t), high = lerp(a1.hab, b1.hab, t);
+                    float3 refl = lerp(a1.refl, b1.refl, t), sun;
+                    float3 lit = leaf_shade2(normalize(lerp(a1.n, b1.n, t)), normalize(lerp(a1.t, b1.t, t)), v, refl, a1.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), a1.misc.w > .5, sun);
+                    uint layer = min(uint(max(high, 0.0) * 1000.0 / float(opt[3])), 15u);
+                    a.x += area;
+                    a.y += area * high;
+                    r.rgb += area * refl;
+                    probe[at + 3u + layer] += float4(lit, 1.0) * area;
+                    probe[at + 19u + layer] += float4(sun, 1.0) * area;
+                }
             }
         }
-    l.w = length(c.pos.xyz);
-    uint at = tid.x * 5u;
-    probe[at] = a; probe[at + 1u] = l; probe[at + 2u] = s; probe[at + 3u] = r; probe[at + 4u] = float4(c.pos.xyz, 0.0);
+    probe[at] = a; probe[at + 1u] = r; probe[at + 2u] = float4(c.pos.xyz, 0.0);
 }
 
-// Blade pixels: (colour, cover), then grass.surface. x: clump, y: bucket, z: element.
+// Blade pixels: (colour, cover), then grass.surface. x: clump, y: element.
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void pixel_probe(uint3 tid : SV_DispatchThreadID)
 {
-    uint seg = BUCKET_SEGS[tid.y] / 2u;
-    BladeOut a = corner(tid.y, tid.z, seg, 0u, 0u, tid.x), b = corner(tid.y, tid.z, seg, 0u, 1u, tid.x);
+    uint bucket = opt[1], seg = BUCKET_SEGS[bucket] / 2u;
+    BladeOut a = corner(bucket, tid.y, seg, 0u, 0u, tid.x), b = corner(bucket, tid.y, seg, 0u, 1u, tid.x);
     BladeOut o = b;
     o.misc.z = .3;
     o.ext.x = .3 * o.ext.y;
     o.rel = .5 * (a.rel + b.rel);
     BladeTargets t = (BladeTargets)0;
     if (b.aa > 0.0) t = blade_fs(o);
-    uint at = (tid.z * opt[1] + tid.x) * 2u;
+    uint at = (tid.y * opt[2] + tid.x) * 2u;
     probe[at] = t.ldr; probe[at + 1u] = t.surf;
 }
 
