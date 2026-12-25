@@ -149,6 +149,23 @@ impl Script {
 mod tests {
     use super::*;
 
+    /// The same script turns the view by the same angle at any frame rate: a held look rate
+    /// counts from its event's time, not from the frame that notices it.
+    #[test]
+    fn look_angle_does_not_depend_on_the_frame_rate() {
+        for fps in [7.0, 30.0, 60.0, 144.0] {
+            let mut s = Script::parse("1.03 look 240 -30\n2.03 look 0 0\n").unwrap();
+            let (mut yaw, mut pitch) = (0.0, 0.0);
+            for i in 0..(3.0 * fps) as u32 {
+                s.due(f64::from(i) / fps);
+                let (x, y) = s.mouse(1.0 / fps, 0.066);
+                yaw += x * 0.066;
+                pitch -= y * 0.066;
+            }
+            assert!((yaw - 240.0).abs() < 1e-6 && (pitch + 30.0).abs() < 1e-6, "{fps} fps: {yaw} {pitch}");
+        }
+    }
+
     #[test]
     fn parses_and_replays_in_time_order() {
         let mut s = Script::parse("# walk\n0.5 button right down\n1 key W down\n2 look 90 -10 # turn\n3 look 0 0\n4 quit\n").unwrap();

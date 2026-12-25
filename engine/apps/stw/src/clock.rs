@@ -213,6 +213,16 @@ mod tests {
         assert_eq!(add_months((2026, 1, 15, 0, 0, 0.0), -2), (2025, 11, 15, 0, 0, 0.0));
     }
 
+    /// `--at 7:75` used to mean 8:15 and `--at 25:00` the next day.
+    #[test]
+    fn impossible_clock_times_are_no_moment() {
+        let at = |s: &str| moment(s, 0.0, 0.0, DVec3::X, DVec3::X);
+        assert_eq!(at("7:45"), Some(7.75 * 3600.0));
+        for bad in ["25:00", "7:75", "-1:30", "7:-5", "nan:00", "7:"] {
+            assert_eq!(at(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn mountain_time_dst() {
         // 2026-03-08 is the second Sunday of March; 2026-11-01 the first Sunday of November

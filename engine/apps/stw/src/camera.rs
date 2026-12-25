@@ -938,4 +938,165 @@ fov_y_deg = 60.0
         }
         assert_eq!(c.path_frame, (t / DT).floor() as u64);
     }
+
+    fn turned(a: &CameraState, b: &CameraState) -> f64 {
+        a.orientation.angle_between(b.orientation).to_degrees()
+    }
+
+    /// Keys turn in 10 ms steps, so at 60 fps a frame holds one or two of them. The drawn
+    /// view must still turn evenly (0.9, 1.8, 1.8 degrees was a visible judder), while the
+    /// mouse acts on the very next frame.
+    #[test]
+    fn turning_is_even_at_any_frame_rate() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [60., 144.] {
+            let (mut c, _) = walker(&flat, 0.);
+            c.held.turn_right = true;
+            let mut prev = c.next(1. / fps, &flat).unwrap().0;
+            for i in 0..60 {
+                let cs = c.next(1. / fps, &flat).unwrap().0;
+                let r = turned(&prev, &cs) / (90. / fps);
+                assert!(i < 3 || (r - 1.).abs() < 0.01, "{fps} fps frame {i}: {r} of an even turn");
+                prev = cs;
+            }
+            c.held.turn_right = false;
+            for _ in 0..5 { prev = c.next(1. / fps, &flat).unwrap().0; }
+            c.mouse.0 = 100.;
+            let cs = c.next(1e-4, &flat).unwrap().0;
+            assert!((turned(&prev, &cs) - 100. * MOUSE_DEG_PER_COUNT).abs() < 1e-6);
+            // the plane's bank and turn
+            c.toggle_plane(&flat);
+            c.held.right = true;
+            for _ in 0..5 { prev = c.next(1. / fps, &flat).unwrap().0; }
+            let mut last = 0.;
+            for i in 0..60 {
+                let cs = c.next(1. / fps, &flat).unwrap().0;
+                let a = turned(&prev, &cs);
+                assert!(i == 0 || (a / last - 1.).abs() < 0.2, "{fps} fps plane frame {i}: {a} after {last}");
+                (prev, last) = (cs, a);
+            }
+        }
+    }
+
+    /// Holding the look-up key at the limit rests there (it swung between 89.6 and 90).
+    #[test]
+    fn look_up_key_rests_at_the_limit() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for up in [true, false] {
+            let (mut c, _) = walker(&flat, 0.3);
+            (c.held.turn_up, c.held.turn_down) = (up, !up);
+            for i in 0..180 {
+                let cs = c.next(1. / 60., &flat).unwrap().0;
+                let p = heading_pitch(&cs).1.to_degrees().abs();
+                assert!(i < 100 || (p - 89.).abs() < 1e-6, "frame {i}: {p}");
+            }
+        }
+    }
+
+    /// Straight on over the pole: north is behind the camera afterwards, but the view does
+    /// not flip and the flight goes on (it turned back at the pole on every step).
+    #[test]
+    fn flies_straight_over_the_pole() {
+        let surface = PlanetHeight(Arc::new(Wgs84));
+        for creative in [false, true] {
+            let mut c = controller();
+            // 100 m short of the pole, not on a meridian through an axis
+            let p = stw_planet_shape::geodetic_to_ecef(90f64.to_radians() - 100. / 6.4e6, 1.0, 2_000.);
+            c.fly = Some(InteractiveCamera::new(Arc::new(Wgs84), p, 0., 0., 0.46));
+            c.mode = Mode::Fly;
+            c.body.creative = creative;
+            (c.fly_speed, c.creative_speed) = (100., 100.);
+            c.held.forward = true;
+            let mut prev = c.next(1. / 60., &surface).unwrap().0;
+            for i in 0..240 {
+                let cs = c.next(1. / 60., &surface).unwrap().0;
+                assert!(turned(&prev, &cs) < 0.01, "frame {i} turned {}", turned(&prev, &cs));
+                prev = cs;
+            }
+            let gone = prev.position.distance(p);
+            assert!(gone > 350., "only {gone} m from the start after 4 s at 100 m/s");
+        }
+    }
+
+    /// Taking over from a path that looks straight down keeps the image's rotation.
+    #[test]
+    fn taking_over_looking_straight_down_keeps_the_heading() {
+        for (from, to, pitch) in [("pitch_deg = -10.0", "pitch_deg = -90.0", -90.), ("pitch_deg = -10.0", "pitch_deg = 90.0", 90.)] {
+            for want in [200., 75., -30.] {
+                let text = PATH.replace(from, to).replace("heading_deg = 90.0", &format!("heading_deg = {want:.1}"));
+                let path = PathFile::parse(&text).unwrap();
+                let (h, p) = heading_pitch(&stw_flight_camera::evaluate_path(&path, 0));
+                let off = (h.to_degrees() - want + 180.).rem_euclid(360.) - 180.;
+                assert!(off.abs() < 1e-6 && (p.to_degrees() - pitch).abs() < 1e-5, "heading {} for {want}, pitch {}", h.to_degrees(), p.to_degrees());
+            }
+        }
+    }
+
+    /// Tab from playback to flight: same field of view, and flying even if an earlier flight
+    /// ended on foot (the camera fell out of orbit).
+    #[test]
+    fn taking_over_keeps_the_field_of_view_and_flies() {
+        let surface = PlanetHeight(Arc::new(Wgs84));
+        let mut c = controller();
+        c.path = PathFile::parse(&PATH.replace("fov_y_deg = 60.0", "fov_y_deg = 30.0")).unwrap();
+        let a = c.next(0.01, &surface).unwrap().0;
+        c.toggle_mode();
+        let b = c.next(0.01, &surface).unwrap().0;
+        assert_eq!(a.fov_y_rad, b.fov_y_rad);
+        c.land(&surface, EYE_M);
+        c.toggle_mode();
+        let a = c.next(0.01, &surface).unwrap().0;
+        c.toggle_mode();
+        let mut b = c.next(0.01, &surface).unwrap().0;
+        for _ in 0..100 { b = c.next(0.01, &surface).unwrap().0; }
+        assert!(a.position.distance(b.position) < 0.01, "moved {} m with no key held", a.position.distance(b.position));
+    }
+
+    /// Ridges 30 m high every 40 m along the east vector.
+    struct Ridges(DVec3, DVec3);
+    impl SurfaceQuery for Ridges {
+        fn distance(&self, p: DVec3) -> Option<(f64, stw_flight_camera::DistanceSource)> {
+            let x = (p - self.0).dot(self.1);
+            let (_, _, h) = stw_planet_shape::ecef_to_geodetic(p);
+            Some((h - (2_000. + 1.5 * (x.rem_euclid(40.) - 20.).abs()), stw_flight_camera::DistanceSource::Terrain))
+        }
+    }
+
+    /// Fast and low over sharp ridges: the steps stay above the ground, and so must the
+    /// frames drawn between two steps (5 m apart here, a crest in between).
+    #[test]
+    fn fast_low_flight_never_draws_from_under_a_crest() {
+        let p0 = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 0.);
+        let ground = Ridges(p0, Wgs84.enu_basis(p0).x_axis);
+        for creative in [false, true] {
+            let (mut c, _) = walker(&ground, 90f64.to_radians());
+            c.walk = None;
+            c.body = Body { creative, ..Body::default() };
+            (c.fly_speed, c.creative_speed) = (500., 500.);
+            c.held.forward = true;
+            for i in 0..288 {
+                let cs = c.next(1. / 144., &ground).unwrap().0;
+                let d = ground.distance(cs.position).unwrap().0;
+                assert!(d > FLY_MIN_D - 1e-3, "creative {creative} frame {i}: {d} m above ground");
+            }
+        }
+    }
+
+    /// Jumping while running uphill: the eye lags the feet there, and must not catch up in
+    /// one step when they leave the ground.
+    #[test]
+    fn jumping_on_a_slope_does_not_jerk_the_eye() {
+        let p0 = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 0.);
+        let ground = Steps(p0, Wgs84.enu_basis(p0).x_axis);
+        let (mut c, _) = walker(&ground, 90f64.to_radians());
+        (c.held.forward, c.held.slow) = (true, true);
+        let height = |c: &mut Controller| stw_planet_shape::ecef_to_geodetic(c.next(0.01, &ground).unwrap().0.position).2;
+        let mut h = [0.; 2];
+        for i in 0..1000 {
+            c.held.jump = i == 900; // 2.6 m up the ramp, at 1.4 m/s
+            h = [h[1], height(&mut c)];
+            // 2.1 m/s up the ramp, 3.3 m/s off it: 33 mm a step and a little catching up
+            assert!(i < 750 || (h[1] - h[0]).abs() < 0.06, "step {i}: {} m", h[1] - h[0]);
+        }
+    }
 }
