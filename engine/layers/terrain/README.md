@@ -402,9 +402,11 @@ Pages are data, so they are not in git. Build them from the v4 survey pages, abo
 top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` when it exists:
 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
-        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
+        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1 \
+        --rock-field $STW_DATA/derived/geology/rock/v21q/R18.pages
 
-`--preview --window face` writes grey CPU stills in about a minute, for exploring.
+Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
+machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.
 
 The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
 instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,

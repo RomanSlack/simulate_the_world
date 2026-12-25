@@ -24,9 +24,13 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
    stands if its centre is deep enough under the hill. The surface is the first standing
    block met from above, so faces are planar and tops are ledges. Smaller blocks have fallen
    from it. Shattered and sound zones alternate, and faces that are quiet in the survey stay slabs.
-4. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
+4. **Ledges and cover.** Before the blocks are cut, an irregular staircase along the gently
+   dipping joint (55 and 18 m) puts benches across the face. Cliffs form only where the geology
+   rock field measured bare rock in its 38 m cells.
+5. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
    get the mean of the change.
-5. **Selection.** `derived/terrain/rock1` is used when it exists, else `v4`.
+6. **Selection.** `derived/terrain/rock1` is used when it exists, else `v4`. The app prints
+   which. `layers/terrain/tools/rock1.sha256` names the one build that every machine should hold.
 
 ## Alternatives considered
 
@@ -38,8 +42,8 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
 
 ## Consequences
 
-- The cliffs are plausible, not measured. The rms change on the Olympus window is 1.8 m, and
-  single points move by up to 57 m (Twin Peaks).
+- The cliffs are plausible, not measured. The rms change on the Olympus window is 1.9 m, and
+  single points move by up to 55 m (Twin Peaks).
 - A height field cannot hold overhangs, and walls are at most 6:1.
 - Blocks are chosen by integer hashing, but joint positions go through floating-point noise.
   Pages are built once and shipped as data, so machines agree only if they use the same build.
