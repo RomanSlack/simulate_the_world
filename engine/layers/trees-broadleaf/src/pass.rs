@@ -25,7 +25,7 @@ use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
 use crate::crown::{Leaf, VARIANTS, library};
-use crate::far_shadow::FarShadow;
+use crate::far_shadow::{FarShadow, FarTrees};
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
 use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
@@ -301,12 +301,12 @@ struct State {
     canopy: Vec<canopy::Patch>,
     /// First leaf and leaf count of this layer's own archetypes.
     leaves: Vec<(u32, u32)>,
-    lib: Vec<Archetype>,
+    lib: Arc<Vec<Archetype>>,
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
-    /// The placed set changed since the far shadow last took it.
-    replaced: bool,
+    /// The placed set's trees for the far shadow, until it takes them.
+    far_trees: Option<FarTrees>,
     far: Option<FarShadow>,
     /// Largest instance count logged, and whether an overflow was reported.
     peak: usize,
@@ -395,7 +395,15 @@ pub struct TreesBroadleaf {
 }
 
 /// Anchor (radians), own trees, extra trees.
-type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>);
+/// A placement ready to draw: all of it is made on the placement thread, because walking 100,000s
+/// of trees and sending them to the card is several ms of a frame.
+struct PlacementResult {
+    lat: f64,
+    lon: f64,
+    placed: Placed,
+    far: Option<FarTrees>,
+    ext: Vec<ExtTree>,
+}
 
 /// What the last frame drew (for the HUD and the stats file).
 #[derive(Clone, Copy, Debug, Default)]
@@ -686,7 +694,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib: Arc::new(lib), ranges, placed: None, far_trees: None, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -772,13 +780,13 @@ impl TreesBroadleaf {
             Some(rx) if st.deterministic => (st.frame >= st.pending_frame + APPLY_AFTER_FRAMES).then(|| rx.recv().expect("placement thread")),
             Some(rx) => rx.try_recv().ok(),
         };
-        if let Some((lat, lon, trees, ext)) = ready {
+        if let Some(PlacementResult { lat, lon, placed, far, ext }) = ready {
             if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
                 f(lat.to_degrees(), lon.to_degrees(), r.min(if st.pending_full { RADIUS_M } else { FIRST_RADIUS_M }), &ext);
             }
-            st.placed_count = trees.len() + ext.len();
-            st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
-            st.replaced = true;
+            st.placed_count = placed.trees.len();
+            st.placed = Some(placed);
+            st.far_trees = far;
             st.pending = None;
             st.placed_cell = st.pending_cell;
             st.full = st.pending_full;
@@ -802,6 +810,8 @@ impl TreesBroadleaf {
             let extra = st.extra_place.clone();
             let lakes = st.lakes.clone();
             let left = st.left;
+            let (lib, ext_base, own) = (st.lib.clone(), st.ext_base, st.leaves.len());
+            let device = st.far.is_some().then(|| gpu.device.clone());
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
@@ -816,16 +826,24 @@ impl TreesBroadleaf {
                     eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
                     trees.extend(w);
                 }
-                (lat.to_radians(), lon.to_radians(), trees, ext)
+                let (lat, lon) = (lat.to_radians(), lon.to_radians());
+                let t2 = std::time::Instant::now();
+                let placed = to_placed(lat, lon, &trees, &ext, ext_base, &lib);
+                let far = device.map(|d| {
+                    let trees: Vec<Inst> = placed.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
+                    FarTrees::new(&d, &trees)
+                });
+                eprintln!("trees-broadleaf: {} trees made ready to draw in {:.1} ms", placed.trees.len(), t2.elapsed().as_secs_f64() * 1e3);
+                PlacementResult { lat, lon, placed, far, ext }
             };
             if first {
-                let (la, lo, trees, ext) = run();
+                let PlacementResult { lat: la, lon: lo, placed, far, ext } = run();
                 if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
                     f(la.to_degrees(), lo.to_degrees(), r.min(FIRST_RADIUS_M), &ext);
                 }
-                st.placed_count = trees.len() + ext.len();
-                st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
-                st.replaced = true;
+                st.placed_count = placed.trees.len();
+                st.placed = Some(placed);
+                st.far_trees = far;
                 st.placed_cell = cell;
                 st.full = false;
             } else {
@@ -849,11 +867,8 @@ impl TreesBroadleaf {
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
         let n_arch = st.lib.len();
         if let Some(far) = &mut st.far {
-            if st.replaced {
-                let own = st.leaves.len();
-                let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
-                far.set_trees(gpu, &trees);
-                st.replaced = false;
+            if let Some(t) = st.far_trees.take() {
+                far.set_trees(t);
             }
             far.update(gpu, cam, p.enu.transpose() * f.sun_dir, OWN_FADE_M, f.leaf_off);
         }

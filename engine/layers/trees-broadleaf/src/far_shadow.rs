@@ -63,6 +63,29 @@ pub struct FarShadow {
     on: bool,
 }
 
+/// The trees of one placement on the card (made on the placement thread).
+pub(crate) struct FarTrees {
+    inst: Option<wgpu::Buffer>,
+    count: u32,
+    feet: (DVec3, DVec2),
+}
+
+impl FarTrees {
+    /// `trees` stand relative to their anchor; `seed` holds the bits of the hand-over rank
+    /// (below 0: never fades).
+    pub(crate) fn new(device: &wgpu::Device, trees: &[Inst]) -> Self {
+        let inst = (!trees.is_empty()).then(|| {
+            use wgpu::util::DeviceExt;
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("trees_broadleaf.far_shadow_trees"),
+                contents: bytemuck::cast_slice(trees),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
+        Self { inst, count: trees.len() as u32, feet: fit(trees) }
+    }
+}
+
 impl FarShadow {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, archs: &wgpu::Buffer, leaves: &wgpu::Buffer) -> Self {
         let dev = &gpu.device;
@@ -129,20 +152,10 @@ impl FarShadow {
         Self { splat, frames, binds, rings, inst: None, count: 0, feet: Default::default(), drawn: None, on: std::env::var("STW_TREE_FAR").as_deref() != Ok("0") }
     }
 
-    /// The trees changed. `trees` stand relative to their anchor; `seed` holds the bits of the
-    /// hand-over rank (below 0: never fades).
-    pub(crate) fn set_trees(&mut self, gpu: &GpuContext, trees: &[Inst]) {
-        self.count = trees.len() as u32;
-        self.feet = fit(trees);
+    /// The trees changed.
+    pub(crate) fn set_trees(&mut self, t: FarTrees) {
+        (self.inst, self.count, self.feet) = (t.inst, t.count, t.feet);
         self.drawn = None;
-        self.inst = (!trees.is_empty()).then(|| {
-            use wgpu::util::DeviceExt;
-            gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("trees_broadleaf.far_shadow_trees"),
-                contents: bytemuck::cast_slice(trees),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        });
     }
 
     /// Brings the rings up to date. `cam` and `sun` are in the anchor's frame.
