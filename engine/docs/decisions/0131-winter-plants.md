@@ -28,7 +28,7 @@ came out several times bluer than in photographs, because it was lit by the sky 
    undersides stay dark. Beyond the distance where boughs resolve, `SEEN_LOAD` 0.28 (tuned by eye) of
    the load shows, the same for the mapped trees and the stand's statistics.
 5. **Shaded snow sees the snowy land around it** (`snow_sky_factor` in the resolve): the part of its
-   sky that terrain hides, and the ground below a slope's horizon, reflect sun and sky at 0.55.
+   sky that terrain hides, and the ground below a slope's horizon, reflect sun and sky at 0.35 (0.55 made shade near white); the ground in the slope's own shadow gives no sun.
    Beside a grass blade, where the depth normal is the blade's, the plain sky share stays.
 
 ## Alternatives considered
@@ -42,7 +42,7 @@ came out several times bluer than in photographs, because it was lit by the sky 
 ## Consequences
 
 Near shrubs now cost their pass in snow too. Any plant that wants to be right in winter reads
-`plant_snow` and `leaf_off` and uses its own hash. 0.55, the twig counts and the shoot colours of
+`plant_snow` and `leaf_off` and uses its own hash. 0.35, the twig counts and the shoot colours of
 species without a measured spectrum are estimates.
 
 ## How we would know we were wrong

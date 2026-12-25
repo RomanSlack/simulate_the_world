@@ -392,7 +392,10 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 // Shaded snow is lit by the white country around it as well as by the blue sky: the terrain it
 // faces is mostly snow too, brighter than the sky wherever the sun reaches it. Same split as
 // `sky_term_factor`, without its cap (red gains most, the sky holds least of it).
-static const float SNOW_COUNTRY = 0.55; // mean reflectance of the land around: snow 0.8, forest and cliffs in it (estimate)
+// Mean reflectance of the land a mountain slope faces: snow 0.8 with forest, oak and cliffs in it.
+// 0.35 is tuned so that shaded snow has the photos' red to blue ratio (linear, daytime medians 0.38
+// to 0.71); 0.55 (open Salt Lake Valley, lane season-winter) made it near white.
+static const float SNOW_COUNTRY = 0.35;
 // A slope turned from the sun looks at its own shadow first: the share of the ground it sees in
 // sun is sqrt(l^2 + 1) - l for a shadow l times the slope's height long (lane season-winter,
 // tested there as stw_snow_ice::sunlit_ground_share).

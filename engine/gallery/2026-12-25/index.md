@@ -64,3 +64,4 @@
 - `winter-02-olympus.jpg`: live engine, same time, Mount Olympus from the valley. Darker conifers, brush and bare trees. Blind review: new, modestly.
 - `winter-03-forest.jpg`: live engine, same time, a shaded slope at 40.6330, -111.7220. Leafless oak appears, shaded snow is less blue. It is still too cyan.
 - `winter-04-ten-days.jpg`: live engine, both panels after the change: 13 January and 23 January 2013. Snow has left the plants.
+- `winter-05-bent-twigs.jpg`: live engine, 13 January 2013 20:30 UTC, foothills, 2x crop. Bare trees from bent twig pieces instead of straight shoots; the two builds also differ by a merge of the swarm branch. Blind review: new, narrow to clear.
