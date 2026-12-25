@@ -5,14 +5,14 @@ set -uo pipefail
 OUT=$1; NAMES=$2; shift 2; mkdir -p "$OUT"
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
-A=40.5800,-111.6150; B=40.6900,-111.7930; P=40.701214,-111.858794
+A=40.5800,-111.6150; B=40.7000,-111.7900; P=40.701214,-111.858794
 pose() { case $1 in
   albion) echo "--stand $A,200,-8 --utc 2012-07-19T18:30";;
   albion-down) echo "--stand $A,200,-38 --fov 40 --utc 2012-07-19T18:30";;
   albion-close) echo "--stand $A,200,-45 --eye 0.8 --fov 40 --utc 2012-07-19T18:30";;
   albion-air) echo "--stand $A,200,-20 --eye 60 --utc 2012-07-19T18:30";;
-  bench) echo "--stand $B,140,-6 --utc 2012-05-15T21:00";;
-  bench-close) echo "--stand $B,140,-40 --eye 0.9 --fov 40 --utc 2012-05-15T21:00";;
+  bench) echo "--stand $B,90,-4 --eye 2.5 --utc 2012-05-15T21:00";;
+  bench-close) echo "--stand $B,90,-35 --eye 1.2 --fov 40 --utc 2012-05-15T21:00";;
   owner-ground) echo "--stand $P,156,-35 --utc 2012-06-25T21:00";;
   owner) echo "--stand $P,156,2 --utc 2012-06-25T21:00";;
   at:*) echo "${1#at:}" | tr '+' ' ';;

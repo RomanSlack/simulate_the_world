@@ -87,6 +87,9 @@ struct B {
     m: Mesh,
     r: Rng,
     lod: usize,
+    /// Size factors of flower and leaf organs that keep a level's projected areas at the
+    /// finest level's ([`build`]).
+    gain: [f32; 2],
 }
 
 const UP: Vec3 = Vec3::Z;
@@ -127,6 +130,13 @@ impl B {
 
     fn blade(&mut self, fr: Frame, b: Blade, nu: usize, nv: usize, shape: impl Fn(f32) -> f32) {
         let (s, ph) = (fr.s(), self.r.f() * TAU);
+        let mut b = b;
+        if b.slot == PETAL || b.slot == ACCENT {
+            b.len *= self.gain[0];
+            b.hw *= self.gain[0];
+        } else if b.slot == LEAF {
+            b.hw *= self.gain[1];
+        }
         self.grid(nu, nv, b.slot, |_, v| b.ao[0] + (b.ao[1] - b.ao[0]) * v, |u, v| {
             // centreline: constant curvature
             let a = b.droop * v;
@@ -183,7 +193,7 @@ impl B {
     fn head(&mut self, o: Vec3, dir: Vec3, d: f32, rays: u32, disc: f32) {
         let fr = Frame::new(o, dir, Vec3::X);
         let (a0, b0) = (fr.n, fr.s());
-        let (rd, rr) = (d * 0.5 * disc, d * 0.5);
+        let (rd, rr) = (d * 0.5 * disc, d * 0.5 * if self.lod == 3 { self.gain[0] } else { 1.0 });
         if self.lod == 3 {
             // the ray disc as a six-sided shallow cone
             self.grid(6, 1, PETAL, |_, _| 1.0, |u, v| {
@@ -201,7 +211,7 @@ impl B {
             let el = lift + self.r.range(-0.16, 0.12);
             let t = out * el.cos() + fr.t * el.sin();
             let len = (rr - rd * 0.7) * self.r.range(0.9, 1.06);
-            let b = Blade { len, hw: wide * 0.74, droop: self.r.range(0.05, 0.5), fold: -0.10, cup: 0.14, slot: PETAL, ao: [0.75, 1.0], wave: 0.05, ..Default::default() };
+            let b = Blade { len, hw: wide * 0.60, droop: self.r.range(0.05, 0.5), fold: -0.10, cup: 0.14, slot: PETAL, ao: [0.75, 1.0], wave: 0.05, ..Default::default() };
             let (nu, nv) = self.pick([(4, 7), (2, 3), (1, 2), (1, 1)]);
             self.blade(Frame::new(o + out * (rd * 0.7) - fr.t * (d * 0.004), t, fr.t), b, nu, nv, |v| (0.34 + 0.95 * v.powf(0.7)).min(1.0) * (1.0 - ((v - 0.72) / 0.28).max(0.0).powi(2) * 0.86));
         }
@@ -290,10 +300,25 @@ fn lerp3(p: [Vec3; 3], v: f32) -> Vec3 {
     p[0] * ((1.0 - v) * (1.0 - v)) + p[1] * (2.0 * v * (1.0 - v)) + p[2] * (v * v)
 }
 
-/// The plant.
+/// The plant. Coarser levels are sized so their flower and leaf areas seen from 35 degrees
+/// match the finest level's: a hillside keeps its colour through every hand-off (rule 4).
 pub fn build(species: usize, variant: usize, lod: usize) -> Mesh {
+    let mut gain = [1.0; 2];
+    if lod > 0 {
+        let el = 35f32.to_radians();
+        let want = projected(&build_with(species, variant, 0, [1.0; 2]), el);
+        for _ in 0..5 {
+            let have = projected(&build_with(species, variant, lod, gain), el);
+            gain[0] = (gain[0] * (want[0] / have[0].max(1e-7)).sqrt()).clamp(0.3, 4.0);
+            gain[1] = (gain[1] * (want[1] / have[1].max(1e-7)).powf(0.8)).clamp(0.3, 6.0);
+        }
+    }
+    build_with(species, variant, lod, gain)
+}
+
+fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mesh {
     let s = &SPECIES[species];
-    let mut b = B { m: Mesh::default(), r: Rng([species as u32, variant as u32, 0x666c_6f77], Cell::new(0)), lod };
+    let mut b = B { m: Mesh::default(), r: Rng([species as u32, variant as u32, 0x666c_6f77], Cell::new(0)), lod, gain };
     match s.form {
         Form::Composite => composite(&mut b, s),
         Form::Lupine => raceme(&mut b, s),
@@ -345,7 +370,7 @@ fn composite(b: &mut B, s: &Species) {
         let p = b.stem(az, 0.18 + 0.35 * (k as f32 / s.stems as f32), h, if basal { 0.0032 } else { 0.0016 });
         // heads face up and lean toward the south-east morning sun
         let dir = (p[2] - p[1]).normalize_or(UP) + vec3(0.45, -0.35, 0.35) + vec3(b.r.range(-0.5, 0.5), b.r.range(-0.5, 0.5), 0.0);
-        b.head(p[2], dir, s.head_m * b.r.range(0.84, 1.1), s.parts, if basal { 0.30 } else { 0.34 });
+        b.head(p[2], dir, s.head_m * b.r.range(0.84, 1.1), s.parts, if basal { 0.25 } else { 0.32 });
         let n = if basal { 2 } else { (s.leaves / s.stems.min(6)) as usize };
         for i in 0..n {
             let v = 0.12 + 0.7 * i as f32 / n as f32;
@@ -410,7 +435,7 @@ fn raceme(b: &mut B, s: &Species) {
             // the raceme as a tapering five-sided spike
             let (o, l) = (lerp3(p, v0), s.head_m);
             let side = axis.any_orthonormal_vector();
-            let r = s.head_m * if s.form == Form::Lupine { 0.115 } else { 0.095 };
+            let r = s.head_m * 0.08 * b.gain[0];
             b.grid(5, 2, PETAL, |_, v| 0.7 + 0.3 * v, |u, v| {
                 let th = -u * PI;
                 o + axis * (l * v) + (side * th.cos() + axis.cross(side) * th.sin()) * (r * (1.0 - 0.75 * v))
@@ -584,13 +609,13 @@ fn columbine(b: &mut B, s: &Species) {
             // the blue sepals spread flat behind the cup
             let out = ring(th);
             let (nu, nv) = b.pick([(6, 8), (3, 4), (2, 2), (1, 2)]);
-            let bl = Blade { len: d * 0.52, hw: d * 0.155, droop: 0.35, cup: 0.18, fold: 0.1, slot: ACCENT, ao: [0.7, 1.0], wave: 0.05, ..Default::default() };
+            let bl = Blade { len: d * 0.56, hw: d * 0.165, droop: 0.35, cup: 0.18, fold: 0.1, slot: ACCENT, ao: [0.7, 1.0], wave: 0.05, ..Default::default() };
             b.blade(Frame::new(p[2], out + fr.t * 0.12, fr.t), bl, nu, nv, |v| oval(v, 0.45).max(0.25 * (1.0 - v)));
             // white petal blades form the cup between them, each with a spur behind
             let th = th + TAU / 10.0;
             let out = ring(th);
             let o = p[2] + out * (d * 0.05) + fr.t * (d * 0.02);
-            let bl = Blade { len: d * 0.31, hw: d * 0.115, droop: 0.5, cup: 0.45, fold: 0.0, slot: PETAL, ao: [0.75, 1.0], ..Default::default() };
+            let bl = Blade { len: d * 0.27, hw: d * 0.100, droop: 0.5, cup: 0.45, fold: 0.0, slot: PETAL, ao: [0.75, 1.0], ..Default::default() };
             b.blade(Frame::new(o, out * 0.75 + fr.t, fr.t - out * 0.75), bl, nu.min(4), nv.min(6), |v| (0.5 + 0.9 * v).min(1.0) * (1.0 - v.powi(4) * 0.8));
             if b.lod < 3 {
                 let e = p[2] - fr.t * (d * 0.62) + out * (d * 0.26);
@@ -681,6 +706,7 @@ mod tests {
     fn plants_are_finite_sized_and_lighter_with_distance() {
         for (i, s) in SPECIES.iter().enumerate() {
             let mut last = usize::MAX;
+            let mut fine = [0.0; 2];
             for lod in 0..LODS {
                 let m = build(i, 1, lod);
                 let tris = m.idx.len() / 3;
@@ -691,6 +717,11 @@ mod tests {
                 assert!(m.vtx.iter().all(|v| v.pos.iter().all(|x| x.is_finite())));
                 assert!(top > 0.5 * s.stem_m && top < 1.6 * s.stem_m, "{} {top}", s.code);
                 let [f, g] = projected(&m, 0.6);
+                if lod == 0 {
+                    fine = [f, g];
+                }
+                assert!((f / fine[0] - 1.0).abs() < 0.25, "{} lod {lod}: flower area {f} vs {}", s.code, fine[0]);
+                assert!((g / fine[1] - 1.0).abs() < 0.45, "{} lod {lod}: leaf area {g} vs {}", s.code, fine[1]);
                 println!("{} lod {lod}: {tris} tris, flower {:.1} cm2, green {:.1} cm2", s.code, f * 1e4, g * 1e4);
             }
         }

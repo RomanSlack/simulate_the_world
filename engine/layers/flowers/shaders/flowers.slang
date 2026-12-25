@@ -208,6 +208,8 @@ void pigment(Species S, uint form, uint slot, float2 uv, float r0, float hp, ino
         return;
     }
     float3 A = S.rgbt[4].rgb;
+    // plants differ in pigment load, flowers on a plant in age
+    R = pow(R, 0.86 + 0.30 * hp) * (0.86 + 0.28 * r0);
     if (form == COMPOSITE && slot == 1u)
     {
         // two pleats down each ray, orange toward the disc
@@ -260,7 +262,7 @@ void pigment(Species S, uint form, uint slot, float2 uv, float r0, float hp, ino
     }
     else if (form == COLUMBINE && slot == 4u)
     {
-        R = lerp(R, S.rgbt[1].rgb * float3(0.86, 0.88, 1.0), 0.55 * (1.0 - smoothstep(0.1, 0.7, v)) + 0.25 * hp);
+        R = lerp(R, S.rgbt[1].rgb * float3(0.86, 0.88, 1.0), 0.35 * (1.0 - smoothstep(0.1, 0.6, v)) + 0.30 * hp);
         R *= 0.90 + 0.18 * fine - 0.10 * ribs(u * 2.5, 0.06);
         bump = ribs(u * 2.5, 0.06);
     }
@@ -353,6 +355,8 @@ float fnoise(uint2 u, float2 sub, uint shift, uint salt)
     return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y);
 }
 
+static const float HERB_AREA = 0.30;
+static const float FLOWER_TOP = 1.6;
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
 static const uint DRIFT_SHIFT[3] = { 15u, 13u, 11u };
 static const float DRIFT_AMP[3] = { 0.375, 0.375, 0.25 };
@@ -402,6 +406,9 @@ Targets drift_fs(FsIn i)
         lost += DRIFT_AMP[k] * DRIFT_AMP[k] * (1.0 - keep[k] * keep[k]);
     }
     float sd = NOISE_SD * sqrt(lost);
+    // clumps (place.rs, shift 9) and single plants, while a pixel can hold them
+    float kc = saturate((512.0 / foot - 1.0) / 2.0), kp = saturate((192.0 / foot - 1.0) / 2.0);
+    float clump = kc > 0.0 ? lerp(1.0, 0.25 + 1.5 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc) : 1.0;
     float tf = 0.0, tg = 0.0;
     float3 cf = float3(0.0, 0.0, 0.0), cg = float3(0.0, 0.0, 0.0);
     float4 w[3];
@@ -423,13 +430,18 @@ Targets drift_fs(FsIn i)
             // octaves under the footprint widen the edge, so the mean share stays (ADR 0010)
             float hw = sqrt(S.drift.z * S.drift.z + sd * sd * 4.5);
             float m = smoothstep(S.drift.y - hw, S.drift.y + hw, x);
-            float lam = S.drift.x * m * b;
+            float lam = S.drift.x * m * b * clump;
+            if (kp > 0.0)
+            {
+                float q = fnoise(absu, f - fi, 7u, uint(S.green.w) + 1u) / 255.0;
+                lam *= lerp(1.0, 2.75 * q * q * q / 0.55, kp); // E[q^3] is about 0.2 for a bilinear octave of bytes
+            }
             float a = el < 0.574 ? lerp(S.flower.x, S.flower.y, saturate((el - 0.174) / 0.4)) : lerp(S.flower.y, S.flower.z, saturate((el - 0.574) / 0.411));
             float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));
             float3 pet = S.rgbt[1].rgb;
             uint form = uint(S.drift.w);
             if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);
-            if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.22);
+            if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);
             if (form == PENSTEMON || form == COLUMBINE) pet = 0.5 * (pet + S.rgbt[4].rgb);
             tf += lam * a;
             cf += lam * a * pet;
@@ -437,8 +449,13 @@ Targets drift_fs(FsIn i)
             cg += lam * g * S.rgbt[0].rgb;
         }
     }
-    float vf = 1.0 - exp(-tf / sin_e);
-    float vg = (1.0 - vf) * (1.0 - exp(-tg / sin_e));
+    // Flowers stand among leaves and grass (HERB_AREA of blades per m^2 of ground at flower
+    // height), so at a grazing view they share the ray instead of saturating; standing on top
+    // they win more than their area share (FLOWER_TOP).
+    float all_t = tf * FLOWER_TOP + tg + HERB_AREA;
+    float hit = 1.0 - exp(-all_t / sin_e);
+    float vf = hit * tf * FLOWER_TOP / all_t;
+    float vg = hit * tg / all_t;
     float cover = vf + vg;
     if (cover < 0.001)
         return o;
