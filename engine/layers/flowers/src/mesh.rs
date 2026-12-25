@@ -465,7 +465,7 @@ fn raceme(b: &mut B, s: &Species) {
                     if b.lod == 0 {
                         b.tube([o, o + out * 0.003, st], 0.0005, 0.0005, STEM, [0.6, 0.7]);
                     }
-                    b.pea(Frame::new(st, out, UP), 0.0125 * size * b.pick([1.0, 1.0, 1.3, 1.0]));
+                    b.pea(Frame::new(st, out, UP), 0.0108 * size * b.pick([1.0, 1.0, 1.3, 1.0]));
                 }
                 Form::Penstemon => {
                     let a = az + b.r.range(-1.5, 1.5);
@@ -661,7 +661,9 @@ fn geranium(b: &mut B, s: &Species) {
             if b.lod < 2 {
                 b.tube([p[2], (p[2] + o) * 0.5, o], 0.0008, 0.0007, STEM, [0.8, 0.9]);
             }
-            b.cup(o, UP + polar(a, 0.0) * 0.7, 5, s.head_m * b.r.range(0.88, 1.1), 0.30, 10);
+            // buds, half open and full flowers, facing every way but down
+            let age = b.r.f();
+            b.cup(o, UP * b.r.range(0.25, 1.0) + polar(a, 0.0) * b.r.range(0.3, 1.1), 5, s.head_m * (0.55 + 0.6 * age), 0.75 - 0.5 * age, 10);
         }
     }
 }

@@ -48,7 +48,7 @@ Writes the near-vegetation surface (ADR 0101). `Blade::view(distance)` gives the
 
 ## Budgets
 
-- GPU: 1.0 ms proposed. Not yet measured under the exclusive lock.
+- GPU: 1.0 ms proposed. Indicative only (L40S, shared GPU, 1080p, whole zoom): p50 2.3 ms, p99 7.4 ms. That is over the slice; grass, trees and terrain draw little once the leaf fills the view, so the frame may still fit. Not measured on the reference machine.
 - VRAM: one uniform buffer.
 
 ## Metrics
@@ -70,3 +70,6 @@ Writes the near-vegetation surface (ADR 0101). `Blade::view(distance)` gives the
 - A petal version (conical cells) for `flowers`.
 
 ## Log
+
+- 2026-12-24 micro-plant-0002: first zoom, 60 cm to 0.12 mm, one representation. Two of the first 15 renders were black. Suspected a NaN from `pow` of a slightly negative number spreading through TAA; after the guard, none in 24 stills and two 500-frame recordings. The cause itself was not confirmed.
+- 2026-12-24 micro-plant-0002: two blind reviews, both won by the newer version. Still open: cells too regular, no narrow focus zone, little gloss along the ribs.

@@ -92,7 +92,7 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     if (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0)
         return;
     float j = 0.86 + 0.28 * hashf(p.info.z * 2654435769u);
-    uint lod = px * j > 230.0 ? 0u : px * j > 72.0 ? 1u : px * j > 27.0 ? 2u : 3u;
+    uint lod = px * j > 280.0 ? 0u : px * j > 95.0 ? 1u : px * j > 36.0 ? 2u : 3u;
     uint mesh = (p.info.x * VARIANTS + p.info.y) * LODS + lod;
     uint at;
     InterlockedAdd(args[mesh * 5u + 1u], 1u, at);
@@ -313,8 +313,8 @@ Targets plant_fs(VOut i)
     if (slot == 0u) Tc = T * R * float3(0.95, 1.45, 0.5);
     // the stand's own leaves shade its lower part: Beer-Lambert over the leaf area above
     float lai = S.drift.x * S.green.z * (1.0 - saturate(i.uva.w / S.flower.w)) + 0.25 * (1.0 - saturate(i.uva.w * 4.0));
-    float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open)) * exp(-0.55 * lai / max(dot(up, L), 0.25));
-    open *= exp(-0.65 * lai);
+    float in_sun = lerp(0.35, 1.0, smoothstep(0.25, 0.85, open)) * exp(-0.80 * lai / max(dot(up, L), 0.25));
+    open *= exp(-1.0 * lai);
     float3 direct = (max(ndl, 0.0) * R + max(-ndl, 0.0) * Tc + 0.12 * Tc) * in_sun;
     float3 h = normalize(v + L);
     float nh = saturate(dot(n, h));
@@ -464,7 +464,7 @@ Targets drift_fs(FsIn i)
     if (cover < 0.001)
         return o;
     cf /= max(tf, 1e-7);
-    cg /= max(tg, 1e-7);
+    cg *= float3(1.16, 1.09, 1.02) / max(tg, 1e-7); // sunlit leaves on top: tools/handoff.sh
     // mean response of the near plants' shading over their facing directions
     float mu = max(dot(up, normalize(F.sun.xyz)), 0.0);
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted

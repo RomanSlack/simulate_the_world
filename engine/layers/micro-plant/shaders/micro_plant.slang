@@ -245,7 +245,7 @@ Epi epidermis(float ds, float y)
                     e.wall = 1.0 - smoothstep(0.5, 1.4, dsub);
                 }
                 // the complex sits in the epidermis without a step
-                e.h = lerp(min(h0, 1.0), e.h, smoothstep(0.0, 3.0, ds_));
+                e.h = lerp(h0, e.h, smoothstep(0.0, 4.0, ds_));
             }
         }
     }
@@ -301,7 +301,7 @@ float hairs(float3 q, float foot)
         // hairs thinner than a pixel leave one by one instead of sparkling
         if (yv != 0.0 && h01(h.x) < 0.52 * (1.0 - smoothstep(6.0, 24.0, foot)))
         {
-            float3 c = float3(at - float(i) * 512.0 - 40.0 - 400.0 * h01(h.y), q.y - yv * VEIN - 60.0 * (h01(h.z) - 0.5), q.z - 12.0); // rooted inside the rib
+            float3 c = float3(at - float(i) * 512.0 - 40.0 - 400.0 * h01(h.y), q.y - yv * VEIN - 60.0 * (h01(h.z) - 0.5), q.z - 0.20 * (sqrt(yv * yv * VEIN * VEIN + 40000.0) - 200.0) - 34.0); // rooted in the rib's crest (relief)
             // c.x here is measured from the hair's root lattice cell
             float len = 170.0 + 210.0 * h01(h.w);
             float t = saturate((c.x * 0.80 + c.z * 0.60) / len);
@@ -465,7 +465,7 @@ Targets blade_fs(FsIn i)
     float nl = max(dot(n, L), 0.0), nv = clamp(dot(n, v), 0.05, 1.0);
     float fr_ = 0.034 + 0.966 * pow(1.0 - saturate(dot(v, h)), 5.0);
     float spec = PI * ggx(saturate(dot(n, h)), rough) * fr_ / (4.0 * max(nv, 0.2)) * step(0.001, nl);
-    direct += min(spec, 1.6) * shade * gleam * 0.45;
+    direct += min(spec, 1.6) * shade * gleam * lerp(0.95, 0.45, kc); // glossy streaks along the ribs until cells resolve
     float nu = dot(nd, U);
     float cav = saturate(0.72 + 0.28 * (surface_h(q.x, q.y, foot) - relief(q.x, q.y)) / 4.0);
     float fz = 0.034 + 0.966 * pow(1.0 - nv, 5.0);

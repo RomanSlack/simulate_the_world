@@ -37,8 +37,8 @@ Eleven species (`src/species.rs`), sizes in metres in the table there:
 | Band | Representation | Source | Handoff to next band |
 |---|---|---|---|
 | B2 (58 m to 4 km) | full-screen tint of the ground canopy: drift noise x bloom window x the plants' own projected areas | procedural, ecology communities | same threshold test as the placement, so near drifts sit inside far ones |
-| B3 (6 to 58 m) | instanced meshes, levels 1 to 3 | procedural | coarse levels sized so flower and leaf areas match level 0; plants thin out from 34 to 58 m while the tint fades in |
-| B4 (0.2 to 6 m) | level 0 mesh, 1,200 to 120,000 triangles, pigment patterns in the shader | procedural | `micro-plant` has only a grass blade so far |
+| B3 (3 to 58 m) | instanced meshes, levels 1 to 3 | procedural | coarse levels sized so flower and leaf areas match level 0; plants thin out from 34 to 58 m while the tint fades in |
+| B4 (0.2 to 3 m) | level 0 mesh, 1,200 to 120,000 triangles, pigment patterns in the shader | procedural | `micro-plant` has only a grass blade so far |
 
 Placement: one candidate per 0.28 m cell, integer hash of the cell address decides existence, species and variant.
 
@@ -52,7 +52,7 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 
 ## Budgets
 
-- GPU: 1.0 ms proposed (Valley View profile, ADR 0019). Not yet measured under the exclusive lock.
+- GPU: 1.0 ms proposed (Valley View profile, ADR 0019). Indicative only (L40S, shared GPU, 1080p): p50 0.40 ms in the July meadow (81,000 plants), but p99 4.4 ms, which other lanes' work inflates. Needs a run under the exclusive lock, and on the reference machine, before the 1.0 ms can be called met.
 - VRAM: meshes and the bloom window (256 x 256 x 3 RGBA8, 0.8 MB). Total not measured.
 - Disk: none.
 
@@ -60,8 +60,9 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| flower and leaf area of every level vs level 0, seen from 35 degrees | crate test | within 25 % (flower), 45 % (leaf) | see log |
+| flower and leaf area of every level vs level 0, seen from 35 degrees | crate test | within 25 % (flower), 45 % (leaf) | passes |
 | drift share vs table | crate test | within 0.05 | passes |
+| colour change made by the plants vs by the far tint, same ground (`tools/handoff.sh`) | Albion, bench, 14 m up | 1 level per channel | up to 1.9 (Albion), 1.1 (bench) |
 | pass group `flowers` p99 | `--scene flowers-meadow` | 1.0 ms | not measured |
 
 ## Reference material for evaluation
@@ -72,9 +73,13 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
 
 - Measured petal spectra for these species.
 - Plot data for density: forb cover in Albion Basin.
+- Lupine spikes still read as cones; real ones show fading lower flowers and a pale tip.
+- Far flowers end as hard single pixels near 30 to 58 m.
 - Seed heads and dried stems after bloom; today a plant out of bloom is not drawn.
 
 ## Log
 
 - 2026-12-24 flowers-0002: first live version. The July meadow was far too lavender at a distance at first, because the tint counted petals as if nothing stood in front of them. Petals and leaves now share the view ray.
 - 2026-12-24 flowers-0002: coarse levels had lost most of their colour (sticky geranium kept a quarter of its flower area, showy goldeneye a twentieth of its leaves). Levels are now fitted to level 0's areas.
+- 2026-12-24 flowers-0002: after four blind reviews (all won by the newer version): leafy groundsel gives the July meadow its green volume, the stand shades its own lower leaves, plants differ in height and green.
+- 2026-12-24 flowers-0002: far tint calibrated against the plants on the same ground. It had been about twice too strong in petals on the bench and too dark in leaves in the meadow.
