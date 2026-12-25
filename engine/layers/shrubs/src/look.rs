@@ -1,7 +1,7 @@
 //! Do the forms of a thicket look the same where one takes over from the next? Leaves
 //! (`shrubs.near`), drawn crowns and statistics (`shrubs.surface`) of the same ground from the same
 //! camera, one form forced after the other. Both shaders run here as they are written: slangc turns
-//! them into C++, tests/pass_cpu.cpp and tests/near_cpu.cpp feed them. Two parts are replaced:
+//! them into C++, tests/pass_cpu.cpp and tests/leaves_cpu.cpp feed them. Two parts are replaced:
 //! `fwidth` (far bark: ridges under a pixel) and `discard` (an empty result).
 use super::*;
 use crate::near::{HeightFn, NearPlacement, NearShrub};
@@ -57,7 +57,7 @@ fn exes() -> Option<&'static Exes> {
         let near = swap(swap(text("near.slang"), "discard;", "return (FsOut)0;"), "fwidth(", "far_width(");
         let near = swap(swap(near, "[shader(\"vertex\")]", ""), "[shader(\"fragment\")]", "");
         let near = swap(near, "static const float TAU", "float far_width(float x) { return 10.0; }\nstatic const float TAU");
-        let near = near + include_str!("../tests/near_cpu.slang");
+        let near = near + include_str!("../tests/leaves_cpu.slang");
         let build = |name: &str, src: String, entry: &str| {
             let (s, cpp, exe) = (dir.join(format!("{name}.slang")), dir.join(format!("{name}.cpp")), dir.join(name));
             std::fs::write(&s, src).unwrap();
@@ -73,7 +73,7 @@ fn exes() -> Option<&'static Exes> {
                 .arg(root.join(format!("tests/{name}_cpu.cpp"))).arg("-o").arg(&exe));
             exe
         };
-        let (pass, near) = (build("pass", far, "shrubs_main"), build("near", near, "soft"));
+        let (pass, near) = (build("pass", far, "shrubs_main"), build("leaves", near, "soft"));
         Some(Exes { pass, near })
     })
     .as_ref()
@@ -372,42 +372,68 @@ fn table() {
         });
 }
 
+/// What holds across the handover at 100 m: the crowns' height and hue, the ground between them.
+/// Not the light and the cover: see experiments.jsonl, `table` and `outlines`.
+#[test]
+fn leaves_and_drawn_crowns_agree_in_height_hue_and_ground() {
+    if exes().is_none() {
+        return;
+    }
+    let top = outline(100.0, 12)[2];
+    assert!((top - 1.0).abs() < 0.1, "leaf crowns reach {top:.2} of the drawn crowns' height");
+    let hill = Hill::new(20.0, THIN);
+    let (_, el, az, sun_w, sky_w) = SUNS[1];
+    let s = Shot { dist: 100.0, el: 40.0, half: 14.0, px: 96, px_angle: 1.0 / 1100.0, sun: hill.toward(el, az), sun_w, sky_w };
+    let (a, b) = (s.leaves(&hill).unwrap(), s.drawn(&hill).unwrap());
+    line("leaves", &a);
+    line("crowns", &b);
+    let rg = |c: [f64; 3]| c[0] / c[1];
+    assert!((rg(a.crown) - rg(b.crown)).abs() < 0.06, "crown hue {:.3} {:.3}", rg(a.crown), rg(b.crown));
+    assert!((rg(a.ground) - rg(b.ground)).abs() < 0.06, "ground hue {:.3} {:.3}", rg(a.ground), rg(b.ground));
+    assert!((lum(a.ground) / lum(b.ground) - 1.0).abs() < 0.1, "ground {:.4} {:.4}", lum(a.ground), lum(b.ground));
+}
+
 /// Outline of single leaf crowns against the spheroid the far pass draws: area from above and from
-/// the side, and the height below which 98% of the outline lies, per level of detail.
+/// the side, the height below which 98% of the outline lies (shares), mean height and radius.
+fn outline(dist: f64, crowns: usize) -> [f64; 6] {
+    let hill = Hill::new(0.0, MIXED);
+    let [east, north, up] = hill.axes();
+    let c = hill.centre();
+    let list = hill.place.place(c, 60.0);
+    let mut sum = [0f64; 6];
+    for (_, s, u) in list.iter().take(crowns) {
+        let (h, r) = (s.pos_h[3] as f64, s.up_r[3] as f64);
+        let one = [(c, NearShrub { slope: [0.0; 2], ..*s }, *u)];
+        let half = h.max(r) * 1.3;
+        let shot = Shot { dist, el: 0.0, half, px: 256, px_angle: 1.0 / 1100.0, sun: up, sun_w: 1.0, sky_w: 0.2 };
+        let m = (2.0 * half / 256.0f64).powi(2);
+        let area = |i: &Image| i.iter().filter(|v| v[3] > 0.0).count() as f64 * m;
+        let top = draw_near(c + up * dist, east * half, north * half, c + up * 0.5 * h, &shot, &one).unwrap();
+        let side = draw_near(c - north * dist + up * 0.5 * h, east * half, up * half, c + up * 0.5 * h, &shot, &one).unwrap();
+        let rows: Vec<usize> = side.chunks(256).map(|r| r.iter().filter(|v| v[3] > 0.0).count()).collect();
+        let (all, mut t, mut k) = (rows.iter().sum::<usize>() as f64, 0f64, 0);
+        while t < 0.02 * all {
+            t += rows[k] as f64;
+            k += 1;
+        }
+        let high = 0.5 * h + half * (1.0 - 2.0 * k as f64 / 256.0);
+        let pi = std::f64::consts::PI;
+        for (q, v) in [area(&top) / (pi * r * r), area(&side) / (pi * r * 0.5 * h), high / h, h, r, 1.0].into_iter().enumerate() {
+            sum[q] += v;
+        }
+    }
+    sum.map(|v| v / sum[5])
+}
+
+/// `outline` per level of detail.
 #[test]
 #[ignore = "prints the table"]
 fn outlines() {
     if exes().is_none() {
         return;
     }
-    let hill = Hill::new(0.0, MIXED);
-    let [east, north, up] = hill.axes();
-    let c = hill.centre();
-    let list = hill.place.place(c, 60.0);
     for dist in [60.0, 100.0, 135.0, 160.0] {
-        let mut sum = [0f64; 6];
-        for (_, s, u) in list.iter().take(60) {
-            let (h, r) = (s.pos_h[3] as f64, s.up_r[3] as f64);
-            let one = [(c, NearShrub { slope: [0.0; 2], ..*s }, *u)];
-            let half = h.max(r) * 1.3;
-            let shot = Shot { dist, el: 0.0, half, px: 256, px_angle: 1.0 / 1100.0, sun: up, sun_w: 1.0, sky_w: 0.2 };
-            let m = (2.0 * half / 256.0f64).powi(2);
-            let area = |i: &Image| i.iter().filter(|v| v[3] > 0.0).count() as f64 * m;
-            let top = draw_near(c + up * dist, east * half, north * half, c + up * 0.5 * h, &shot, &one).unwrap();
-            let side = draw_near(c - north * dist + up * 0.5 * h, east * half, up * half, c + up * 0.5 * h, &shot, &one).unwrap();
-            let rows: Vec<usize> = side.chunks(256).map(|r| r.iter().filter(|v| v[3] > 0.0).count()).collect();
-            let (all, mut t, mut k) = (rows.iter().sum::<usize>() as f64, 0f64, 0);
-            while t < 0.02 * all {
-                t += rows[k] as f64;
-                k += 1;
-            }
-            let high = 0.5 * h + half * (1.0 - 2.0 * k as f64 / 256.0);
-            let pi = std::f64::consts::PI;
-            for (q, v) in [area(&top) / (pi * r * r), area(&side) / (pi * r * 0.5 * h), high / h, h, r, 1.0].into_iter().enumerate() {
-                sum[q] += v;
-            }
-        }
-        let s = sum.map(|v| v / sum[5]);
+        let s = outline(dist, 60);
         eprintln!("{dist} m: area from above {:.3}, from the side {:.3} of the spheroid's; top {:.3} of its height; mean crown {:.2} m high, radius {:.2} m", s[0], s[1], s[2], s[3], s[4]);
     }
 }

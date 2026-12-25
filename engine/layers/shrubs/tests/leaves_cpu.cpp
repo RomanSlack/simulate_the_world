@@ -1,4 +1,4 @@
-// Runs `soft` (tests/near_cpu.slang behind shaders/near.slang, as Slang's C++, PASS_CPP) for src/look.rs.
+// Runs `soft` (tests/leaves_cpu.slang behind shaders/near.slang, as Slang's C++, PASS_CPP) for src/look.rs.
 // In: width, height, then two blocks (byte count, bytes): the uniforms and the crowns. Out: the rgba32f image.
 #include PASS_CPP
 #include <fstream>
