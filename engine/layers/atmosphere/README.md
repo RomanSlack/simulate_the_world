@@ -278,4 +278,5 @@ with both the observer timing and lighting changes.
 
 - `sun_by_height` and `sunset_by_height`: 4,001 Simpson samples per path became four Gauss-Legendre points between two nodes of the density table, about 400. Within 2e-4 of 200,000 samples from below the horizon to the zenith (`direct_sun_is_converged`). They run on the calling thread, so a frame does not wait for the pool that also places plants. **A density table with other nodes must change `path_columns` with it.**
 - `LutState::spread` (on in the app, `STW_LUT_SPREAD=0` off): new air rebuilds the multiple-scattering table one pass per frame. 63 million samples in one frame become 21 million in each of three. The first build and `force` stay whole.
+- Checked on an RTX PRO 4500: the spread table is bit-equal to one built at once (`spread_rebuild_ends_on_the_same_table`). The app lines were not compiled that night.
 - Not worth having: earlier passes on fewer samples. Half the directions per side and half the steps in the first two passes moves the factor by 1.2% by day and 2.2% at sun -5 to -2 deg (mean), half the steps alone by 0.09% and 0.48% for a third fewer samples.
