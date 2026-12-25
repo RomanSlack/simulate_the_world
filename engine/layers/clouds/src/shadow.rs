@@ -7,8 +7,7 @@
 //! for j) axis_v` parallel to the sun direction, so it is the cloud transmittance of direct sun
 //! for every receiver below cloud base on that line. Border texels are 1 (no cloud outside).
 //!
-//! A build marches the map into a private back texture over `SLICES` frames (rows in order), or
-//! `CALM_FACTOR` times as many while the next map would hardly differ ([`calm`]);
+//! A build marches the map into a private back texture over `SLICES` frames (rows in order);
 //! the frame after a build completes copies it to the published texture before
 //! `lighting.sun`, and [`SunMapping`] (read by the app for `SunFrame::cloud`) changes on the
 //! same frame. The published texture then dissolves from the previous map to the new one over
@@ -48,10 +47,6 @@ const FADE_OUT_M: [f64; 2] = [200_000.0, 400_000.0];
 pub const SLICES: u32 = 64;
 pub const LOW_SUN_DEG: f64 = 20.0;
 pub const LOW_SUN_FACTOR: u32 = 4;
-/// Builds are this many times longer while the clouds and the camera hardly move ([`calm`]).
-const CALM_FACTOR: u32 = 4;
-/// Longest calm build in cloud time (s): 10 m/s of wind move the shadows by half a texel.
-const CALM_BUILD_S: f64 = 5.0;
 /// Frames in which the dissolve goes once over the published map (a strip of it per frame).
 const FADE_STRIPS: u32 = 4;
 /// Most march steps per cloud layer, and the longest step (m): a 3 km cumulus layer is
@@ -82,14 +77,6 @@ const FAST_ROWS: u32 = SIZE / (FAST_SCALE * FAST_SCALE);
 
 fn accelerated(dt: f64, was_fast: bool) -> bool {
     dt.abs() > if was_fast { 0.1 } else { 0.25 }
-}
-
-/// Whether a build of `frames` frames from here may take its time: the cloud clock advances by
-/// `dt` (s) and the camera by `travel_m` per frame, over a map `half_m` in half-width. The map in
-/// use is up to two builds old, in which the camera may cross 1/16 of the half-width.
-fn calm(frames: u32, dt: f64, travel_m: f64, half_m: f64) -> bool {
-    let n = f64::from(frames);
-    n * dt.abs() <= CALM_BUILD_S && 2.0 * n * travel_m <= half_m / 16.0
 }
 
 /// Placement of the published map (ADR 0037): u along `axis_u`, v along `axis_v`, square of
@@ -143,7 +130,7 @@ fn remap(prev: &SunMapping, next: &SunMapping, pivot: DVec3) -> [[f64; 3]; 2] {
     })
 }
 
-/// Build settings (defaults: the consts above; `STW_SHADOW=dt=M,fp=X,slices=N,steps=N,calm=N,strips=N`
+/// Build settings (defaults: the consts above; `STW_SHADOW=dt=M,fp=X,slices=N,steps=N,strips=N`
 /// overrides them for experiments, fp as a multiple of the texel).
 #[derive(Clone, Copy, Debug)]
 pub struct ShadowSettings {
@@ -151,13 +138,12 @@ pub struct ShadowSettings {
     pub fp_texels: f64,
     pub slices: u32,
     pub steps: u32,
-    pub calm: u32,
     pub strips: u32,
 }
 
 impl Default for ShadowSettings {
     fn default() -> Self {
-        let mut s = ShadowSettings { max_step_m: MAX_STEP_M, fp_texels: FP_TEXELS, slices: SLICES, steps: STEPS, calm: CALM_FACTOR, strips: FADE_STRIPS };
+        let mut s = ShadowSettings { max_step_m: MAX_STEP_M, fp_texels: FP_TEXELS, slices: SLICES, steps: STEPS, strips: FADE_STRIPS };
         if let Ok(spec) = std::env::var("STW_SHADOW") {
             for kv in spec.split(',').filter(|x| !x.trim().is_empty()) {
                 let (k, v) = kv.split_once('=').unwrap_or_else(|| panic!("STW_SHADOW: {kv:?} is not key=value"));
@@ -167,7 +153,6 @@ impl Default for ShadowSettings {
                     "fp" => s.fp_texels = f,
                     "slices" => s.slices = f as u32,
                     "steps" => s.steps = f as u32,
-                    "calm" => s.calm = f as u32,
                     "strips" => s.strips = f as u32,
                     x => panic!("STW_SHADOW: unknown key {x:?}"),
                 }
@@ -207,7 +192,6 @@ pub struct ShadowPass {
     /// The maps the published texture dissolves between.
     fade_maps: [wgpu::Texture; 2],
     last_time: f64,
-    last_camera: DVec3,
     fast: bool,
     /// `CloudState::field_gen` the bind groups were made for.
     field_gen: u64,
@@ -427,7 +411,6 @@ impl ShadowPass {
             field_gen: 0,
             published: None,
             last_time: 0.0,
-            last_camera: DVec3::ZERO,
             fast: false,
         }
     }
@@ -517,10 +500,7 @@ impl Pass for ShadowPass {
             }
         }
         // Never mix weather times from different rows in a fast replay.
-        let dt = f.seconds_since_snapshot - self.last_time;
-        let travel = (f.camera_ecef - self.last_camera).length();
-        self.last_camera = f.camera_ecef;
-        let fast = accelerated(dt, self.fast);
+        let fast = accelerated(f.seconds_since_snapshot - self.last_time, self.fast);
         self.last_time = f.seconds_since_snapshot;
         if fast != self.fast {
             self.build = None;
@@ -533,17 +513,10 @@ impl Pass for ShadowPass {
         if self.build.is_none() && self.needs_build(f.camera_ecef, sun, f.seconds_since_snapshot) {
             let (la, lo, _) = WGS84.ecef_to_geodetic(f.camera_ecef);
             let low = sun.dot(stw_planet_shape::ellipsoid::normal_from_geodetic(la, lo)) < LOW_SUN_DEG.to_radians().sin();
+            let rows = SIZE / if low { LOW_SUN_FACTOR * self.settings.slices } else { self.settings.slices };
+            let rows = if fast { SIZE } else { rows };
             let current = self.pending.as_ref().or(self.published.as_ref()).map(|p| p.map.half_m);
             let (focus, half_m, strength) = placement(f.camera_ecef, current);
-            let slow = self.settings.calm * self.settings.slices;
-            let frames = if low {
-                LOW_SUN_FACTOR * self.settings.slices
-            } else if current.is_some() && calm(slow, dt, travel, half_m) {
-                slow
-            } else {
-                self.settings.slices
-            };
-            let rows = if fast { SIZE } else { SIZE / frames };
             self.build = Some(Build { map: lattice(focus, half_m, sun), strength, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
         }
         if self.build.is_none() {
@@ -640,15 +613,6 @@ mod mapping_tests {
     }
 
     use super::*;
-
-    /// Views at 100 FPS build slowly; time lapses, 30 FPS exports and fast flight do not.
-    #[test]
-    fn calm_builds() {
-        let n = CALM_FACTOR * SLICES;
-        assert!(calm(n, 0.01, 0.0, HALF_M) && calm(n, 0.01, 2.5, HALF_M));
-        assert!(!calm(n, 1.0 / 30.0, 0.0, HALF_M) && !calm(n, 0.1, 0.0, HALF_M));
-        assert!(!calm(n, 0.01, 10.0, HALF_M) && calm(n, 0.01, 10.0, 2.0 * HALF_M));
-    }
 
     /// Ground below and around a high camera keeps full-strength shadows (inside the 12.5%
     /// edge fade), whatever the sun; ground views keep the map centred on the camera.
