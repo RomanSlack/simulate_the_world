@@ -18,9 +18,8 @@ pub mod waves;
 
 use std::path::{Path, PathBuf};
 
-/// ADR 0015 layer id (unregistered until the table gets a water-lakes row; used only to
-/// separate this layer's hash streams).
-pub const LAYER_ID: u16 = 21;
+/// ADR 0015 layer id, from the shared table; separates this layer's hash streams.
+pub const LAYER_ID: u16 = stw_procgen_core::layer_id("water-lakes").unwrap();
 /// Natural Present world seed (same constant as `stw-clouds` and `stw-snow-ice`).
 pub const NP_WORLD_SEED: u64 = 0x4e50_3139_3931_2030;
 
