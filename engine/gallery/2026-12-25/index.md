@@ -80,3 +80,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `air-distance-01-oquirrh.jpg`: live engine, valley stand looking west to the Oquirrhs (29 km), before and after. The haze column is the same, its depth is now the measured one (ADR 0301): contrast of the crest to the sky .34 to .44, foreground unchanged.
