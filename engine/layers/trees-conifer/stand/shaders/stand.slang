@@ -1100,8 +1100,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float value = 0.72 + 0.08 * float((c.w.y >> 26u) & 7u);
                     float3 hue = kind == 0u ? float3(1.0, 1.0, 0.9) : (kind == 1u ? float3(1.02, 1.0, 1.25) : (kind == 2u ? float3(0.85, 0.92, 1.0) : float3(0.88, 0.95, 1.12)));
                     float3 rho = F.map_rho.rgb * hue * value;
-                    if (is_bush(c.w)) // olive scrub: mahogany, juniper and stunted fir
-                        rho *= float3(1.75, 1.35, 1.0);
+                    if (is_bush(c.w)) // dark olive scrub: mahogany, juniper and stunted fir
+                        rho *= float3(1.15, 0.98, 1.05);
                     float3 tau = F.map_tau.rgb * value;
                     if (kind == 4u)
                     {
