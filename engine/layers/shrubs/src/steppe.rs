@@ -19,7 +19,7 @@ use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, vis::VIS_DEPTH};
 
 use crate::grow::{GRID, KINDS, Kind, Leaf, Plant, Seg, VARIANTS, grow, leaf};
-use crate::near::{HeightFn, NearInput, Raster, TREES_SUN, TREES_SURFACE, near_u};
+use crate::near::{HeightFn, NearInput, Raster, TREES_SUN, TREES_SURFACE, ground_within, near_u, up_of};
 use crate::*;
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/steppe.spv"));
@@ -151,14 +151,15 @@ impl SteppePlacement {
     /// leaves empty young plants (steppe) or shrubs of the openings (between oak mottes).
     pub fn place(&self, centre: DVec3, radius: f64) -> Vec<Spot> {
         let sp = CONCAVITY_SPACING_M as f64;
-        let ras = Raster::build(&self.height, centre, radius + sp + 6.0);
+        let ras = Raster::build(&self.height, centre, radius + sp + 8.0);
         let (oct, seed) = pass::seeds();
         let var_all: f32 = oct.iter().map(|o| o.1 * o.1).sum();
         let cell = CROWN_CELL_M as f64;
+        let up0 = up_of(centre);
         let mut cells: Vec<[i32; 3]> = Vec::new();
         for p in &ras.pos {
-            let d = *p - ras.o;
-            if d.dot(ras.e).powi(2) + d.dot(ras.n).powi(2) <= radius * radius {
+            let d = *p - centre;
+            if (d - up0 * d.dot(up0)).length_squared() <= radius * radius {
                 let c = (*p / cell).floor();
                 cells.extend((0..27).map(|k| [c.x as i32 + k % 3 - 1, c.y as i32 + (k / 3) % 3 - 1, c.z as i32 + k / 9 - 1]));
             }
@@ -172,9 +173,7 @@ impl SteppePlacement {
             let hs = pcg3d([cu[0] ^ seed[0], cu[1] ^ seed[1], cu[2] ^ seed[2]]);
             let h2 = pcg3d([hs[0] ^ seed[2], hs[1] ^ seed[0], hs[2] ^ seed[1]]);
             let q = DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell;
-            let d = q - ras.o;
-            let (x, y) = (d.dot(ras.e), d.dot(ras.n));
-            let (Some(g), Some(n)) = (ras.at(x, y), ras.normal(x, y)) else { continue };
+            let Some((g, n)) = ras.at(q) else { continue };
             if (q - g).dot(n).abs() >= 0.5 * cell {
                 continue;
             }
@@ -191,10 +190,12 @@ impl SteppePlacement {
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
             let Some(site) = Site::of([f0, f1], w0, cv, hh as f32) else { continue };
+            let e = DVec3::Z.cross(up).normalize();
+            let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
                 .map(|k| {
                     let a = k as f64 * std::f64::consts::FRAC_PI_4;
-                    ras.at(x + sp * a.cos(), y + sp * a.sin())
+                    ras.at(g + (e * a.cos() + no * a.sin()) * sp).map(|r| r.0)
                 })
                 .collect();
             let Some(ring) = ring else { continue };
@@ -206,6 +207,7 @@ impl SteppePlacement {
             let south = -(DVec3::Z - up * up.z).normalize();
             let ins = lat.tan() * (n - nr).dot(south);
             let tshift = (TOPO_CONCAVITY as f64 * conc).clamp(-2.0, 2.0) as f32 - TOPO_ASPECT * ins as f32;
+            let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
             let lp = LatticePoint3::from_metres(base.to_array());
             let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
@@ -467,7 +469,7 @@ impl SteppeShrubs {
         st.draws.clear();
         st.casters.clear();
         let Some(day) = day else { return };
-        if !st.pinned && h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer {
+        if !st.pinned && h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
         }
         // Centres snap to a planet-fixed grid, so the set drawn depends on the pose only.
