@@ -52,3 +52,4 @@
 - `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
 - `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
+- `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
