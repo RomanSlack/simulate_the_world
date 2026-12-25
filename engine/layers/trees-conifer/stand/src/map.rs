@@ -199,7 +199,8 @@ impl NearPlacement {
         };
         let (ti0, tj0) = (i0 >> TILE, j0 >> TILE);
         let nt = (n as u32 >> TILE) + 2;
-        let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
+        let last = (1u32 << (TREE_LEVEL - TILE)) - 1; // tiles past the face hold no trees
+        let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes((ti0 + k % nt).min(last), (tj0 + k / nt).min(last))).collect();
         let trees = rows(n, |y| {
             let mut out = Vec::new();
             for x in 0..n {
