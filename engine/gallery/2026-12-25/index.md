@@ -44,3 +44,5 @@
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
 - `conifer-near-06-duff.jpg`: live engine, inside the stand at 40.6319, -111.7228, heading 180, June 26 00:45 UTC. Before: the shrub field's green print under the trees. After: scout-understory's litter (needle duff, twigs, logs, stump) on by default, over that field.
 - `conifer-near-07-bark.jpg`: live engine, same place, heading 300, crop: a Douglas fir at about 4 m, bark and limbs before and after.
+- `conifer-near-08-forest-floor.jpg`: live engine, three places near 40.6315, -111.7230, June 25 20:00 UTC. Before: the swarm branch at e72d1570. After: litter on by default, new bark, fuller crowns.
+- `conifer-near-09-crowns.jpg`: live engine, a slope at 100 to 300 m, fov 24. Before: crowns in flat tiers with the stem showing. After: the same amount of foliage spread over the height.

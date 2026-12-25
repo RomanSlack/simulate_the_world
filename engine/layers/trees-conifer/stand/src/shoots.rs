@@ -282,7 +282,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
         let l = l.max(0.045);
-        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.25, 0.4) };
+        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.18, 0.28) };
         let ang = rng.range(0.80, 1.08);
         let across = horizontal(d) * side;
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
@@ -367,7 +367,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         z += sp.whorl_m * rng.range(0.10, 0.32);
     }
     // Live whorls, with single boughs between them.
-    let mut z = if snag { base } else { 0.35 * base };
+    let mut z = if snag { base } else { 0.6 * base };
     let mut az0 = rng.range(0.0, TAU);
     let small = (h / 12.0).clamp(0.45, 1.0);
     while z < top_z - 0.25 {
@@ -380,16 +380,16 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
         for k in 0..n + 3 {
-            if rng.f() < miss.max(0.9 - z / base) {
+            if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
                 continue;
             }
             let between = k >= n;
             let az = if between { rng.range(0.0, TAU) } else { az0 + k as f32 * TAU / n as f32 + rng.range(-0.3, 0.3) };
-            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.4, 0.4) };
+            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.22, 0.22) };
             if zb > top_z - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.32, 0.30);
+            let a = ang + rng.range(-0.27, 0.25);
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0032 + 0.0062 * len).min(0.5 * r_stem);
