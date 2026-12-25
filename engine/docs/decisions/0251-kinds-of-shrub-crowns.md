@@ -1,4 +1,4 @@
-# ADR 0251: A shrub crown is one of up to 16 kinds
+# ADR 0251: A shrub crown is one of up to 20 kinds
 
 **Status:** Proposed
 **Date:** 2026-12-24
@@ -13,7 +13,7 @@ season. The lidar cover, the height classes and the measured canopy colour of ea
 
 ## Decision
 
-1. A kind is one constant, `ShrubKind` (`src/kinds.rs`): sizes, leaf, reflectance, days, flowers or fruit, and
+1. A kind is one constant, `ShrubKind` (`src/kinds.rs`, values in `src/forms/` from the measured tables): sizes, leaf, reflectance, days, flowers or fruit, and
    its share of the canopy per community, elevation range and aspect. `src/table.rs` lists them.
 2. The CPU turns the shares into rows of 64 slots: one row per community (6), 125 m elevation band (12) and
    aspect (3), for each of the 4 lidar height classes. Every 38 m cell of the cover grid holds a row number.
@@ -40,7 +40,7 @@ Sagebrush stays out (`SAGE_ON` false; `sage` and `materials` own it). `STW_SHRUB
 
 ## Consequences
 
-A new species is one constant. Outside the lidar box every crown is oak, as before. Rows cost about 25 kB and one
+A new species is one constant. Outside the lidar box every crown is oak, as before. The tables cost about 75 kB and one
 `u32` per cell (1 MB). Where crowns are under a pixel only the cell's mean shows, so the kinds' clone colours fade
 with distance.
 

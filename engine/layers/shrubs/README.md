@@ -64,6 +64,14 @@ The level is chosen by the **clump's size in pixels**, not by distance. At vv014
 | L2, aggregate clumps (`shrubs.surface`) | about 2 to 40 px | Compute pass over the pixels of the rest: one turbid ellipsoid per placed clump (planet-fixed level-23 lattice, 1.2 m, a clump where the cell's hash is under the local cover, size from the height histogram), traced analytically per pixel. S14b's Kuusk hotspot and clump-correction tables give within-crown shading, plus the clump's cast shadow on the ground inside the cell. Writes radiance in terrain shade units with a coverage, composited by the resolve over the rest after geology's split and before the conifer stand | as L3; ecology clone and shrub instances replace the hash placement when ecology runs (same keys from then on) | L1 per plant at 20 to 30 m (S14b), blended by footprint |
 | L1-L0, plants and leaves | over about 40 px | S14's simplified plants and leaves through render-core's raster path (S14b: the software tracer is 11x over T at 5 m) | ecology instances | B6 later (`micro-plant`) |
 
+
+## Kinds of crown (ADR 0251, proposed)
+
+A crown is one of 17 kinds (`src/table.rs`): Gambel oak, bigtooth maple, curl-leaf and alderleaf mahogany, Saskatoon and Utah serviceberry, chokecherry, mountain snowberry, mallow ninebark, blue and red elderberry, smooth sumac, rubber rabbitbrush, bitterbrush, coyote willow, redosier dogwood, Woods' rose. Values and sources: `docs/research/species/`, one constant per species in `src/forms/`.
+
+`src/mix.rs` turns each kind's share per community, its elevation range, its aspect and its height distribution into 64 slots per (community, 125 m band, aspect, lidar height class). A 38 m cell of the cover grid names its row, six bits of the crown's or its clone's hash name the slot. `shrubs.surface` (`shaders/kinds.slang`) and `shrubs.near` read the same table. Every row keeps unit cover, unit mean height and the base kind's mean colour. `cargo test -p stw-shrubs the_right_plants -- --nocapture` prints what stands where. `STW_SHRUB_KINDS=0` draws oak everywhere.
+
+Not carried yet: slope steepness (ninebark needs it), a second accent (rose hips, elder fruit, rabbitbrush straw), whole clones of one kind (two crowns in three follow a 16 m clone cell), open mahogany stands (31% canopy measured, drawn closed), evergreen mahogany under snow, any kind outside the lidar box.
 ## Inputs
 
 - **Placement statistics per 38 m cell (interim, before ecology runs in the engine):** lidar_canopy v2 (data-pipeline-0012, forest1). Per cell it gives the shares of 1 m columns by highest multi-return height: 0.5-1, 1-2, 2-3, 3-6 and over 6 m. The first three sum to `shrub` and the last two to `tree`. In oak and maple communities the 3-6 m class is shrub canopy, not conifer (ADR 0031, proposed). Where lidar is missing, ecology's community cover.
