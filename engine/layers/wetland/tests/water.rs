@@ -81,14 +81,14 @@ fn none_in_water(w: &World, at: &[(f64, f64)], name: &str, margin: f32, place: i
     assert!(all > 0 && wet == 0, "{name}: {wet} of {all} in water");
 }
 
-fn communities() -> Option<Arc<CommunityField>> {
-    CommunityField::load(&CommunityField::default_dir().join("wasatch")).map(Arc::new).map_err(|e| eprintln!("skipped: ecology field: {e}")).ok()
+fn communities(crop: &str) -> Option<Arc<CommunityField>> {
+    CommunityField::load(&CommunityField::default_dir().join(crop)).map(Arc::new).map_err(|e| eprintln!("skipped: ecology field: {e}")).ok()
 }
 
 #[test]
 fn no_conifer_stands_in_water() {
     use stw_trees_conifer_stand::{map::RockAt, near::NearPlacement, pass};
-    let (Some(w), Some(field)) = (world(), communities()) else { return };
+    let (Some(w), Some(field)) = (world(), communities("wasatch")) else { return };
     // On soil, and with every cell a rock cell: the thicket rule does not hold there.
     for rock in [false, true] {
         let name = if rock { "conifers on rock" } else { "conifers" };
@@ -117,9 +117,8 @@ fn no_conifer_stands_in_water() {
 }
 
 #[test]
-#[ignore = "the wasatch field has no broadleaf tree at these sites, so it proves nothing yet"]
 fn no_broadleaf_tree_stands_in_water() {
-    let (Some(w), Some(field)) = (world(), communities()) else { return };
+    let (Some(w), Some(field)) = (world(), communities("valley")) else { return };
     none_in_water(w, &sites(w), "broadleaf trees", roots::BROADLEAF_M, |rule, lat, lon| {
         let ground = |la: f64, lo: f64| {
             let h = w.terrain.height_at(la, lo, 22).0;
@@ -152,7 +151,7 @@ fn no_alpine_tree_stands_in_a_creek() {
 #[test]
 fn no_near_shrub_stands_in_water() {
     use stw_shrubs::{ShrubCover, near::NearPlacement};
-    let (Some(w), Some(field)) = (world(), communities()) else { return };
+    let (Some(w), Some(field)) = (world(), communities("wasatch")) else { return };
     if ShrubCover::open(&ShrubCover::default_dir()).is_err() {
         eprintln!("skipped: no shrub cover");
         return;
@@ -256,7 +255,6 @@ fn a_river_ends_where_its_lake_begins() {
 
 /// The ground below a tarn's outlet is dry: flowers grow there, and none in the lake.
 #[test]
-#[ignore = "counts flowers at the edge of the spill rule, 0.65 m under the level, as in the water"]
 fn flowers_grow_below_an_outlet_and_not_in_the_tarn() {
     use stw_flowers::place::{WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, place};
     let Some(w) = world() else { return };
@@ -265,7 +263,7 @@ fn flowers_grow_below_an_outlet_and_not_in_the_tarn() {
         return;
     };
     let b = lakes.bodies.iter().find(|b| b.name == "Lake Florence").unwrap().clone();
-    let (mut below, mut wet, mut deepest) = (0, 0, 0.0f64);
+    let (mut below, mut wet) = (0, 0);
     for k in 0..16 {
         let (s, c) = (k as f64 * std::f64::consts::FRAC_PI_8).sin_cos();
         let (lat, lon) = (40.605266 + 90.0 * s / 111_195.0, -111.696511 + 90.0 * c / 84_400.0);
@@ -279,15 +277,12 @@ fn flowers_grow_below_an_outlet_and_not_in_the_tarn() {
             let h = w.terrain.height_at(la, lo, 26).0;
             let masked = lakes.texel(la, lo).is_some_and(|(x, y)| lakes.body[y * lakes.cols + x] == b.id);
             below += usize::from(masked && h < b.level_m - 1.0);
-            if let Some((_, level)) = lakes.water_over(la, lo, 8, h) {
-                wet += 1;
-                deepest = deepest.max(level - h);
-            }
+            // 15 cm inside the lake at both its limits, waterline and spill: the height grid is 0.55 m.
+            wet += usize::from([-0.15, 0.15].iter().all(|d| lakes.water_over(la, lo, 8, h + d).is_some()));
         }
     }
-    eprintln!("Lake Florence in August: {below} flowers on the slope below the outlet, {wet} in the water, {deepest:.2} m deep at most");
-    // The waterline of the 0.55 m height grid on a steep shore.
-    assert!(below > 100 && deepest < 0.15, "{below} below the outlet, {deepest} m under water");
+    eprintln!("Lake Florence in August: {below} flowers on the slope below the outlet, {wet} in the water");
+    assert!(below > 100 && wet == 0, "{below} below the outlet, {wet} in the water");
 }
 
 /// The steppe's damp ground is laid out along the bake (materials `load_cover`), the river
