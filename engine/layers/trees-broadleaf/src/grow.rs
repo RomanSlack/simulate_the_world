@@ -28,7 +28,7 @@ pub struct Vertex {
     pub pos: [f32; 3],
     pub nrm: [f32; 3],
     pub uv: [f32; 2],
-    /// Bark: radius in mm. Leaf: card hash (for per-card variation).
+    /// Bark: radius in mm, plus [`DEAD_WOOD`]. Leaf: card hash (for per-card variation).
     pub meta: u32,
 }
 
@@ -110,7 +110,12 @@ pub(crate) struct Branch {
     /// Root ribs at the foot (0 none, 1 an old tree, below 0: a round stem without lumps) and where the lumps lie (rad).
     pub ribs: f32,
     pub phase: f32,
+    /// Weathered grey wood without bark.
+    pub dead: bool,
 }
+
+/// Set in `Vertex::meta` of dead wood on a living tree.
+pub const DEAD_WOOD: u32 = 1 << 31;
 
 /// Radius factor of old wood at angle `a` around a stem, `z` m above the ground: a few lumps
 /// and flutes, and near the ground ribs that run out into the roots. `ribs` below 0: a round stem.
@@ -164,7 +169,7 @@ pub(crate) fn tube(m: &mut Mesh, b: &Branch, min_r: f32, lod: usize) {
             // The normal leans away from where the stem swells.
             let around = up * a.cos() - side * a.sin();
             let n = (n - around * ((shape(a + 0.05) - shape(a - 0.05)) / 0.1)).normalize();
-            verts.push(Vertex { pos: q.to_array(), nrm: n.to_array(), uv: [s as f32 / sides as f32, along], meta: (r * 1000.0) as u32 });
+            verts.push(Vertex { pos: q.to_array(), nrm: n.to_array(), uv: [s as f32 / sides as f32, along], meta: (r * 1000.0) as u32 | if b.dead { DEAD_WOOD } else { 0 } });
         }
     }
     let ring = sides + 1;

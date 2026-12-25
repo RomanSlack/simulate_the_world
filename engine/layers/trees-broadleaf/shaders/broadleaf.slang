@@ -168,7 +168,8 @@ VOut tree_vs(VIn i)
     o.motion = object_motion(fr.view_proj, e, was);
     o.lp = i.pos;
     o.scale = i.ipos.w;
-    o.girth = float(i.meta) * 0.001 * i.ipos.w;
+    // Dead wood on a living tree has the top bit set (grow.rs, DEAD_WOOD): negative here.
+    o.girth = float(i.meta & 0x7fffffffu) * ((i.meta >> 31) != 0u ? -0.001 : 0.001) * i.ipos.w;
     o.n = yaw(i.nrm, rot);
     if (spread > 1.001)
         o.n = normalize(float3(o.n.xy / spread, o.n.z));
@@ -821,7 +822,7 @@ FsOut bark_fs(VOut i)
     if (furrowed)
     {
         // Thin limbs and the upper stem keep smoother, paler bark.
-        float old = smoothstep(.05, .26, i.girth) * lerp(1.0, .55, smoothstep(2.5, 9.0, base_height + weather));
+        float old = smoothstep(.05, .26, i.girth) * lerp(1.0, .4, smoothstep(2.0, 7.0, base_height + 2.0 * weather));
         float shown = 1.0 - smoothstep(.35, 1.2, span);
         float strength = saturate(.3 + .7 * s.bark.w) * lerp(.35, 1.0, old);
         ridges = .92;
@@ -863,10 +864,10 @@ FsOut bark_fs(VOut i)
             alb = lerp(alb * float3(0.66, 0.66, 0.65), float3(0.15, 0.135, 0.115), smoothstep(0.05, 0.22, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
     }
     bool bare = snag(i.seed);
-    if (bare)
+    if (bare || i.girth < 0.0)
     {
         float grey = dot(alb, float3(.34,.51,.15));
-        alb = lerp(alb, grey * float3(2.2,2.1,1.91), saturate(.83 + .3 * weather));
+        alb = lerp(alb, grey * (bare ? float3(2.2,2.1,1.91) : float3(1.75,1.66,1.52)), saturate(.83 + .3 * weather));
     }
     if (fr.plant_snow.x > 0.0)
     {
@@ -913,7 +914,7 @@ FsOut bark_fs(VOut i)
     direct *= lit;
     sky *= open;
     // Ground occludes the lower hemisphere at the root collar.
-    float collar = 1.0 - smoothstep(.0, .18 + i.meta * .0015 * i.scale, base_height);
+    float collar = 1.0 - smoothstep(.0, .18 + 1.5 * abs(i.girth), base_height);
     sky *= 1.0 - .22 * collar;
     // Bark at the soil line receives splash and holds moisture.
     float wet = collar * (.21 + .11 * weather + .08 * plate.y);

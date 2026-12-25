@@ -52,6 +52,8 @@ pub struct Crown {
 struct Lobe {
     c: Vec3,
     r: Vec3,
+    /// The mass it belongs to.
+    mass: usize,
 }
 
 struct Node {
@@ -89,6 +91,44 @@ fn habit(sp: &Species) -> Habit {
         _ => Habit { masses: (6, 9), mass_r: (0.38, 0.60), shell: false, flat: 0.8, hang: 0.0, points: 1900 },
     }
 }
+
+/// What became of a tree: the shapes of one species differ in more than their random numbers.
+struct Life {
+    /// Factors on trunk diameter and crown width.
+    girth: f32,
+    width: f32,
+    /// Lean of the trunk (tangent).
+    lean: f32,
+    /// Leafy masses that died: their limbs stay bare. The first is a top.
+    dead: usize,
+    /// Broken limbs on the stem.
+    stubs: u32,
+    /// Shoots from the root collar.
+    suckers: u32,
+}
+
+/// Variants of cottonwood, box elder and peachleaf willow: full, veteran, young, leaning, suckering.
+const LIVES: [Life; 5] = [
+    Life { girth: 1.0, width: 1.05, lean: 0.05, dead: 0, stubs: 1, suckers: 0 },
+    Life { girth: 1.35, width: 1.05, lean: 0.10, dead: 2, stubs: 4, suckers: 9 },
+    Life { girth: 0.68, width: 0.74, lean: 0.03, dead: 0, stubs: 0, suckers: 0 },
+    Life { girth: 0.95, width: 0.95, lean: 0.34, dead: 0, stubs: 2, suckers: 4 },
+    Life { girth: 1.12, width: 1.12, lean: 0.12, dead: 0, stubs: 2, suckers: 34 },
+];
+/// Shape of a placed tree. Where shapes have a [`Life`], a 3 m tree is no veteran with a dead
+/// top, and a grown tree is not in its young shape.
+pub fn shape_of(species: u8, height_m: f32, look: u32) -> u32 {
+    let sp = &SPECIES[species as usize];
+    if habit(sp).shell || sp.stem_spread > 0.0 {
+        look % VARIANTS
+    } else if height_m < 0.6 * sp.height_m.1 {
+        [2, 0, 3][(look % 3) as usize]
+    } else {
+        [0, 1, 3, 4][(look % 4) as usize]
+    }
+}
+
+const PLAIN: Life = Life { girth: 1.0, width: 1.0, lean: 0.0, dead: 0, stubs: 0, suckers: 0 };
 
 fn oct(n: Vec3) -> (u32, u32) {
     let s = n.x.abs() + n.y.abs() + n.z.abs();
@@ -151,7 +191,7 @@ fn masses(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> (Vec<Lobe>
             let d = rng.unit();
             let s = rng.range(0.42, 0.68);
             let q = mass + d * Vec3::new(r, r, rz_m) * (1.0 - s) * 1.15;
-            lobes.push(Lobe { c: q, r: Vec3::new(r, r, rz_m) * s });
+            lobes.push(Lobe { c: q, r: Vec3::new(r, r, rz_m) * s, mass: i as usize });
         }
     }
     (lobes, centres)
@@ -179,7 +219,7 @@ fn shell(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
         let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
         let rzz = (r * hb.flat).min(0.6 * rz);
         let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
-        lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
+        lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz), mass: i as usize });
     }
     lobes
 }
@@ -187,12 +227,15 @@ fn shell(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
 pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let sp = &SPECIES[species as usize];
     let hb = habit(sp);
+    // Species with several stems over one root, shrubs and aspens keep their plain shapes.
+    let life = if hb.shell || sp.stem_spread > 0.0 { &PLAIN } else { &LIVES[(variant as usize) % LIVES.len()] };
     let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
     let tau = std::f32::consts::TAU;
     let base = sp.crown_base * h * rng.range(0.75, 1.35);
-    let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
+    let rxy = sp.crown_radius(h) * life.width * rng.range(if life.width == 1.0 { 0.82 } else { 0.92 }, if life.width == 1.0 { 1.12 } else { 1.05 });
     let rz = 0.5 * (h - base);
-    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
+    let toward = rng.range(0.0, tau);
+    let off = Vec2::from_angle(toward) * (rng.range(0.0, 0.09) + 0.45 * life.lean) * h;
     let c = Vec3::new(off.x, off.y, base + rz);
 
     let e = Envelope { c, rxy, rz, base, h };
@@ -230,8 +273,8 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let fork = (sp.fork * h * if leader { rng.range(0.94, 1.06) } else { rng.range(0.8, 1.35) }).max(2.0 * step);
     let mut nodes: Vec<Node> = Vec::new();
     for s in 0..stems {
-        let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
-        let lean = if leader { rng.range(0.0, 0.05) } else if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
+        let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32 + if life.lean > 0.0 { toward } else { 0.0 };
+        let lean = if leader { rng.range(0.0, 0.05) } else if stems > 1 { rng.range(0.2, 0.5) } else { life.lean + rng.range(0.0, 0.08) };
         let side = Vec3::new(az.cos(), az.sin(), 0.0);
         let rs = if stems > 1 { sp.stem_spread * rxy * rng.range(0.2, 1.0).sqrt() + 0.012 * h } else { 0.0 };
         let mut p = side * rs - Vec3::Z * 0.3;
@@ -246,7 +289,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                 let q = nodes[parent].parent;
                 nodes[q].kids += 1;
             }
-            d = if leader { (d + rng.unit() * 0.035 + Vec3::Z * 0.06).normalize() } else { (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize() };
+            d = if leader { (d + rng.unit() * 0.035 + Vec3::Z * 0.06).normalize() } else { (d + rng.unit() * 0.10 + Vec3::Z * 0.03).normalize() };
             p += d * step;
             tip = Some((parent, p, d));
         }
@@ -352,7 +395,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             tips[nodes[i].parent] += tips[i];
         }
     }
-    let r_dbh = 0.5 * sp.dbh_over_h * h / (stems as f32).sqrt();
+    let r_dbh = 0.5 * sp.dbh_over_h * life.girth * h / (stems as f32).sqrt();
     let r_tip = 0.0045f32.min(0.1 * r_dbh);
     let t0 = tips.iter().copied().max().unwrap() as f32;
     let inv_n = ((r_dbh / r_tip).ln() / t0.ln()).clamp(0.36, 0.66);
@@ -395,6 +438,12 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     for k in &mut kids {
         k.sort_by_key(|&i| std::cmp::Reverse((tips[i], i)));
     }
+    // Dead masses: a top first, then one from the side.
+    let gone: Vec<usize> = [0, 3].into_iter().take(life.dead).collect();
+    let dead = |p: Vec3| {
+        let far = |l: &Lobe| ((p - l.c) / l.r).length_squared();
+        !gone.is_empty() && lobes.iter().min_by(|a, b| far(a).total_cmp(&far(b))).is_some_and(|l| gone.contains(&l.mass))
+    };
     let mut chains: Vec<Branch> = Vec::new();
     let mut starts: Vec<(usize, bool)> = (0..n).filter(|&i| nodes[i].parent == usize::MAX).map(|i| (i, true)).collect();
     while let Some((s, root)) = starts.pop() {
@@ -441,15 +490,86 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                 }
             }
             let phase = 1.7 * chains.len() as f32 + variant as f32;
-            chains.push(Branch { pts, radii, ribs: if hb.shell { -1.0 } else { ribs }, phase });
+            // Dead limbs lost their twigs and bark long ago; the thick wood stands, broken off.
+            let gray = !root && dead(pts[pts.len() / 2]);
+            if gray {
+                let keep = radii.iter().take_while(|&&r| r > 0.05 * r_dbh).count();
+                if keep < 2 {
+                    continue;
+                }
+                pts.truncate(keep);
+                radii.truncate(keep);
+                *radii.last_mut().unwrap() *= 0.1;
+            }
+            chains.push(Branch { pts, radii, ribs: if hb.shell { -1.0 } else { ribs }, phase, dead: gray });
         }
+    }
+    // Limbs that broke off leave a stub on the stem or a heavy limb.
+    let heavy: Vec<usize> = (0..n).filter(|&i| radius[i] > 0.45 * r_dbh && nodes[i].p.z > 0.12 * h && nodes[i].p.z < 0.6 * h).collect();
+    for _ in 0..if heavy.is_empty() { 0 } else { life.stubs } {
+        let i = heavy[rng.u32() as usize % heavy.len()];
+        let az = rng.range(0.0, tau);
+        let mut d = (Vec3::new(az.cos(), az.sin(), rng.range(0.4, 1.3)) + nodes[i].d * 0.2).normalize();
+        let r = radius[i] * rng.range(0.14, 0.32);
+        let len = radius[i] + rng.range(1.0, 5.0) * r;
+        let (mut pts, mut radii) = (Vec::new(), Vec::new());
+        let mut p = nodes[i].p;
+        for k in 0..5 {
+            pts.push(p);
+            radii.push(r * (1.5 - 0.15 * k as f32));
+            p += d * (len / 4.0);
+            d = (d + rng.unit() * 0.12).normalize();
+        }
+        // A splintered end instead of an open tube.
+        let end = *pts.last().unwrap();
+        pts.push(end + d * 0.5 * r);
+        radii.push(0.45 * r);
+        pts.push(end + d * 1.4 * r);
+        radii.push(0.02 * r);
+        chains.push(Branch { pts, radii, ribs: 0.0, phase: az, dead: true });
+    }
+    // Dead tops: bare spars that still stand above the leaves (a stag-headed tree).
+    let high: Vec<usize> = (0..n).filter(|&i| radius[i] > 0.14 * r_dbh && nodes[i].p.z > 0.5 * h && nodes[i].p.z < 0.72 * h).collect();
+    for _ in 0..if high.is_empty() { 0 } else { life.dead } {
+        let i = high[rng.u32() as usize % high.len()];
+        let az = rng.range(0.0, tau);
+        let out = Vec3::new(az.cos(), az.sin(), 0.0);
+        let r0 = (0.26 * r_dbh).min(0.9 * radius[i]);
+        let mut d = (Vec3::Z + out * rng.range(0.15, 0.6)).normalize();
+        let len = (h * rng.range(1.0, 1.09) - nodes[i].p.z) / d.z;
+        let mut p = nodes[i].p;
+        let mut spar = Vec::new();
+        for k in 0..9 {
+            spar.push((p, d));
+            // The last piece is the splintered end.
+            p += d * if k < 7 { len / 7.0 } else { 2.0 * r0 };
+            d = (d + rng.unit() * if k < 8 { 0.22 } else { 0.0 } + Vec3::Z * 0.03).normalize();
+        }
+        // Side branches, most of them broken short.
+        for (k, &(a, along)) in spar.iter().enumerate().skip(3).take(4) {
+            let side = frame(along);
+            let ang = rng.range(0.0, tau);
+            let mut d = (along * 0.6 + side.0 * ang.cos() + side.1 * ang.sin()).normalize();
+            let r = r0 * (1.0 - 0.09 * k as f32) * rng.range(0.45, 0.75);
+            let reach = len * rng.range(0.05, 0.25);
+            let (mut pts, mut radii, mut p) = (Vec::new(), Vec::new(), a);
+            for j in 0..5 {
+                pts.push(p);
+                radii.push(r * [1.0, 0.9, 0.8, 0.68, 0.05][j]);
+                p += d * (reach / 4.0);
+                d = (d + rng.unit() * 0.3 + Vec3::Z * 0.12).normalize();
+            }
+            chains.push(Branch { pts, radii, ribs: 0.0, phase: ang, dead: true });
+        }
+        let radii = (0..9).map(|k| r0 * [1.0, 0.93, 0.86, 0.79, 0.72, 0.64, 0.56, 0.47, 0.03][k]).collect();
+        chains.push(Branch { pts: spar.iter().map(|s| s.0).collect(), radii, ribs: 0.0, phase: az, dead: true });
     }
     let mut bark: [Mesh; LODS] = Default::default();
     for (l, m) in bark.iter_mut().enumerate() {
         for b in &chains {
             let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
             if keep > 1 {
-                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec(), ribs: b.ribs, phase: b.phase }, WOOD_MIN_R[l], l);
+                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec(), ribs: b.ribs, phase: b.phase, dead: b.dead }, WOOD_MIN_R[l], l);
             }
         }
     }
@@ -464,16 +584,40 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let load = 0.12 + 0.3 * hb.hang.max(0.0);
     // (position, blade direction, normal, size; twig pieces: minus their class less one)
     let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
-    let shoot = |raw: &mut Vec<(Vec3, Vec3, Vec3, f32)>, a: Vec3, dir: Vec3, pieces: u32, rng: &mut Rng| {
+    let shoot = |raw: &mut Vec<(Vec3, Vec3, Vec3, f32)>, a: Vec3, dir: Vec3, pieces: u32, load: f32, rng: &mut Rng| {
         let (mut p, mut d) = (a, dir);
         let mut joints = Vec::new();
         for s in 0..pieces {
-            raw.push((p + d * (0.5 * piece), d, frame(d).0, -((4 - pieces + s) as f32 + 1.0)));
+            raw.push((p + d * (0.5 * piece), d, frame(d).0, -(4.0 - (pieces - 1 - s).min(3) as f32)));
             p += d * piece;
             joints.push((p, d));
             d = (d + rng.unit() * 0.3 - Vec3::Z * (load * (s + 1) as f32)).normalize();
         }
         joints
+    };
+    // Short shoots carry the leaves in bunches along a shoot, the largest at the tip.
+    let bunches = |raw: &mut Vec<(Vec3, Vec3, Vec3, f32)>, joints: &[(Vec3, Vec3)], out: Vec3, rng: &mut Rng| {
+        let phase = rng.range(0.0, tau);
+        let stalk = 0.4 + sp.leaf.petiole();
+        let mut id = 0;
+        for (k, &(q, d)) in joints.iter().enumerate() {
+            let (u, v) = frame(d);
+            let end = k + 1 == joints.len();
+            for _ in 0..if end { 5 } else { 3 } {
+                let ang = phase + id as f32 * 2.4;
+                id += 1;
+                let side = u * ang.cos() + v * ang.sin();
+                // Blades lie on their petioles: outward from the shoot, drooping, the
+                // upper face turned up and out to the light.
+                let blade = (side * 0.8 + d * if end { 0.6 } else { 0.35 } - Vec3::Z * rng.range(0.1, 0.9) + rng.unit() * 0.3).normalize();
+                let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.75;
+                let nrm = (face - blade * face.dot(blade)).normalize_or(Vec3::Z);
+                let size = rng.range(0.7, 1.25);
+                // The stalk ends on the shoot, 0.4 of the blade and the petiole behind this point.
+                let p = q - d * (rng.range(0.0, 0.35) * piece) + blade * (sp.blade_m * size * stalk);
+                raw.push((p, blade, nrm, size));
+            }
+        }
     };
     // Vigour differs from bough to bough: some are nearly bare, so the sky shows between
     // clusters of leaves.
@@ -484,7 +628,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         .map(|&i| {
             let q = (nodes[i].p / clump).floor().as_ivec3();
             let bough = Rng::new([q.x as u32, q.y as u32, q.z as u32, salt]).f();
-            if rng.f() < 0.07 {
+            if dead(nodes[i].p) || rng.f() < 0.07 {
                 0.0
             } else if !hb.shell && bough < 0.3 {
                 0.12
@@ -497,10 +641,10 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     for (&i, &w) in leafy.iter().zip(&vigour) {
         if w == 0.0 {
             // A dead tip keeps a spray of bare twigs.
-            for _ in 0..5 {
+            for _ in 0..if dead(nodes[i].p) { 0 } else { 5 } {
                 let dir = (nodes[i].d + rng.unit() * 0.8).normalize();
                 let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
-                shoot(&mut raw, a, dir, 2 + rng.u32() % 2, &mut rng);
+                shoot(&mut raw, a, dir, 2 + rng.u32() % 2, load, &mut rng);
             }
         }
         // Leaves of the mean shoot.
@@ -510,29 +654,23 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             let a = nodes[i].p.lerp(nodes[nodes[i].parent].p, rng.f());
             let out = (a - c).normalize_or_zero();
             let dir = (nodes[i].d * 0.5 + out * 0.4 + rng.unit() * 0.75 + Vec3::Z * (0.3 - 0.45 * hb.hang)).normalize();
-            let joints = shoot(&mut raw, a, dir, 2 + rng.u32() % 3, &mut rng);
-            let phase = rng.range(0.0, tau);
-            let stalk = 0.4 + sp.leaf.petiole();
-            let mut id = 0;
-            for (k, &(q, d)) in joints.iter().enumerate() {
-                // Short shoots carry the leaves in bunches, the largest at the tip.
-                let (u, v) = frame(d);
-                let end = k + 1 == joints.len();
-                for _ in 0..if end { 5 } else { 3 } {
-                    let ang = phase + id as f32 * 2.4;
-                    id += 1;
-                    let side = u * ang.cos() + v * ang.sin();
-                    // Blades lie on their petioles: outward from the shoot, drooping, the
-                    // upper face turned up and out to the light.
-                    let blade = (side * 0.8 + d * if end { 0.6 } else { 0.35 } - Vec3::Z * rng.range(0.1, 0.9) + rng.unit() * 0.3).normalize();
-                    let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.75;
-                    let nrm = (face - blade * face.dot(blade)).normalize_or(Vec3::Z);
-                    let size = rng.range(0.7, 1.25);
-                    // The stalk ends on the shoot, 0.4 of the blade and the petiole behind this point.
-                    let p = q - d * (rng.range(0.0, 0.35) * piece) + blade * (sp.blade_m * size * stalk);
-                    raw.push((p, blade, nrm, size));
-                }
-            }
+            let joints = shoot(&mut raw, a, dir, 2 + rng.u32() % 3, load, &mut rng);
+            bunches(&mut raw, &joints, out, &mut rng);
+        }
+    }
+    // Suckers around the foot.
+    for _ in 0..life.suckers {
+        let az = rng.range(0.0, tau);
+        let away = Vec3::new(az.cos(), az.sin(), 0.0);
+        let a = away * (r_dbh * 1.4 + rng.range(0.05, 1.1)) - Vec3::Z * 0.08;
+        let joints = shoot(&mut raw, a, (Vec3::Z + away * rng.range(0.05, 0.4)).normalize(), 5 + rng.u32() % 6, 0.01, &mut rng);
+        bunches(&mut raw, &joints[1..], away, &mut rng);
+        // Side shoots, longest in the middle.
+        for &(q, d) in &joints[1..joints.len() - 1] {
+            let az = rng.range(0.0, tau);
+            let dir = (d * 0.6 + Vec3::new(az.cos(), az.sin(), 0.2)).normalize();
+            let side = shoot(&mut raw, q, dir, 1 + rng.u32() % 3, 0.05, &mut rng);
+            bunches(&mut raw, &side, away, &mut rng);
         }
     }
     // Random order: any prefix is a fair sample of the crown.
@@ -567,7 +705,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let blades = raw.iter().filter(|l| l.3 > 0.0).count();
     let leaf_area = blades as f32 * one;
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
-    let bound_r = raw.iter().map(|l| l.0).chain(nodes.iter().map(|k| k.p)).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
+    let bound_r = raw.iter().map(|l| l.0).chain(nodes.iter().map(|k| k.p)).chain(chains.iter().flat_map(|b| b.pts.iter().copied())).map(|p| (p - mid).length()).fold(0.0f32, f32::max) + 0.3;
     Crown {
         arch: Archetype {
             species,
