@@ -23,7 +23,7 @@ int main()
     for (int t = -8; t <= 10; t++) for (int s = 0; s <= 10; s++) for (int o = 0; o <= 4; o++)
     {
         float v0 = 0.5f * (1 + t / 10.f), v = v0 * s / 10.f, on = o / 4.f;
-        float both = v0 * (v / v0) + (1 - v0) + on * (1 - v); // plain and probes added
+        float both = (v0 + (1 - v0)) * (v / v0) + 1 - v; // ADR 0300 and 0171 merged as they are: sky and plain by the sky seen, plus the probes
         printf("around %g %g %g %g %g\n", v0, v, on, around(v0, 1 - v0, v, v0, 1, 1 - v, on), both);
     }
 }

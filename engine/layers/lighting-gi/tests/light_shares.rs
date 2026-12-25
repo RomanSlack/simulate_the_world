@@ -60,6 +60,6 @@ fn every_direction_of_ambient_light_counts_once() {
         assert!((sum - 1.0).abs() < 1e-3, "{sum} at v0 {v0}, v {v}, probes {on}");
         both = both.max(added);
     }
-    eprintln!("lit plain and probes added instead: up to {both:.2} of the light there is");
+    eprintln!("ADR 0300 and 0171 as they merge: up to {both:.2} of the light there is");
     assert!(both > 1.4);
 }
