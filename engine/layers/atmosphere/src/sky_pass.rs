@@ -222,8 +222,9 @@ pub fn import_sky(graph: &mut FrameGraph, gpu: &GpuContext) {
         })
     };
     graph.import_texture(SKY_VIEW_LUT, tex(SKY_VIEW_LUT, [SKY_VIEW_SIZE[0], SKY_VIEW_SIZE[1], 4], wgpu::TextureDimension::D2));
-    for id in [AP_INSCATTER, AP_TRANSMITTANCE] {
-        graph.import_texture(id, tex(id, [AP_SIZE; 3], wgpu::TextureDimension::D3));
+    // The in-scatter's second block of slices holds the aerosol part without its phase.
+    for (id, blocks) in [(AP_INSCATTER, 2), (AP_TRANSMITTANCE, 1)] {
+        graph.import_texture(id, tex(id, [AP_SIZE, AP_SIZE, blocks * AP_SIZE], wgpu::TextureDimension::D3));
     }
 }
 
