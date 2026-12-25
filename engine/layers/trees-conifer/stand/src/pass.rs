@@ -212,9 +212,10 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them). Blue sits between that fit, 0.55, and the 0.20
-/// that hid vv014's haze but turned near sunlit crowns lime.
-const NEEDLE_LIT: [f32; 3] = [0.47, 0.41, 0.27];
+/// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
+/// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
+/// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
+const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -333,6 +334,29 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
             out[i + 3 + COVER_TABLE_N / 4][3] = -1.0;
         }
     }
+    for c in 0..n {
+        let f = comms.iter().find(|q| q.id as usize == c && !q.nonvegetated).map(|q| form_of(&q.name).0);
+        out.extend(reference_rows(f.as_ref()));
+    }
+    out
+}
+
+/// Covers (0 to [`MAX_CLUMP_COVER`]) and sun zenith angles (10 degree steps) of [`reference_rows`].
+const REF_C: usize = 17;
+const REF_Z: usize = 8;
+
+/// The stand's shares at the reference geometry (level ground seen from above) behind the forms:
+/// two rows per cover, covers within zenith angles. The shader solved them 12 times per pixel.
+fn reference_rows(f: Option<&crate::Form>) -> Vec<[f32; 4]> {
+    let mut out = vec![[0.0; 4]; 2 * REF_C * REF_Z];
+    let Some(f) = f else { return out };
+    for (i, row) in out.chunks_mut(2).enumerate() {
+        let c = (i % REF_C) as f32 / (REF_C - 1) as f32 * MAX_CLUMP_COVER;
+        let z = ((i / REF_C) as f32 * 10.0).to_radians();
+        let w = crate::fractions(c, f, glam::Vec3::Z, glam::Vec3::new(z.sin(), 0.0, z.cos()), glam::Vec3::Z, glam::Vec3::Z);
+        row[0] = [w.gv, w.kg, w.dg, w.kc_dir];
+        row[1] = [w.kc_sky, w.kc_fill, w.kc_tr, 0.0];
+    }
     out
 }
 
@@ -425,6 +449,12 @@ impl Stand {
             }
         }
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
+    }
+
+    /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
+    pub fn restart_map(&mut self) {
+        (self.map, self.building, self.uploading) = (None, None, None);
+        self.frame = 0; // `update_map` builds in place on frame 1 only
     }
 
     /// Keeps a tree map around the camera: the first in place, later ones on a thread.
