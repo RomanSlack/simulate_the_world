@@ -14,7 +14,7 @@
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
-//!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
+//!     [--aod A] [--smoke auto|A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
@@ -807,6 +807,11 @@ impl Run {
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--aod").nth(1) {
             engine.set_aod550(a.parse().expect("--aod <aerosol optical depth at 550 nm>"));
+            engine.smoke = Some(0.0); // the whole aerosol is given
+        }
+        // Wildfire smoke by the date unless given (ADR 0304).
+        if let Some(a) = std::env::args().skip_while(|a| a != "--smoke").nth(1) {
+            engine.smoke = if a == "auto" { None } else { Some(a.parse().expect("--smoke auto|<smoke optical depth at 550 nm>")) };
         }
         match std::env::args().skip_while(|a| a != "--observer").nth(1).as_deref() {
             None => {}
