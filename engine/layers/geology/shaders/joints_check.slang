@@ -27,7 +27,7 @@ void joints_check_main(uint3 id : SV_DispatchThreadID)
     i.wiggle = q.wiggle;
     i.pinch = q.pinch;
     i.sun = q.sun.xyz;
-    i.skew = q.skew.xyz; i.x = float4(0.14, 0.2, 1.0, 1.0); i.step = JN_STEP; i.big = 1.0;
+    i.skew = q.skew.xyz; i.x = float4(0.14, 0.2, 1.0, 1.0); i.step = JN_STEP; i.big = 1.0; i.gr = 1.0;
     i.levels = 6u;
     i.seed = F.count.y;
     JnOut o = jn_eval(i);

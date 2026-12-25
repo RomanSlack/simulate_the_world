@@ -20,6 +20,7 @@ struct JnIn
     float4 x;           // TUNE
     float3 step;        // TUNE
     float big;          // TUNE
+    float3 gr;          // TUNE
     float4 bend;        // 32 m gradient noise: value, gradient per METRE (gnoise3 gives it per unit: x 256)
     float4 wiggle;      // 2 m gradient noise, likewise, faded by footprint
     float4 pinch;       // 8 m gradient noise, likewise: joints wander, and the great ones pinch and swell
@@ -78,8 +79,9 @@ struct JnState
 static const float JN_UNIT = 1.0 / 4096.0;
 static const float JN_W_RATIO = 64.0;
 static const float JN_W_EPS = 0.035897;
-static const float JN_ACT_MEAN = 0.68;
-static const float JN_ACT_MIN = 0.12;
+static const float JN_QUIET = 1.0;          // what a quiet slab (two blocks in five) keeps of its activity
+static const float JN_ACT_MEAN = 0.6 + 0.4 * JN_QUIET;
+static const float JN_ACT_MIN = 0.6 * JN_QUIET;
 static const float3 JN_STEP = float3(1.0, 0.55, 0.8); // steps are highest across the joints that run down the slab
 static const float JN_AO = 0.72;            // occlusion beside a joint per unit of its open share
 static const float JN_GROOVE = 0.004;       // weathered groove along a joint, open or shut, per metre of spacing
@@ -138,7 +140,7 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
     float run = dot(gt, i.sun) / gl;
     float cut = jn_cut(dot(i.N[a], i.n));
     float cast = lv.jump * jn_far(i.fp, lv.s[a]) * i.step[a] * cut * st.act * abs(run) / sn;
-    float groove = JN_GROOVE * st.act * cut;
+    float groove = JN_GROOVE * i.gr[a] * st.act * cut;
     if (r.joint)
     {
         cov = saturate((min(d + 0.5 * fp, 0.5 * w) - max(d - 0.5 * fp, -0.5 * w)) / fp);
@@ -317,7 +319,7 @@ void jn_block(inout JnState st, JnLevel lv, uint l, uint3 h, float3 c, JnIn i)
     st.o.sigma2 += (1.0 - st.w) * jn_facet_variance(lv);
     bool quiet = (h.z >> 24u) < 102u;
     st.calm += quiet ? 1u : 0u;
-    float am = 0.6 + 0.4 * i.x.y; st.act = max(st.act * (am + ((quiet ? i.x.y : 1.0) - am) * st.w), 0.6 * i.x.y);
+    st.act = max(st.act * lerp(JN_ACT_MEAN, quiet ? JN_QUIET : 1.0, st.w), JN_ACT_MIN);
 }
 
 // One level under the first. Called per level with constant tables: a loop over them is slow.
@@ -328,7 +330,7 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
     {
         float3 k = st.act * wet;
         float3 cut = float3(jn_cut(c.x), jn_cut(c.y), jn_cut(c.z));
-        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - 0.9 * JN_GROOVE * st.act * cut * lv.rate * lv.s;
+        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - 0.9 * JN_GROOVE * i.gr * st.act * cut * lv.rate * lv.s;
         st.clear *= a.x * a.y * a.z;
         st.ao *= b.x * b.y * b.z;
         float3 cn = sqrt(max(1.0 - c * c, 0.01));
@@ -337,7 +339,7 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
         float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * near * i.step * cut * st.act * run * cn / max(dot(i.sun, i.n), 0.05), 0.45);
         st.o.sun *= far.x * far.y * far.z;
         st.o.sigma2 += jn_facet_variance(lv);
-        st.act = max(st.act * (0.6 + 0.4 * i.x.y), 0.6 * i.x.y);
+        st.act = max(st.act * JN_ACT_MEAN, JN_ACT_MIN);
     }
     else
     {

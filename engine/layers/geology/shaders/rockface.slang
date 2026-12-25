@@ -270,7 +270,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (net && !stone)
     {
         JnIn j;
-        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune; j.step = i.kind >= 4u ? float3(0.55, 0.8, 1.0) : JN_STEP; j.big = i.kind == 5u ? 0.0 : 1.0; // TUNE
+        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune; j.step = i.kind >= 4u ? float3(0.55, 0.8, 1.0) : JN_STEP; j.big = i.kind == 5u ? 0.0 : 1.0; j.gr = lerp(1.0, i.tune.y, float3(1.0, 0.3, 0.3)); // TUNE
         float cosv = clamp(abs(dot(eye, n)), 0.25, 1.0); // as the caller stretched fp
         j.fp = fp * cosv; j.skew = vt / max(length(vt), 1e-3) * sqrt(1.0 / (cosv * cosv) - 1.0);
         float4 metres = float4(1.0, 256.0, 256.0, 256.0);
@@ -280,9 +280,9 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         j.seed = 1u; j.levels = 4u;
         JnOut o = jn_eval(j);
         s.tilt = n * dot(o.grad, n) - o.grad;
-        s.tone = (1.0 + 0.8 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (0.804 / 0.968); // the mean the three cell levels leave (0.93 each) over its own
+        s.tone = (1.0 + 0.4 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (0.804 / 0.968); // the mean the three cell levels leave (0.93 each) over its own
         s.shade = o.sun * (1.0 - o.gap);
-        s.iron += o.stain;
+        s.iron += 0.5 * o.stain;
         s.varnish = 0.5 * 0.115; // the mean of the cells' varnish sheets
         s.edge_wet = saturate(2.5 * o.ao);
         relief = 0.16 + 0.24 * o.act;
