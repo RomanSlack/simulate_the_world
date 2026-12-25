@@ -73,7 +73,7 @@ struct Oct
 [[vk::binding(15, 0)]] Texture2D<float4> land_cover;       // ecology landcover.rs: shrubs, moisture, salt, steppe share
 [[vk::binding(16, 0)]] SamplerState land_sampler;
 [[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 512 x 512
-[[vk::binding(18, 0)]] Texture2D<uint2> density;             // plants per cell / 256 on the 8.8 m nodes: shrubs, tussocks
+[[vk::binding(18, 0)]] Texture2D<uint4> density;             // on the 8.8 m nodes: shrubs and tussocks per cell / 256, shrub size
 [[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
 [[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
 
