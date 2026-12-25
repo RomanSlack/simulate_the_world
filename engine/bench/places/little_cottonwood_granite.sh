@@ -5,12 +5,12 @@
 # Views: ground (canyon floor, up at the north wall), across (from the south slope, 700 m to the wall),
 # wall (60 m off the wall), foot (slab to talus to brush), mouth (wide, up the canyon from the
 # valley), oct2008 (the standpoint of the Commons photo "Little Cottonwood Canyon Oct 2008").
-# Raw frames stay in /root/scratch/place-granite on the pod. BIN, WARM and UTC override.
+# Clear sky, so that the walls are lit; add --clouds for the day's clouds. Raw frames stay in /root/scratch/place-granite on the pod. BIN, WARM and UTC override.
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 T=${UTC:-2012-06-25T16:00}
-FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
+FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 one() {
   local n=$1 raw; shift; raw=/root/scratch/place-granite/$(basename "$OUT")-$n-$$; mkdir -p "$raw"
   tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$raw" --warm "${WARM:-120}" --utc "$T" $FULL "$@" > "$raw/log.txt" 2>&1 \
