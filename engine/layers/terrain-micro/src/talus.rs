@@ -345,7 +345,7 @@ impl Talus {
                     if let Some(shore) = &self.shore {
                         let step = 1u64 << (32 - GRID);
                         let (i, j) = ((ti as u64 * N as u64 + x as u64) * step + step / 2, (tj as u64 * N as u64 + y as u64) * step + step / 2);
-                        if shore(face, i, j).is_some_and(|(above, _)| above.abs() < 4.0) {
+                        if shore(face, i, j).is_some_and(|(above, _)| above.abs() < 8.0) {
                             s.peak = 1.0;
                         }
                     }
@@ -358,8 +358,22 @@ impl Talus {
         })
     }
 
-    /// Cover of small stones and of blocks, and lithology, at a finest-lattice point (bilinear).
+    /// Cover of small stones and of blocks, and lithology, at a finest-lattice point.
     pub fn cover(&self, face: u8, i: u64, j: u64) -> (f64, f64, u8) {
+        let (small, big, lith) = self.fallen(face, i, j);
+        if let Some((above, l)) = self.shore.as_ref().and_then(|f| f(face, i, j)) {
+            let (a, b) = shore_cover(face, i, j, above);
+            if a > 0.0 {
+                // the rock type of the ground round the lake, else the caller's
+                let here = if lith >= 2 { lith } else { (self.rock)(face, i, j).1 };
+                return (small.max(a), big.max(b), if here >= 2 { here } else { l });
+            }
+        }
+        (small, big, lith)
+    }
+
+    /// The part of the cover that cliffs shed (bilinear).
+    fn fallen(&self, face: u8, i: u64, j: u64) -> (f64, f64, u8) {
         let s = (1u64 << (32 - GRID)) as f64;
         let (x, y) = (i as f64 / s - 0.5, j as f64 / s - 0.5);
         let (x0, y0) = (x.floor().max(0.0), y.floor().max(0.0));
@@ -378,12 +392,6 @@ impl Talus {
             big += w * v.big[k] as f64;
             lith = lith.max(v.lith[k]);
         }
-        if let Some((above, l)) = self.shore.as_ref().and_then(|f| f(face, i, j)) {
-            let (a, b) = shore_cover(face, i, j, above);
-            if a > 0.0 {
-                (small, big, lith) = (small.max(a), big.max(b), lith.max(l));
-            }
-        }
         (small, big, lith)
     }
 
@@ -400,7 +408,8 @@ impl Talus {
         let step = 1u64 << (32 - level);
         let pick = |c: u32, k: u32| c as u64 * step + ((0.08 + 0.84 * unit(seed ^ k)) * step as f64) as u64;
         let (i, j) = (pick(ci, 0x22), pick(cj, 0x33));
-        let (small, big, lith) = self.cover(face, i, j);
+        // waves and ice move no block over 2.3 m
+        let (small, big, lith) = if k < 7 { self.cover(face, i, j) } else { self.fallen(face, i, j) };
         if small + big < 0.01 || lith < 2 {
             return None;
         }
