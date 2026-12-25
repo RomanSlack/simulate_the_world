@@ -116,12 +116,12 @@ fn main() {
     let tufts = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("tufts"), size: 384 * 384 * 4, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     gpu.queue.write_buffer(&tufts, 0, bytemuck::cast_slice(&grid));
     graph.import_buffer(TUFTS, tufts);
-    let normal = move |lat: f64, lon: f64| {
+    let ground = move |lat: f64, lon: f64| {
         let up = normal_from_geodetic(lat.to_radians(), lon.to_radians());
         let east = DVec3::new(-lon.to_radians().sin(), lon.to_radians().cos(), 0.0);
         (up - up.cross(east) * slope).normalize()
     };
-    let mut soil = SoilDetail::new(&gpu, &mut graph, w, h, history.then(|| Box::new(normal) as _));
+    let mut soil = SoilDetail::new(&gpu, &mut graph, w, h, history.then(|| Box::new(ground) as _));
     for (name, [lat, lon, head, pitch, eye, fov, saz, sel]) in VIEWS {
         if !names.is_empty() && !names.iter().any(|n| n == name) {
             continue;
