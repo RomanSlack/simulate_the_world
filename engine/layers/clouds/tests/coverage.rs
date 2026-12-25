@@ -118,3 +118,33 @@ fn band_limiting_preserves_mean_extinction() {
         }
     }
 }
+
+/// The gated cumulus field covers the area the snapshot asks for and has fewer small lone clouds.
+#[test]
+fn cumulus_field_keeps_the_cover_without_lone_scraps() {
+    let noise = common::noise();
+    let (mut lone_old, mut lone_new) = (0, 0);
+    for fc in [0.1, 0.3, 0.6] {
+        let (mut old, mut new) = (0, 0);
+        let n = 400_000;
+        for i in 0..n {
+            // golden-angle spiral over the sphere of density.rs R_COV
+            let z = 1.0 - (2.0 * f64::from(i) + 1.0) / f64::from(n);
+            let (s, c) = (f64::from(i) * 2.399_963_229_728_653).sin_cos();
+            let r = (1.0 - z * z).sqrt();
+            let x = [r * c, r * s, z].map(|v| v * stw_clouds::density::R_COV);
+            let (ex, body) = noise.cumulus_excess(0, x, fc, [0.0; 2]);
+            let full = noise.coverage_excess(0, x, fc, [0.0; 2]);
+            new += i32::from(ex > 0.0);
+            old += i32::from(full > 0.0);
+            // cloud far outside the 8 + 4 km field's own outline
+            lone_new += i32::from(ex > 0.0 && body < -0.05);
+            lone_old += i32::from(full > 0.0 && body < -0.05);
+        }
+        let (old, new) = (f64::from(old) / f64::from(n), f64::from(new) / f64::from(n));
+        println!("cover {fc}: full field {old:.4}, gated {new:.4}");
+        assert!((new / fc - 1.0).abs() < 0.05, "cover {fc}: {new}");
+    }
+    println!("cloudy points outside the coarse outline: {lone_old} before, {lone_new} after");
+    assert!(lone_new * 20 < lone_old);
+}

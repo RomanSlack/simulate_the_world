@@ -269,15 +269,14 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
 }
 
 // Coverage excess of a cumulus layer (noise.rs cumulus_excess): the fine octaves shape clouds but
-// make none of their own. `body`: the excess of the 8 + 4 km octaves alone.
-float cl_cumulus_excess(uint l, float3 dcov, float fc, float2 off, out float body)
+// make none of their own. y: the excess of the 8 + 4 km octaves alone.
+float2 cl_cumulus_excess(uint l, float3 dcov, float fc, float2 off)
 {
-    body = fc <= 0.0 ? -1e9 : 1e9;
-    if (fc <= 0.0 || fc >= 1.0) return body;
     uint b = CL_OCT + l * 4u * CL_OCT_WORDS;
-    body = cl_octave(b, dcov) + cl_octave(b + CL_OCT_WORDS, dcov) - (cl_quantile(CL_TABLE_INV_CU, 1.0 - fc) + off.y);
+    float body = cl_octave(b, dcov) + cl_octave(b + CL_OCT_WORDS, dcov) - (cl_quantile(CL_TABLE_INV_CU, 1.0 - fc) + off.y);
     float fine = cl_octave(b + 2u * CL_OCT_WORDS, dcov) + cl_octave(b + 3u * CL_OCT_WORDS, dcov);
-    return body + (fine > 0.0 ? fine * cl_smoothstep(CL_CU_GATE.x, CL_CU_GATE.y, body) : fine);
+    float2 e = float2(body + (fine > 0.0 ? fine * cl_smoothstep(CL_CU_GATE.x, CL_CU_GATE.y, body) : fine), body);
+    return fc <= 0.0 ? float2(-1e9, -1e9) : (fc >= 1.0 ? float2(1e9, 1e9) : e);
 }
 
 // Billow displacement in metres (noise.rs billow).
@@ -477,13 +476,13 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         }
         else
         {
-            float body;
-            float ex = cl_cumulus_excess(l, dcov_geom - shift, L.cc, L.off, body);
+            float2 e = cl_cumulus_excess(l, dcov_geom - shift, L.cc, L.off);
+            float ex = e.x;
             // Below the largest puff push.
             if (ex > -0.16)
             {
                 // Where the 8 + 4 km field barely makes a cloud, it stays low.
-                float dome = lerp(CL_CU_S0_SMALL, CL_CU_S0, cl_smoothstep(0.0, CL_CU_BODY, body));
+                float dome = lerp(CL_CU_S0_SMALL, CL_CU_S0, cl_smoothstep(0.0, CL_CU_BODY, e.y));
                 float s0 = ex / CL_CU_GRAD;
                 float reach = cl_cumulus_reach(s0, h - L.z0, L.z1 - L.z0, dome);
                 if (reach > -CL_PUFF_MAX)
