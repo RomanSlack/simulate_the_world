@@ -1980,6 +1980,7 @@ dependencies = [
  "stw-render-core",
  "stw-terrain",
  "stw-water-lakes",
+ "stw-wind",
  "wgpu",
 ]
 
