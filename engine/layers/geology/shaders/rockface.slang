@@ -231,7 +231,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 }
 
 static const uint RF_OFF_CM = 256u;       // STW_QZ_OFF bit: the 3 to 1 cm octaves slide with distance again, no pits
-static const float RF_CM_SLOPE = 0.08;    // relief over cell size of the held octaves
+static const float RF_CM_SLOPE = 0.08;    // relief over cell size of the held octaves, quartzite
 static const float RF_PIT_MEAN = 0.988;   // mean tone of the pits' shade
 
 // Pits where a pebble, an iron nodule or a loosened grain has weathered out: round, 6 to 24 mm wide,
@@ -319,23 +319,25 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (held)
     {
         float held_grain = 0.0;
+        // joint profiles of granite, slate and gneiss over rough aplite, which stands for quartzite
+        float smoother = lith == 5u ? 0.60 : lith == 4u ? 0.15 : lith == 3u ? 0.40 : 1.0;
         [unroll] for (uint w = 3u; w >= 1u; --w)
         {
             float gw = qz_w(float(1u << w) / 256.0, fp);
             if (gw > 0.0)
             {
                 float4 g = gnoise3(i.q, w, qz_seed(QZ_SLOT_RELIEF));
-                float3 gt = g.yzw * float(1u << w) * RF_CM_SLOPE * gw;
+                float3 gt = g.yzw * float(1u << w) * RF_CM_SLOPE * smoother * gw;
                 tilt -= gt - n * dot(gt, n);
                 held_grain += gw * g.x;
             }
         }
         grain += 0.6 * held_grain;
         float pw = qz_w(0.0156, fp);
-        if (pw > 0.0)
+        if (pw > 0.0 && lith != 4u) // shale splits before it pits
         {
             float4 h = rf_pits(i.q, 0.5 * held_grain, n05.x + 0.5 * n2.x);
-            tilt -= pw * (h.yzw - n * dot(h.yzw, n));
+            tilt -= pw * smoother * (h.yzw - n * dot(h.yzw, n));
             pit = lerp(1.0, (1.0 - 0.35 * h.x) / RF_PIT_MEAN, pw);
         }
     }

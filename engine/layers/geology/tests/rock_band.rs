@@ -62,6 +62,15 @@ fn faces_keep_their_roughness_on_approach() {
     println!("slope inside faces, 1 to 2 cm: kneeling {near:.3}, 2 m {mid:.3}; before {old_near:.3}, {old_mid:.3}; mean {l_near:.4} {l_mid:.4} {l_old:.4}");
     assert!((near / mid - 1.0).abs() < 0.15, "the relief changes on approach: {near} {mid}");
     assert!(old_near < 0.7 * old_mid, "the old look no longer slides: {old_near} {old_mid}");
+    // Slope per octave at this wavelength, both directions, from the joint profiles of Barton and Choubey (1977)
+    // as band-10-1mm.md digitised them: rough aplite (for quartzite), gneiss (for limestone), slate, granite.
+    // Two profiles of one granite differ by 1.4, so a quarter is the margin; slate is only an upper bound,
+    // because the block edges alone give 0.03 (measured slate: 0.02).
+    for (k, want) in [0.135, 0.053, 0.05, 0.085].into_iter().enumerate() {
+        let got = look(&exe, 0.0008, 2 * k as u32).0;
+        println!("lithology {}: {got:.3}, measured {want}", k + 2);
+        assert!(got < 1.25 * want && (k == 2 || got > 0.75 * want), "lithology {}: {got}, measured {want}", k + 2);
+    }
     for l in [l_near, l_mid] {
         assert!((l / l_old - 1.0).abs() < 0.03, "mean tone moved: {l} {l_old}");
     }
