@@ -80,17 +80,15 @@ pub struct Groups {
 }
 
 impl Groups {
-    /// `STW_GROUPS=1` turns groups on, `STW_GROUPS=2` without the lidar.
+    /// Groups steered by the lidar field where there is one; `STW_GROUPS=0` places trees cell by
+    /// cell as before, `STW_GROUPS=2` leaves the lidar field out.
     pub fn from_env() -> Option<Self> {
-        let v = std::env::var("STW_GROUPS").ok()?;
-        match v.as_str() {
-            "1" => {
-                let field = TreeField::open(&TreeField::default_path()).map_err(|e| eprintln!("trees-conifer: groups without lidar: {e}")).ok();
-                Some(Groups { field: field.map(Arc::new) })
-            }
-            "2" => Some(Groups::default()),
-            _ => None,
+        let v = std::env::var("STW_GROUPS").unwrap_or_default();
+        if v == "0" {
+            return None;
         }
+        let open = || TreeField::open(&TreeField::default_path()).map_err(|e| eprintln!("trees-conifer: groups without lidar: {e}")).ok();
+        Some(Groups { field: if v == "2" { None } else { open().map(Arc::new) } })
     }
 }
 
@@ -239,14 +237,22 @@ impl NearPlacement {
             .collect();
         sites.sort_by_key(|v| (-v.0, v.1, v.2));
         let mut used: Vec<(u32, u32)> = Vec::with_capacity(64);
-        for (_, a, b, h) in sites {
+        // What the canopy the lidar saw does not use up goes to small trees in the cracks of the rock,
+        // which it misses.
+        let line = sites.iter().map(|&v| (false, v)).chain(sites.iter().filter(|_| measured).map(|&v| (true, v)));
+        for (cracks, (_, a, b, h)) in line {
             if left <= 0 {
                 return;
             }
             let g = pcg3d([h[2], h[0] ^ s[1], h[1] ^ s[0]]);
             let ring = |r: usize, turn: u32| (0..RINGS[r].len()).map(move |k| RINGS[r][(k + turn as usize) % RINGS[r].len()]);
             let abs = |(x, y): (i32, i32)| (a.wrapping_add_signed(x), b.wrapping_add_signed(y));
-            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| v.site.steep <= if v.site.hold > 0.2 { 3.0 } else { 1.8 } && !used.contains(&c)).copied();
+            let may = |v: &Cell| {
+                // An opening the lidar saw stays open, but for the cracks.
+                let seen = v.top == 0.0 || v.cover >= 24;
+                (seen || cracks && v.site.on_rock && v.site.hold > 0.25) && v.site.steep <= if v.site.hold > 0.2 { 3.0 } else { 1.8 }
+            };
+            let free = |c: (u32, u32), used: &[(u32, u32)]| cells.at(c.0, c.1).filter(|v| may(v) && !used.contains(&c)).copied();
             // The first tree of the four: the lidar's tallest, else by hash.
             let mut core: Vec<(i32, i32)> = ring(0, g[0] >> 30).filter(|&c| free(abs(c), &used).is_some()).collect();
             core.sort_by_key(|&c| -(free(abs(c), &used).map_or(0.0, |v| v.top) * 4.0) as i32);
@@ -259,7 +265,7 @@ impl NearPlacement {
             } else {
                 (6.0 + 12.0 * cover) * if site.on_rock { 0.85 } else { 1.0 } * (0.35 * site.noise[1] + 0.38 * normal(g[1])).exp2() * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, site.ground))
             }
-            .clamp(2.5, MAX_TREE_M - 1.0);
+            .clamp(2.5, if real || !measured { MAX_TREE_M - 1.0 } else { 7.0 });
             let size = ((2.0 + 9.0 * cover) * (0.6 * normal(g[2])).exp2()).round().clamp(1.0, 16.0) as usize;
             let size = if real { size.max(4) } else if tallest < 6.0 { size.min(5) } else { size };
             let lone = if real { core.iter().filter(|&&c| free(abs(c), &used).is_some_and(|v| v.top > 3.0)).count() < 2 } else { size < 3 };
@@ -271,10 +277,6 @@ impl NearPlacement {
             for (k, &c) in core.iter().chain(&rim).take(size).enumerate() {
                 let (ci, cj) = abs(c);
                 let Some(cell) = free((ci, cj), &used) else { continue };
-                // An opening the lidar saw stays open.
-                if cell.top > 0.0 && cell.cover < 24 {
-                    continue;
-                }
                 let h = hash(ci, cj, 1);
                 let h2 = pcg3d([h[0] ^ s[2], h[1] ^ s[0], h[2] ^ s[1]]);
                 let u = unit(h[0]);
@@ -390,6 +392,8 @@ mod tests {
         let cells = (0..n * n).map(|k| if (k % n) / 10 % 2 == 0 { [204, 60] } else { [1, 0] }).collect();
         let w = placement(0.3, Some(TreeField { face: FACE as u32, i0: base, j0: base, ni: n, nj: n, cells })).trees(FACE, O, O, 256);
         assert!(w.trees.len() > 5_000);
-        assert!(w.trees.iter().all(|t| (t.ci + 40) / 10 % 2 == 0));
+        // Only small trees in cracks of the rock.
+        let open: Vec<_> = w.trees.iter().filter(|t| (t.ci + 40) / 10 % 2 == 1).collect();
+        assert!(open.iter().all(|t| t.height_m <= 7.0) && open.len() * 4 < w.trees.len(), "{} of {}", open.len(), w.trees.len());
     }
 }
