@@ -113,6 +113,8 @@ impl PageStore {
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
+        // Machines can hold different page sets: say which mountain this is.
+        eprintln!("stw-terrain: height pages from {}", root.display());
         let text = std::fs::read_to_string(root.join("index.json")).map_err(|e| format!("{}: {e}", root.display()))?;
         let index: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let mut levels = BTreeMap::new();

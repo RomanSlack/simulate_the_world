@@ -78,6 +78,14 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 
 - 2026-12-11: layer created (trees-broadleaf-0001). Species table, placement through ecology's field, procedural archetypes (5 species x 4 variants x 3 LODs), live pass behind `--trees`.
 
+### 2026-12-24, aspen groves afar (proposed ADR 0113)
+
+- Far crowns read as flat plates on white stilts because the stems kept beyond 230 m were widened up to 3.3 times. They now have their true size, at least 35% of them stay, and a trunk under a pixel hands over to a deep crown.
+- A merged far leaf (`leaves.slang`, mountain species and narrowleaf cottonwood) stands for many tilts and gets little of the sky's reflection. One tilt and an open sky had made pale specks and blue-grey crowns.
+- Mountain species root only in soil and up to 40 degrees (`place::Ground::soil`, `pass::Site`).
+- Stand stems do not depend on the camera's anchor (test `aspen_stems_do_not_depend_on_the_anchor`). Open: single trees still take their density from the cell area at the anchor, and about one in ten thousand changes.
+- `STW_ASPEN=0` plants no aspens, canyon maples or birches.
+
 ### 2026-12-12, trees-broadleaf-0005, measured canopy pilot
 
 This is a bounded replay. With both `--forest --trees`, `STW_CANOPY_TILES` replaces placement for the whole run. Use only inside the measured study area. Existing defaults are unchanged. Run from the repository root with NumPy, SciPy and pyproj installed.
@@ -352,3 +360,5 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
