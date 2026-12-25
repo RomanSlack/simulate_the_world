@@ -241,6 +241,10 @@ pub struct TerrainGpu {
     pub bed: [[f32;4];2],
     /// Page reads off the render thread (terrain-0021), GPU-driven path only.
     pub(crate) loader: Option<crate::loader::PageLoader>,
+    /// Pages the camera will need shortly (terrain-0050): the planner, and the pages of its
+    /// newest plan that are not resident yet, highest rank first.
+    pub(crate) planner: Option<crate::plan::Planner>,
+    pub(crate) planned: Vec<crate::plan::Wanted>,
     /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
     pub(crate) prefetch: crate::gpu_select::Prefetch,
     /// terrain-0029: pages the loader delivered this frame, (slot, words), written by
@@ -370,6 +374,8 @@ impl TerrainGpu {
             show_normals: false,
             bed: [[0.;4];2],
             loader: None,
+            planner: None,
+            planned: Vec::new(),
             prefetch: Default::default(),
         }
     }

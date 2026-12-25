@@ -136,6 +136,12 @@ impl PageStore {
         Some(PageRef { key, dir: &lp.dir[n], q: &data[n * len..(n + 1) * len] })
     }
 
+    /// The directory entry of `key`, without touching its samples.
+    pub fn dir_of(&self, key: PageKey) -> Option<&PageDir> {
+        let lp = self.levels.get(&key.level)?;
+        lp.index.get(&(key.face, key.pi, key.pj)).map(|&n| &lp.dir[n as usize])
+    }
+
     /// The level file's map and the byte range of `key`'s samples in it (terrain-0021:
     /// the page loader copies or touches them on a worker thread).
     pub fn page_range(&self, key: PageKey) -> Option<(Arc<Mmap>, Range<usize>)> {
@@ -169,6 +175,7 @@ impl PageStore {
         self.levels.values().map(|l| l.map.len() - l.start).sum()
     }
 }
+
 
 #[cfg(target_endian = "big")]
 compile_error!("page files are little-endian u16, mapped in place");
@@ -236,7 +243,8 @@ fn replace_pages(path: &Path, base: &mut LevelPages, patch: LevelPages) -> Resul
         let src = patch.start + i * size;
         map[dst..dst + size].copy_from_slice(&patch.map[src..src + size]);
     }
-    base.map = Arc::new(map.make_read_only().map_err(|e| e.to_string())?);
+    let map = map.make_read_only().map_err(|e| e.to_string())?;
+    base.map = Arc::new(map);
     Ok(())
 }
 

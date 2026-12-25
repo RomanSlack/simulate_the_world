@@ -22,6 +22,7 @@ pub mod height;
 pub mod loader;
 pub mod morph;
 pub mod pages;
+pub mod plan;
 pub mod select;
 pub mod view;
 

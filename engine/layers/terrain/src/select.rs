@@ -200,6 +200,9 @@ pub struct NodeEval {
     /// and the horizon test's margin. For reporting CPU and GPU disagreements.
     pub frustum_slack: f64,
     pub horizon_slack: f64,
+    /// Pixels one cell spans in the direction the view compresses (the GPU's `fine_ok` is
+    /// over 1 px: the drawn cluster gets a normal tile from the two finer page levels).
+    pub fine_px: f64,
 }
 
 /// Bounds, sphere, culling and split ratio of one node (the GPU's `eval_child`).
@@ -285,7 +288,9 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
     let qv = -c.dot(up);
     let qh = (-c - qv * up).length();
     let cyl = (qh - hh - sag).max(0.0).hypot((qv.abs() - hv - sag).max(0.0));
-    let mut ev = NodeEval { page, hmin, hmax, cell_m, dist: (dist - rad).max(cyl).max(1e-3), fate: Fate::CulledFrustum, frustum_slack, horizon_slack };
+    let mut ev = NodeEval { page, hmin, hmax, cell_m, dist: (dist - rad).max(cyl).max(1e-3), fate: Fate::CulledFrustum, frustum_slack, horizon_slack, fine_px: 0.0 };
+    let s_up = (hmax - hmin) / (size as f64 * fm).max(1e-3);
+    ev.fine_px = cell_m / ev.dist * view.ppr * (c.dot(up).abs() / dist + s_up / (1.0 + s_up * s_up).sqrt()).min(1.0);
     if frustum_slack < 0.0 {
         return ev;
     }

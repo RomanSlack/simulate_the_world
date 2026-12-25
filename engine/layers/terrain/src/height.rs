@@ -57,7 +57,7 @@ pub struct HeightSample {
 
 /// Height pages plus the layer seed, and the albedo pages if built (terrain-0011).
 pub struct Terrain {
-    pub store: PageStore,
+    pub store: std::sync::Arc<PageStore>,
     pub ls: LayerSeed,
     pub albedo: Option<AlbedoStore>,
 }
@@ -118,7 +118,7 @@ impl Terrain {
             None => AlbedoStore::default_dir(),
         };
         Ok(Terrain {
-            store: PageStore::open(&PageStore::default_dir())?,
+            store: PageStore::open(&PageStore::default_dir())?.into(),
             ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3),
             albedo: AlbedoStore::open(&dir).ok(),
         })
