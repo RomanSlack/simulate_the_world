@@ -58,6 +58,11 @@ pub const OWN_FADE_M: [f64; 2] = [2_550.0, 2_350.0];
 /// LOD2 above `MIN_PX`, culled below.
 pub const LOD_PX: [f64; 2] = [350.0, 70.0];
 pub const MIN_PX: f64 = 1.0;
+/// Trees in leaf below this height (pixels) draw their stems alone, in few steps
+/// ([`far_wood`]): a limb is then under a third of a pixel wide, inside the foliage.
+pub const STEM_PX: f64 = 12.0;
+/// The same for an aspen, whose thick wood is one straight leader: only its rings are lost.
+pub const ASPEN_STEM_PX: f64 = 30.0;
 /// Drawn leaves per squared pixel of tree height (shader `leaves_vs`), until every leaf is
 /// drawn. A leaf then covers about 1.5 pixels.
 const LEAVES_PER_PX2: f32 = 1.0;
@@ -65,8 +70,34 @@ const LEAVES_PER_PX2: f32 = 1.0;
 const BOLE_M: [f64; 2] = [550.0, 850.0];
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.42;
-/// Leaf draws halve in length from level to level; the shader's count is continuous.
-const LEAF_LEVELS: usize = 14;
+/// Past this distance (m) the leaves in the sun map grow with it, up to `CASTER_GROW` times: their
+/// shadows fall on ground seen in ever larger pixels. By distance alone, so a zoom keeps them.
+const CASTER_FAR_M: f32 = 90.0;
+const CASTER_GROW: f32 = 1.8;
+
+/// Edge of the leaves of a tree `d` metres away in the sun map (twin of `leaf_vertex`).
+fn caster_leaf(d: f32) -> f32 {
+    CASTER_LEAF_M * if *CUTS & 32 == 0 { 1.0 } else { (d / CASTER_FAR_M).clamp(1.0, CASTER_GROW) }
+}
+/// Leaf draws halve in length every `LEAF_STEPS` levels; the shader's count is continuous, and
+/// the leaves of a draw past a tree's count run through the vertex stage for nothing.
+const LEAF_STEPS: usize = 4;
+const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
+/// `STW_TREE_CUTS`: bits of the cost cuts in use (1 leaf steps, 2 near to far, 4 position-only
+/// sun map, 8 far shadow cells, 16 far stems, 32 larger far
+/// caster leaves). All by default; 0 for before and after timings.
+pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
+
+/// Leaves in a draw of this level, of `n`.
+fn level_leaves(n: u32, level: usize) -> u32 {
+    ((n as f32 * (-(level as f32) / LEAF_STEPS as f32).exp2()).ceil() as u32 + 1).min(n)
+}
+
+/// The shortest draw that holds `k` of `n` leaves.
+fn leaf_level(n: f32, k: f32) -> usize {
+    let l = (((n / k).log2() * LEAF_STEPS as f32).floor().max(0.0) as usize).min(LEAF_LEVELS - 1);
+    if *CUTS & 1 == 0 { l / LEAF_STEPS * LEAF_STEPS } else { l }
+}
 /// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
 const MAX_INSTANCES: usize = 1 << 19;
 
@@ -311,6 +342,8 @@ struct Draw {
     range: Range,
     caster: Range,
     instances: std::ops::Range<u32>,
+    /// Distance of the nearest instance, in half octaves.
+    band: i32,
 }
 
 struct State {
@@ -324,6 +357,8 @@ struct State {
     lib: Vec<Archetype>,
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
+    /// Wood of the smallest trees ([`far_wood`]), per own archetype.
+    stems: Vec<Range>,
     placed: Option<Placed>,
     /// The placed set changed since the far shadow last took it.
     replaced: bool,
@@ -439,6 +474,9 @@ fn dead_stem(seed: u32, scale: f32) -> bool {
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
     let pulled = fs.starts_with("leaves");
+    // Leaves and wood are opaque: their sun map needs the position alone and no fragment stage.
+    let solid = shadow && fs != "leaf_fs";
+    let short = solid && *CUTS & 4 != 0;
     let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
     let iattrs = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x2, 6 => Uint32, 7 => Uint32];
     let mesh = Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vattrs });
@@ -448,7 +486,12 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
         layout: None,
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some(if pulled { "leaves_vs" } else { "tree_vs" }),
+            entry_point: Some(match (pulled, short) {
+                (true, true) => "leaves_sun_vs",
+                (true, false) => "leaves_vs",
+                (false, true) => "tree_sun_vs",
+                (false, false) => "tree_vs",
+            }),
             compilation_options: Default::default(),
             buffers: &[if pulled { None } else { mesh }, inst],
         },
@@ -461,8 +504,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
             bias: Default::default(),
         }),
         multisample: Default::default(),
-        // Leaves are opaque: their sun map needs no fragment stage.
-        fragment: (!(pulled && shadow)).then_some(wgpu::FragmentState {
+        fragment: (!(short || pulled && shadow)).then_some(wgpu::FragmentState {
             module,
             entry_point: Some(fs),
             compilation_options: Default::default(),
@@ -541,6 +583,36 @@ fn flare_roots(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, base: usize) -> Vec<
     collars
 }
 
+/// The heaviest stems of a wood mesh ([`crate::grow::tube`] rings), each in at most `STEPS`
+/// steps of its own rings.
+fn far_wood(m: &crate::grow::Mesh) -> crate::grow::Mesh {
+    const STEPS: usize = 4;
+    let mut out = crate::grow::Mesh::default();
+    let heavy = m.vertices.iter().map(|v| v.meta).max().unwrap_or(0) / 2;
+    let mut at = 0;
+    while at < m.vertices.len() {
+        let ring = m.vertices[at..].iter().take_while(|v| v.uv[1] == 0.0).count();
+        let len = ring + m.vertices[at + ring..].iter().take_while(|v| v.uv != [0.0, 0.0]).count();
+        let last = len / ring - 1;
+        if m.vertices[at].meta >= heavy {
+            let steps = last.min(STEPS);
+            for k in 0..=steps {
+                let from = at + k * last / steps * ring;
+                let base = out.vertices.len() as u32;
+                out.vertices.extend_from_slice(&m.vertices[from..from + ring]);
+                if k > 0 {
+                    for s in 0..ring as u32 - 1 {
+                        let (c, a) = (base + s, base - ring as u32 + s);
+                        out.indices.extend_from_slice(&[a, a + 1, c + 1, a, c + 1, c]);
+                    }
+                }
+            }
+        }
+        at += len;
+    }
+    out
+}
+
 impl TreesBroadleaf {
     /// Grows the archetype library, uploads it, imports `trees_broadleaf.surface` and adds
     /// the pass. `field`: ecology's community field covering the view; `ground`: terrain
@@ -592,9 +664,11 @@ impl TreesBroadleaf {
         let mut verts: Vec<Vertex> = Vec::new();
         let mut idx: Vec<u32> = Vec::new();
         let mut ranges = Vec::new();
+        let mut stems = Vec::new();
         let mut collars = Vec::new();
-        for a in &lib {
+        for (arch, a) in lib.iter().enumerate() {
             let mut r = [[Range::default(); 2]; LODS];
+            let (verts_before, idx_before) = (verts.len(), idx.len());
             for (l, rl) in r.iter_mut().enumerate() {
                 for (k, m) in [&a.bark[l], &a.leaves[l]].into_iter().enumerate() {
                     rl[k] = Range { first: idx.len() as u32, count: m.indices.len() as u32, base_vertex: verts.len() as i32 };
@@ -606,6 +680,17 @@ impl TreesBroadleaf {
                         rl[k].count = idx.len() as u32 - rl[k].first;
                     }
                 }
+            }
+            // The extra trees' own layer draws them: only their root collars are used here.
+            if arch as u32 >= ext_base {
+                verts.truncate(verts_before);
+                idx.truncate(idx_before);
+                r = Default::default();
+            } else {
+                let m = far_wood(&a.bark[LODS - 1]);
+                stems.push(Range { first: idx.len() as u32, count: m.indices.len() as u32, base_vertex: verts.len() as i32 });
+                verts.extend_from_slice(&m.vertices);
+                idx.extend_from_slice(&m.indices);
             }
             ranges.push(r);
         }
@@ -705,8 +790,8 @@ impl TreesBroadleaf {
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
-        let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves, lib[..leaf_ranges.len()].iter().map(|a| a.bound_r).collect()));
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, stems, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -873,7 +958,7 @@ impl TreesBroadleaf {
             if st.replaced {
                 let own = st.leaves.len();
                 let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
-                far.set_trees(gpu, &trees);
+                far.set_trees(gpu, trees);
                 st.replaced = false;
             }
             far.update(gpu, cam, p.enu.transpose() * f.sun_dir, OWN_FADE_M, f.leaf_off);
@@ -882,7 +967,8 @@ impl TreesBroadleaf {
         // Do not also submit their camera LOD to the visible pass.
         // Visible trees outside the sun map (nearly all of them from the air) go in their own
         // buckets, so the sun pass does not transform and clip them (ADR 0111).
-        const BUCKETS: usize = 2 * LODS + 1;
+        // The last bucket holds the smallest trees' stems; their casters go in the bucket before.
+        const BUCKETS: usize = 2 * LODS + 2;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
         // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
@@ -966,7 +1052,7 @@ impl TreesBroadleaf {
                 // The shader's count, with a margin for rounding.
                 let level = |want: f32| {
                     let k = (1.02 * want).max(25.0).min(full + 1.0);
-                    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+                    leaf_level(n, k)
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
@@ -976,11 +1062,18 @@ impl TreesBroadleaf {
                 }
                 if casts {
                     let blade = SPECIES[a.species as usize].blade_m;
-                    leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
+                    leafy[first + LEAF_LEVELS + level(full * (blade / caster_leaf(d as f32)).powi(2))].push(inst);
                 }
             }
             let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
-            buckets[arch as usize * BUCKETS + lod].push(inst);
+            if visible && bole && px < (if a.species == QUAKING_ASPEN { ASPEN_STEM_PX } else { STEM_PX }) && !f.leaf_off && (arch as usize) < own && *CUTS & 16 != 0 {
+                buckets[arch as usize * BUCKETS + 2 * LODS + 1].push(inst);
+                if casts {
+                    buckets[arch as usize * BUCKETS + 2 * LODS].push(inst);
+                }
+            } else {
+                buckets[arch as usize * BUCKETS + lod].push(inst);
+            }
         }
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
@@ -994,7 +1087,8 @@ impl TreesBroadleaf {
             }
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
+            let far = lod == 2 * LODS + 1;
+            if lod < 2 * LODS || far { st.drawn[if far { LODS - 1 } else { lod % LODS }] += list.len(); }
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
@@ -1020,13 +1114,13 @@ impl TreesBroadleaf {
                 continue;
             }
             all.extend_from_slice(list);
-            let r = if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
+            let r = if far { [st.stems[arch], Range::default()] } else if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
-            let caster = if lod >= LODS { st.ranges[arch][if arch < own { 2 } else { 1 }] } else { [Range::default(); 2] };
-            st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone() });
+            let caster = if lod >= LODS && !far { st.ranges[arch][if arch < own { 2 } else { 1 }] } else { [Range::default(); 2] };
+            st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone(), band: 0 });
             if arch >= own {
-                st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
+                st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst, band: 0 });
             }
         }
         for (b, list) in leafy.iter().enumerate() {
@@ -1036,13 +1130,13 @@ impl TreesBroadleaf {
             }
             let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
             let (first, n) = st.leaves[arch];
-            let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
+            let range = Range { first: 0, count: 6 * level_leaves(n, level), base_vertex: 4 * first as i32 };
             let none = Range::default();
             let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
-            let kind = if casts || level > 0 { Kind::Leaves } else { Kind::NearLeaves };
-            st.draws.push(Draw { kind, range, caster, instances });
+            let kind = if casts || level >= LEAF_STEPS { Kind::Leaves } else { Kind::NearLeaves };
+            st.draws.push(Draw { kind, range, caster, instances, band: 0 });
         }
         roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
         // Fade against the first omitted stem so selection changes do not pop.
@@ -1070,9 +1164,52 @@ impl TreesBroadleaf {
             // words can carry the patch vertical for the canopy shader.
             let up = patch.center.normalize().as_vec3();
             all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [up.x, up.y], seed: up.z.to_bits(), arch: u32::MAX });
-            st.draws.push(Draw { kind: Kind::Cards, range, caster, instances: start..start+1 });
+            st.draws.push(Draw { kind: Kind::Cards, range, caster, instances: start..start+1, band: 0 });
         }
-        st.draws.sort_by_key(|d| d.kind);
+        // Near to far, so that near trees hide the leaves and bark behind them before those are
+        // shaded; within a band the leaves come before the wood they cover.
+        for d in &mut st.draws {
+            let near = all[d.instances.start as usize..d.instances.end as usize].iter().map(|i| i.pos[0] * i.pos[0] + i.pos[1] * i.pos[1] + i.pos[2] * i.pos[2]).fold(f32::INFINITY, f32::min);
+            d.band = near.max(1.0).log2() as i32;
+        }
+        if *CUTS & 2 == 0 {
+            st.draws.sort_by_key(|d| d.kind);
+        } else {
+            st.draws.sort_by_key(|d| (d.band, d.kind == Kind::Bark, d.kind));
+        }
+        if st.frame % 64 == 60 && std::env::var_os("STW_TREE_COUNT").is_some() {
+            // COUNT-BEGIN
+            for (name, sun) in [("camera", false), ("sun", true)] {
+                for kind in [Kind::Bark, Kind::Leaves, Kind::NearLeaves, Kind::Cards] {
+                    let (mut inst, mut idx, mut draws, mut need, mut tiny, mut tiny_idx) = (0usize, 0usize, 0, 0.0f64, 0usize, 0usize);
+                    for d in st.draws.iter().filter(|d| d.kind == kind) {
+                        let r = if sun { d.caster } else { d.range };
+                        if r.count == 0 { continue; }
+                        draws += 1;
+                        inst += d.instances.len();
+                        idx += d.instances.len() * r.count as usize;
+                        for i in &all[d.instances.start as usize..d.instances.end as usize] {
+                            let Some(a) = st.lib.get(i.arch as usize) else { continue };
+                            let h = a.height_m * i.pos[3];
+                            let px = h / (glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length().max(0.5) * f.px_angle as f32);
+                            if px < 12.0 { tiny += 1; tiny_idx += r.count as usize; }
+                            if (i.arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
+                                let full = st.leaves[i.arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
+                                let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px };
+                                need += want.clamp(24.0f32.min(full), full) as f64;
+                            }
+                        }
+                    }
+                    eprintln!("COUNT {name} {kind:?}: draws {draws} inst {inst} tris {} needed {:.0} | under 12 px: inst {tiny} tris {}", idx / 3, 2.0 * need, tiny_idx / 3);
+                }
+            }
+            eprintln!("COUNT placed {} own {}", p.trees.len(), p.trees.iter().filter(|t| (t.4 as usize) < own).count());
+            for (k, a) in st.lib.iter().enumerate().take(own) {
+                if a.variant == 0 { eprintln!("COUNT arch {k} species {} h {:.1} leaves {} bark tris {:?}", a.species, a.height_m, st.leaves[k].1, st.ranges[k].map(|r| r[0].count / 3)); }
+            }
+            // COUNT-END
+        }
         if all.len() > 2 * st.peak {
             st.peak = all.len();
             eprintln!("trees-broadleaf: {} instances, {} draws", all.len(), st.draws.len());
@@ -1112,6 +1249,7 @@ impl TreesBroadleaf {
             // compound across overlapping layers in light space.
             let mut caster = FrameU { view_proj, ..u };
             caster.misc[0] = -u.misc[0];
+            caster.leaf[0] = if *CUTS & 32 == 0 { 0.0 } else { 1.0 / CASTER_FAR_M };
             caster.leaf[1] = CASTER_LEAF_M;
             gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
         }
@@ -1180,6 +1318,44 @@ impl Pass for TreePass {
                 cur = Some(d.kind);
             }
             e.draw_indexed(r.first..r.first + r.count, r.base_vertex, d.instances.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod cost_tests {
+    use super::*;
+
+    /// The far stems run from the ground to the same top as the wood they stand for.
+    #[test]
+    fn far_stems_are_few_and_reach_as_high() {
+        for c in library() {
+            let wood = &c.arch.bark[LODS - 1];
+            let far = far_wood(wood);
+            if wood.vertices.is_empty() {
+                assert!(far.indices.is_empty());
+                continue;
+            }
+            assert!(far.triangles() <= wood.triangles());
+            assert!(far.indices.iter().all(|&i| (i as usize) < far.vertices.len()));
+            let span = |m: &crate::grow::Mesh, heavy: u32| m.vertices.iter().filter(|v| v.meta >= heavy).fold((f32::MAX, f32::MIN), |s, v| (s.0.min(v.pos[2]), s.1.max(v.pos[2])));
+            let heavy = wood.vertices.iter().map(|v| v.meta).max().unwrap() / 2;
+            let (a, b) = (span(wood, heavy), span(&far, 0));
+            assert!((a.0 - b.0).abs() < 0.3 && b.1 >= a.1 - 0.25 * c.arch.height_m, "{a:?} {b:?}");
+            println!("species {} wood {} far {}", c.arch.species, wood.triangles(), far.triangles());
+        }
+    }
+
+    /// A draw holds every leaf the shader may show, and at most a fifth more than asked.
+    #[test]
+    fn a_level_holds_its_leaves_and_little_more() {
+        for n in [25u32, 300, 7_000, 41_234, 260_000] {
+            for i in 0..2000 {
+                let k = 25.0 + (n as f32 + 1.0 - 25.0) * (i as f32 / 1999.0).powi(4);
+                let got = level_leaves(n, leaf_level(n as f32, k));
+                assert!(got as f32 >= (k / 1.02).min(n as f32), "{n} {k} {got}");
+                assert!(got as f32 <= 1.2 * k + 2.0, "{n} {k} {got}");
+            }
         }
     }
 }

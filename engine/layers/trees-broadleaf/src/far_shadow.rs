@@ -20,10 +20,14 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const N: u32 = 2048;
 /// Half extents (m): 0.9 m and 2.7 m texels. The reader has the same two numbers.
 const HALF_M: [f64; 2] = [921.6, 2764.8];
+/// The outer ring is read only past this distance from its centre (`far_tree_sun`, m).
+const OUTER_FROM_M: f64 = 700.0;
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
 /// Trunk width over tree height, a middle value of the species.
 const TRUNK: f32 = 0.05;
+/// Trees are drawn by square cells of the anchor's plane, this many each way.
+const CELLS: usize = 24;
 /// Redraw after the camera moved this far (m) or the sun turned this much (radians).
 const MOVE_M: f64 = 40.0;
 const TURN: f64 = 0.002;
@@ -50,13 +54,36 @@ struct Drawn {
     leaf_off: bool,
 }
 
+/// Trees of one cell: their instances and the box around their splats (anchor's frame, m).
+struct Cell {
+    trees: std::ops::Range<u32>,
+    low: DVec3,
+    high: DVec3,
+}
+
+impl Cell {
+    /// Whether the cell's shadow can touch the square of half extent `half` on the map plane.
+    fn reaches(&self, axes: [DVec3; 2], centre: [f64; 2], half: f64) -> bool {
+        let (mid, size) = (0.5 * (self.low + self.high), 0.5 * (self.high - self.low));
+        (0..2).all(|k| (axes[k].dot(mid) - centre[k]).abs() <= half + axes[k].abs().dot(size))
+    }
+
+    /// Whether all of the cell's shadow lies inside that square.
+    fn inside(&self, axes: [DVec3; 2], centre: [f64; 2], half: f64) -> bool {
+        let (mid, size) = (0.5 * (self.low + self.high), 0.5 * (self.high - self.low));
+        (0..2).all(|k| (axes[k].dot(mid) - centre[k]).abs() + axes[k].abs().dot(size) <= half)
+    }
+}
+
 pub struct FarShadow {
     splat: wgpu::RenderPipeline,
     frames: [wgpu::Buffer; 2],
     binds: [wgpu::BindGroup; 2],
     rings: [wgpu::TextureView; 2],
     inst: Option<wgpu::Buffer>,
-    count: u32,
+    cells: Vec<Cell>,
+    /// Bounding radius of each archetype at scale 1 (m).
+    reach: Vec<f32>,
     /// Mean foot of the trees, and slope of the plane through the feet.
     feet: (DVec3, DVec2),
     drawn: Option<Drawn>,
@@ -64,7 +91,7 @@ pub struct FarShadow {
 }
 
 impl FarShadow {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, archs: &wgpu::Buffer, leaves: &wgpu::Buffer) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, archs: &wgpu::Buffer, leaves: &wgpu::Buffer, reach: Vec<f32>) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_broadleaf.far_shadow", SPIRV);
         let tex = dev.create_texture(&wgpu::TextureDescriptor {
@@ -126,20 +153,20 @@ impl FarShadow {
             })
         });
         graph.import_texture(FAR_SHADOW, tex);
-        Self { splat, frames, binds, rings, inst: None, count: 0, feet: Default::default(), drawn: None, on: std::env::var("STW_TREE_FAR").as_deref() != Ok("0") }
+        Self { splat, frames, binds, rings, inst: None, cells: Vec::new(), reach, feet: Default::default(), drawn: None, on: std::env::var("STW_TREE_FAR").as_deref() != Ok("0") }
     }
 
     /// The trees changed. `trees` stand relative to their anchor; `seed` holds the bits of the
     /// hand-over rank (below 0: never fades).
-    pub(crate) fn set_trees(&mut self, gpu: &GpuContext, trees: &[Inst]) {
-        self.count = trees.len() as u32;
-        self.feet = fit(trees);
+    pub(crate) fn set_trees(&mut self, gpu: &GpuContext, mut trees: Vec<Inst>) {
+        self.feet = fit(&trees);
+        self.cells = cells(&mut trees, &self.reach);
         self.drawn = None;
         self.inst = (!trees.is_empty()).then(|| {
             use wgpu::util::DeviceExt;
             gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("trees_broadleaf.far_shadow_trees"),
-                contents: bytemuck::cast_slice(trees),
+                contents: bytemuck::cast_slice(&trees),
                 usage: wgpu::BufferUsages::VERTEX,
             })
         });
@@ -184,7 +211,9 @@ impl FarShadow {
                 p.set_pipeline(&self.splat);
                 p.set_bind_group(0, &self.binds[ring], &[]);
                 p.set_vertex_buffer(0, inst.slice(..));
-                p.draw(0..6 * (SPLATS[ring] + 3), 0..self.count);
+                for c in self.cells.iter().filter(|c| *crate::pass::CUTS & 8 == 0 || c.reaches(axes, centre, HALF_M[ring]) && !(ring == 1 && c.inside(axes, centre, OUTER_FROM_M))) {
+                    p.draw(0..6 * (SPLATS[ring] + 3), c.trees.clone());
+                }
             }
         }
         gpu.queue.submit([enc.finish()]);
@@ -196,6 +225,31 @@ impl FarShadow {
     pub fn matrix(&self, enu: DMat3, cam: DVec3) -> DMat4 {
         self.drawn.filter(|_| self.on).map_or(DMat4::ZERO, |d| plane(d.axes, d.centre, d.rise, enu, cam))
     }
+}
+
+/// Sorts the trees by cell and bounds each cell's splats: a splat reaches at most 2.6 of its
+/// radius, itself under half a crown radius or a trunk's seventh, from a point of the tree.
+fn cells(trees: &mut [Inst], reach: &[f32]) -> Vec<Cell> {
+    let edge = trees.iter().map(|t| t.pos[0].abs().max(t.pos[1].abs())).fold(1.0, f32::max);
+    let of = |t: &Inst| {
+        let k = |v: f32| (((v / edge * 0.5 + 0.5) * CELLS as f32) as usize).min(CELLS - 1);
+        k(t.pos[1]) * CELLS + k(t.pos[0])
+    };
+    trees.sort_by_key(of);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for list in trees.chunk_by(|a, b| of(a) == of(b)) {
+        let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for t in list {
+            let foot = DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
+            let r = 3.0 * (reach[t.arch as usize] * t.pos[3]) as f64 + 10.0;
+            low = low.min(foot - r);
+            high = high.max(foot + r);
+        }
+        out.push(Cell { trees: at..at + list.len() as u32, low, high });
+        at += list.len() as u32;
+    }
+    out
 }
 
 /// Least squares plane through the trees' feet: mean foot, and slope in x and y.
@@ -259,6 +313,47 @@ mod tests {
         // slope is steeper than the sun is high.
         let ground = m * (p - enu * sun * 30.0).extend(1.0);
         assert!((ground.x - q.x).abs() < 1e-6 && (ground.y - q.y).abs() < 1e-6 && ground.z < q.z);
+    }
+
+    /// Every tree is in one cell, and a cell left out of a ring holds no tree near it.
+    #[test]
+    fn cells_left_out_hold_no_shadow() {
+        let mut trees: Vec<Inst> = (0..4000u32)
+            .map(|i| {
+                let (x, y) = ((i * 7919 % 6001) as f32 - 3000.0, (i * 104_729 % 5987) as f32 - 2993.0);
+                Inst { pos: [x, y, 1500.0 + 0.4 * x, 0.5 + (i % 7) as f32 * 0.2], rot: [1.0, 0.0], seed: i, arch: i % 2 }
+            })
+            .collect();
+        let reach = [6.0, 14.0];
+        let cells = cells(&mut trees, &reach);
+        assert_eq!(cells.iter().map(|c| c.trees.len()).sum::<usize>(), trees.len());
+        assert!(cells.windows(2).all(|c| c[0].trees.end == c[1].trees.start));
+        let mut seeds: Vec<u32> = trees.iter().map(|t| t.seed).collect();
+        seeds.sort_unstable();
+        assert!(seeds.iter().enumerate().all(|(k, &s)| k as u32 == s));
+        let sun = DVec3::new(0.5, -0.6, 0.4).normalize();
+        let right = sun.cross(DVec3::Z).normalize();
+        let axes = [right, sun.cross(right)];
+        let centre = axes.map(|a| DVec3::new(300.0, -200.0, 1620.0).dot(a));
+        for c in cells.iter().filter(|c| c.inside(axes, centre, OUTER_FROM_M)) {
+            for t in &trees[c.trees.start as usize..c.trees.end as usize] {
+                let foot = DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
+                assert!((0..2).all(|k| (axes[k].dot(foot) - centre[k]).abs() < OUTER_FROM_M));
+            }
+        }
+        let mut drawn = 0;
+        for c in &cells {
+            if c.reaches(axes, centre, HALF_M[0]) {
+                drawn += c.trees.len();
+                continue;
+            }
+            for t in &trees[c.trees.start as usize..c.trees.end as usize] {
+                let foot = DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
+                let r = 3.0 * (reach[t.arch as usize] * t.pos[3]) as f64;
+                assert!((0..2).any(|k| (axes[k].dot(foot) - centre[k]).abs() > HALF_M[0] + r));
+            }
+        }
+        assert!(drawn > 0 && drawn < trees.len() / 2, "{drawn}");
     }
 
     #[test]
