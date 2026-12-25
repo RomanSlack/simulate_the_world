@@ -22,6 +22,9 @@ pub const CELL: i64 = 128;
 /// Height grid around the anchor: texels per side, finest units per texel (0.55 m).
 const GRID: usize = 256;
 const GRID_UNITS: i64 = 256;
+
+/// Where no flower roots, such as a creek: surface normal and height (m) of the point.
+pub type KeepOut = std::sync::Arc<dyn Fn(glam::DVec3, f64) -> bool + Send + Sync>;
 /// Drift octaves (finest-unit shifts: 71, 18 and 4.4 m) and weights; shader twins.
 const DRIFT: [(u32, f32); 3] = [(15, 0.375), (13, 0.375), (11, 0.25)];
 /// Standard deviation of one bilinear octave of bytes, and of the weighted sum.
@@ -138,7 +141,7 @@ pub fn unit_to_local(off: &OffsetAnchor) -> DMat2 {
 }
 
 /// Every flowering plant within `radius_m` of an anchor.
-pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): (u8, u64, u64), radius_m: f64) -> (OffsetAnchor, Vec<Plant>) {
+pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, keep_out: Option<&KeepOut>, (face, i0, j0): (u8, u64, u64), radius_m: f64) -> (OffsetAnchor, Vec<Plant>) {
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let off = OffsetAnchor::enu(face, i0, j0, h_ref);
     let u2l = unit_to_local(&off);
@@ -164,6 +167,9 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 {
                     return f64::NAN;
                 }
+            }
+            if keep_out.is_some_and(|f| f(stw_planet_shape::finest_to_normal(face, i, j), h)) {
+                return f64::NAN;
             }
             h
         })
@@ -252,7 +258,7 @@ mod tests {
         let win = Window { face: k.face, ci: c(k.i), cj: c(k.j), texels };
         let set = |di: u64, dj: u64| {
             let (i0, j0) = (k.i as u64 + di * CELL as u64, k.j as u64 + dj * CELL as u64);
-            let (off, plants) = place(&t, &win, None, (k.face, i0, j0), 30.0);
+            let (off, plants) = place(&t, &win, None, None, (k.face, i0, j0), 30.0);
             let inv = unit_to_local(&off).inverse();
             let mut v: Vec<_> = plants
                 .iter()

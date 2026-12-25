@@ -127,6 +127,40 @@ struct Seg {
     bend: f64,
 }
 
+impl Seg {
+    /// Distance outside the waterline, position along the segment, and whether the point is on its left.
+    fn near(&self, e: f64, n: f64) -> (f64, f64, bool) {
+        let d = [self.q[0] - self.p[0], self.q[1] - self.p[1]];
+        let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-9);
+        let r = [e - self.p[0], n - self.p[1]];
+        let t = ((r[0] * d[0] + r[1] * d[1]) / l2).clamp(0.0, 1.0);
+        let (x, y) = (r[0] - d[0] * t, r[1] - d[1] * t);
+        (x.hypot(y) - self.hw, t, d[0] * r[1] - d[1] * r[0] > 0.0)
+    }
+}
+
+/// One piece of a cut-off loop.
+struct Disc {
+    e: f64,
+    n: f64,
+    w: f64,
+    h: f64,
+    fill: f64,
+}
+
+impl Disc {
+    fn near(&self, e: f64, n: f64) -> f64 {
+        (self.e - e).hypot(self.n - n) - self.w
+    }
+}
+
+/// Those of `all` whose distance `d` is within `spread` of the smallest, in the same order.
+fn pick<T>(all: &[T], spread: f64, d: impl Fn(&T) -> f64) -> Vec<&T> {
+    let d: Vec<f64> = all.iter().map(d).collect();
+    let best = d.iter().copied().fold(f64::MAX, f64::min) + spread;
+    all.iter().zip(d).filter(|v| v.1 <= best).map(|v| v.0).collect()
+}
+
 impl WetField {
     pub fn build(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Self {
         let course = &r.natural.course;
@@ -180,6 +214,39 @@ impl WetField {
                 (hi - o.h < 2.5).then_some(o)
             })
             .collect();
+        // Ground and distance to the river on one 32 m lattice, which neighbouring tiles share.
+        const G: usize = 11;
+        const PER_TILE: usize = (TILE_M / GROUND_M) as usize;
+        let lattice = cols * PER_TILE + 3;
+        let point = |ti: i32, tj: i32, k: usize| ((tj - j0) as usize * PER_TILE + k / G) * lattice + (ti - i0) as usize * PER_TILE + k % G;
+        let mut wanted = vec![false; lattice * (rows * PER_TILE + 3)];
+        for &(ti, tj) in &tiles {
+            (0..G * G).for_each(|k| wanted[point(ti, tj, k)] = true);
+        }
+        let sparse: Vec<_> = course.iter().step_by(8).collect();
+        let mut by_tile: std::collections::HashMap<(i32, i32), Vec<(f64, f64)>> = Default::default();
+        for c in &sparse {
+            by_tile.entry((key(c.e), key(c.n))).or_default().push((c.e, c.n));
+        }
+        let lattice_at: Vec<(f64, f64)> = wanted
+            .par_iter()
+            .enumerate()
+            .map(|(k, &w)| {
+                if !w {
+                    return (0.0, 0.0);
+                }
+                let e = f64::from(i0) * TILE_M + ((k % lattice) as f64 - 1.0) * GROUND_M;
+                let n = f64::from(j0) * TILE_M + ((k / lattice) as f64 - 1.0) * GROUND_M;
+                // The corridor is at most 800 m wide on each side.
+                let mut d = f64::MAX;
+                for j in key(n - 800.0)..=key(n + 800.0) {
+                    for i in key(e - 800.0)..=key(e + 800.0) {
+                        d = by_tile.get(&(i, j)).into_iter().flatten().map(|c| (c.0 - e).hypot(c.1 - n)).fold(d, f64::min);
+                    }
+                }
+                (ground(e, n), d)
+            })
+            .collect();
         let built: Vec<_> = tiles
             .par_iter()
             .zip(near)
@@ -198,9 +265,9 @@ impl WetField {
                     let c = o.pts[o.pts.len() / 2];
                     (c.0 - mid[0]).abs().max((c.1 - mid[1]).abs()) < 480.0
                 }).collect();
-                let near_h = course.iter().step_by(8).min_by(|a, b| (a.e - mid[0]).hypot(a.n - mid[1]).total_cmp(&(b.e - mid[0]).hypot(b.n - mid[1]))).unwrap().h;
-                const G: usize = 11;
-                let g: Vec<f64> = (0..G * G).map(|k| ground(e0 + ((k % G) as f64 - 1.0) * GROUND_M, n0 + ((k / G) as f64 - 1.0) * GROUND_M)).collect();
+                let near_h = sparse.iter().min_by(|a, b| (a.e - mid[0]).hypot(a.n - mid[1]).total_cmp(&(b.e - mid[0]).hypot(b.n - mid[1]))).unwrap().h;
+                let at_lattice: [(f64, f64); G * G] = std::array::from_fn(|k| lattice_at[point(ti, tj, k)]);
+                let g = at_lattice.map(|v| v.0);
                 let grid = |g: &[f64], e: f64, n: f64| {
                     let (x, y) = ((e - e0) / GROUND_M + 1.0, (n - n0) / GROUND_M + 1.0);
                     let (i, j) = ((x.floor() as usize).min(G - 2), (y.floor() as usize).min(G - 2));
@@ -210,13 +277,7 @@ impl WetField {
                 };
                 // Share of basins left toward the edge of the mapped corridor.
                 let reach = 380.0 + 420.0 * step(17_000.0, 23_000.0, mid[1]);
-                let edge: Vec<f64> = (0..G * G)
-                    .map(|k| {
-                        let (e, n) = (e0 + ((k % G) as f64 - 1.0) * GROUND_M, n0 + ((k / G) as f64 - 1.0) * GROUND_M);
-                        let d = course.iter().step_by(8).map(|c| (c.e - e).hypot(c.n - n)).fold(f64::MAX, f64::min);
-                        step(0.55 * reach, reach - 40.0, d)
-                    })
-                    .collect();
+                let edge = at_lattice.map(|v| step(0.55 * reach, reach - 40.0, v.1));
                 // Basins need level ground: none on dykes, terrace risers and bluffs.
                 let level: Vec<f64> = (0..G * G)
                     .map(|k| {
@@ -228,6 +289,18 @@ impl WetField {
                     .collect();
                 let edge: Vec<f64> = edge.iter().zip(&level).map(|(a, b)| a.max(*b)).collect();
                 let base = near_h.floor();
+                // Only what can be nearest somewhere in a block of 11 x 11 texels is looked at there.
+                const B: usize = 11;
+                let half = (B / 2) as f64 * TEXEL_M;
+                let discs: Vec<Disc> = oxbows.iter().flat_map(|o| o.pts.iter().map(|&(e, n, w)| Disc { e, n, w, h: o.h, fill: o.fill })).collect();
+                let blocks: Vec<(Vec<&Seg>, Vec<&Disc>)> = (0..(N / B) * (N / B))
+                    .map(|k| {
+                        let c = |i: usize| ((i * B + B / 2) as f64 - 0.5) * TEXEL_M;
+                        let (e, n) = (e0 + c(k % (N / B)), n0 + c(k / (N / B)));
+                        let spread = 2.0 * half * std::f64::consts::SQRT_2 + 0.01;
+                        (pick(&segs, spread, |s| s.near(e, n).0), pick(&discs, spread, |o| o.near(e, n)))
+                    })
+                    .collect();
                 let mut a = Vec::with_capacity(N * N);
                 let mut b = Vec::with_capacity(N * N);
                 let mut peak = 0.0f32;
@@ -235,7 +308,8 @@ impl WetField {
                     for x in 0..N {
                         let e = e0 + (x as f64 - 0.5) * TEXEL_M;
                         let n = n0 + (y as f64 - 0.5) * TEXEL_M;
-                        let w = evaluate(e, n, &segs, &oxbows, near_h, grid(&g, e, n), grid(&edge, e, n));
+                        let (segs, discs) = &blocks[y / B * (N / B) + x / B];
+                        let w = evaluate(e, n, segs, discs, near_h, grid(&g, e, n), grid(&edge, e, n));
                         peak = peak.max(w.marsh).max(w.meadow);
                         let f = f16::from_f32;
                         let rel = |h: f32| f((f64::from(h) - base) as f32);
@@ -285,34 +359,24 @@ impl WetField {
     }
 }
 
-fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform::Oxbow], near_h: f64, ground: f64, edge: f64) -> Wet {
+fn evaluate(e: f64, n: f64, segs: &[&Seg], discs: &[&Disc], near_h: f64, ground: f64, edge: f64) -> Wet {
     let (mut sd, mut river_h, mut bend) = (300.0f64, near_h, 0.0f64);
     for s in segs {
-        let d = [s.q[0] - s.p[0], s.q[1] - s.p[1]];
-        let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-9);
-        let r = [e - s.p[0], n - s.p[1]];
-        let t = ((r[0] * d[0] + r[1] * d[1]) / l2).clamp(0.0, 1.0);
-        let (x, y) = (r[0] - d[0] * t, r[1] - d[1] * t);
-        let v = x.hypot(y) - s.hw;
+        let (v, t, left) = s.near(e, n);
         if v < sd {
             sd = v;
             river_h = s.h[0] + (s.h[1] - s.h[0]) * t;
             // A left turn puts its cut bank on the right.
-            let left = d[0] * r[1] - d[1] * r[0] > 0.0;
             bend = if left { -s.bend } else { s.bend };
         }
     }
     let fbm = |l: f64, s: u32| 0.62 * noise(e / l, n / l, s) + 0.38 * noise(e / l * 2.3 + 7.1, n / l * 2.3 - 3.7, s + 1);
     // Cut-off loops.
     let (mut still, mut still_h, mut fill) = (300.0f64, ground - 0.35, 0.0f64);
-    for o in oxbows {
-        for &(x, y, w) in &o.pts {
-            let v = (x - e).hypot(y - n) - w;
-            if v < still {
-                still = v;
-                fill = o.fill;
-                still_h = o.h;
-            }
+    for o in discs {
+        let v = o.near(e, n);
+        if v < still {
+            (still, still_h, fill) = (v, o.h, o.fill);
         }
     }
     still_h = still_h.min(ground - 0.25);
