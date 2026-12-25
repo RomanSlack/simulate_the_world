@@ -119,6 +119,7 @@ Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materi
 
 ## Log
 
+- 2026-12-25 (fast-snow): `STW_SNOW_LEAN=0` brings back work that cannot show. The near bed is redrawn only when its inputs change, the relief noise waits for the cover (not in a storm, which reads its pockets first), sparkles skip shadow and end their Poisson loop early, and the drift bake looks up each tuft cell once per 8 x 8 group. RTX 3090, shared, p50: `snow_ice.cover` 0.70 to 0.66 ms (fresh-snow), bed 0.046 to 0 (still eye), bake frame 2.27 to 0.67. Still over the proposed 0.15 ms.
 - 2026-12-12: `snow-ice-0002` (claude-agent-snow2), first fresh-snow scene for the owner:
   - Real date 2013-02-01 (SNODAS 28 cm at the pose). Fields built for 2013-01-31T15:00 and 2013-02-01T15:00.
   - The resolve keeps the snow part apart from materials' soil detail and the rock material.
