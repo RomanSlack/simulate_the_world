@@ -14,7 +14,7 @@ use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
-use crate::place::{EDGE, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
+use crate::place::{EDGE, KeepOut, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
@@ -105,6 +105,7 @@ struct Shared {
     terrain: Arc<Terrain>,
     field: Arc<CommunityField>,
     lakes: Option<Arc<Region>>,
+    keep_out: Option<KeepOut>,
     frame_buf: wgpu::Buffer,
     species: wgpu::Buffer,
     plants: wgpu::Buffer,
@@ -129,7 +130,7 @@ pub struct Flowers {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
+fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, keep_out: Option<&KeepOut>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
     let (face, i0, j0, doy) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
@@ -137,7 +138,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
         Some(w) => (w, false),
         None => (Arc::new(build_window(t, field, doy as f32, want)), true),
     };
-    let (off, mut plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
+    let (off, mut plants) = place(t, &window, lakes, keep_out, (face, i0, j0), R1_M as f64 + 9.0);
     plants.truncate(MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
@@ -205,6 +206,7 @@ impl Flowers {
             terrain,
             field,
             lakes: None,
+            keep_out: None,
             frame_buf: empty("flowers.frame", std::mem::size_of::<FrameGpu>() as u64, U::UNIFORM | U::COPY_DST),
             species: init("flowers.species", bytemuck::cast_slice(&table), U::STORAGE),
             plants: empty("flowers.plants", (MAX_PLANTS * std::mem::size_of::<Plant>()) as u64, U::STORAGE | U::COPY_DST),
@@ -230,6 +232,11 @@ impl Flowers {
         Self { shared }
     }
 
+    /// Ground without flowers besides lakes, such as creeks. Set before the first frame.
+    pub fn set_keep_out(&self, f: KeepOut) {
+        self.shared.borrow_mut().keep_out = Some(f);
+    }
+
     /// Lakes: no flowers root in open water.
     pub fn set_lakes(&self, lakes: Arc<Region>) {
         self.shared.borrow_mut().lakes = Some(lakes);
@@ -250,7 +257,7 @@ impl Flowers {
         let snap = |x: u32| (x as u64 / SNAP) * SNAP + SNAP / 2;
         let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year);
         if s.current.is_none() {
-            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0);
+            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), s.keep_out.as_ref(), want, None, 0);
             s.apply(gpu, b);
         }
         let done = s.pending.as_ref().and_then(|(_, started, rx)| match s.deterministic {
@@ -271,9 +278,9 @@ impl Flowers {
         let cur = s.current.as_ref().unwrap();
         if cur.key != want && s.pending.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), cur.window.clone(), cur.key.3);
+            let (t, field, lakes, keep_out, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), s.keep_out.clone(), cur.window.clone(), cur.key.3);
             std::thread::spawn(move || {
-                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy));
+                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), keep_out.as_ref(), want, Some(old), doy));
             });
             s.pending = Some((want, s.frame, rx));
         }
@@ -537,6 +544,65 @@ impl Pass for DrawPass {
                 e.set_bind_group(1, list, &[]);
                 e.draw_indexed_indirect(&args, m as u64 * 20);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Mat4, Vec3, vec3};
+
+    /// Port of cull_cs's frustum test (flowers.slang). `rel`: the root from the camera.
+    fn kept(vp: &Mat4, up: Vec3, rel: Vec3, scale: f32) -> bool {
+        let c = *vp * (rel + up * 0.25).extend(1.0);
+        let r = 1.2 * scale;
+        let m = |row: usize| c.w * 1.02 + r * (1.0 + vp.row(row).truncate().length());
+        !(c.w < -r || c.x.abs() > m(0) || c.y.abs() > m(1))
+    }
+
+    /// A plant with any part in the picture is drawn: tall ones vanished at the lower edge with
+    /// their heads still in view.
+    #[test]
+    fn no_plant_in_view_is_culled() {
+        let mut lost = Vec::new();
+        for (k, s) in SPECIES.iter().enumerate() {
+            let m = build(k, 0, LODS - 1);
+            for fov in [10f32, 20., 40., 60.] {
+                for pitch in [-60f32, -35., -10., 0., 30.] {
+                    let dir = vec3(0.0, pitch.to_radians().cos(), pitch.to_radians().sin());
+                    let vp = Mat4::perspective_infinite_reverse_rh(fov.to_radians(), 16.0 / 9.0, 0.05) * Mat4::look_to_rh(Vec3::ZERO, dir, Vec3::Z);
+                    for step in 1..60 {
+                        for side in -4..=4 {
+                            let d = step as f32 * 0.25;
+                            let (scale, rel) = (1.42, vec3(d * side as f32 * 0.25, d, -1.7));
+                            let seen = m.vtx.iter().any(|v| {
+                                let c = vp * (rel + Vec3::from(v.pos) * scale).extend(1.0);
+                                c.w > 0.05 && c.x.abs() < c.w && c.y.abs() < c.w
+                            });
+                            if seen && !kept(&vp, Vec3::Z, rel, scale) {
+                                lost.push((s.code, fov, pitch, d));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let far = lost.iter().map(|l| l.3).fold(0.0, f32::max);
+        assert!(lost.is_empty(), "{} plants in view are not drawn, up to {far} m away: {:?}", lost.len(), &lost[..lost.len().min(8)]);
+    }
+
+    /// Port of what the resolve makes of a drift over ground without grass (app.slang, the
+    /// `grass_cov` mix): in full shade only the sky's part of the light may stay.
+    #[test]
+    fn far_drifts_do_not_glow_in_shade_where_no_grass_grows() {
+        let share = 0.75f32; // direct share of a clear June noon, tint and ground alike
+        let canopy_b = share; // grass.slang canopy_main where no grass profile grows
+        for a in [0.05f32, 0.2, 0.5] {
+            let b = share * a + canopy_b * (1.0 - a); // the drift's blend into grass.surface
+            let tint = 1.0 - b; // light left on it with the sun gone, over sunlit
+            let pixel = (1.0 - share) * (1.0 - a) + tint * a;
+            assert!((pixel / (1.0 - share) - 1.0).abs() < 0.02, "cover {a}: {:.2} times the light it should have in shade", pixel / (1.0 - share));
         }
     }
 }
