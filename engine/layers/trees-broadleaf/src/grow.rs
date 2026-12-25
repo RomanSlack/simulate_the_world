@@ -136,7 +136,9 @@ pub(crate) fn tube(m: &mut Mesh, b: &Branch, min_r: f32, lod: usize) {
     }
     let r_max = b.radii[0];
     let sides = (match r_max {
-        r if r > 0.18 => 22,
+        // Below 350 and 70 pixels of tree the widest stem is about 10 and 2 pixels wide: its lumps are
+        // no longer seen, and 8 and 6 sides keep its width to a quarter of a pixel.
+        r if r > 0.18 => [22, 16, 12][lod],
         r if r > 0.08 => 7,
         r if r > 0.03 => 5,
         _ => 3,

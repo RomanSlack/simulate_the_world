@@ -1,5 +1,8 @@
-//! The furrowed bark (shaders/bark.slang) against the plain version it replaced.
+//! The furrowed bark (shaders/bark.slang) against the plain version it replaced, and the triangles of stems.
 use std::process::Command;
+use stw_trees_broadleaf::crown::library;
+use stw_trees_broadleaf::grow::Vertex;
+use stw_trees_broadleaf::species::SPECIES;
 
 /// Lines printed by tests/bark.cpp with the shader's text compiled into it.
 fn twin(shader: &str) -> Vec<Vec<f64>> {
@@ -33,5 +36,36 @@ fn bark_looks_the_same_for_a_fraction_of_the_searches() {
             assert!((share(k) - 1.0).abs() < limit, "column {k} at {away} m: {} to {}", l[k], l[k + 1]);
         }
         assert!(l[2] == 0.0 || share(2) < if away < 6.0 { 0.25 } else if away < 13.0 { 0.45 } else { 0.62 }, "{away} m: hashes {} to {}", l[2], l[3]);
+    }
+}
+
+/// Wood triangles per level, and those of stems over 18 cm: 22 sides only where the lumps are seen.
+#[test]
+fn stems_have_sides_by_their_width_on_screen() {
+    for c in library() {
+        let a = &c.arch;
+        // (all, thick) triangles and the widest stem's radius (m).
+        let count = |vs: &[Vertex], side: usize| {
+            let (mut at, mut thick, mut widest) = (0, 0, 0u32);
+            while at < vs.len() {
+                let ring = vs[at..].iter().take_while(|v| v.uv[1] == 0.0).count();
+                let len = ring + vs[at + ring..].iter().take_while(|v| v.uv != [0.0, 0.0]).count();
+                if vs[at].meta > 180 {
+                    assert_eq!(ring - 1, side, "{} m{}", SPECIES[a.species as usize].name, a.variant);
+                    thick += 2 * side * (len / ring - 1);
+                }
+                widest = widest.max(vs[at].meta);
+                at += len;
+            }
+            (thick, widest as f32 * 0.001)
+        };
+        let n: Vec<_> = [22, 8, 6].into_iter().enumerate().map(|(l, side)| (a.bark[l].triangles(), count(&a.bark[l].vertices, side))).collect();
+        let r = n[0].1.1;
+        eprintln!(
+            "{:22} v{} stem {:.2} m, {:4.1} px at 350 px, {:3.1} at 70; wood {:?}, stems {:?}, with 22, 11, 11 sides {:?}",
+            SPECIES[a.species as usize].name, a.variant, 2.0 * r, 700.0 * r / a.height_m, 140.0 * r / a.height_m,
+            n.iter().map(|x| x.0).collect::<Vec<_>>(), n.iter().map(|x| x.1.0).collect::<Vec<_>>(),
+            [n[0].1.0, n[1].1.0 * 11 / 8, n[2].1.0 * 11 / 6]
+        );
     }
 }
