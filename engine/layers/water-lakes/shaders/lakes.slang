@@ -91,6 +91,8 @@ struct LakeGpu
 // east, north, sun visibility, cover), per azimuth and elevation at one water point.
 [[vk::binding(16, 0)]] Texture2DArray<float4> lake_mirror;
 [[vk::binding(17, 0)]] Texture2D<float> shore_map; // m to the drawn shoreline, north up in v
+[[vk::binding(18, 0)]] Texture2D<float4> sky_vis; // light.sky_vis
+#include "../../lighting-gi/shaders/one_light.slang"
 
 float2 mirror_uv(float3 d)
 {
@@ -479,6 +481,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
+    // What the terrain leaves of it at this point; reflections see that terrain itself.
+    float3 e_sky_here = e_sky * sky_on_level(sky_vis.Load(int3(px, 0)), sun_radiance(rel), e_sky, true);
     float shore_m = cs.y * 255.0 * lf.region_size.w;
     float shelf = shore_m * b.bed.x;
     if (lf.mirror_rel.w > 0.0)
@@ -499,7 +503,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float4 frozen = 0.0;
     if (b.ice.x > 0.0 && b.ice.y > 0.0 && lf.fine.z == 0.0 && lf.wave_var1.z == 0.0)
     {
-        frozen = freeze_lake(b,q,water_rel,n,east,north,v,l,foot,shore_m,depth,e_sun,e_sky,float2(w,h));
+        frozen = freeze_lake(b,q,water_rel,n,east,north,v,l,foot,shore_m,depth,e_sun,e_sky_here,float2(w,h));
         if (frozen.a >= 1.0)
         {
             if (a <= .002) discard;
@@ -775,7 +779,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     UpwellingSample us;
     us.rrs_deep = b.rrs.rgb;
     us.k = b.k.rgb;
-    float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
+    float3 e_d = e_sun * max(l.z, 0.0) + e_sky_here;
     // In the shallows recover local sediment contrast from the dry
     // radiance buffer. Keep the body average for synthetic deep beds.
     float3 bottom = b.bed.yzw;

@@ -22,6 +22,7 @@ pub const PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/river_p
 pub const PASS_NAME: &str = "water.rivers";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 /// Body row of rivers in the shared body table (`WaterBody.kind` 5): the last row
 /// (water-lakes MAX_BODIES - 1), so lake, pond and marsh ids grow from the bottom.
 pub const RIVER_BODY_ROW: u32 = 31;
@@ -400,6 +401,7 @@ impl RiversGpu {
                     count: None,
                 },
                 tex(5), // optional dry bank radiance
+                tex(8), // light.sky_vis
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: vis,
@@ -518,7 +520,7 @@ impl RiversGpu {
             stones,
             scene,
         });
-        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
         reads.extend(origin.map(|_| crate::surface::MAP));
         reads.extend(stones);
         reads.extend(scene);
@@ -701,6 +703,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: tv(&wake),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: tv(res.view(LIGHT_SKY_VIS)),
                         },
                     ],
                 });

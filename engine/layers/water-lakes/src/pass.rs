@@ -20,6 +20,7 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lakes.spv"));
 pub const PASS_NAME: &str = "water.surface";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 /// Body rows on the GPU (ids 0..MAX_BODIES; row 0 is the ocean's, unused here).
 pub const MAX_BODIES: usize = 32;
 /// Shore distance unit in the GPU coverage texture's second channel (m per step).
@@ -788,6 +789,7 @@ impl Lakes {
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(10, T::Float { filterable: true }),
                 tex(17, T::Float { filterable: true }),
+                tex(18, T::Float { filterable: true }), // light.sky_vis
                 wgpu::BindGroupLayoutEntry {
                     binding: 12,
                     visibility: vis,
@@ -979,7 +981,7 @@ impl Lakes {
     }
 
     pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
-        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
         reads.extend(self.dry_scene());
         reads.extend(cloud);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
@@ -1348,6 +1350,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 16, resource: tv(&sh.mirror_view) },
                     wgpu::BindGroupEntry { binding: 17, resource: tv(&sh.shore_view) },
+                    wgpu::BindGroupEntry { binding: 18, resource: tv(res.view(LIGHT_SKY_VIS)) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });
