@@ -264,14 +264,13 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
     }
 }
 
-/// Lake raster for the world month: `m{MM}` if built, else the built month nearest in level
+/// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
 fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
-    let levels = built.first().and_then(|m| stw_water_lakes::level_by_month(&root.join(format!("m{m:02}"))).ok()).unwrap_or_default();
-    let Some(m) = stw_water_lakes::raster_month(month, &built, &levels) else {
+
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
