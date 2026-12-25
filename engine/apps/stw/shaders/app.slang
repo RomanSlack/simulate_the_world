@@ -753,7 +753,7 @@ float4 resolve_surface(VsOut i)
             [loop] for (int j = 1; j < 12; ++j)
             {
                 float a = float(j) * 2.399963;
-                int2 q = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+                int2 q = clamp(px + int2(round(float2(cos(a), .25 * sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
                 if (!found && grass_surface.Load(int3(q, 0)).r <= 0.0)
                 {
                     sn = snow_surface.Load(int3(q, 0));
@@ -910,7 +910,8 @@ float4 resolve_surface(VsOut i)
         float skyCos = dot(ns, up);
         if (snow_c.g > 0. && skyCos > .85 && dot(n, up) < .65)
             skyCos = dot(n, up);
-        float3 skf = root_access * sky_term_factor(px, skyCos, c / max(den, 1e-6));
+        // In snow the soil beside a blade must not take the sky traced at the blade.
+        float3 skf = root_access * (by_blade && rp.snow.x > .5 ? float3(1.0) : sky_term_factor(px, skyCos, c / max(den, 1e-6)));
         // The valley has no local stone grid. Keep both grain bands anchored
         // to integer ECEF metres and fade each before it becomes subpixel.
         if (gaps && footprint < .009 && gb.r < 1.0)
@@ -1065,7 +1066,7 @@ float4 resolve_surface(VsOut i)
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
         float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
-        float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 skf = root_access * (by_blade && rp.snow.x > .5 ? float3(1.0) : sky_term_factor(px, dot(n, up), c / max(den, 1e-6)));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
         f_snow = by_blade ? (s * v + slope_sky(n, up) * root_access) / max(den, 1e-6) : f;
     }
