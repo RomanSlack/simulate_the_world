@@ -126,15 +126,18 @@ float3 mirror_land(float3 pos, float3 ray, float3 sky, float3 e_sun, float3 e_sk
     float3 q = lf.mirror_rel.xyz + pos;
     float3 o = float3(dot(q, me), dot(q, mn), 0.0);
     float3 r = float3(dot(ray, me), dot(ray, mn), dot(ray, mu));
-    float2 uv = mirror_uv(r);
+    // Nearer the mountain than the anchor its peak stands higher than the anchor saw it: where the
+    // ray clears the stored skyline, look lower for the distance, but keep the ray's own direction.
+    float2 uv = mirror_uv(r), look = uv;
     [unroll] for (int j = 0; j < 4; ++j)
     {
-        float cover = lake_mirror.SampleLevel(lin, float3(uv, 1), 0).w;
-        float flat = cover / max(lake_mirror.SampleLevel(lin, float3(uv, 0), 0).a, 1e-6);
+        float cover = lake_mirror.SampleLevel(lin, float3(look, 1), 0).w;
+        float flat = cover / max(lake_mirror.SampleLevel(lin, float3(look, 0), 0).a, 1e-6);
         // Stored distance is horizontal from the anchor: the ray's point nearest that hit.
-        float az = uv.x * 6.2831853;
-        float3 hit = float3(sin(az), cos(az), tan(1.25 * uv.y * uv.y)) * flat;
-        if (cover > .02) uv = mirror_uv(o + r * max(dot(hit - o, r), 2.0));
+        float az = look.x * 6.2831853;
+        float3 hit = float3(sin(az), cos(az), tan(1.25 * look.y * look.y)) * flat;
+        if (cover > .02) look = uv = mirror_uv(o + r * max(dot(hit - o, r), 2.0));
+        else look.y *= .4;
     }
     float cover, inv;
     float3 rad = mirror_gain * mirror_shade(uv, e_sun, e_sky, cover, inv);
