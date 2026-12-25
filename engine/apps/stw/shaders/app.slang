@@ -485,6 +485,7 @@ float4 resolve_surface(VsOut i)
             sunlight += incident * (sun_past_plants(share, unfaded(mapped, share), 1.0, rings, 1.0) - mapped);
         else
             sunlight *= lerp(rings, 1.0, share);
+        resolved_sun = sunlight;
     }
     float litter;
     float root_access = root_sky(p, litter);
