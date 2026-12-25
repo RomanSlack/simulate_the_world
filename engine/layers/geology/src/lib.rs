@@ -12,6 +12,7 @@
 //!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
+pub mod joints;
 pub mod niche;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
@@ -25,6 +26,8 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 /// The qz_niche test kernel (`shaders/niche_check.slang`, entry `niche_check_main`).
 pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/niche_check.spv"));
+/// The joint network's test kernel (`shaders/joints_check.slang`, entry `joints_check_main`).
+pub const JOINTS_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/joints_check.spv"));
 /// Test kernel of the rock face blocks (`tests/rockface_gpu.rs`).
 pub const ROCKFACE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rockface_check.spv"));
 
@@ -571,9 +574,18 @@ impl Geology {
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
+        // 3 the joint network (joints.rs), 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        // TUNE: STW_ROCK_X="KIND:a,b,c,d;..." one per still of STW_ROCK_EVERY frames
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let calls = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let every = std::env::var("STW_ROCK_EVERY").map_or(1_000_000, |v| v.parse::<u32>().unwrap());
+        let list = std::env::var("STW_ROCK_X").unwrap_or(format!("{kind}:0.14,0.2,1,1"));
+        let list: Vec<&str> = list.split(';').collect();
+        let (kind, tune) = list[(calls / every) as usize % list.len()].split_once(':').unwrap();
+        let kind = kind.parse::<u32>().unwrap();
+        let tune = tune.split(',').enumerate().fold(0u32, |a, (k, v)| a | ((v.parse::<f32>().unwrap() * 50.0).round().min(255.0) as u32) << (8 * k));
+        f.mat_on = [self.material as u32, off, kind, tune];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;

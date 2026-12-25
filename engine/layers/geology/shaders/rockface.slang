@@ -255,8 +255,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
 // than itself is drawn on it. past: what the face has been through, 0 fresh break, then iron
-// stain, varnish, and lichen crust at 1.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past)
+// stain, varnish, and lichen crust at 1. net: the 64, 20 and 6 m blocks and their clefts come from
+// the joint network (joints.slang) instead of the three largest cell levels.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, float past, bool net = false)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -292,9 +293,34 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
     s.iron = 0.06 + 0.30 * n128.x + 0.30 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
-    { RfLevel L = { 32.0, 3.0, 5.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 16.0, 1.5, 1.6, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 4.0, 0.80, 0.32, 0.22, 0.60, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
+    float relief = 0.20;
+    if (net && !stone)
+    {
+        JnIn j;
+        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune;
+        float cosv = clamp(abs(dot(eye, n)), 0.25, 1.0); // as the caller stretched fp
+        j.fp = fp * cosv; j.skew = vt / max(length(vt), 1e-3) * sqrt(1.0 / (cosv * cosv) - 1.0);
+        float4 metres = float4(1.0, 256.0, 256.0, 256.0);
+        j.bend = gnoise3(i.q, 13u, qz_seed(QZ_SLOT_CRMASK)) * metres;
+        j.wiggle = gnoise3(i.q, 9u, qz_seed(QZ_SLOT_JMASK_A)) * metres * qz_smooth(1.0, 2.5, 2.0 / fp); // edges may stray by a pixel
+        j.pinch = n8 * metres;
+        j.seed = 1u; j.levels = 4u;
+        JnOut o = jn_eval(j);
+        s.tilt = n * dot(o.grad, n) - o.grad;
+        s.tone = (1.0 + 0.8 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (RF_JOINT_TONE * RF_JOINT_TONE * RF_JOINT_TONE / 0.968); // the cells' mean over its own
+        s.shade = o.sun * (1.0 - o.gap);
+        s.iron += o.stain;
+        s.varnish = 0.5 * RF_VARNISHED;
+        s.edge_wet = saturate(2.5 * o.ao);
+        relief = 0.16 + 0.24 * o.act;
+        x.busy = lerp(-0.35, 1.0, o.act); // quiet slabs stay quiet inside: from afar their 1 m blocks keep a quarter
+    }
+    else
+    {
+        { RfLevel L = { 32.0, 3.0, 5.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 16.0, 1.5, 1.6, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 4.0, 0.80, 0.32, 0.22, 0.60, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
+    }
     { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.38, 0.11 }; rf_level(2u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
@@ -311,10 +337,12 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         float gw = saturate(x) * saturate(2.0 - x);
         if (lw >= 1.0 && lw <= 11.0)
         {
-            float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
-            float3 gt = g.yzw * exp2(lw) * 0.20 * gw;
-            tilt -= gt - n * dot(gt, n);
-            grain += gw * g.x;
+            // broken faces, not dents: each chip is one flat facet with its own tone
+            uint cb = uint(lw);
+            RfCell c = rf_cell(qj, 0.0, uint3(cb, cb + 1u, cb), 0x61u * 0x3c6ef372u, 0.64, N, n);
+            float3 gt = float3(rf_u(c.h.x), rf_u(c.h.y), rf_u(c.h.z)) * 2.0 - 1.0;
+            tilt += (gt - n * dot(gt, n)) * (gw * relief);
+            grain += gw * 0.4 * (2.0 * frac(rf_u(c.h.x) * 13.7 + rf_u(c.h.y)) - 1.0);
         }
     }
     tone *= 1.0 + 0.32 * grain;

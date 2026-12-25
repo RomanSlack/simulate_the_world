@@ -16,6 +16,7 @@ OctaveSeed3 qz_seed(uint slot)
 }
 
 #include "quartzite.slang"
+#include "joints.slang"
 #include "rockface.slang"
 
 [shader("compute")]
@@ -43,23 +44,25 @@ void rockface_check_main(uint3 id : SV_DispatchThreadID)
 
 static const float3 WALL = float3(0.0, -0.8, 0.6);
 
-float3 wall_refl(float3 m, float fp) // luminance of the reflectance, sun share, green / red
+float3 wall_refl(float3 m, float fp, bool net) // luminance of the reflectance, sun share, green / red
 {
     QzIn i = (QzIn)0;
     float3 u = m * 256.0;
     i.q.p = int3(floor(u));
     i.q.sub = u - floor(u);
+    i.tune = float4(0.14, 0.2, 1.0, 1.0);
     i.fp = fp;
     i.p = -1000.0 * normalize(float3(0.2, -0.9, 0.3));
     i.n_geo = WALL;
     i.up = float3(0.0, 0.0, 1.0);
     i.sun = normalize(float3(0.6, -0.5, 0.62));
     float3x3 N = float3x3(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0));
-    RfOut r = rock_face(i, i.q, N, 2u, false, 0.0);
+    RfOut r = rock_face(i, i.q, N, 2u, false, 0.0, net);
     return float3(dot(r.refl, float3(0.2126, 0.7152, 0.0722)), r.sun, r.refl.g / r.refl.r);
 }
 
-// pts: metres along the wall's strike and dip, footprint (m), samples per side
+// pts: metres along the wall's strike and dip, footprint (m), samples per side (negative: with the
+// joint network)
 [shader("compute")]
 [numthreads(8, 1, 1)]
 void rockface_far_main(uint3 id : SV_DispatchThreadID)
@@ -69,13 +72,13 @@ void rockface_far_main(uint3 id : SV_DispatchThreadID)
     if (id.x >= count)
         return;
     float4 a = pts[id.x];
-    uint n = uint(a.w);
+    uint n = uint(abs(a.w));
     float3 sum = 0.0;
     float3 dip = float3(0.0, 0.6, 0.8);
     for (uint k = 0u; k < n * n; ++k)
     {
         float2 o = (float2(k % n, k / n) + 0.5) / float(n) - 0.5;
-        sum += wall_refl(float3(1.0, 0.0, 0.0) * (a.x + o.x * a.z) + dip * (a.y + o.y * a.z), a.z / float(n));
+        sum += wall_refl(float3(1.0, 0.0, 0.0) * (a.x + o.x * a.z) + dip * (a.y + o.y * a.z), a.z / float(n), a.w < 0.0);
     }
     res[id.x] = float4(sum / float(n * n), 0.0);
 }

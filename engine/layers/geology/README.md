@@ -133,3 +133,15 @@ the facet change. The extra 27-cell search needs a valid budget run.
 ### 2026-12-24, swarm lane terrain-b: the fractured face
 
 [ADR 0093](../../docs/decisions/0093-fractured-rock-face.md). `rockface.slang` replaces the quartzite terms by six levels of blocks (32 m to 6 cm, lying in the measured bedding) for every lithology; `outcrop_cover` replaces the contour edge. Four blind reviews against photos, four wins (air, near, mid, vv014 face). L40S p50 in shared runs, indicative only: material 0.21 ms at vv014 (was 0.11), 0.49 ms at 20 m from the rock (was 0.29); placement 0.10 and 0.17 ms. Two costs worth remembering: a level loop indexing `static const` tables took 6.5 ms where the same code unrolled takes 0.5, and pinning rock to the 30 m albedo drew the blue-white streaks on walls. Still missing: long continuous fall-line cracks on the vv014 face, displaced blocks close up.
+
+### 2026-12-24, swarm lane scout-fracture: the joint network
+
+`src/joints.rs` and its twin `shaders/joints.slang` cut rock by three sets of planes (dip joints, strike joints, beds), hierarchically from 64 m to 0.1 m. A block is split only inside itself, so a younger joint always ends on an older one. One walk returns height, slope, opening, occlusion, step shadow, tones and a block hash per level. `STW_QZ_WEATHERED=3` lets it draw the 64, 20 and 6 m blocks and leaves the rest to the cells of ADR 0093; the default is unchanged.
+
+Measured by `tools/joint_survey.py`: 48 mapped bedding symbols within 2 km average dip 48.4 toward 338.0 (UGS M-285DM); the lidar's dominant steep plane within 1.5 km dips 52.7 toward 340.1, so the great slabs are bedding planes. Along strike a cleft deeper than 0.3 m crosses the slabs every 36 m, deeper than 1 m every 102 to 188 m. The network gives one over 0.1 m wide every 62 m and over 0.33 m every 206 m.
+
+Learned the hard way:
+
+- A joint lying along the surface has zero width. The slope of its wall was 0/0, and the face got black patches. The twin test passed, because every comparison with NaN is false. It now counts NaN as a miss.
+- The whole network down to 0.1 m reads as smooth hide at 20 m. Planar joints carry the large shapes; the cells carry the surface.
+- Shut joints need a dark groove. With only a step they read as pale raised seams.

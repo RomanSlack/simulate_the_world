@@ -82,3 +82,6 @@ opt-level = 3
 # terrain-micro tests build the scale-consistency tables (10^5 grain-field samples).
 [profile.dev.package.stw-terrain-micro]
 opt-level = 3
+# geology tests average the joint network over 10^5 to 10^6 points.
+[profile.dev.package.stw-geology]
+opt-level = 3

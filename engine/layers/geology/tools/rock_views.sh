@@ -4,10 +4,12 @@
 # Views: face (vv014), air, mid (300 m off the face), near (60 m), stand, down.
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
+if [ -z "${NOBUILD:-}" ]; then # NOBUILD=1: the caller has just built
 find layers apps -name '*.slang' -newer "$CARGO_TARGET_DIR/release/stw" -exec touch {} +
 CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|error\[" -A12 | head -60
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED, nothing rendered"; exit 1; }
-BIN=$CARGO_TARGET_DIR/release/stw
+fi
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 one() {
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
