@@ -47,6 +47,7 @@
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
+mod capture;
 use stw_app::{camera, clock, engine, glue, horizon, overlay, record, script, surface};
 
 use std::io::Write;
@@ -2038,6 +2039,10 @@ fn headless(args: Args) -> Result<(), String> {
         }
         readback.unmap();
     };
+    if let Some(dir) = std::env::var_os("STW_NEURAL_CAPTURE") {
+        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).expect("STW_NEURAL_CAPTURE needs --poses");
+        return capture::capture(&mut run, &gpu, &target, std::path::Path::new(&dir), &poses);
+    }
     if !run.args.shots.is_empty() {
         // Stills: hold each listed path frame for `warm` frames (selection, pages and
         // exposure settle), then write the presented image as PPM.

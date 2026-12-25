@@ -801,7 +801,7 @@ pub struct Engine {
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
     taa: Option<wgpu::Buffer>,
-    taa_prev: Option<(glam::DMat4, DVec3)>,
+    pub taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
@@ -1345,6 +1345,9 @@ impl Engine {
             add_slot(&mut graph, "clouds.march");
         }
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
+        if std::env::var_os("STW_NEURAL_CAPTURE").is_some() {
+            crate::neural::Tap::register(&mut graph, gpu, w, h);
+        }
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();

@@ -10,6 +10,7 @@ pub mod clock;
 pub mod engine;
 pub mod glue;
 pub mod horizon;
+pub mod neural;
 pub mod overlay;
 mod plant_snow;
 pub mod record;
