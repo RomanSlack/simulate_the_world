@@ -408,3 +408,21 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+
+### 2026-12-25, conifers in groups (swarm conifer-a-b2)
+
+[ADR 0166](../../docs/decisions/0166-conifer-groups.md) (Proposed), `stand/src/groups.rs`. The tree map decided each 4.5 m cell alone, so trees were spread evenly. Now 36 m blocks spend the measured crown area on groups at hashed sites: tallest in the middle, young ones at the rim, one leading species. 1 m lidar steers sites and heights on six tiles at Mount Olympus. `STW_GROUPS=0` is the old map.
+
+Run d1 (commit 9e10340f8) against the lidar, map statistics by `tools/groups.py`, five 1 km tiles:
+
+| | lidar | old map | groups |
+|---|---|---|---|
+| r of cover with the lidar, 9 m squares | 1 | 0.14 to 0.32 | 0.45 to 0.73 |
+| r, 36 m squares | 1 | 0.23 to 0.59 | 0.54 to 0.86 |
+| Share of tops standing alone | 0.16 to 0.37 | 0.68 to 0.87 | 0.37 to 0.76 |
+| Drawn cover over 3 m | 0.25 to 0.47 | 0.06 to 0.17 | 0.04 to 0.26 |
+
+- **Too little cover is drawn, with either map** (last row). At vv014 the dark share of the mountain is 0.45 in the photo, 0.47 with the old map and 0.37 with groups (d1 and e1).
+- Blind reviews against the old map: vv014 won twice (b1 small margin, d1 modest: place, shared bases, gaps), the air view lost with b1 (clefts of the left ribs empty, single trees dotted over the central slab).
+- A slope correction of 1.5 m of canopy height per unit of rise thinned the forest too much (c1); 0.6 is used.
+- Charging a crown only for its part above 3 m, as the lidar counts cover, brought trees back (d1). Giving rock blocks the 38 m rock field's cover as a floor changed almost nothing at vv014 (e1), because measured openings refused the trees.

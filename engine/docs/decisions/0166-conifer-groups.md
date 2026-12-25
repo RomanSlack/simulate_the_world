@@ -29,10 +29,13 @@ nearly equal. Measured on five 1 km tiles of the 2013 lidar at Mount Olympus (ca
    hash. Tighter groups therefore leave wider gaps, and cover per hectare is the data's (rule 4).
 5. **Lidar steers where it resolves groups.** `tree_field/v1/front.bin` holds canopy share and top height
    per map cell (1 MB, `layers/trees-conifer/tools/tree_field.py`). It ranks the sites, sets the leader's
-   height and keeps measured openings open. Elsewhere the same process runs without it. Source: USGS
+   height and keeps measured openings open. On rock a block never gets less than the rock field's cover
+   (38 m cells); what the seen canopy does not use goes to trees of at most 7 m in cracks, an assumption:
+   the lidar misses small trees on steep rock, by how much is not measured. Elsewhere the same process runs without it. Source: USGS
    3DEP Wasatch 2013 (1 m canopy heights of data-pipeline-0012, six 1 km tiles). SHA-256 of the file built
    2026-12-24: 45898a22305387ed343d0c30ad213b7dff727136a0872bd1feba9556d07662d9.
-6. The map, its format and both renderers stay as they are, so every distance shows the same trees.
+6. `STW_GROUPS=0` gives the map of ADR 0090 back, `STW_GROUPS=2` leaves the lidar file out.
+7. The map, its format and both renderers stay as they are, so every distance shows the same trees.
 
 ## Alternatives considered
 
