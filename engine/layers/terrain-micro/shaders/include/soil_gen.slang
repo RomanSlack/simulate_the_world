@@ -68,10 +68,14 @@ float s_keep(float s, float t) { return smoothstep(1.2, 2.6, s / t); }
 // from broken (0) to water-worn (1). Height field, so undercuts are vertical walls.
 struct SGrain { float h; uint id; float wall; float2 q; };
 
-SGrain s_grains(int2 p, uint k, uint salt, float cover, float hr, float round_, float bury, float bed)
+SGrain s_grains(int2 p0, uint k, uint salt, float cover, float hr, float round_, float bury, float bed)
 {
     SGrain b;
     b.h = -1.0; b.id = 0u; b.wall = 1.0; b.q = float2(0.0);
+    // each size class on a lattice turned its own way (3-4-5 triangles), or cells line up in rows
+    int2 p = p0;
+    if (k % 3u == 1u) p = (int2(4 * p0.x + 3 * p0.y, 4 * p0.y - 3 * p0.x) * 51) >> 8;
+    if (k % 3u == 2u) p = (int2(3 * p0.x - 4 * p0.y, 3 * p0.y + 4 * p0.x) * 51) >> 8;
     float2 f;
     int2 c = s_cell(p, k, f);
     float d0 = float(1u << k) * UNIT;
@@ -203,7 +207,7 @@ void s_straw(int2 p, uint k, uint salt, float share, float thick, float t, inout
         float span = float(1u << k) * UNIT;
         float az = 3.1415927 * s_b(h, 0u);
         float2 a = float2(cos(az), sin(az));
-        float len = 0.20 + 0.26 * s_b(h, 1u);
+        float len = 0.10 + 0.36 * s_b(h, 1u);
         float2 x = f - 0.5 - (0.48 - len) * (2.0 * float2(s_b(g1, 0u), s_b(g1, 1u)) - 1.0);
         float al = dot(x, a) / len;
         if (abs(al) < 1.0)
@@ -212,7 +216,7 @@ void s_straw(int2 p, uint k, uint salt, float share, float thick, float t, inout
             float y = (dot(x, float2(-a.y, a.x)) - bow * (1.0 - al * al)) * span;
             float w = thick * lerp(0.00025, 0.0009, s_b(g1, 3u) * s_b(g1, 3u) * s_b(g1, 3u)) * saturate(6.0 * (1.0 - abs(al)));
             float m = saturate((w - abs(y)) / t + 0.5) * min(1.0, 2.0 * w / t);
-            float3 dry = lerp(float3(0.34, 0.250, 0.140), float3(0.205, 0.170, 0.125), s_b(s_mix(g1), 0u));
+            float3 dry = lerp(float3(0.40, 0.310, 0.190), float3(0.230, 0.190, 0.140), s_b(s_mix(g1), 0u));
             if (thick > 1.5) dry = lerp(float3(0.125, 0.095, 0.070), float3(0.20, 0.175, 0.15), s_b(s_mix(g1), 0u));   // twig bark, weathering to grey
             dry *= 0.70 + 0.6 * s_b(s_mix(g1), 1u);
             // it lies on the bed, one end propped a little: a stone or clod that stands higher hides it
@@ -318,9 +322,15 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- fine-earth colour
-    float3 dry = s.dry.rgb;
+    // the survey's colours are of crushed, smoothed samples; a natural surface is darker
+    float3 dry = 0.72 * s.dry.rgb;
     float3 rgb = dry * (1.0 + 0.16 * n1m + 0.12 * n25 + 0.10 * n6 + 0.08 * n3);
     rgb *= lerp(0.86, 1.08, sealed) * (1.0 + 0.10 * trail);                    // a sealed skin is paler than crumbs
+    // grains of the fine earth itself, a millimetre or two
+    float grit = s_noise(p, 3u, seed ^ 0x19u) * s_keep(0.0039, t);
+    float grain = s_noise(p, 1u, seed ^ 0x1Au) * s_keep(0.001, t);
+    rgb *= 1.0 + 0.16 * grit + 0.26 * grain;
+    h += 0.0007 * grit + 0.0003 * grain;
     rgb = lerp(rgb, dry * float3(0.70, 0.67, 0.64), 0.8 * fresh);   // fresh earth is moist
 
     // ---- cracks
@@ -383,7 +393,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- biological crust: dark, knobby, only where nothing scours it
-    float bc = bio * smoothstep(-0.15, 0.60, 0.55 * n50 + 0.6 * n25 + 0.5 * n12 + 0.5 * n6 + 0.4 * n3 - 0.25 * n1m) * (1.0 - fresh) * (1.0 - trail);
+    float bc = bio * smoothstep(-0.35, 0.50, 0.55 * n50 + 0.6 * n25 + 0.5 * n12 + 0.5 * n6 + 0.4 * n3 - 0.25 * n1m) * (1.0 - fresh) * (1.0 - trail);
     {
         float knob = s_noise(p, 5u, seed ^ 0x81u) * s_keep(0.0156, t);
         float fine = s_noise(p, 4u, seed ^ 0x82u) * s_keep(0.0078, t);
@@ -400,6 +410,12 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     h += 0.0012 * white * (1.0 + s_noise(p, 3u, seed ^ 0x91u) * s_keep(0.0039, t));
 
     h = clamp(h, -0.055, 0.045);                        // the march looks between -60 and +90 mm
+    // ---- crumbled old litter: a grey-brown film between plants, thickest in hollows
+    // (measured-optics.md: 9 parts decomposed grass litter, 1 part cured grass)
+    float lit = s.lith.w * saturate(0.55 + 1.3 * n50 + 1.2 * n25 + 0.7 * n12 + 0.45 * hollow) * (1.0 - fresh) * (1.0 - 0.8 * trail);
+    float duff = lit * saturate(1.0 + 1.3 * n6 + 1.2 * n3 + 1.2 * n1 + 1.1 * grit + 0.8 * grain);
+    rgb = lerp(rgb, float3(0.166, 0.123, 0.080) * (1.0 + 0.5 * grit + 0.5 * grain), 0.95 * duff);
+
     g.h = h;
     g.rgb = rgb;
     g.open = 1.0;
@@ -407,7 +423,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     // ---- stones, coarse to fine; those too small to resolve leave their mean colour
     float3 stone_mean = s.lith.rgb;
     // gravel gathers in patches and in the lag between clods
-    float lag = stony * saturate(0.50 + 1.3 * n4m + 0.9 * n1m + 0.6 * n50 + 0.6 * n25 + 0.5 * stony) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
+    float lag = max(stony, 0.05 * (1.0 - max(flat_, sand))) * saturate(0.50 + 1.3 * n4m + 0.9 * n1m + 0.6 * n50 + 0.6 * n25 + 0.5 * stony) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
     float cov[6] = { 0.06, 0.10, 0.20, 0.32, 0.36, 0.30 };   // 125, 62, 31, 16, 8, 4 mm at full stoniness
     float bed = h;
     bool stone = false;
@@ -472,21 +488,22 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- straw and leaf bits lodge in hollows
-    float lit = s.lith.w * saturate(0.30 + 1.3 * n50 + 1.2 * n25 + 0.7 * n12 + 0.45 * hollow) * (1.0 - fresh) * (1.0 - 0.8 * trail);
     if (lit > 0.01)
     {
-        float kp = 1.0 - smoothstep(0.0018, 0.0045, t);
+        float kp = 1.0 - smoothstep(0.0030, 0.0080, t);
         float kp2 = 1.0 - smoothstep(0.004, 0.010, t);
-        float mean_cover = 0.28 * lit;
+        float mean_cover = 0.30 * lit;
         g.rgb = lerp(g.rgb, float3(0.215, 0.165, 0.105), mean_cover * (1.0 - kp));
         if (kp2 > 0.0)
         {
             float b2 = h;
-            for (uint i = 0u; i < 3u; i++) s_straw(p, 5u, seed ^ (0xC001u + i * 0x11u), kp * 0.42 * lit, 1.0, t, g, b2);
-            for (uint i = 0u; i < 4u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.42 * lit, 1.0, t, g, b2);
+            // lengths from 1 to 11 cm
+            s_straw(p, 5u, seed ^ 0xC001u, kp * 0.40 * lit, 0.7, t, g, b2);
+            for (uint i = 0u; i < 2u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.60 * lit, 0.8, t, g, b2);
+            for (uint i = 0u; i < 4u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.75 * lit, 1.0, t, g, b2);
+            for (uint i = 0u; i < 4u; i++) s_straw(p, 8u, seed ^ (0xC401u + i * 0x11u), kp * 0.60 * lit, 1.2, t, g, b2);
             // twigs, where the soil is dark enough to have grown shrubs
             for (uint i = 0u; i < 2u; i++) s_straw(p, 8u, seed ^ (0xC301u + i * 0x11u), kp2 * 0.45 * lit * saturate(2.5 * om), 3.0, t, g, b2);
-            for (uint i = 0u; i < 3u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.32 * lit, 1.0, t, g, b2);
         }
     }
 
