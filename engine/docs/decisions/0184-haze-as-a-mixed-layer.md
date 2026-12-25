@@ -69,6 +69,8 @@ So nearly all of the visible gain is ADR 0301's. In the dawn valley the layer ad
 
 ## Open
 
+- **Not run** after the last change (rule 2, finer rounding, merge with ADR 0301's final state): the tests of the crate, clippy, any picture. `ROUND=N bench/haze_check.sh` runs all of it. In the run before, 8 of 10 library tests passed; the two that failed were wrong tests (a free air limit for the old profile, the spectral reference on the new one) and were corrected. The integration tests have not run on this branch.
+- Orbit view and winter with the layer have not been looked at.
 - Climate and solar hour are Salt Lake's wherever the camera is. Wrong month in the southern hemisphere. Needs a fade to the preset with distance before it can be a default.
 - `weather` has a winter haze of its own. Only one of them may own January.
 - No haze seen lying in the valley. `scout-haze` found no measured inversion without a city, so the layer was not made stronger to please the eye.
