@@ -14,6 +14,10 @@
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
+- `slopes-03-air.jpg`: live engine (RTX 4090), Olympus from the air before and after the slope cover (ADR 0104, over terrain-b 61c59db3).
+- `slopes-04-vv014-lower.jpg`: live engine (RTX 4090), lower slopes at the vv014 pose before and after, with the photo.
+- `slopes-05-near.jpg`: live engine (RTX 4090), 120 m above the ground, before and after. The red and yellow blobs are the old shrub gap colour.
+- `slopes-07-orbit.jpg`: live engine (RTX 4090), 6,400 km up: cover wrongly over all land, fixed, and cover off. The rings around the Great Lakes are in the base too.
 - `perf-01-owner-same-picture.jpg`: live engine, owner pose. Left: swarm base. Right: swarm/perf, 6.90 to 6.31 ms GPU on the L40S. Meant to look the same; blind review: tie.
 - `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
 - `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
@@ -62,9 +66,14 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
-- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
+- `slopes-08-vv009.jpg`, `slopes-09-vv001.jpg`, `slopes-10-vv014.jpg`: live engine (RTX 4090) at full size: base, first slope cover (withdrawn, it shredded the far forest), now, and the photo (evaluation reference). The first version stands on an older base. The right slope of vv009 is browner than the base.
+- `slopes-11-air.jpg`: live engine, Olympus from the air at full size: base, first version, now with the cover off, now.
+- `slopes-12-near.jpg`: live engine, 120 m above the ground, base and now: grass and brush instead of flat tan ground between the rocks.
+- `optics-01-rock-colour.jpg`: Olympus from the valley (vv014, live engine): photo, before, after. The quartzite's mean colour was read from satellite bands as if they were colour; converted (ADR 0117) the lit rock turns from greenish putty to the photo's warm tan. Red : green : blue of lit rock 1.02 : 1 : 0.91 before, 1.04 : 1 : 0.91 after, photo 1.05 : 1 : 0.90 (blind critic picked after).
+- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
+- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
+- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `motion-02-cloud-shadow-low-sun.jpg`: live engine, the same flight at low sun (June 26 01:45 UTC), six consecutive frames before and after. Before, a whole ridge lights up between frames 3 and 4.
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
