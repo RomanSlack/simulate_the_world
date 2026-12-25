@@ -240,7 +240,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float run = dot(c.dir, x.st);
     float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, great ? 0.25 : 0.05), reach) * cuts : 0.0;
     float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
-    st_.shade *= 1.0 - lerp(mean_sh, sh, w);
+    st_.shade *= (1.0 - lerp(mean_sh, sh, w)) * (1.0 - (great ? 0.9 : 0.6) * w * cov); // nor does the sun reach into a joint
     if (dh > 0.0)
     {
         // the riser up to the next block, as wide as this view shows it
