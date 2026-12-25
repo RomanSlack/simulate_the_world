@@ -20,6 +20,7 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lakes.spv"));
 pub const PASS_NAME: &str = "water.surface";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 /// Body rows on the GPU (ids 0..MAX_BODIES; row 0 is the ocean's, unused here).
 pub const MAX_BODIES: usize = 32;
 /// Shore distance unit in the GPU coverage texture's second channel (m per step).
@@ -42,6 +43,8 @@ pub const GUST_AMPLITUDE: f32 = 0.6;
 struct LakeFrame {
     sky_ratio: [f32; 4],
     water_sky: [[f32; 4]; 256],
+    sun_h: [f32; 4],
+    sun_e: [[f32; 4]; 16],
     inv_view_proj: [[f32; 4]; 4],
     view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
@@ -114,6 +117,10 @@ pub struct Inflow {
 pub struct LakeFrameInput<'a> {
     pub water_sky: Option<[[f32; 4]; 256]>,
     pub sky_ratio: [f32; 3],
+    /// The land's direct sun by height (W m^-2) and where the camera is in that table: x step
+    /// (m), y camera height above entry 0 (m), w |camera| (m).
+    pub sun_e: [[f32; 4]; 16],
+    pub sun_h: [f32; 4],
     pub entrances: &'a [Inflow],
     pub inflow: Option<Inflow>,
     /// Strength, seconds from onset, inverse tile width and padding.
@@ -794,6 +801,7 @@ impl Lakes {
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(10, T::Float { filterable: true }),
                 tex(17, T::Float { filterable: true }),
+                tex(18, T::Float { filterable: true }), // light.sky_vis
                 wgpu::BindGroupLayoutEntry {
                     binding: 12,
                     visibility: vis,
@@ -985,7 +993,7 @@ impl Lakes {
     }
 
     pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
-        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
         reads.extend(self.dry_scene());
         reads.extend(cloud);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
@@ -1004,6 +1012,8 @@ impl Lakes {
         u.wind_field = f.wind_field;
         u.sky_ratio = [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32];
         if let Some(grid) = f.water_sky { u.water_sky = grid; }
+        u.sun_h = f.sun_h;
+        u.sun_e = f.sun_e;
         // Keep four mapped channels and one transient event. Fade against
         // the fifth distance so changing rank cannot pop a source in.
         let mut near = [(100.0_f64, None); 5];
@@ -1358,6 +1368,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 16, resource: tv(&sh.mirror_view) },
                     wgpu::BindGroupEntry { binding: 17, resource: tv(&sh.shore_view) },
+                    wgpu::BindGroupEntry { binding: 18, resource: tv(res.view(LIGHT_SKY_VIS)) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });
