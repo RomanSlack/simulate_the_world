@@ -131,6 +131,7 @@ Recommendation on ADR 0018: **change it.** Neither variant passes as it stands.
 
 ## Log
 
+- 2026-12-25 (hold-prefilter): `tests/prefilter.rs` holds ADR 0010 on the CPU twin from 1 mm to 100 m a pixel: mean within 2%, contrast only falls, octaves under 2 footprints silent, no jump, grazing strips. It found that a half faded octave put (1 - w)^2 of its slope variance into the roughness; now 1 - w^2, in the shader and the twin.
 - 2026-12-11: materials-0002 spike (claude-agent-materials1): crate `stw-materials`, `--materials analytic|pvt` in `apps/stw`, pop, hash and parity tooling. Results and the ADR 0018 recommendation are under "Spike result". Experiments in `experiments.jsonl`.
 
 - 2026-12-11: spec written (materials-0001, claude-agent-materials1). Follow-up tasks materials-0003 to 0007.
