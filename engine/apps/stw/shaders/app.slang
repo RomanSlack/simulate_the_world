@@ -17,6 +17,9 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 }
 
 // ---- app.surface_resolve: material-resolve placeholder ----
+[[vk::binding(28, 0)]] SamplerState substrate_sampler;
+[[vk::binding(38, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
+#include "alpine.slang"
 
 struct ResolveParams
 {
@@ -50,6 +53,7 @@ struct ResolveParams
     float4 runoff_n;
     float4 rain;
     float4 shower; // wetness, active rain, local seconds, field soil
+    AlpineFrame alpine;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -115,7 +119,6 @@ float3 shading_normal(int2 px, float3 n_face)
 }
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
-[[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
@@ -724,6 +727,22 @@ float4 resolve_fs(VsOut i) : SV_Target0
             snow_c *= 1. - .48 * saturate(cover * .35) * (1.-smoothstep(1.,3.,length(p)));
         }
     }
+    // Alpine ground (ADR 0107) replaces terrain, rock and canopy shade where it lies.
+    AlpineGround alp;
+    alp.w = 0.0;
+    alp.bare = 0.0;
+    if (rp.alpine.q.w != 0 && rp.scale.w < 1.5)
+    {
+        float3 na = normalize(n_dd);
+        if (dot(na, p) > 0.0) na = -na;
+        na = shading_normal(px, na);
+        float3 up = normalize(p + rp.camera.xyz);
+        alp = alpine_ground(rp.alpine, p, na, up, footprint);
+        rock_m *= 1.0 - alp.w;
+        grass_cov *= 1.0 - alp.w;
+        talus *= 1.0 - alp.w;
+        if (alp.w > 0.5) on_rock1 = false;
+    }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
     // depth-derivative normal (the stand lights its gaps at the latter), so the stand's mean
@@ -737,13 +756,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 mat_n = float3(0.0, 0.0, 0.0);
     float3 mat_ratio;
     bool mat_on = materials_detail(px, mat_n, mat_ratio);
+    // what stands over the ground keeps the painted detail, not the steppe's plants
+    float mat_stand = mat_on ? saturate(mat_normal.Load(int3(px, 0)).w - 1.0) : 0.0;
+    float3 mat_over = mat_on ? lerp(mat_ratio, float3(1.0, 1.0, 1.0), mat_stand) : float3(1.0, 1.0, 1.0);
     bool mineral = rp.sun.w > .5 && mat_on;
     float rough = mineral ? mat_albedo.Load(int3(px, 0)).w : 1.0;
     float3 spec = 0.0;
     float field_offset = 0.0;
     if (rp.shower.w > .5 && mm.w >= 0.0)
         field_offset = micro_surface.Load(int3(px,0)).w;
-    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001)
+    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001 || alp.w > 0.0)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -909,6 +931,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 c_rock *= chips;
             }
         }
+        if (alp.w > 0.0)
+        {
+            float w = alp.w * (1.0 - saturate(gb.r)); // blades keep their share
+            nm = normalize(lerp(nm, alp.n, w));
+            c = lerp(c * ratio, alp.albedo * den * bare, w);
+            ratio = 1.0;
+            sunf = lerp(sunf, 1.0, w);
+            rough = lerp(rough, alp.rough, w);
+        }
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
         f = ratio * num / max(den, 1e-6);
         if (mineral)
@@ -931,6 +962,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // stem went black in dashes.
             float3 gsky = by_blade ? float3(root_access) : skf;
             float3 g = lerp(slope_sky(ns, up) * gsky / max(k, 1e-6), v, sun_share(gs));
+            // Beyond the blades the standing steppe (materials) carries the canopy's plants. The
+            // canopy's sun and sky parts already hold its own shade, so each is scaled alone.
+            if (mat_stand > 0.0)
+            {
+                float turn = max(dot(mat_n, rp.sun.xyz), 0.0) / max(dot(ns, rp.sun.xyz), 0.1);
+                g = lerp(g, mat_ratio * lerp(slope_sky(mat_n, up) * skf / max(k, 1e-6), v * turn, sun_share(gs)), mat_stand);
+            }
             f = lerp(f, g, grass_cov);
         }
     }
@@ -974,7 +1012,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
         if (shrubCover > 0.)
         {
-            float3 shrub = sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
+            float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
             outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
     }
@@ -986,7 +1024,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a * stand_keep * (1. - saturate(gb.r)));
+            outc = lerp(outc, st.rgb * mat_over * stand_k, st.a * stand_keep * (1. - saturate(gb.r)));
     }
     if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {
@@ -1019,7 +1057,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
             // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * mat_over * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
