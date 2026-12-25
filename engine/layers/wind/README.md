@@ -46,6 +46,7 @@ No pass of its own. CPU: one uniform and at most 16 new height samples per 150 m
 | Lattice drift when the camera crosses a whole parallel | unit test | under 0.005 cells | passes |
 | Gust spread (std over mean), p99 gust | numpy twin of the shader | 0.3 to 0.5, about 2 | 0.34, 2.04 |
 | Two runs at the same second, pixels off by more than 8 of 255 | meadow still, TAA off | no more than without this layer | 4.2%, base 4.1% (grass differs between runs with or without wind) |
+| Motion on a ridge (wind 1.77 times the mean) and in a hollow (0.40) against exposure off | `experiments.jsonl` 1e1082cf | clearly above and below | +39%, -51% |
 | Slow brightness wave of the far meadow | 16 s of wind in 4 s, blurred over 31 px of 480 | clearly above the base | 1.9%, base 0.6% |
 
 ## Reference material for evaluation
@@ -63,4 +64,5 @@ Papers above. No measured gust series from the valley yet.
 
 ## Log
 
+- 2026-12-25 (swarm/wind): exposure now scales the crosswind gusts too, and grass trembles in proportion to the wind. Frame-to-frame change against a build without exposure: ridge +39% (was +6%), hollow -51% (was -15%).
 - 2026-12-24 (swarm/wind): first version. Largest octave made long across the wind with a steep front (numpy twin: spread 0.33 to 0.34, unchanged). Map per latitude band read per plant, after audit-plants found a 141 km jump at 41 N. One set of hashes now serves two frames: grass pass 1.95 to 1.86 ms, base 1.39 ms (L40S, shared, three side-by-side runs within 0.01 ms). Tree cost not known: the same binary read 1.8 to 7.0 ms on the shared GPU.

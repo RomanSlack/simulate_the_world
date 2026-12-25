@@ -52,3 +52,4 @@
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `wind-05-lake-gusts.jpg`: live engine, Great Salt Lake from 60 m, before and after the lake reads the shared gusts. Blind critic: new, small margin.
+- `wind-06-ridge-hollow.jpg`: live engine, one row of pixels over 2 s on a grassy ridge and in a hollow 700 m away, wind 5,-3, before and after exposure reaches every gust and the grass trembles with the wind speed.
