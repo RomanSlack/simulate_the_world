@@ -165,6 +165,10 @@ impl GroundMap {
         GroundMap { height, now: None, next: None }
     }
 
+    fn restart(&mut self) {
+        (self.now, self.next) = (None, None);
+    }
+
     /// Keeps the map round `lat`, `lon` (degrees); true in the frame a new one takes over.
     /// Until then the old one stays. `fixed`: take it at a fixed frame and wait if it is late
     /// (at once if there is no old one), so the pictures do not depend on the worker's speed.
@@ -445,6 +449,11 @@ impl LocalAir {
         LocalAir { s, map: GroundMap::new(Arc::new(height)), live: false }
     }
 
+    /// Forgets the ground map, so a still of a list waits for its own ground as if it were alone.
+    pub fn restart(&mut self) {
+        self.map.restart();
+    }
+
     /// Takes the ground map of the engine this one replaces (a new season has the same heights).
     pub fn carry_on(&mut self, old: &mut Self) {
         if let Some(g) = old.map.now.take() {
@@ -716,6 +725,19 @@ mod tests {
         let height = |a: f64, b: f64| terrain.height_at(a, b, 15).0 as f32;
         let maps = [1, 4, 1, 4].map(|threads| survey(&height, 40.625, -111.75, threads));
         assert!(maps.iter().all(|m| same(m, &maps[0])));
+    }
+
+    #[test]
+    fn a_still_after_a_jump_has_its_own_ground() {
+        let mut map = GroundMap::new(Arc::new(hills));
+        assert!(map.follow(40.625, -111.75, true));
+        // once with the old map in place, once while the next one is on its way
+        for (lat, lon) in [(40.75, -112.5), (41., -111.)] {
+            map.restart();
+            assert!(map.follow(lat, lon, true));
+            assert!(same(map.now.as_ref().unwrap(), &survey(&hills, lat, lon, 1)));
+            assert!(!map.follow(lat + 1., lon, true));
+        }
     }
 
     #[test]

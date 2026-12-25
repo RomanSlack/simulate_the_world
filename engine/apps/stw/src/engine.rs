@@ -1667,6 +1667,9 @@ impl Engine {
         if let Some(f) = &mut self.forest {
             f.restart_map();
         }
+        if let Some(a) = &mut self.local_air {
+            a.restart();
+        }
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).

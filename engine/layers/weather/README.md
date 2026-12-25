@@ -299,4 +299,6 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 - `--weather storm` builds a deck from 11:30 local solar time, rains from about 14:10 to 17:30, clears by 19:10 and leaves mist in the canyons and drying ground. Above the freezing level it snows. Overrides follow a comma: `storm,mist=0`, `fog=1,haze=0.5`. Keys: fog, haze, mist, rain, tau, wet, deck.
 - Review views: `layers/weather/tools/set.sh OUT all`.
 
+The ground map (512 x 512 heights, 200 m apart) is surveyed on a worker. A live run asks for it from 60 km down and never waits after its first picture; a still or recording changes maps 64 frames after the camera left the old one, on every machine alike.
+
 Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.
