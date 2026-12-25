@@ -510,6 +510,8 @@ def generate(h, i, j, o):
     # The survey's own clefts are the great ones: the lidar smoothed them, so cut them deeper.
     low = h - gaussian_filter(h, 14)
     s = h24 + (o.deepen * r24 * oj.expand(np.minimum(low + 2.5, 0))).astype(np.float32)
+    # The shallow folds the survey drapes over quiet slabs go: a slab is a plane between joints.
+    s -= o.flatten * r24 * c24 * oj.expand(np.clip(h - gaussian_filter(h, 10), -2.5, 2.5)).astype(np.float32)
     s22 = oj.reduce2(oj.reduce2(s)).astype(np.float64)
     fr22 = hp.frame(22, i // 2, j // 2, len(s22))
     g = carve(s22, fr22, lead[::2, ::2], oj.reduce2(rock), o)[0]
@@ -523,11 +525,11 @@ def generate(h, i, j, o):
         w = part * r24 * (sound if size > 30 else broken)
         s = s + w * (v - s)
         say(f"blocks {size} m")
-    # Slabs come off in sheets: thin beds broken along the joints, on sound faces too.
+    # Quiet slabs come off in sheets: thin beds broken along the joints.
     for k, (size, thick, part) in enumerate(o.sheets):
         b = gaussian_filter(s, 1.5)
         v = stack(b, r24, fr, BLOCK, Ji, size * np.array([o.shape[0], o.shape[1], thick / size]), 0.5, 800 + 100 * k)
-        s = s + part * r24 * (0.35 + 0.65 * zones(h24, fr, 5 * size, 860 + 100 * k)) * (v - s)
+        s = s + part * r24 * (0.2 + 0.8 * c24) * (0.15 + 0.85 * zones(h24, fr, 5 * size, 860 + 100 * k)) * (v - s)
         say(f"sheets {size} m")
     for k, (size, share) in enumerate(o.chips):
         s = s + r24 * broken * (chip(s, r24, fr, BLOCK, size * np.array(o.shape), share, 9 * size, 900 + 100 * k) - s)
@@ -540,6 +542,7 @@ def generate(h, i, j, o):
     dist, _ = metric(fr)
     s = relax(s.astype(np.float64), np.full(s.shape, 6.0), r24, dist, N8, 3)
     say("cracks")
+    fallen = np.zeros([len(s) // 8] * 2)
     if o.talus:
         s21 = oj.reduce2(oj.reduce2(oj.reduce2(s)))
         fr21 = hp.frame(21, i // 4, j // 4, len(s21))
@@ -547,6 +550,7 @@ def generate(h, i, j, o):
         shed = o.talus * oj.reduce2(oj.reduce2(rock)) * oj.smooth((steep - 1.0) / 0.6) * (0.3 + 0.7 * oj.reduce2(oj.reduce2(oj.reduce2(broken / np.maximum(sound, 0.1)))).clip(0, 1))
         loose = gaussian_filter(debris(s21, shed, metric(fr21)[0], 40, 110), 0.7)
         print("talus: %.1f ha over 0.5 m, deepest %.1f m" % ((loose > 0.5).sum() * abs(np.linalg.det(fr21[:, :2])) / 1e4, loose.max()), flush=True)
+        fallen = loose
         for _ in range(3):
             loose = oj.expand(loose)
         s = s + np.maximum(loose, 0)
@@ -554,7 +558,8 @@ def generate(h, i, j, o):
     d = s - h24
     d -= r24 * gaussian_filter(d, 25 / dist[0])
     edge = np.minimum(np.arange(len(d)), np.arange(len(d))[::-1])
-    return (oj.smooth((np.minimum.outer(edge, edge) - 64) / 400) * d).astype(np.float64), h24
+    fade = oj.smooth((np.minimum.outer(edge, edge) - 64) / 400)
+    return (fade * d).astype(np.float64), h24, fallen * fade[::8, ::8]
 
 
 def options(p):
@@ -567,7 +572,7 @@ def options(p):
     p.add_argument("--incise", type=float, default=0.25)
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
-    p.add_argument("--shape", type=float, nargs=3, default=[2.0, 1.0, 0.5], help="block edges over the size: between ledges, clefts, beds")
+    p.add_argument("--shape", type=float, nargs=3, default=[1.3, 1.0, 0.6], help="block edges over the size: between ledges, clefts, beds")
     p.add_argument("--blocks", type=json.loads, default=[[48, 0.25, 0.45], [20, 0.25, 0.85], [8, 0.35, 0.9]], help="size m, unevenness, share of the relief")
     p.add_argument("--sheets", type=json.loads, default=[[22, 2.6, 0.8]], help="size m, thickness m, share of the relief")
     p.add_argument("--ledges", type=json.loads, default=[], help="mean spacing m, strength, such as [[55, 0.7], [18, 0.6]]")
@@ -575,7 +580,8 @@ def options(p):
     p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
     p.add_argument("--quiet", type=float, default=0.85, help="how far slabs are left alone")
     p.add_argument("--deepen", type=float, default=2.0, help="extra depth of the survey's clefts")
-    p.add_argument("--talus", type=float, default=0.06, help="m of rock shed by steep walls per step, 40 steps")
+    p.add_argument("--flatten", type=float, default=0.8, help="share of the shallow folds taken off quiet slabs")
+    p.add_argument("--talus", type=float, default=0.035, help="m of rock shed by steep walls per step, 40 steps")
     p.add_argument("--zone", type=float, default=220, help="size of shattered and sound zones, m")
     p.add_argument("--cracks", type=json.loads, default=[[17, 2.6, 4]])
 
@@ -597,15 +603,17 @@ def build(src, out, o):
     index = json.loads((src / "index.json").read_text())
     if max(r["level"] for r in index["levels"]) != 23 or any("overlay" in r for r in index["levels"]):
         raise ValueError("Expected original terrain pages through L23")
-    regions, pages = [], {}
+    regions, pages, fans = [], {}, {}
     for name in o.window:
         print(name, flush=True)
         h, i, j = load(src, WINDOWS[name], 23)
-        fine, h24 = generate(h, i, j, o)
+        fine, h24, fallen = generate(h, i, j, o)
+        fans[name] = fallen.astype(np.float32)
         fine[np.abs(fine) < 1e-4] = 0
         pages |= finest(h24 + fine, fine != 0, 2 * i, 2 * j)
         regions.append((i, j, coarser(fine, 2 * i, 2 * j, 24)))
     out.mkdir(parents=True, exist_ok=False)
+    np.savez_compressed(out / "talus.npz", **fans)  # metres of loose rock at L21, for wasatch_rock_field.py
     rows = sorted(index["levels"], key=lambda r: -r["level"])
     index["levels"].append(bp.write_samples(out, "L24.pages", 24, sorted(pages), lambda k: pages[k].astype(np.float64)))
     for row in rows:
@@ -637,7 +645,7 @@ def preview(src, out, o):
         raise ValueError("no ground")
     poses = hp.poses(ground)
     names = {"face": ["vv014", "close"], "olympus": ["vv014", "close"], "twin": ["vv009"], "lone": ["vv009"]}[o.window[0]]
-    d, h24 = generate(h, i, j, o)
+    d, h24, _ = generate(h, i, j, o)
     new = h24 + d
     print(f"rms change {d.std():.2f} max {np.abs(d).max():.1f} m", flush=True)
     for k in names:
