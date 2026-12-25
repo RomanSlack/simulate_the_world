@@ -177,7 +177,8 @@ def main():
     a.add_argument("--json")
     a.add_argument("--normals", action="store_true")
     a = a.parse_args()
-    build(a.shaders)
+    assert Path(a.shaders, "rockface.slang").is_file(), f"no rockface.slang in {a.shaders}"
+    build(Path(a.shaders).resolve())
     if a.normals:
         return normals()
     px, sub = (600, 60) if a.quick else (3000, 200)
