@@ -67,3 +67,4 @@
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `hour-2130-west.jpg`, `hour-2130-mountains.jpg`: live engine, 15 July 2026 at 21:30 toward the west and at 21:31 toward the mountains, no clouds. In the west the crescent Moon low in the glow and, new, Venus above it: the engine now draws the planets. RTX 3090, shared.
