@@ -66,3 +66,7 @@ had shown the same shortfall), so they are no longer fully blind.
 
 ## Would prove it wrong
 Meadow and rubble ground above 2,900 m on north and south faces of the same rock with equal relief; or field sections of Wasatch hollows with level floors.
+
+## Picture
+`form-nivation-01.jpg` (scratch folder of the swarm, 256 m test windows: lidar, ours, coarse). Ours reads as heaved alpine soil, single hollows are hard to pick out,
+and the benches and lines over 60 m long that the lidar shows are missing: a form that keeps the mean of a 32 m cell cannot make them.
