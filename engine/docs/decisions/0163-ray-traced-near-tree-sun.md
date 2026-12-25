@@ -56,20 +56,28 @@ ray queries, nothing is created and the sun map works as before.
 | Raw Vulkan through wgpu-hal | gives refit, at the price of a second path with its own synchronisation |
 | ADR 0135's fine map | not an alternative yet: it is the comparison still to make |
 
-## Measured (RTX 4090, shared, 1920 x 1080, first version before the merge of e08097b99)
+## Measured (RTX 4090, shared, 1920 x 1080, 4 rays, p50)
 
-| Under a cottonwood, noon | Sun map | Rays |
-|---|---|---|
-| `trees_broadleaf.sun` p50 | 0.307 ms | 0.271 ms |
-| `trees_broadleaf.sun_rays` p50 | none | 1.276 ms |
-| 26 structures for 36 trees (3.9 million triangles) | none | 280 MB built, 168 MB after compaction |
-| First build | none | 260 to 620 ms on the CPU with the pod under load, 160 to 530 ms from submit to done |
+Merged code, warm 400, one run each, map and rays from one binary. "Net" is both passes with rays
+less the map alone; the resolve's 3 x 3 mean adds 0.01 to 0.04 ms more.
 
-So rays add about 1.24 ms here. That is not free: the vegetation slice of the Dive budget is
-3.0 ms, and the reference card (RTX 4070 SUPER) has not been measured.
+| View | `trees_broadleaf.sun`, map only | with rays | `trees_broadleaf.sun_rays` | Net | Trees, structures | Memory built, compacted |
+|---|---|---|---|---|---|---|
+| Under a cottonwood, noon | 0.069 ms | 0.045 ms | 0.997 ms | +0.97 ms | 36, 26 | 309, 169 MB |
+| The crown's edge from outside | 0.205 ms | 0.168 ms | 0.560 ms | +0.52 ms | 36, 24 | 288, 158 MB |
+| Trees from 100 m on, reach set to 250 m | 0.335 ms | 0.205 ms | 0.320 ms | +0.19 ms | 114, 40 | 578, 315 MB |
 
-Blind reviews against the 25 cm map, same pose, same binary: rays won 3 of 3 (under the crown,
-its crop, and the crown's edge from outside). They were not compared with ADR 0135's fine map.
+- With 2 rays the view under the crown costs 0.509 ms instead of 0.997. Its picture was not judged.
+- Building all structures of a view, in one frame: 64 to 232 ms on the CPU, 261 to 754 ms from
+  submit to done (4.0 to 8.2 million triangles, pod under load).
+- The map's own times move with the pod's load: 0.307 ms for the first view in an earlier run,
+  0.069 ms in this one. The rays cost more than the map in every run.
+- The reference card (RTX 4070 SUPER) has not been measured.
+
+Blind reviews against the merged 25 cm map: rays won 4 of 6 (all four at noon under the crown or
+at its edge), lost 1 very narrowly (low sun: fewer small sun patches), tied 1 (trees from 100 m
+on). The first version had grain in the soft edges. An R2 sequence per pixel and a 3 x 3 mean
+that respects depth removed it: the critic saw none at double size.
 At the owner view and the valley-trees view no broadleaf stands within 100 m, so rays do
 nothing there.
 
