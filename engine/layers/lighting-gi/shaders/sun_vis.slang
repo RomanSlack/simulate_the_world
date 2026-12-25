@@ -48,6 +48,9 @@ struct HorizonDesc
     uint4 slot;     // x: page slot in light.horizon_pages, y: level | face << 8 | near-from-coarser << 16, z, w: page pi, pj
 };
 
+// Half-octaves of horizontal distance from 32 m x 8 octants (sun.rs PAGE_BIN_*).
+static const uint PAGE_BINS = 256u;
+
 struct SunUniform
 {
     float4x4 inv_view_proj; // camera-relative clip -> position
@@ -69,6 +72,9 @@ struct SunUniform
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
     float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: and in footprints
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
+    float4 bin_x;    // xyz: unit axes of the camera's horizontal plane, for `page_bins`
+    float4 bin_y;
+    uint4 page_bins[PAGE_BINS]; // horizon descriptors (bits) that can cover a point, by distance and octant (sun.rs page_bins)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SunUniform> su;
@@ -612,37 +618,55 @@ float3 sky_sector(float h, float2 cs, float3 n, float3 up, float3 north, float3 
 // next one too (lighting-gi-0010). Returns how many (0 to 2).
 uint find_pages(float3 p, out HorizonDesc d0, out float2 tc0, out HorizonDesc d1, out float2 tc1)
 {
+    // Only the descriptors whose page can reach this distance and octant, in list order.
+    float2 h = float2(dot(p, su.bin_x.xyz), dot(p, su.bin_y.xyz));
+    uint ring = uint(clamp(log2(max(dot(h, h), 1.0)) - 10.0, 0.0, 31.0));
+    uint oct = (h.x < 0.0 ? 1u : 0u) + (h.y < 0.0 ? 2u : 0u) + (abs(h.x) < abs(h.y) ? 4u : 0u);
+    uint4 mask = su.page_bins[ring * 8u + oct];
     // Written without `continue`: the continue-and-return form of this loop hung the
     // GPU on the L40S pod (Slang -> SPIR-V -> naga, lighting-gi-0004 log).
-    uint nd = min(su.counts.w, MAX_HORIZON_DESCS);
     uint found = 0u;
     uint want = 1u;
-    d0 = horizon_descs[0];
-    d1 = d0;
+    uint i0 = 0u, i1 = 0u;
     tc0 = float2(0.0, 0.0);
     tc1 = tc0;
-    for (uint i = 0u; i < nd && found < want; i++)
+    uint word = 0u;
+    uint bits = mask.x;
+    for (uint n = 0u; n < MAX_HORIZON_DESCS + 4u && word < 4u && found < want; n++)
     {
-        HorizonDesc d = horizon_descs[i];
-        float3 r = p - d.origin.xyz;
-        float side = d.axis_v.w;
-        float2 tc = float2(dot(r, d.axis_u.xyz), dot(r, d.axis_v.xyz)) * d.origin.w;
-        if (all(tc >= 0.0) && all(tc < side))
+        if (bits == 0u)
         {
-            if (found == 0u)
+            word += 1u;
+            bits = word < 4u ? mask[word & 3u] : 0u;
+        }
+        else
+        {
+            uint i = word * 32u + firstbitlow(bits);
+            bits &= bits - 1u;
+            float4 o = horizon_descs[i].origin;
+            float4 v = horizon_descs[i].axis_v;
+            float3 r = p - o.xyz;
+            float2 tc = float2(dot(r, horizon_descs[i].axis_u.xyz), dot(r, v.xyz)) * o.w;
+            if (all(tc >= 0.0) && all(tc < v.w))
             {
-                d0 = d;
-                tc0 = tc;
-                want = (d.north.w < 1.0 || ((d.slot.y >> 16u) & 1u) != 0u) ? 2u : 1u;
+                if (found == 0u)
+                {
+                    i0 = i;
+                    i1 = i;
+                    tc0 = tc;
+                    want = (horizon_descs[i].north.w < 1.0 || ((horizon_descs[i].slot.y >> 16u) & 1u) != 0u) ? 2u : 1u;
+                }
+                else
+                {
+                    i1 = i;
+                    tc1 = tc;
+                }
+                found += 1u;
             }
-            else
-            {
-                d1 = d;
-                tc1 = tc;
-            }
-            found += 1u;
         }
     }
+    d0 = horizon_descs[i0];
+    d1 = horizon_descs[i1];
     return found;
 }
 

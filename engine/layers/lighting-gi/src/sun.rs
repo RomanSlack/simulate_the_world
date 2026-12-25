@@ -30,7 +30,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DVec3, Mat4};
+use glam::{DVec2, DVec3, Mat4};
 use stw_render_core::cull::CULL_CANDIDATES;
 use stw_render_core::vis::{CLUSTER_HEADERS, CLUSTER_TRIANGLES, CLUSTER_VERTICES, FRAME_ANCHORS, VIS_BUFFER, VIS_DEPTH};
 use stw_render_core::{ColorTarget, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
@@ -725,6 +725,52 @@ pub struct SunUniform {
     march: [u32; 4],
     march2: [f32; 4],
     sky: [u32; 4],
+    bin_x: [f32; 4],
+    bin_y: [f32; 4],
+    page_bins: [[u32; 4]; PAGE_BINS],
+}
+
+/// Rings and octants of [`page_bins`] (`find_pages` in `shaders/sun_vis.slang`).
+const PAGE_BIN_RINGS: usize = 32;
+const PAGE_BIN_OCTANTS: usize = 8;
+const PAGE_BINS: usize = PAGE_BIN_RINGS * PAGE_BIN_OCTANTS;
+/// Terrain within this height of a page's own is found (Earth's relief, with room).
+const PAGE_BIN_HEIGHT_M: f64 = 20_000.0;
+
+/// Which horizon descriptors (bit `i` of 128) can cover a point, by its horizontal distance
+/// from the camera (rings of half an octave from 32 m) and octant, so that a pixel tests a few
+/// pages and not all of them. Conservative: every page is taken as the disc around it.
+/// Also the two axes of the camera's horizontal plane that distance and octant refer to.
+fn page_bins(camera: DVec3, pages: &[HorizonPageDesc]) -> (DVec3, DVec3, [[u32; 4]; PAGE_BINS]) {
+    let up = pages.first().map_or(DVec3::Y, |p| p.up);
+    let (x, y) = up.any_orthonormal_pair();
+    let mut bins = [[0u32; 4]; PAGE_BINS];
+    for (i, p) in pages.iter().enumerate().take(128) {
+        // Steps of one texel from the dual basis in `axis_u`, `axis_v`.
+        let (du, dv) = (p.axis_u / p.texel_m, p.axis_v / p.texel_m);
+        let n = du.cross(dv);
+        let (pu, pv) = (dv.cross(n) / n.length_squared(), n.cross(du) / n.length_squared());
+        let (side, n) = (f64::from(p.side), n.normalize());
+        let flat = |v: DVec3| DVec2::new(v.dot(x), v.dot(y));
+        let c = flat(p.origin - camera + (pu + pv) * (0.5 * side));
+        let r = [(0.5, 0.5), (0.5, -0.5)].iter().map(|(a, b)| flat((pu * *a + pv * *b) * side).length()).fold(0.0, f64::max)
+            + flat(n).length() * PAGE_BIN_HEIGHT_M;
+        // A hundredth of slack for the shader's f32 logarithm and octant tests.
+        let (near, far) = ((c.length() - r) * 0.99 - 1.0, (c.length() + r) * 1.01 + 1.0);
+        let half = if c.length() > r { (r / c.length()).asin() + 0.01 } else { std::f64::consts::PI };
+        let ring = |d: f64| (2.0 * (d.max(1.0) / 32.0).log2()).floor().clamp(0.0, (PAGE_BIN_RINGS - 1) as f64) as usize;
+        for oct in 0..PAGE_BIN_OCTANTS {
+            let (sx, sy) = (if oct & 1 != 0 { -1.0 } else { 1.0 }, if oct & 2 != 0 { -1.0 } else { 1.0 });
+            let a = std::f64::consts::FRAC_PI_8;
+            let mid = if oct & 4 != 0 { DVec2::new(sx * a.sin(), sy * a.cos()) } else { DVec2::new(sx * a.cos(), sy * a.sin()) };
+            if half + a >= std::f64::consts::PI || c.angle_to(mid).abs() <= half + a {
+                for bin in bins[oct..].iter_mut().step_by(PAGE_BIN_OCTANTS).take(ring(far) + 1).skip(ring(near)) {
+                    bin[i / 32] |= 1 << (i % 32);
+                }
+            }
+        }
+    }
+    (x, y, bins)
 }
 
 /// `n` taps over the unit disc in point-symmetric pairs (t, -t) of a Vogel spiral of n/2
@@ -1079,7 +1125,7 @@ struct DummyInputs {
 impl SunPass {
     pub(crate) fn new(gpu: &GpuContext, shared: SharedSun) -> Self {
         let d = &gpu.device;
-        let m = gpu.shader_module("sun_vis", crate::spirv::SUN_VIS);
+        let m = gpu.shader_module("sun_vis", &crate::spv("sun_vis", crate::spirv::SUN_VIS));
         use wgpu::ShaderStages as S;
         use wgpu::TextureViewDimension as V;
         let f = S::FRAGMENT;
@@ -1386,6 +1432,7 @@ impl SunShared {
         if !descs.is_empty() {
             q.write_buffer(&self.horizon_descs, 0, bytemuck::cast_slice(&descs));
         }
+        let (bin_x, bin_y, page_bins) = page_bins(f.camera, &f.horizon_pages[..nh]);
         let p = &self.desc.params;
         let taps = match self.mode {
             LightingMode::Live => p.live_taps,
@@ -1442,6 +1489,9 @@ impl SunShared {
             ],
             march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, p.near_start_footprints],
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
+            bin_x: v4(bin_x, 0.0),
+            bin_y: v4(bin_y, 0.0),
+            page_bins,
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         self.plan.clone()
@@ -1458,6 +1508,62 @@ fn fov_y_from(view_proj: Mat4) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every point a page covers finds that page in its bin, and a bin holds few pages.
+    #[test]
+    fn page_bins_miss_no_page() {
+        // A clipmap of six levels of 3 x 3 pages on a sphere, and finer pages far away.
+        const R: f64 = 6_371_000.0;
+        let camera = DVec3::new(0.3, -0.5, 0.81).normalize() * (R + 1500.0);
+        let up = camera.normalize();
+        let (e, n) = up.any_orthonormal_pair();
+        let page = |cx: f64, cy: f64, size: f64| {
+            let up = (up * R + e * cx + n * cy).normalize();
+            let (u, v) = (e.reject_from(up).normalize(), (n + e * 0.2).reject_from(up).normalize()); // skewed texels
+            let texel = size / 64.0;
+            let d = 1.0 - u.dot(v).powi(2);
+            HorizonPageDesc {
+                origin: up * (R + 1300.0) - (u + v) * (0.5 * size),
+                axis_u: (u - v * u.dot(v)) / d,
+                axis_v: (v - u * u.dot(v)) / d,
+                up,
+                north: v,
+                texel_m: texel,
+                side: 64,
+                slot: 0,
+                curvature: 1.0 / R,
+                page: None,
+                fade: 1.0,
+                near_from_coarser: false,
+            }
+        };
+        let mut pages: Vec<HorizonPageDesc> = (0..40).map(|i| page(3000.0 + 300.0 * f64::from(i % 8), -9000.0 + 300.0 * f64::from(i / 8), 300.0)).collect();
+        for l in 0..6 {
+            let s = 2400.0 * f64::from(1 << l);
+            pages.extend((0..9).map(|k| page((f64::from(k % 3) - 0.8) * s, (f64::from(k / 3) - 1.3) * s, s)));
+        }
+        let (x, y, bins) = page_bins(camera, &pages);
+        let (mut tests, mut points) = (0u32, 0u32);
+        for (i, p) in pages.iter().enumerate() {
+            let n = p.axis_u.cross(p.axis_v);
+            let (pu, pv) = (p.axis_v.cross(n) / n.length_squared(), n.cross(p.axis_u) / n.length_squared());
+            for k in 0..500u32 {
+                let h = stw_procgen_core::seed::pcg4d([i as u32, k, 7, 9]).map(|v| f64::from(v) / f64::from(u32::MAX));
+                let q = p.origin + (pu * h[0] + pv * h[1]) * (p.texel_m * 64.0) + p.up * (h[2] * 5000.0 - 2500.0) - camera;
+                let (qx, qy) = (q.dot(x) as f32, q.dot(y) as f32);
+                let ring = ((qx * qx + qy * qy).max(1.0).log2() - 10.0).clamp(0.0, 31.0) as usize;
+                let oct = usize::from(qx < 0.0) + 2 * usize::from(qy < 0.0) + 4 * usize::from(qx.abs() < qy.abs());
+                let b = bins[ring * PAGE_BIN_OCTANTS + oct];
+                assert!(b[i / 32] >> (i % 32) & 1 == 1, "page {i} point {k}");
+                tests += b.iter().map(|w| w.count_ones()).sum::<u32>();
+                points += 1;
+            }
+        }
+        let mean = f64::from(tests) / f64::from(points);
+        assert!(mean < 0.5 * pages.len() as f64, "{mean} pages per bin of {}", pages.len());
+        println!("{mean:.1} of {} pages per bin", pages.len());
+    }
+
 
     fn planner() -> CascadePlanner {
         CascadePlanner::new(CascadeDesc { resolution: 256, k0: 4.0, ..Default::default() })
