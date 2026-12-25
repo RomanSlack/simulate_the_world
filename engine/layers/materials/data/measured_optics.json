@@ -1,0 +1,2919 @@
+{
+ "leaf_cottonwood_fremont": {
+  "label": "Fremont cottonwood, Flagstaff garden",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cotton"
+  ],
+  "rgb": [
+   0.0869,
+   0.1211,
+   0.053
+  ],
+  "lo": [
+   0.0659,
+   0.0956,
+   0.0393
+  ],
+  "hi": [
+   0.1162,
+   0.1572,
+   0.0671
+  ],
+  "band": [
+   0.0701,
+   0.1404,
+   0.0614
+  ],
+  "n": 1139,
+  "spectra": [
+   "cottonwood_home:HOME20_BCEBUL1_B00000",
+   "cottonwood_home:HOME20_BCEBUL1_BI00000",
+   "cottonwood_home:HOME20_BCEBUL1_BI00001",
+   "cottonwood_home:HOME20_BCEBUL1_BI00002",
+   "cottonwood_home:HOME20_BCEBUL1_BI00003",
+   "cottonwood_home:HOME20_BCEBUL1_BI00004",
+   "cottonwood_home:HOME20_BCEBUL1_BI00005",
+   "cottonwood_home:HOME20_BCEBUL1_BI00006",
+   "cottonwood_home:HOME20_BCEBUL1_BI00007",
+   "cottonwood_home:HOME20_BCEBUL1_BI00008",
+   "cottonwood_home:HOME20_CAFAUG1_B00000",
+   "cottonwood_home:HOME20_CAFAUG1_BI00000",
+   "cottonwood_home:HOME20_CAFAUG1_BI00001",
+   "cottonwood_home:HOME20_CAFAUG1_BI00002",
+   "cottonwood_home:HOME20_CAFAUG1_BI00003",
+   "cottonwood_home:HOME20_CAFAUG1_BI00004",
+   "cottonwood_home:HOME20_CAFAUG1_BI00005",
+   "cottonwood_home:HOME20_CAFAUG1_BI00006",
+   "cottonwood_home:HOME20_CAFAUG1_BI00007",
+   "cottonwood_home:HOME20_CAFAUG1_BI00008",
+   "cottonwood_home:HOME20_CAFAUG1_BI00009",
+   "cottonwood_home:HOME20_CCRCOL1_b00000",
+   "cottonwood_home:HOME20_CCRCOL1_b00001",
+   "cottonwood_home:HOME20_CCRCOL1_b00002",
+   "cottonwood_home:HOME20_CCRCOL1_b00003",
+   "cottonwood_home:HOME20_CCRCOL1_b00004",
+   "cottonwood_home:HOME20_CCUCAV1_B00000",
+   "cottonwood_home:HOME20_CCUCAV1_B00001",
+   "cottonwood_home:HOME20_CCUCAV1_B00002",
+   "cottonwood_home:HOME20_CCUCAV1_B00003",
+   "cottonwood_home:HOME20_CCUCAV1_B00004",
+   "cottonwood_home:HOME20_CCUCAV1_B00005",
+   "cottonwood_home:HOME20_CCUCAV1_B00006",
+   "cottonwood_home:HOME20_CCUCAV1_B00007",
+   "cottonwood_home:HOME20_CCUCAV1_B00008",
+   "cottonwood_home:HOME20_CCUCAV1_B00009",
+   "cottonwood_home:HOME20_CLFLCR1_b00000",
+   "cottonwood_home:HOME20_CLFLCR1_b00001",
+   "cottonwood_home:HOME20_CLFLCR1_b00002",
+   "cottonwood_home:HOME20_CLFLCR1_b00003"
+  ]
+ },
+ "leaf_cottonwood_plains": {
+  "label": "plains cottonwood (*Populus deltoides*)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0813,
+   0.1034,
+   0.0563
+  ],
+  "lo": [
+   0.0742,
+   0.0977,
+   0.0536
+  ],
+  "hi": [
+   0.1072,
+   0.1398,
+   0.0604
+  ],
+  "band": [
+   0.0701,
+   0.1181,
+   0.0631
+  ],
+  "n": 20,
+  "spectra": [
+   "cabo_r.csv:40527209",
+   "cabo_r.csv:40531672",
+   "cabo_r.csv:40533847",
+   "cabo_r.csv:40535514",
+   "cabo_r.csv:41382578",
+   "cabo_r.csv:43107544",
+   "cabo_r.csv:43108991",
+   "cabo_r.csv:43110283",
+   "cabo_r.csv:43112385",
+   "cabo_r.csv:43113166",
+   "cabo_r.csv:43545068",
+   "cabo_r.csv:43547916",
+   "cabo_r.csv:43551502",
+   "cabo_r.csv:43554818",
+   "cabo_r.csv:43556479",
+   "cabo_r.csv:43559826",
+   "cabo_r.csv:43560032",
+   "cabo_r.csv:43627369",
+   "cabo_r.csv:43627842",
+   "cabo_r.csv:43629363"
+  ],
+  "trans": [
+   0.0722,
+   0.0981,
+   0.0083
+  ],
+  "trans_lo": [
+   0.0593,
+   0.0861,
+   0.0061
+  ],
+  "trans_hi": [
+   0.1536,
+   0.1845,
+   0.0183
+  ],
+  "trans_n": 20
+ },
+ "leaf_cottonwood_balsam": {
+  "label": "balsam poplar (closest relative of narrowleaf cottonwood)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0638,
+   0.0816,
+   0.0433
+  ],
+  "lo": [
+   0.0599,
+   0.0752,
+   0.042
+  ],
+  "hi": [
+   0.0674,
+   0.0879,
+   0.0465
+  ],
+  "band": [
+   0.055,
+   0.0966,
+   0.0483
+  ],
+  "n": 13,
+  "spectra": [
+   "cabo_r.csv:46501622",
+   "cabo_r.csv:46558927",
+   "cabo_r.csv:46559337",
+   "cabo_r.csv:44772232",
+   "cabo_r.csv:44773851",
+   "cabo_r.csv:44831024",
+   "cabo_r.csv:44834316",
+   "cabo_r.csv:44848853",
+   "cabo_r.csv:44852910",
+   "cabo_r.csv:44853528",
+   "cabo_r.csv:45017016",
+   "cabo_r.csv:45108822",
+   "cabo_r.csv:45354683"
+  ],
+  "trans": [
+   0.0516,
+   0.0649,
+   0.0008
+  ],
+  "trans_lo": [
+   0.0425,
+   0.0572,
+   -0.0014
+  ],
+  "trans_hi": [
+   0.0733,
+   0.0914,
+   0.002
+  ],
+  "trans_n": 13
+ },
+ "leaf_aspen": {
+  "label": "quaking aspen",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.05,
+   0.0737,
+   0.0333
+  ],
+  "lo": [
+   0.0441,
+   0.0633,
+   0.0297
+  ],
+  "hi": [
+   0.0572,
+   0.085,
+   0.0379
+  ],
+  "band": [
+   0.0406,
+   0.0888,
+   0.0384
+  ],
+  "n": 120,
+  "spectra": [
+   "cabo_r.csv:9339703",
+   "cabo_r.csv:9341052",
+   "cabo_r.csv:9342628",
+   "cabo_r.csv:9344541",
+   "cabo_r.csv:9345773",
+   "cabo_r.csv:11486253",
+   "cabo_r.csv:11488416",
+   "cabo_r.csv:11489673",
+   "cabo_r.csv:11490550",
+   "cabo_r.csv:11491634",
+   "cabo_r.csv:11496320",
+   "cabo_r.csv:11497322",
+   "cabo_r.csv:11498314",
+   "cabo_r.csv:11499432",
+   "cabo_r.csv:11500210",
+   "cabo_r.csv:12000329",
+   "cabo_r.csv:12001985",
+   "cabo_r.csv:12002816",
+   "cabo_r.csv:12004121",
+   "cabo_r.csv:12005128",
+   "cabo_r.csv:12006633",
+   "cabo_r.csv:12007600",
+   "cabo_r.csv:12008804",
+   "cabo_r.csv:12009716",
+   "cabo_r.csv:12010673",
+   "cabo_r.csv:12172738",
+   "cabo_r.csv:12173289",
+   "cabo_r.csv:12174558",
+   "cabo_r.csv:12175488",
+   "cabo_r.csv:12176519",
+   "cabo_r.csv:12177541",
+   "cabo_r.csv:12178575",
+   "cabo_r.csv:12180198",
+   "cabo_r.csv:12180945",
+   "cabo_r.csv:12181906",
+   "cabo_r.csv:12882201",
+   "cabo_r.csv:12883911",
+   "cabo_r.csv:12885071",
+   "cabo_r.csv:12890531",
+   "cabo_r.csv:12891762"
+  ],
+  "trans": [
+   0.0529,
+   0.0756,
+   0.0036
+  ],
+  "trans_lo": [
+   0.0425,
+   0.059,
+   0.0013
+  ],
+  "trans_hi": [
+   0.0665,
+   0.0921,
+   0.0058
+  ],
+  "trans_n": 120
+ },
+ "leaf_aspen_splib": {
+  "label": "quaking aspen, Colorado, upper side",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0501,
+   0.071,
+   0.0326
+  ],
+  "lo": [
+   0.0443,
+   0.0646,
+   0.0324
+  ],
+  "hi": [
+   0.0715,
+   0.098,
+   0.0468
+  ],
+  "band": [
+   0.0411,
+   0.0852,
+   0.0383
+  ],
+  "n": 3,
+  "spectra": [
+   "Aspen_Aspen-1_green-top_ASDFRa_AREF",
+   "Aspen_Leaf-A_DW92-2_BECKa_AREF",
+   "Aspen_Leaf-B_DW92-3_BECKa_AREF"
+  ]
+ },
+ "leaf_aspen_under": {
+  "label": "quaking aspen, underside",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2304,
+   0.2598,
+   0.1486
+  ],
+  "lo": [
+   0.2304,
+   0.2598,
+   0.1486
+  ],
+  "hi": [
+   0.2304,
+   0.2598,
+   0.1486
+  ],
+  "band": [
+   0.2016,
+   0.28,
+   0.168
+  ],
+  "n": 1,
+  "spectra": [
+   "Aspen_Aspen-2_green-bottom_ASDFRa_AREF"
+  ]
+ },
+ "leaf_white_oak": {
+  "label": "white oaks (*Q. garryana, alba, macrocarpa*: same section as Gambel oak)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0677,
+   0.0968,
+   0.04
+  ],
+  "lo": [
+   0.0508,
+   0.0733,
+   0.0355
+  ],
+  "hi": [
+   0.0825,
+   0.1152,
+   0.05
+  ],
+  "band": [
+   0.0531,
+   0.1174,
+   0.0459
+  ],
+  "n": 38,
+  "spectra": [
+   "cabo_r.csv:38798748",
+   "cabo_r.csv:38799517",
+   "cabo_r.csv:38799944",
+   "cabo_r.csv:38804909",
+   "cabo_r.csv:38805685",
+   "cabo_r.csv:38806624",
+   "cabo_r.csv:38807126",
+   "cabo_r.csv:38807554",
+   "cabo_r.csv:38810070",
+   "cabo_r.csv:38810410",
+   "cabo_r.csv:43026846",
+   "cabo_r.csv:43027230",
+   "cabo_r.csv:43028497",
+   "cabo_r.csv:43029648",
+   "cabo_r.csv:43031638",
+   "cabo_r.csv:43032036",
+   "cabo_r.csv:43033108",
+   "cabo_r.csv:43034272",
+   "cabo_r.csv:43035310",
+   "cabo_r.csv:43036184",
+   "cabo_r.csv:41818198",
+   "cabo_r.csv:41819385",
+   "cabo_r.csv:41821206",
+   "cabo_r.csv:41822770",
+   "cabo_r.csv:41824546",
+   "cabo_r.csv:43036802",
+   "cabo_r.csv:44408700",
+   "cabo_r.csv:46218884",
+   "cabo_r.csv:43545894",
+   "cabo_r.csv:43547565",
+   "cabo_r.csv:43558973",
+   "cabo_r.csv:43625118",
+   "cabo_r.csv:43629352",
+   "cabo_r.csv:43635956",
+   "cabo_r.csv:43637145",
+   "cabo_r.csv:43638329",
+   "cabo_r.csv:43642477",
+   "cabo_r.csv:43643713"
+  ],
+  "trans": [
+   0.0589,
+   0.0836,
+   0.0019
+  ],
+  "trans_lo": [
+   0.041,
+   0.0625,
+   -0.0001
+  ],
+  "trans_hi": [
+   0.0902,
+   0.1138,
+   0.0056
+  ],
+  "trans_n": 38
+ },
+ "leaf_maple": {
+  "label": "sugar maple (bigtooth maple is its western sister species)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0684,
+   0.0984,
+   0.035
+  ],
+  "lo": [
+   0.0533,
+   0.0733,
+   0.0311
+  ],
+  "hi": [
+   0.0936,
+   0.1286,
+   0.0404
+  ],
+  "band": [
+   0.0524,
+   0.1209,
+   0.0433
+  ],
+  "n": 81,
+  "spectra": [
+   "cabo_r.csv:8133311",
+   "cabo_r.csv:9163606",
+   "cabo_r.csv:9166082",
+   "cabo_r.csv:9167475",
+   "cabo_r.csv:9171345",
+   "cabo_r.csv:9172047",
+   "cabo_r.csv:10288582",
+   "cabo_r.csv:10290262",
+   "cabo_r.csv:10291603",
+   "cabo_r.csv:10294709",
+   "cabo_r.csv:10296252",
+   "cabo_r.csv:10964630",
+   "cabo_r.csv:10966273",
+   "cabo_r.csv:10968279",
+   "cabo_r.csv:10969709",
+   "cabo_r.csv:10970744",
+   "cabo_r.csv:10976141",
+   "cabo_r.csv:10977097",
+   "cabo_r.csv:10978302",
+   "cabo_r.csv:10979196",
+   "cabo_r.csv:10980246",
+   "cabo_r.csv:12705154",
+   "cabo_r.csv:12706248",
+   "cabo_r.csv:12707961",
+   "cabo_r.csv:12709400",
+   "cabo_r.csv:12711741",
+   "cabo_r.csv:13300835",
+   "cabo_r.csv:13301715",
+   "cabo_r.csv:13303329",
+   "cabo_r.csv:13304435",
+   "cabo_r.csv:13310401",
+   "cabo_r.csv:13311877",
+   "cabo_r.csv:13313693",
+   "cabo_r.csv:13315193",
+   "cabo_r.csv:13315226",
+   "cabo_r.csv:13317000",
+   "cabo_r.csv:15114236",
+   "cabo_r.csv:15115436",
+   "cabo_r.csv:15117387",
+   "cabo_r.csv:15118693"
+  ],
+  "trans": [
+   0.0883,
+   0.1172,
+   0.0004
+  ],
+  "trans_lo": [
+   0.0553,
+   0.0797,
+   -0.0011
+  ],
+  "trans_hi": [
+   0.1296,
+   0.1514,
+   0.0045
+  ],
+  "trans_n": 81
+ },
+ "leaf_box_elder": {
+  "label": "box elder",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0788,
+   0.1114,
+   0.0386
+  ],
+  "lo": [
+   0.0703,
+   0.0958,
+   0.036
+  ],
+  "hi": [
+   0.0877,
+   0.1241,
+   0.0414
+  ],
+  "band": [
+   0.0609,
+   0.135,
+   0.0476
+  ],
+  "n": 9,
+  "spectra": [
+   "cabo_r.csv:41299418",
+   "cabo_r.csv:41300900",
+   "cabo_r.csv:41813417",
+   "cabo_r.csv:41814439",
+   "cabo_r.csv:41815915",
+   "cabo_r.csv:42592528",
+   "cabo_r.csv:47362265",
+   "cabo_r.csv:47362775",
+   "cabo_r.csv:47363770"
+  ],
+  "trans": [
+   0.1046,
+   0.1334,
+   0.015
+  ],
+  "trans_lo": [
+   0.0764,
+   0.0996,
+   0.0091
+  ],
+  "trans_hi": [
+   0.1216,
+   0.1583,
+   0.0198
+  ],
+  "trans_n": 9
+ },
+ "leaf_willow": {
+  "label": "willow (*Salix interior, alba*)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0915,
+   0.1184,
+   0.0465
+  ],
+  "lo": [
+   0.0838,
+   0.1071,
+   0.0438
+  ],
+  "hi": [
+   0.1036,
+   0.1292,
+   0.0705
+  ],
+  "band": [
+   0.0743,
+   0.1389,
+   0.0577
+  ],
+  "n": 15,
+  "spectra": [
+   "cabo_r.csv:15304010",
+   "cabo_r.csv:15304377",
+   "cabo_r.csv:15636683",
+   "cabo_r.csv:15637217",
+   "cabo_r.csv:15643966",
+   "cabo_r.csv:15644555",
+   "cabo_r.csv:44150848",
+   "cabo_r.csv:44152495",
+   "cabo_r.csv:44153734",
+   "cabo_r.csv:44154689",
+   "cabo_r.csv:44154759",
+   "cabo_r.csv:44155935",
+   "cabo_r.csv:42589813",
+   "cabo_r.csv:42591984",
+   "cabo_r.csv:42595231"
+  ],
+  "trans": [
+   0.0639,
+   0.0853,
+   -0.0038
+  ],
+  "trans_lo": [
+   0.0482,
+   0.0695,
+   -0.0068
+  ],
+  "trans_hi": [
+   0.0706,
+   0.0935,
+   0.0001
+  ],
+  "trans_n": 15
+ },
+ "leaf_red_osier": {
+  "label": "red osier dogwood",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0903,
+   0.1262,
+   0.0402
+  ],
+  "lo": [
+   0.0752,
+   0.1061,
+   0.0366
+  ],
+  "hi": [
+   0.1078,
+   0.1489,
+   0.0443
+  ],
+  "band": [
+   0.0668,
+   0.1523,
+   0.0508
+  ],
+  "n": 18,
+  "spectra": [
+   "cabo_r.csv:15128144",
+   "cabo_r.csv:15211377",
+   "cabo_r.csv:15288557",
+   "cabo_r.csv:15294353",
+   "cabo_r.csv:15294944",
+   "cabo_r.csv:15301695",
+   "cabo_r.csv:15994468",
+   "cabo_r.csv:16003190",
+   "cabo_r.csv:43811560",
+   "cabo_r.csv:43813921",
+   "cabo_r.csv:43815014",
+   "cabo_r.csv:44157521",
+   "cabo_r.csv:44157723",
+   "cabo_r.csv:44158696",
+   "cabo_r.csv:44227362",
+   "cabo_r.csv:44228718",
+   "cabo_r.csv:44230032",
+   "cabo_r.csv:44231628"
+  ],
+  "trans": [
+   0.0798,
+   0.1071,
+   -0.0023
+  ],
+  "trans_lo": [
+   0.0451,
+   0.068,
+   -0.003
+  ],
+  "trans_hi": [
+   0.0961,
+   0.1265,
+   -0.0009
+  ],
+  "trans_n": 18
+ },
+ "leaf_snowberry": {
+  "label": "snowberry",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0538,
+   0.085,
+   0.0285
+  ],
+  "lo": [
+   0.045,
+   0.0758,
+   0.0242
+  ],
+  "hi": [
+   0.0634,
+   0.1014,
+   0.0312
+  ],
+  "band": [
+   0.0384,
+   0.1058,
+   0.0354
+  ],
+  "n": 10,
+  "spectra": [
+   "cabo_r.csv:38446434",
+   "cabo_r.csv:38446755",
+   "cabo_r.csv:38447609",
+   "cabo_r.csv:38447923",
+   "cabo_r.csv:38448777",
+   "cabo_r.csv:38449166",
+   "cabo_r.csv:38450424",
+   "cabo_r.csv:38450977",
+   "cabo_r.csv:38452629",
+   "cabo_r.csv:38453322"
+  ],
+  "trans": [
+   0.0783,
+   0.1027,
+   0.0009
+  ],
+  "trans_lo": [
+   0.0664,
+   0.0956,
+   -0.0015
+  ],
+  "trans_hi": [
+   0.0903,
+   0.1178,
+   0.0044
+  ],
+  "trans_n": 10
+ },
+ "leaf_rose": {
+  "label": "Nootka rose",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0632,
+   0.0975,
+   0.0292
+  ],
+  "lo": [
+   0.0559,
+   0.0836,
+   0.0276
+  ],
+  "hi": [
+   0.0688,
+   0.1057,
+   0.0326
+  ],
+  "band": [
+   0.0454,
+   0.1208,
+   0.037
+  ],
+  "n": 10,
+  "spectra": [
+   "cabo_r.csv:38615986",
+   "cabo_r.csv:38616840",
+   "cabo_r.csv:38618012",
+   "cabo_r.csv:38619470",
+   "cabo_r.csv:38621406",
+   "cabo_r.csv:38621971",
+   "cabo_r.csv:38622265",
+   "cabo_r.csv:38622664",
+   "cabo_r.csv:38623013",
+   "cabo_r.csv:38623683"
+  ],
+  "trans": [
+   0.0966,
+   0.1267,
+   0.0043
+  ],
+  "trans_lo": [
+   0.0808,
+   0.1026,
+   0.001
+  ],
+  "trans_hi": [
+   0.107,
+   0.1382,
+   0.0068
+  ],
+  "trans_n": 10
+ },
+ "leaf_chokecherry": {
+  "label": "cherry (*Prunus serotina, pensylvanica*, for chokecherry)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0642,
+   0.0929,
+   0.0392
+  ],
+  "lo": [
+   0.0561,
+   0.0808,
+   0.036
+  ],
+  "hi": [
+   0.0746,
+   0.105,
+   0.0428
+  ],
+  "band": [
+   0.0522,
+   0.1123,
+   0.0454
+  ],
+  "n": 24,
+  "spectra": [
+   "cabo_r.csv:42591114",
+   "cabo_r.csv:42594368",
+   "cabo_r.csv:42594718",
+   "cabo_r.csv:46130990",
+   "cabo_r.csv:46132437",
+   "cabo_r.csv:46136015",
+   "cabo_r.csv:46137081",
+   "cabo_r.csv:46650561",
+   "cabo_r.csv:46650656",
+   "cabo_r.csv:46652938",
+   "cabo_r.csv:46653362",
+   "cabo_r.csv:46654508",
+   "cabo_r.csv:44830752",
+   "cabo_r.csv:44919518",
+   "cabo_r.csv:44920869",
+   "cabo_r.csv:44931147",
+   "cabo_r.csv:44932763",
+   "cabo_r.csv:44933877",
+   "cabo_r.csv:44935714",
+   "cabo_r.csv:45020732",
+   "cabo_r.csv:45113039",
+   "cabo_r.csv:45114214",
+   "cabo_r.csv:45117036",
+   "cabo_r.csv:45117335"
+  ],
+  "trans": [
+   0.0736,
+   0.1055,
+   0.0045
+  ],
+  "trans_lo": [
+   0.0463,
+   0.0725,
+   -0.0001
+  ],
+  "trans_hi": [
+   0.1014,
+   0.1305,
+   0.0119
+  ],
+  "trans_n": 24
+ },
+ "leaf_oregon_grape": {
+  "label": "Oregon grape",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0914,
+   0.1245,
+   0.0425
+  ],
+  "lo": [
+   0.0816,
+   0.1155,
+   0.0412
+  ],
+  "hi": [
+   0.1035,
+   0.1433,
+   0.0439
+  ],
+  "band": [
+   0.0663,
+   0.1512,
+   0.0523
+  ],
+  "n": 10,
+  "spectra": [
+   "cabo_r.csv:38453712",
+   "cabo_r.csv:38454017",
+   "cabo_r.csv:38454571",
+   "cabo_r.csv:38454839",
+   "cabo_r.csv:38455476",
+   "cabo_r.csv:38455908",
+   "cabo_r.csv:38456219",
+   "cabo_r.csv:38456647",
+   "cabo_r.csv:38458267",
+   "cabo_r.csv:38458630"
+  ],
+  "trans": [
+   0.1107,
+   0.1414,
+   0.0041
+  ],
+  "trans_lo": [
+   0.0927,
+   0.1202,
+   0.0
+  ],
+  "trans_hi": [
+   0.1234,
+   0.154,
+   0.0066
+  ],
+  "trans_n": 10
+ },
+ "needle_fir": {
+  "label": "balsam fir (for subalpine and white fir)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0652,
+   0.0883,
+   0.0317
+  ],
+  "lo": [
+   0.0533,
+   0.0737,
+   0.0281
+  ],
+  "hi": [
+   0.0856,
+   0.1151,
+   0.0357
+  ],
+  "band": [
+   0.0499,
+   0.104,
+   0.0394
+  ],
+  "n": 19,
+  "spectra": [
+   "cabo_r.csv:41034565",
+   "cabo_r.csv:41037915",
+   "cabo_r.csv:41040312",
+   "cabo_r.csv:46583524",
+   "cabo_r.csv:46584262",
+   "cabo_r.csv:46585286",
+   "cabo_r.csv:46586166",
+   "cabo_r.csv:46586593",
+   "cabo_r.csv:46587571",
+   "cabo_r.csv:44683516",
+   "cabo_r.csv:45025143",
+   "cabo_r.csv:45093038",
+   "cabo_r.csv:45192028",
+   "cabo_r.csv:45197430",
+   "cabo_r.csv:45261520",
+   "cabo_r.csv:45281469",
+   "cabo_r.csv:45347335",
+   "cabo_r.csv:45348730",
+   "cabo_r.csv:45350055"
+  ],
+  "trans": [
+   0.0189,
+   0.0262,
+   -0.0008
+  ],
+  "trans_lo": [
+   0.0111,
+   0.0186,
+   -0.0019
+  ],
+  "trans_hi": [
+   0.0248,
+   0.0321,
+   0.0005
+  ],
+  "trans_n": 19
+ },
+ "needle_spruce": {
+  "label": "spruce (*Picea glauca, mariana, rubens, abies*)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0701,
+   0.0905,
+   0.0333
+  ],
+  "lo": [
+   0.0549,
+   0.0718,
+   0.0252
+  ],
+  "hi": [
+   0.0927,
+   0.121,
+   0.057
+  ],
+  "band": [
+   0.0551,
+   0.103,
+   0.041
+  ],
+  "n": 34,
+  "spectra": [
+   "cabo_r.csv:46498950",
+   "cabo_r.csv:46499494",
+   "cabo_r.csv:46566348",
+   "cabo_r.csv:46572778",
+   "cabo_r.csv:46573453",
+   "cabo_r.csv:46575256",
+   "cabo_r.csv:46576281",
+   "cabo_r.csv:46649821",
+   "cabo_r.csv:44686742",
+   "cabo_r.csv:44763343",
+   "cabo_r.csv:44916686",
+   "cabo_r.csv:44939619",
+   "cabo_r.csv:44939898",
+   "cabo_r.csv:44943137",
+   "cabo_r.csv:45002312",
+   "cabo_r.csv:45003632",
+   "cabo_r.csv:45005160",
+   "cabo_r.csv:45006489",
+   "cabo_r.csv:45007453",
+   "cabo_r.csv:45010201",
+   "cabo_r.csv:45012891",
+   "cabo_r.csv:45022458",
+   "cabo_r.csv:45092239",
+   "cabo_r.csv:45095036",
+   "cabo_r.csv:45096278",
+   "cabo_r.csv:45097529",
+   "cabo_r.csv:45100838",
+   "cabo_r.csv:45101363",
+   "cabo_r.csv:45108236",
+   "cabo_r.csv:45195192",
+   "cabo_r.csv:45199517",
+   "cabo_r.csv:45202644",
+   "cabo_r.csv:45263212",
+   "cabo_r.csv:45265499"
+  ],
+  "trans": [
+   0.0218,
+   0.0316,
+   0.0013
+  ],
+  "trans_lo": [
+   0.0152,
+   0.023,
+   0.0003
+  ],
+  "trans_hi": [
+   0.0328,
+   0.0435,
+   0.0031
+  ],
+  "trans_n": 34
+ },
+ "needle_engelmann": {
+  "label": "Engelmann spruce needles, Colorado",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.082,
+   0.1035,
+   0.0498
+  ],
+  "lo": [
+   0.082,
+   0.1035,
+   0.0498
+  ],
+  "hi": [
+   0.082,
+   0.1035,
+   0.0498
+  ],
+  "band": [
+   0.0646,
+   0.1195,
+   0.0583
+  ],
+  "n": 1,
+  "spectra": [
+   "Engelmann-Spruce_ES-Needls-1_ASDFRa_AREF"
+  ]
+ },
+ "needle_blue_spruce": {
+  "label": "blue spruce needles, Colorado",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0776,
+   0.103,
+   0.0827
+  ],
+  "lo": [
+   0.0776,
+   0.103,
+   0.0827
+  ],
+  "hi": [
+   0.0776,
+   0.103,
+   0.0827
+  ],
+  "band": [
+   0.0688,
+   0.1099,
+   0.084
+  ],
+  "n": 1,
+  "spectra": [
+   "Blue_Spruce_DW92-5_needles_BECKa_AREF"
+  ]
+ },
+ "needle_pine": {
+  "label": "pine (*Pinus strobus, resinosa, rigida*)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0836,
+   0.1064,
+   0.0418
+  ],
+  "lo": [
+   0.0698,
+   0.0919,
+   0.034
+  ],
+  "hi": [
+   0.0906,
+   0.1158,
+   0.0494
+  ],
+  "band": [
+   0.0661,
+   0.1232,
+   0.0521
+  ],
+  "n": 35,
+  "spectra": [
+   "cabo_r.csv:40448343",
+   "cabo_r.csv:40451742",
+   "cabo_r.csv:41217404",
+   "cabo_r.csv:41218926",
+   "cabo_r.csv:41897479",
+   "cabo_r.csv:41899346",
+   "cabo_r.csv:41901571",
+   "cabo_r.csv:41902131",
+   "cabo_r.csv:41905125",
+   "cabo_r.csv:41906235",
+   "cabo_r.csv:46056833",
+   "cabo_r.csv:46560541",
+   "cabo_r.csv:46561328",
+   "cabo_r.csv:46562538",
+   "cabo_r.csv:46564293",
+   "cabo_r.csv:76214685",
+   "cabo_r.csv:76218524",
+   "cabo_r.csv:76283439",
+   "cabo_r.csv:76286762",
+   "cabo_r.csv:76289529",
+   "cabo_r.csv:76295499",
+   "cabo_r.csv:76298411",
+   "cabo_r.csv:76301400",
+   "cabo_r.csv:76801096",
+   "cabo_r.csv:76803702",
+   "cabo_r.csv:76806390",
+   "cabo_r.csv:76809130",
+   "cabo_r.csv:76813985",
+   "cabo_r.csv:76816839",
+   "cabo_r.csv:76819479",
+   "cabo_r.csv:76891349",
+   "cabo_r.csv:76894481",
+   "cabo_r.csv:76896554",
+   "cabo_r.csv:76899659",
+   "cabo_r.csv:76900061"
+  ],
+  "trans": [
+   0.0316,
+   0.0414,
+   0.0092
+  ],
+  "trans_lo": [
+   0.0127,
+   0.0198,
+   0.0021
+  ],
+  "trans_hi": [
+   0.0428,
+   0.0537,
+   0.0142
+  ],
+  "trans_n": 35
+ },
+ "needle_lodgepole_old": {
+  "label": "lodgepole pine, needles over 1 year, June to October",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "missoula"
+  ],
+  "rgb": [
+   0.112,
+   0.1485,
+   0.0487
+  ],
+  "lo": [
+   0.1011,
+   0.1347,
+   0.0452
+  ],
+  "hi": [
+   0.1269,
+   0.1648,
+   0.0553
+  ],
+  "band": [
+   0.0842,
+   0.1732,
+   0.0635
+  ],
+  "n": 38,
+  "spectra": [
+   "lodgepole-pine-old-needle-spectra-site1:on1_120608",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120614",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120620",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120629",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120705",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120712",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120719",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120727",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120801",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120809",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120816",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120821",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120830",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120906",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120913",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120920",
+   "lodgepole-pine-old-needle-spectra-site1:on1_120927",
+   "lodgepole-pine-old-needle-spectra-site1:on1_121004",
+   "lodgepole-pine-old-needle-spectra-site1:on1_121011",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120608",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120614",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120620",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120629",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120705",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120712",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120719",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120726",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120801",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120809",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120816",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120821",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120830",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120906",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120913",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120920",
+   "lodgepole-pine-old-needle-spectra-site2:on2_120927",
+   "lodgepole-pine-old-needle-spectra-site2:on2_121004",
+   "lodgepole-pine-old-needle-spectra-site2:on2_121011"
+  ]
+ },
+ "needle_lodgepole_new": {
+  "label": "lodgepole pine, this year's needles",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "missoula"
+  ],
+  "rgb": [
+   0.1201,
+   0.1632,
+   0.0477
+  ],
+  "lo": [
+   0.1134,
+   0.1554,
+   0.044
+  ],
+  "hi": [
+   0.1419,
+   0.1853,
+   0.0601
+  ],
+  "band": [
+   0.0869,
+   0.1924,
+   0.0644
+  ],
+  "n": 29,
+  "spectra": [
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120712",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120719",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120727",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120801",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120809",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120816",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120821",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120830",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120906",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120913",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120920",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_120927",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_121004",
+   "lodgepole-pine-new-needle-spectra-site1:nn1_121011",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120705",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120712",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120719",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120726",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120801",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120809",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120816",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120821",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120830",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120906",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120913",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120920",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_120927",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_121004",
+   "lodgepole-pine-new-needle-spectra-site2:nn2_121011"
+  ]
+ },
+ "needle_pinyon": {
+  "label": "pinyon pine needles",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0761,
+   0.0904,
+   0.0381
+  ],
+  "lo": [
+   0.0761,
+   0.0904,
+   0.0381
+  ],
+  "hi": [
+   0.0761,
+   0.0904,
+   0.0381
+  ],
+  "band": [
+   0.0618,
+   0.102,
+   0.0484
+  ],
+  "n": 1,
+  "spectra": [
+   "Pinon_Pine_ANP92-14A_needle_BECKa_AREF"
+  ]
+ },
+ "needle_juniper": {
+  "label": "juniper sprays",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1362,
+   0.1336,
+   0.0695
+  ],
+  "lo": [
+   0.1362,
+   0.1336,
+   0.0695
+  ],
+  "hi": [
+   0.1362,
+   0.1336,
+   0.0695
+  ],
+  "band": [
+   0.1107,
+   0.1481,
+   0.0814
+  ],
+  "n": 1,
+  "spectra": [
+   "Juniper_IH91-4B_BECKa_AREF"
+  ]
+ },
+ "leaf_sagebrush": {
+  "label": "big sagebrush leaves, Montana, June to September",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "missoula"
+  ],
+  "rgb": [
+   0.287,
+   0.3067,
+   0.2327
+  ],
+  "lo": [
+   0.2134,
+   0.2331,
+   0.1768
+  ],
+  "hi": [
+   0.3825,
+   0.3801,
+   0.277
+  ],
+  "band": [
+   0.2734,
+   0.3193,
+   0.2544
+  ],
+  "n": 34,
+  "spectra": [
+   "big-sagebrush-leaf-spectra-site1:sb1_120605",
+   "big-sagebrush-leaf-spectra-site1:sb1_120612",
+   "big-sagebrush-leaf-spectra-site1:sb1_120618",
+   "big-sagebrush-leaf-spectra-site1:sb1_120627",
+   "big-sagebrush-leaf-spectra-site1:sb1_120702",
+   "big-sagebrush-leaf-spectra-site1:sb1_120710",
+   "big-sagebrush-leaf-spectra-site1:sb1_120717",
+   "big-sagebrush-leaf-spectra-site1:sb1_120724",
+   "big-sagebrush-leaf-spectra-site1:sb1_120731",
+   "big-sagebrush-leaf-spectra-site1:sb1_120808",
+   "big-sagebrush-leaf-spectra-site1:sb1_120814",
+   "big-sagebrush-leaf-spectra-site1:sb1_120820",
+   "big-sagebrush-leaf-spectra-site1:sb1_120828",
+   "big-sagebrush-leaf-spectra-site1:sb1_120904",
+   "big-sagebrush-leaf-spectra-site1:sb1_120911",
+   "big-sagebrush-leaf-spectra-site1:sb1_120918",
+   "big-sagebrush-leaf-spectra-site1:sb1_120925",
+   "big-sagebrush-leaf-spectra-site2:sb2_120605",
+   "big-sagebrush-leaf-spectra-site2:sb2_120612",
+   "big-sagebrush-leaf-spectra-site2:sb2_120618",
+   "big-sagebrush-leaf-spectra-site2:sb2_120627",
+   "big-sagebrush-leaf-spectra-site2:sb2_120702",
+   "big-sagebrush-leaf-spectra-site2:sb2_120710",
+   "big-sagebrush-leaf-spectra-site2:sb2_120717",
+   "big-sagebrush-leaf-spectra-site2:sb2_120724",
+   "big-sagebrush-leaf-spectra-site2:sb2_120731",
+   "big-sagebrush-leaf-spectra-site2:sb2_120808",
+   "big-sagebrush-leaf-spectra-site2:sb2_120814",
+   "big-sagebrush-leaf-spectra-site2:sb2_120820",
+   "big-sagebrush-leaf-spectra-site2:sb2_120828",
+   "big-sagebrush-leaf-spectra-site2:sb2_120904",
+   "big-sagebrush-leaf-spectra-site2:sb2_120911",
+   "big-sagebrush-leaf-spectra-site2:sb2_120918",
+   "big-sagebrush-leaf-spectra-site2:sb2_120925"
+  ]
+ },
+ "leaf_sagebrush_splib": {
+  "label": "sagebrush leaves",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2758,
+   0.266,
+   0.1578
+  ],
+  "lo": [
+   0.2591,
+   0.2416,
+   0.1474
+  ],
+  "hi": [
+   0.2925,
+   0.2904,
+   0.1683
+  ],
+  "band": [
+   0.2626,
+   0.2775,
+   0.1945
+  ],
+  "n": 2,
+  "spectra": [
+   "Sagebrush_IH91-1B_BECKa_AREF",
+   "Sagebrush_Sage-Leaves-1_dry_ASDFRa_AREF"
+  ]
+ },
+ "leaf_rabbitbrush": {
+  "label": "rabbitbrush",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1554,
+   0.1653,
+   0.0945
+  ],
+  "lo": [
+   0.1554,
+   0.1653,
+   0.0945
+  ],
+  "hi": [
+   0.1554,
+   0.1653,
+   0.0945
+  ],
+  "band": [
+   0.1366,
+   0.1811,
+   0.1085
+  ],
+  "n": 1,
+  "spectra": [
+   "Rabbitbrush_ANP92-27_BECKa_AREF"
+  ]
+ },
+ "leaf_saltbush": {
+  "label": "saltbush",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2812,
+   0.2666,
+   0.1223
+  ],
+  "lo": [
+   0.2812,
+   0.2666,
+   0.1223
+  ],
+  "hi": [
+   0.2812,
+   0.2666,
+   0.1223
+  ],
+  "band": [
+   0.2622,
+   0.2825,
+   0.1642
+  ],
+  "n": 1,
+  "spectra": [
+   "Saltbrush_ANP92-31A_BECKa_AREF"
+  ]
+ },
+ "grass_fescue": {
+  "label": "Idaho fescue (closest measured bunchgrass)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0845,
+   0.1068,
+   0.0464
+  ],
+  "lo": [
+   0.0724,
+   0.0918,
+   0.0367
+  ],
+  "hi": [
+   0.0967,
+   0.1198,
+   0.0526
+  ],
+  "band": [
+   0.0675,
+   0.1213,
+   0.0554
+  ],
+  "n": 6,
+  "spectra": [
+   "cabo_r.csv:38292074",
+   "cabo_r.csv:38294965",
+   "cabo_r.csv:38295766",
+   "cabo_r.csv:38358872",
+   "cabo_r.csv:38359908",
+   "cabo_r.csv:38361143"
+  ],
+  "trans": [
+   0.0417,
+   0.0589,
+   0.0036
+  ],
+  "trans_lo": [
+   0.0353,
+   0.0461,
+   -0.0001
+  ],
+  "trans_hi": [
+   0.0535,
+   0.0683,
+   0.0065
+  ],
+  "trans_n": 6
+ },
+ "grass_bluegrass": {
+  "label": "Kentucky bluegrass",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0947,
+   0.1302,
+   0.0555
+  ],
+  "lo": [
+   0.0893,
+   0.1238,
+   0.0453
+  ],
+  "hi": [
+   0.1039,
+   0.1398,
+   0.0602
+  ],
+  "band": [
+   0.071,
+   0.1512,
+   0.0643
+  ],
+  "n": 6,
+  "spectra": [
+   "cabo_r.csv:38717578",
+   "cabo_r.csv:38717983",
+   "cabo_r.csv:38718281",
+   "cabo_r.csv:38719031",
+   "cabo_r.csv:38719253",
+   "cabo_r.csv:38720330"
+  ],
+  "trans": [
+   0.0965,
+   0.1261,
+   -0.0027
+  ],
+  "trans_lo": [
+   0.0646,
+   0.0906,
+   -0.0059
+  ],
+  "trans_hi": [
+   0.1091,
+   0.1429,
+   -0.0009
+  ],
+  "trans_n": 6
+ },
+ "grass_brome": {
+  "label": "smooth brome",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.1125,
+   0.1487,
+   0.0529
+  ],
+  "lo": [
+   0.0918,
+   0.1213,
+   0.048
+  ],
+  "hi": [
+   0.1354,
+   0.1762,
+   0.058
+  ],
+  "band": [
+   0.0834,
+   0.174,
+   0.0663
+  ],
+  "n": 60,
+  "spectra": [
+   "cabo_r.csv:40528942",
+   "cabo_r.csv:40530738",
+   "cabo_r.csv:40601388",
+   "cabo_r.csv:40601836",
+   "cabo_r.csv:40602644",
+   "cabo_r.csv:40603053",
+   "cabo_r.csv:40603366",
+   "cabo_r.csv:40610968",
+   "cabo_r.csv:40611416",
+   "cabo_r.csv:40611787",
+   "cabo_r.csv:41816462",
+   "cabo_r.csv:41817050",
+   "cabo_r.csv:41818247",
+   "cabo_r.csv:41818657",
+   "cabo_r.csv:41821777",
+   "cabo_r.csv:41822200",
+   "cabo_r.csv:41828500",
+   "cabo_r.csv:41829785",
+   "cabo_r.csv:41830973",
+   "cabo_r.csv:41831837",
+   "cabo_r.csv:43711658",
+   "cabo_r.csv:43712000",
+   "cabo_r.csv:43717603",
+   "cabo_r.csv:43719044",
+   "cabo_r.csv:43720813",
+   "cabo_r.csv:43724110",
+   "cabo_r.csv:43724134",
+   "cabo_r.csv:43724445",
+   "cabo_r.csv:43728262",
+   "cabo_r.csv:43728738",
+   "cabo_r.csv:45526284",
+   "cabo_r.csv:45527271",
+   "cabo_r.csv:45531854",
+   "cabo_r.csv:45535065",
+   "cabo_r.csv:45537472",
+   "cabo_r.csv:45539559",
+   "cabo_r.csv:45541611",
+   "cabo_r.csv:45544214",
+   "cabo_r.csv:45545678",
+   "cabo_r.csv:45546684"
+  ],
+  "trans": [
+   0.1011,
+   0.1249,
+   0.0059
+  ],
+  "trans_lo": [
+   0.0648,
+   0.0865,
+   0.0004
+  ],
+  "trans_hi": [
+   0.1256,
+   0.1559,
+   0.012
+  ],
+  "trans_n": 60
+ },
+ "grass_wet_meadow": {
+  "label": "reed canarygrass and bluejoint (wet meadow)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.1106,
+   0.1466,
+   0.0572
+  ],
+  "lo": [
+   0.0927,
+   0.1247,
+   0.0453
+  ],
+  "hi": [
+   0.1279,
+   0.1674,
+   0.0662
+  ],
+  "band": [
+   0.0839,
+   0.1712,
+   0.0694
+  ],
+  "n": 87,
+  "spectra": [
+   "cabo_r.csv:16340856",
+   "cabo_r.csv:16513446",
+   "cabo_r.csv:16514601",
+   "cabo_r.csv:16527787",
+   "cabo_r.csv:16528954",
+   "cabo_r.csv:16530083",
+   "cabo_r.csv:43711631",
+   "cabo_r.csv:43713406",
+   "cabo_r.csv:43717241",
+   "cabo_r.csv:44064564",
+   "cabo_r.csv:44068157",
+   "cabo_r.csv:44071824",
+   "cabo_r.csv:44077624",
+   "cabo_r.csv:44244822",
+   "cabo_r.csv:44248195",
+   "cabo_r.csv:40619523",
+   "cabo_r.csv:40684941",
+   "cabo_r.csv:40686333",
+   "cabo_r.csv:40686681",
+   "cabo_r.csv:40687401",
+   "cabo_r.csv:40688185",
+   "cabo_r.csv:40690186",
+   "cabo_r.csv:40690990",
+   "cabo_r.csv:40694576",
+   "cabo_r.csv:40695100",
+   "cabo_r.csv:41735661",
+   "cabo_r.csv:41736173",
+   "cabo_r.csv:41736988",
+   "cabo_r.csv:41737788",
+   "cabo_r.csv:41739497",
+   "cabo_r.csv:41740208",
+   "cabo_r.csv:41811407",
+   "cabo_r.csv:41813188",
+   "cabo_r.csv:41814519",
+   "cabo_r.csv:41815164",
+   "cabo_r.csv:43622764",
+   "cabo_r.csv:43623833",
+   "cabo_r.csv:43625524",
+   "cabo_r.csv:43626608",
+   "cabo_r.csv:43626999"
+  ],
+  "trans": [
+   0.0818,
+   0.1055,
+   0.0035
+  ],
+  "trans_lo": [
+   0.0613,
+   0.0811,
+   -0.0026
+  ],
+  "trans_hi": [
+   0.1069,
+   0.1293,
+   0.0064
+  ],
+  "trans_n": 87
+ },
+ "leaf_cattail": {
+  "label": "cattail",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0858,
+   0.1171,
+   0.0609
+  ],
+  "lo": [
+   0.0755,
+   0.1034,
+   0.0453
+  ],
+  "hi": [
+   0.0962,
+   0.1359,
+   0.0681
+  ],
+  "band": [
+   0.0709,
+   0.1333,
+   0.0703
+  ],
+  "n": 73,
+  "spectra": [
+   "cabo_r.csv:44056219",
+   "cabo_r.csv:44057979",
+   "cabo_r.csv:44059472",
+   "cabo_r.csv:44060715",
+   "cabo_r.csv:44147895",
+   "cabo_r.csv:44148886",
+   "cabo_r.csv:44153606",
+   "cabo_r.csv:44228311",
+   "cabo_r.csv:44229566",
+   "cabo_r.csv:44231011",
+   "cabo_r.csv:43204097",
+   "cabo_r.csv:43206468",
+   "cabo_r.csv:43207840",
+   "cabo_r.csv:40782031",
+   "cabo_r.csv:40785930",
+   "cabo_r.csv:40787336",
+   "cabo_r.csv:40789783",
+   "cabo_r.csv:40790412",
+   "cabo_r.csv:40792232",
+   "cabo_r.csv:40793505",
+   "cabo_r.csv:40794802",
+   "cabo_r.csv:40795919",
+   "cabo_r.csv:40797144",
+   "cabo_r.csv:41985319",
+   "cabo_r.csv:41986334",
+   "cabo_r.csv:41987440",
+   "cabo_r.csv:41988982",
+   "cabo_r.csv:41989683",
+   "cabo_r.csv:41994460",
+   "cabo_r.csv:41995076",
+   "cabo_r.csv:41996122",
+   "cabo_r.csv:41997035",
+   "cabo_r.csv:41998528",
+   "cabo_r.csv:43798105",
+   "cabo_r.csv:43799333",
+   "cabo_r.csv:43800261",
+   "cabo_r.csv:43801246",
+   "cabo_r.csv:43802330",
+   "cabo_r.csv:43804494",
+   "cabo_r.csv:43805472"
+  ],
+  "trans": [
+   0.0143,
+   0.0216,
+   -0.0
+  ],
+  "trans_lo": [
+   0.0099,
+   0.015,
+   -0.0006
+  ],
+  "trans_hi": [
+   0.0253,
+   0.039,
+   0.001
+  ],
+  "trans_n": 73
+ },
+ "sedge_cottongrass": {
+  "label": "cottongrass sedge (*Eriophorum*)",
+  "group": "Green leaves and needles, one leaf (use for the shaded leaf, with its transmittance)",
+  "src": [
+   "cabo"
+  ],
+  "rgb": [
+   0.0882,
+   0.1041,
+   0.0366
+  ],
+  "lo": [
+   0.0805,
+   0.0962,
+   0.0318
+  ],
+  "hi": [
+   0.1099,
+   0.1208,
+   0.0397
+  ],
+  "band": [
+   0.0659,
+   0.1225,
+   0.0463
+  ],
+  "n": 23,
+  "spectra": [
+   "cabo_r.csv:11761603",
+   "cabo_r.csv:11828466",
+   "cabo_r.csv:11831160",
+   "cabo_r.csv:11914931",
+   "cabo_r.csv:11918965",
+   "cabo_r.csv:11995935",
+   "cabo_r.csv:11999533",
+   "cabo_r.csv:12013260",
+   "cabo_r.csv:12082242",
+   "cabo_r.csv:12092581",
+   "cabo_r.csv:12186521",
+   "cabo_r.csv:13227990",
+   "cabo_r.csv:13299454",
+   "cabo_r.csv:13308906",
+   "cabo_r.csv:13313895",
+   "cabo_r.csv:13386724",
+   "cabo_r.csv:13393823",
+   "cabo_r.csv:13907248",
+   "cabo_r.csv:13914624",
+   "cabo_r.csv:13988512",
+   "cabo_r.csv:13994650",
+   "cabo_r.csv:14004873",
+   "cabo_r.csv:14074263"
+  ],
+  "trans": [
+   0.0259,
+   0.0308,
+   0.0035
+  ],
+  "trans_lo": [
+   0.018,
+   0.0255,
+   0.0018
+  ],
+  "trans_hi": [
+   0.0309,
+   0.0374,
+   0.0056
+  ],
+  "trans_n": 23
+ },
+ "autumn_aspen_yellowgreen": {
+  "label": "aspen, turning",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.3259,
+   0.2805,
+   0.0308
+  ],
+  "lo": [
+   0.3259,
+   0.2805,
+   0.0308
+  ],
+  "hi": [
+   0.3259,
+   0.2805,
+   0.0308
+  ],
+  "band": [
+   0.2451,
+   0.3373,
+   0.0632
+  ],
+  "n": 1,
+  "spectra": [
+   "Aspen_Aspen-3_yellowGreenTop_ASDFRa_AREF"
+  ]
+ },
+ "autumn_aspen_yellow": {
+  "label": "aspen, full yellow",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.5096,
+   0.3274,
+   0.013
+  ],
+  "lo": [
+   0.5096,
+   0.3274,
+   0.013
+  ],
+  "hi": [
+   0.5096,
+   0.3274,
+   0.013
+  ],
+  "band": [
+   0.4315,
+   0.3991,
+   0.0577
+  ],
+  "n": 1,
+  "spectra": [
+   "Aspen_Aspen-4_yellow-top_ASDFRa_AREF"
+  ]
+ },
+ "dry_oak_leaf": {
+  "label": "oak leaf, dried",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1613,
+   0.1777,
+   0.0839
+  ],
+  "lo": [
+   0.1613,
+   0.1777,
+   0.0839
+  ],
+  "hi": [
+   0.1613,
+   0.1777,
+   0.0839
+  ],
+  "band": [
+   0.1354,
+   0.1958,
+   0.104
+  ],
+  "n": 1,
+  "spectra": [
+   "Oak_Oak-Leaf-2_dried_ASDFRa_AREF"
+  ]
+ },
+ "cured_grass_golden": {
+  "label": "golden dry grass, Colorado",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2207,
+   0.1586,
+   0.081
+  ],
+  "lo": [
+   0.2207,
+   0.1586,
+   0.081
+  ],
+  "hi": [
+   0.2207,
+   0.1586,
+   0.081
+  ],
+  "band": [
+   0.2227,
+   0.166,
+   0.1045
+  ],
+  "n": 1,
+  "spectra": [
+   "Grass_Golden_Dry_GDS480_ASDFRa_AREF"
+  ]
+ },
+ "cured_annual_grass": {
+  "label": "cured annual grasses in the field (goatgrass, medusahead)",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1565,
+   0.1169,
+   0.0595
+  ],
+  "lo": [
+   0.139,
+   0.0958,
+   0.0483
+  ],
+  "hi": [
+   0.2252,
+   0.1441,
+   0.0696
+  ],
+  "band": [
+   0.1567,
+   0.1217,
+   0.0846
+  ],
+  "n": 3,
+  "spectra": [
+   "Grass_AETR70_CA01-AETR-2_NPV_ASDFRa_AREF",
+   "Grass_AETR95_CA01-AETR-1_NPV_ASDFRa_AREF",
+   "Grass_CA01-TACA-1_meadow_NPV_ASDFRa_AREF"
+  ]
+ },
+ "cured_cheatgrass": {
+  "label": "cheatgrass, cured, reddish",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1312,
+   0.0902,
+   0.0574
+  ],
+  "lo": [
+   0.1274,
+   0.0842,
+   0.0506
+  ],
+  "hi": [
+   0.135,
+   0.0961,
+   0.0641
+  ],
+  "band": [
+   0.1367,
+   0.0949,
+   0.0671
+  ],
+  "n": 2,
+  "spectra": [
+   "Cheatgrass_ANP92-11A_BECKa_AREF",
+   "Cheatgrass_ANPC1_field_calib_ASDFRa_AREF"
+  ]
+ },
+ "dry_tumbleweed": {
+  "label": "tumbleweed, dry",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2234,
+   0.1432,
+   0.0724
+  ],
+  "lo": [
+   0.2234,
+   0.1432,
+   0.0724
+  ],
+  "hi": [
+   0.2234,
+   0.1432,
+   0.0724
+  ],
+  "band": [
+   0.2282,
+   0.1527,
+   0.0919
+  ],
+  "n": 1,
+  "spectra": [
+   "Tumbleweed_ANP92-2C_Dry_BECKa_AREF"
+  ]
+ },
+ "dead_pine_needles": {
+  "label": "lodgepole pine needles, red-brown",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2021,
+   0.1102,
+   0.0487
+  ],
+  "lo": [
+   0.2021,
+   0.1102,
+   0.0487
+  ],
+  "hi": [
+   0.2021,
+   0.1102,
+   0.0487
+  ],
+  "band": [
+   0.2201,
+   0.1199,
+   0.0679
+  ],
+  "n": 1,
+  "spectra": [
+   "Lodgepole-Pine_LP-Needles-2_ASDFRa_AREF"
+  ]
+ },
+ "canopy_sagebrush_utah": {
+  "label": "big sagebrush crowns, Rush Valley Utah, 1 to 2 m above, June to September",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "rush"
+  ],
+  "rgb": [
+   0.0933,
+   0.0783,
+   0.0489
+  ],
+  "lo": [
+   0.0751,
+   0.0641,
+   0.0402
+  ],
+  "hi": [
+   0.1234,
+   0.1009,
+   0.0638
+  ],
+  "band": [
+   0.0911,
+   0.0823,
+   0.0573
+  ],
+  "n": 190,
+  "spectra": [
+   "lib050620d:050620D.txt:C2",
+   "lib050620d:050620D.txt:C3",
+   "lib050620d:050620D.txt:C4",
+   "lib050620d:050620D.txt:C5",
+   "lib050620d:050620D.txt:C6",
+   "lib050620d:050620D.txt:C7",
+   "lib050620d:050620D.txt:C8",
+   "lib050620d:050620D.txt:C9",
+   "lib050705a:050705A.txt:C2",
+   "lib050705a:050705A.txt:C3",
+   "lib050705a:050705A.txt:C4",
+   "lib050705a:050705A.txt:C5",
+   "lib050705a:050705A.txt:C6",
+   "lib050705a:050705A.txt:C7",
+   "lib050705a:050705A.txt:C8",
+   "lib050705a:050705A.txt:C9",
+   "lib050705a:050705A.txt:C10",
+   "lib050705b:050705B.txt:C2",
+   "lib050705b:050705B.txt:C3",
+   "lib050705b:050705B.txt:C4",
+   "lib050705b:050705B.txt:C5",
+   "lib050705b:050705B.txt:C6",
+   "lib050705b:050705B.txt:C7",
+   "lib050705b:050705B.txt:C8",
+   "lib050705b:050705B.txt:C9",
+   "lib050705b:050705B.txt:C10",
+   "lib050705d:050705D.txt:C2",
+   "lib050705d:050705D.txt:C3",
+   "lib050705d:050705D.txt:C4",
+   "lib050705d:050705D.txt:C5",
+   "lib050705d:050705D.txt:C6",
+   "lib050705d:050705D.txt:C7",
+   "lib050705d:050705D.txt:C8",
+   "lib050705d:050705D.txt:C9",
+   "lib050705d:050705D.txt:C10",
+   "lib050705d:050705D.txt:C11",
+   "lib050705x:050705X.txt:C2",
+   "lib050705x:050705X.txt:C3",
+   "lib050705x:050705X.txt:C4",
+   "lib050705x:050705X.txt:C5"
+  ]
+ },
+ "canopy_sagebrush_steppe": {
+  "label": "sagebrush steppe, Yellowstone (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1095,
+   0.0881,
+   0.0619
+  ],
+  "lo": [
+   0.0787,
+   0.0624,
+   0.0358
+  ],
+  "hi": [
+   0.129,
+   0.1044,
+   0.0792
+  ],
+  "band": [
+   0.1069,
+   0.0927,
+   0.0683
+  ],
+  "n": 4,
+  "spectra": [
+   "Sagebrush_YNP-SS-1_AVIRISb_RTGC",
+   "Sagebrush_YNP-SS-2_AVIRISb_RTGC",
+   "Sagebrush_YNP-SS-3_AVIRISb_RTGC",
+   "Sagebrush_YNP-SS-4_AVIRISb_RTGC"
+  ]
+ },
+ "canopy_bunchgrass": {
+  "label": "fescue and wheatgrass steppe, Yellowstone, August (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0986,
+   0.0753,
+   0.0426
+  ],
+  "lo": [
+   0.068,
+   0.0552,
+   0.0226
+  ],
+  "hi": [
+   0.1158,
+   0.0907,
+   0.057
+  ],
+  "band": [
+   0.0969,
+   0.0802,
+   0.0512
+  ],
+  "n": 4,
+  "spectra": [
+   "Grass-FescueNeedlg_YNP-FN-1_AVIRISb_RTGC",
+   "Grass-FescueWheatg_YNP-FW-1_AVIRISb_RTGC",
+   "Grass-FescueWheatg_YNP-FW-2_AVIRISb_RTGC",
+   "Grass-FescueWheatg_YNP-FW-3_AVIRISb_RTGC"
+  ]
+ },
+ "canopy_spruce_fir": {
+  "label": "Engelmann spruce and subalpine fir forest (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0262,
+   0.0256,
+   0.0144
+  ],
+  "lo": [
+   0.0212,
+   0.0198,
+   0.0112
+  ],
+  "hi": [
+   0.0285,
+   0.0288,
+   0.0187
+  ],
+  "band": [
+   0.0221,
+   0.0295,
+   0.0162
+  ],
+  "n": 5,
+  "spectra": [
+   "Espruce-Sfir_YNP-SF-1_forst_AVIRISb_RTGC",
+   "Espruce-Sfir_YNP-SF-2_forst_AVIRISb_RTGC",
+   "Espruce-Sfir_YNP-SF-3_forst_AVIRISb_RTGC",
+   "Espruce-Sfir_YNP-SF-4_forst_AVIRISb_RTGC",
+   "Espruce-Sfir_YNP-SF-5_forst_AVIRISb_RTGC"
+  ]
+ },
+ "canopy_douglas_fir": {
+  "label": "Douglas fir forest (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0306,
+   0.0304,
+   0.0184
+  ],
+  "lo": [
+   0.0227,
+   0.0222,
+   0.0111
+  ],
+  "hi": [
+   0.0361,
+   0.0381,
+   0.029
+  ],
+  "band": [
+   0.0261,
+   0.0348,
+   0.0204
+  ],
+  "n": 3,
+  "spectra": [
+   "Douglas-Fir_YNP-DF-1_forest_AVIRISb_RTGC",
+   "Douglas-Fir_YNP-DF-2_forest_AVIRISb_RTGC",
+   "Douglas-Fir_YNP-DF-3_forest_AVIRISb_RTGC"
+  ]
+ },
+ "canopy_lodgepole": {
+  "label": "lodgepole pine forest (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0288,
+   0.0253,
+   0.0138
+  ],
+  "lo": [
+   0.0252,
+   0.022,
+   0.0078
+  ],
+  "hi": [
+   0.0494,
+   0.0472,
+   0.0367
+  ],
+  "band": [
+   0.0255,
+   0.0286,
+   0.0163
+  ],
+  "n": 11,
+  "spectra": [
+   "Lodgepole-Pine_YNP-LP0-MOD_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP0-VIG_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP1-A_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP1-B_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP1-C_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP1-D_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP2-A_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP2-B_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP3-A_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP3-B_AVIRISb_RTGC",
+   "Lodgepole-Pine_YNP-LP_AVIRISb_RTGC"
+  ]
+ },
+ "canopy_aspen": {
+  "label": "aspen forest (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0391,
+   0.0416,
+   0.0219
+  ],
+  "lo": [
+   0.0391,
+   0.0416,
+   0.0219
+  ],
+  "hi": [
+   0.0391,
+   0.0416,
+   0.0219
+  ],
+  "band": [
+   0.0325,
+   0.0484,
+   0.0259
+  ],
+  "n": 1,
+  "spectra": [
+   "Aspen_YNP-AS-1_forest_AVIRISb_RTGC"
+  ]
+ },
+ "canopy_oak_scrub": {
+  "label": "blue oak bushes, whole",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0432,
+   0.0411,
+   0.0178
+  ],
+  "lo": [
+   0.0432,
+   0.039,
+   0.0167
+  ],
+  "hi": [
+   0.0515,
+   0.0441,
+   0.0191
+  ],
+  "band": [
+   0.0373,
+   0.0481,
+   0.0223
+  ],
+  "n": 3,
+  "spectra": [
+   "Oak_QUDU_CA01-QUDU-1_bush_1_ASDFRa_AREF",
+   "Oak_QUDU_CA01-QUDU-2_bush_2_ASDFRa_AREF",
+   "Oak_QUDU_CA01-QUDU-3_bush_3_ASDFRa_AREF"
+  ]
+ },
+ "canopy_sedge_willow": {
+  "label": "sedge and willow wetland (airborne)",
+  "group": "Whole canopies seen from above (shadows and gaps included: a check on the render, not a leaf colour)",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.077,
+   0.0667,
+   0.0389
+  ],
+  "lo": [
+   0.0632,
+   0.0641,
+   0.0381
+  ],
+  "hi": [
+   0.0785,
+   0.0744,
+   0.0425
+  ],
+  "band": [
+   0.062,
+   0.0774,
+   0.0419
+  ],
+  "n": 3,
+  "spectra": [
+   "Sedge_YNP-SE-1_AVIRISb_RTGC",
+   "Willow-Sedge-Mix_YNP-WS-1_AVIRISb_RTGC",
+   "Willow_YNP-WI-1_AVIRISb_RTGC"
+  ]
+ },
+ "rock_limestone_splib": {
+  "label": "limestone",
+  "group": "Rock, coatings and lichen",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2146,
+   0.1885,
+   0.1532
+  ],
+  "lo": [
+   0.2146,
+   0.1885,
+   0.1532
+  ],
+  "hi": [
+   0.2146,
+   0.1885,
+   0.1532
+  ],
+  "band": [
+   0.2127,
+   0.1926,
+   0.1633
+  ],
+  "n": 1,
+  "spectra": [
+   "Limestone_CU02-11A_ASDFRa_AREF"
+  ]
+ },
+ "desert_varnish": {
+  "label": "desert varnish",
+  "group": "Rock, coatings and lichen",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0723,
+   0.058,
+   0.0512
+  ],
+  "lo": [
+   0.0621,
+   0.0561,
+   0.0454
+  ],
+  "hi": [
+   0.0845,
+   0.0601,
+   0.0515
+  ],
+  "band": [
+   0.0724,
+   0.0606,
+   0.0529
+  ],
+  "n": 3,
+  "spectra": [
+   "Desert_Varnish_ANP90-14_BECKa_AREF",
+   "Desert_Varnish_GDS141_BECKa_AREF",
+   "Desert_Varnish_GDS78A_Rhy_BECKa_AREF"
+  ]
+ },
+ "lichen_yellowgreen": {
+  "label": "*Xanthoparmelia* (yellow-green foliose)",
+  "group": "Rock, coatings and lichen",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2283,
+   0.2206,
+   0.118
+  ],
+  "lo": [
+   0.2241,
+   0.2194,
+   0.1158
+  ],
+  "hi": [
+   0.2326,
+   0.2219,
+   0.1202
+  ],
+  "band": [
+   0.221,
+   0.2249,
+   0.172
+  ],
+  "n": 2,
+  "spectra": [
+   "Lichen_Xanthoparmelia-1_ASDFRb_AREF",
+   "Lichen_Xanthoparmelia-2_ASDFRb_AREF"
+  ]
+ },
+ "lichen_orange": {
+  "label": "*Xanthoria* (orange)",
+  "group": "Rock, coatings and lichen",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.2649,
+   0.0756,
+   -0.0057
+  ],
+  "lo": [
+   0.2649,
+   0.0756,
+   -0.0057
+  ],
+  "hi": [
+   0.2649,
+   0.0756,
+   -0.0057
+  ],
+  "band": [
+   0.2592,
+   0.0874,
+   0.0108
+  ],
+  "n": 1,
+  "spectra": [
+   "Lichen_Xanthoria-1_ASDFRb_AREF"
+  ]
+ },
+ "lichen_bright_yellow": {
+  "label": "*Acarospora* (bright yellow crust)",
+  "group": "Rock, coatings and lichen",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.3465,
+   0.3388,
+   0.0814
+  ],
+  "lo": [
+   0.3465,
+   0.3388,
+   0.0814
+  ],
+  "hi": [
+   0.3465,
+   0.3388,
+   0.0814
+  ],
+  "band": [
+   0.3353,
+   0.3404,
+   0.1586
+  ],
+  "n": 1,
+  "spectra": [
+   "Lichen_Acarospora-1_ASDFRb_AREF"
+  ]
+ },
+ "lichen_dark": {
+  "label": "*Lecidea* (grey to dark crust)",
+  "group": "Rock, coatings and lichen",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1274,
+   0.1074,
+   0.0705
+  ],
+  "lo": [
+   0.0871,
+   0.0716,
+   0.0492
+  ],
+  "hi": [
+   0.1677,
+   0.1431,
+   0.0918
+  ],
+  "band": [
+   0.1227,
+   0.1112,
+   0.0816
+  ],
+  "n": 2,
+  "spectra": [
+   "Lichen_Licedea-1_ASDFRb_AREF",
+   "Lichen_Licedea-2_ASDFRb_AREF"
+  ]
+ },
+ "playa_mud_dry": {
+  "label": "playa mud, dry (Stonewall Playa NV)",
+  "group": "Soil, crust, mud and salt",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.4842,
+   0.3434,
+   0.2133
+  ],
+  "lo": [
+   0.4753,
+   0.3372,
+   0.2066
+  ],
+  "hi": [
+   0.493,
+   0.3497,
+   0.2199
+  ],
+  "band": [
+   0.4639,
+   0.3633,
+   0.2482
+  ],
+  "n": 2,
+  "spectra": [
+   "Stonewall_Playa_CU93-52A_a11_BECKa_AREF",
+   "Stonewall_Playa_Dry_Mud_2001_ASDFRa_AREF"
+  ]
+ },
+ "burnt_ground": {
+  "label": "burnt ground surface",
+  "group": "Soil, crust, mud and salt",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.0354,
+   0.0301,
+   0.0255
+  ],
+  "lo": [
+   0.0319,
+   0.0284,
+   0.0251
+  ],
+  "hi": [
+   0.0389,
+   0.0319,
+   0.0259
+  ],
+  "band": [
+   0.0356,
+   0.0308,
+   0.0267
+  ],
+  "n": 2,
+  "spectra": [
+   "BurnArea_TopSurface_WRF00-02_ASDFRb_AREF",
+   "BurnArea_Traverse_WRF00-01_ASDFRb_AREF"
+  ]
+ },
+ "snow_melting": {
+  "label": "melting snow, clean to slush",
+  "group": "Snow and ice",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.692,
+   0.6955,
+   0.6922
+  ],
+  "lo": [
+   0.6372,
+   0.64,
+   0.6348
+  ],
+  "hi": [
+   0.7947,
+   0.7996,
+   0.7994
+  ],
+  "band": [
+   0.6892,
+   0.6955,
+   0.6933
+  ],
+  "n": 4,
+  "spectra": [
+   "Melting_snow_mSnw03_ASDFRa_AREF",
+   "Melting_snow_mSnw04_ASDFRa_AREF",
+   "Melting_snow_mSnw05_ASDFRa_AREF",
+   "Melting_snow_mSnw01a_ASDFRa_AREF"
+  ]
+ },
+ "snow_slush": {
+  "label": "slush over ground",
+  "group": "Snow and ice",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.5057,
+   0.5135,
+   0.4889
+  ],
+  "lo": [
+   0.2252,
+   0.2307,
+   0.2142
+  ],
+  "hi": [
+   0.5831,
+   0.5856,
+   0.5574
+  ],
+  "band": [
+   0.4984,
+   0.514,
+   0.4976
+  ],
+  "n": 5,
+  "spectra": [
+   "Melting_snow_mSnw09_(slush)_ASDFRa_AREF",
+   "Melting_snow_mSnw12_(slush)_ASDFRa_AREF",
+   "Melting_snow_mSnw14_(slush)_ASDFRa_AREF",
+   "Melting_snow_mSnw15_(slush)_ASDFRa_AREF",
+   "Melting_snow_mSnw16_(slush)_ASDFRa_AREF"
+  ]
+ }
+}
