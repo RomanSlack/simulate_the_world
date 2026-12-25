@@ -16,11 +16,12 @@ float stem_bend(float z, float speed)
 // Trunk: bend under the gust plus sway at the stem's own frequency (falls with height; Moore
 // and Maguire 2004, about 0.2 to 0.3 Hz at 20 m). Branches bob faster, in patches of the crown
 // so that wood and leaves stay joined.
-float3 tree_sway(float4 w[WIND_ROWS], uint prev, float3 root, float3 p, float tall, float4 rnd, bool conifer)
+// `air`: the wind at the root in the same frame, from wind_velocity or wind_pair with a lag of
+// 0.9 s for conifers and 1.2 s for broadleaf trees.
+float3 tree_sway_in(float4 w[WIND_ROWS], uint prev, float2 air, float3 p, float tall, float4 rnd, bool conifer)
 {
     if (w[8].z < 0.01 || p.z <= 0.0)
         return float3(0.0, 0.0, 0.0);
-    float2 air = wind_velocity(w, root, prev, conifer ? 0.9 : 1.2);
     float speed = length(air);
     float2 cross_air = float2(-air.y, air.x);
     float s = saturate(p.z / tall);
@@ -44,6 +45,11 @@ float3 tree_sway(float4 w[WIND_ROWS], uint prev, float3 root, float3 p, float ta
     return o;
 }
 
+float3 tree_sway(float4 w[WIND_ROWS], uint prev, float3 root, float3 p, float tall, float4 rnd, bool conifer)
+{
+    return tree_sway_in(w, prev, wind_velocity(w, root, prev, conifer ? 0.9 : 1.2), p, tall, rnd, conifer);
+}
+
 // The same bend for a crown the conifer stand draws analytically: ECEF offset (m) of the crown
 // centre at height z, with the mean stem and without its resonance (unresolved there).
 float3 stand_sway(float4 w[WIND_ROWS], float3 root, float z)
@@ -60,6 +66,16 @@ float leaf_flutter(float4 w[WIND_ROWS], uint prev, float speed, float rnd)
     float2 a = wind_beat(w, prev, 2.9 + 1.7 * rnd, rnd * 7.0);
     float2 b = wind_beat(w, prev, 4.7 + 1.1 * rnd, rnd * 13.0);
     return (0.7 * a.x + 0.45 * b.x) * (speed / (1.6 + speed));
+}
+
+// Honami: gusts lay grass over and turn glossy sides to the light, so a paler wave runs
+// downwind. Factor on the direct sun of blades in the wind `air` where the local mean speed is
+// `mean`; averages about 1 over the passing gusts.
+float honami(float2 air, float mean)
+{
+    if (mean < 0.01)
+        return 1.0;
+    return 1.0 + 0.5 * clamp(length(air) / mean - 1.0, -0.7, 1.2) * mean / (5.0 + mean);
 }
 
 // Screen offset (NDC) of a point from this frame to the last caused by its own motion: the

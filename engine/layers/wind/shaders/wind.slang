@@ -33,26 +33,32 @@ uint2 wind_hash(uint2 v)
     return v ^ (v >> 16u);
 }
 
-// Two independent gradient noises: along and across the wind.
-float2 wind_eddy(float4 lattice, float2 d, uint k)
+// Two independent gradient noises: along and across the wind. xy: at `d`; zw: at a point
+// `shift` cells away in the same lattice, for the price of one set of hashes.
+float4 wind_eddy2(float4 lattice, float2 d, float2 shift, uint k)
 {
     float2 x = lattice.xy + d * WIND_INV_CELL[k];
     float2 c = floor(x);
     float2 f = x - c;
+    float2 f2 = f + shift;
     float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float2 u2 = f2 * f2 * f2 * (f2 * (f2 * 6.0 - 15.0) + 10.0);
     int2 cell = int2(lattice.zw) + int2(c);
-    float2 s = float2(0.0, 0.0);
+    float4 s = float4(0.0, 0.0, 0.0, 0.0);
     [unroll] for (int j = 0; j < 4; j++)
     {
         int2 b = int2(j & 1, j >> 1);
         uint2 h = wind_hash(uint2((cell + b) & 4095) + (k + 1u) * uint2(8192u, 40960u));
         float4 g = float4(h & 0xffffu, h >> 16u) * (2.0 / 65535.0) - 1.0;
         float2 r = f - float2(b);
+        float2 r2 = f2 - float2(b);
         float w = (b.x == 1 ? u.x : 1.0 - u.x) * (b.y == 1 ? u.y : 1.0 - u.y);
-        s += w * float2(dot(g.xy, r), dot(g.zw, r));
+        float w2 = (b.x == 1 ? u2.x : 1.0 - u2.x) * (b.y == 1 ? u2.y : 1.0 - u2.y);
+        s += float4(w * float2(dot(g.xy, r), dot(g.zw, r)), w2 * float2(dot(g.xy, r2), dot(g.zw, r2)));
     }
     return s;
 }
+float2 wind_eddy(float4 lattice, float2 d, uint k) { return wind_eddy2(lattice, d, float2(0.0, 0.0), k).xy; }
 
 // Share of the mean wind reaching the ground's shape at `p`: over 1 on ridges, under 1 in
 // hollows, 1 beyond about 350 m of the camera.
@@ -96,6 +102,36 @@ float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
     // Gusts are sharper than lulls (positive skew inside canopies), mean about 1.
     float gust = 0.95 * exp(1.35 * n.x) * wind_exposure(w, p);
     return mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y);
+}
+
+// `wind_velocity` of this frame (xy) and the last (zw) at about the price of one. The air moves
+// a small part of a cell per frame; after a jump of the clock both are this frame's.
+float4 wind_pair(float4 w[WIND_ROWS], float3 p, float lag)
+{
+    float2 mean = float2(w[0].w, w[1].w);
+    float speed = w[8].z;
+    if (speed < 0.01)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    float2 d = float2(dot(w[0].xyz, p), dot(w[1].xyz, p));
+    float2 dir = mean / speed;
+    float3 slow = WIND_TAU * speed * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
+    float3 amp = WIND_AMP / sqrt(1.0 + slow * slow);
+    float2 e[3];
+    [unroll] for (uint k = 0u; k < 3u; k++)
+    {
+        e[k] = (w[5u + k].zw - w[2u + k].zw) + (w[5u + k].xy - w[2u + k].xy);
+        e[k] = max(abs(e[k].x), abs(e[k].y)) < 0.5 ? e[k] : float2(0.0, 0.0);
+    }
+    // The steps of wind_velocity, for both frames.
+    float2 side = float2(-dir.y, dir.x) * 30.0;
+    float4 a = wind_eddy2(w[2], d + side, e[0], 0u);
+    float2 drift = dir * (a.x - a.z);
+    float4 n = (a + wind_eddy2(w[2], d - side - dir * (67.0 * a.x), e[0] + drift * (67.0 * WIND_INV_CELL.x), 0u)) * (0.8 * amp.x);
+    n += wind_eddy2(w[3], d - dir * (37.0 * a.x), e[1] + drift * (37.0 * WIND_INV_CELL.y), 1u) * amp.y;
+    n += wind_eddy2(w[4], d, e[2], 2u) * amp.z;
+    float2 gust = 0.95 * exp(1.35 * n.xz) * wind_exposure(w, p);
+    float2 across = float2(-mean.y, mean.x) * 0.6;
+    return float4(mean * gust.x + across * n.y, mean * gust.y + across * n.w);
 }
 
 // Unit oscillation (sin, cos) at about `hz`, snapped so that the clock's wrap is seamless.

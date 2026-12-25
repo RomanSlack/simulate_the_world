@@ -134,7 +134,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float tall = max((a.crown_c.z + a.crown_r.z) * scale, 0.5);
     float4 rnd = float4(h01(iseed), h01(iseed + 1u), h01(iseed + 2u), h01(iseed + 3u));
     float loose = twig ? 0.0 : saturate(1.6 - sqrt(area) * 0.22);
-    float blow = length(wind_velocity(fr.wind_field, root, 0u, 0.3));
+    float4 air = wind_pair(fr.wind_field, root, 1.2);
+    float blow = length(air.xy);
     float2 twist; // this frame, last frame (rad)
     twist.x = 0.75 * loose * leaf_flutter(fr.wind_field, 0u, blow, h01(index ^ iseed));
     twist.y = 0.75 * loose * leaf_flutter(fr.wind_field, 1u, blow, h01(index ^ iseed));
@@ -158,8 +159,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 n_now = n * cos(twist.x) - across * sin(twist.x);
     float3 nv = normalize(n_now - across_now * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
-    float3 b = off + yaw(qs[1] * len, irot) + ipos.xyz + tree_sway(fr.wind_field, 1u, root, off, tall, rnd, false);
-    float3 w = off + yaw(q * len, irot) + ipos.xyz + tree_sway(fr.wind_field, 0u, root, off, tall, rnd, false);
+    float3 b = off + yaw(qs[1] * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, false);
+    float3 w = off + yaw(q * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, false);
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
     float3 was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));

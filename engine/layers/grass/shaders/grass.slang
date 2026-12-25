@@ -614,6 +614,7 @@ struct BladeOut
     float4 leaf : LEAF; // t, seed, normalized strip width, forest blade type
     float hab : HAB; // height above the clump's base (m), for burial in snow
     float2 motion : MOTION; // NDC, this frame to the last (vis.motion)
+    float shine : SHINE; // passing gust, factor on the direct sun
 };
 
 // Quadratic Bezier.
@@ -634,6 +635,7 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
 {
     BladeOut o;
     o.motion = float2(0.0, 0.0);
+    o.shine = 1.0;
     float3 up = fr.basis_u.xyz;
     float3 span = asfloat(c.info.yzw);
     float3 axis = normalize(span);
@@ -728,6 +730,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.aa = 0.0;
     o.load = 0.0;
     o.motion = float2(0.0, 0.0);
+    o.shine = 1.0;
     o.hab = 0.0;
     o.leaf = float4(0.0);
     if (blade >= nl + nc)
@@ -873,10 +876,12 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // wind: the shared field at the clump (layers/wind), this frame and the last. Keep the
     // growing lean fixed; only the exposed span follows the gust, with a springy tremble.
     float shelter = float(asuint(c.pos.w) & 255u) / 255.;
+    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12) * shelter;
+    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
     float2x3 gusts;
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
-        float2 air = wind_velocity(fr.wind_field, c.pos.xyz, f, .12) * shelter;
+        float2 air = f == 0u ? felt.xy : felt.zw;
         float speed = length(air);
         float beat = wind_beat(fr.wind_field, f, 1.6 + 1.5*r5, r3).x;
         gusts[f] = (ea * air.x + no * air.y) * (.69 / (7. + speed) * (1. + .17*beat));
@@ -1334,6 +1339,8 @@ BladeTargets blade_fs(BladeOut i)
             lit += base * reflected * (.66 * fill * ground * tuft_vis_sky(hf));
         }
     }
+    lit += dp * (i.shine - 1.);
+    dp *= i.shine;
     if (i.load > .0)
     {
         // The snow above a cylindrical stem sees the sky, even where
@@ -1554,14 +1561,13 @@ float4 canopy_main(FsIn i, out float share)
     }
     float delay = green_delay(fr.debug.w + loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + .54 * tuft, .22, 1.78);
-    // Gusts comb the meadow: bent blades turn their glossy sides up, so a paler wave runs
-    // downwind (honami). Mean kept; gone where a wave spans only a few pixels.
+    // Passing gusts, as on the blades; gone where a wave spans only a few pixels.
     float calm = fr.wind_field[8].z;
     if (calm > .01)
     {
-        float wave = length(wind_velocity(fr.wind_field, p, 0u, .25)) / calm - 1.;
         float span = d / fr.anchor_rel.w / max(.02, mu_v);
-        shade_sun *= 1. + .5 * clamp(wave, -.7, 1.2) * calm / (5. + calm) * (1. - smoothstep(6., 25., span));
+        float wave = honami(wind_velocity(fr.wind_field, p, 0u, .12), calm * wind_exposure(fr.wind_field, p));
+        shade_sun *= lerp(wave, 1., smoothstep(6., 25., span));
     }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
