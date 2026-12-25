@@ -408,6 +408,8 @@ GOut fs_cut(FsOut i)
         o.normal = float4(n, C_GROUND + 0.99 * (1.0 - dry));
     }
     bool moved = at.z < q.z - 0.002;
+    // Length of the stored normal: 1 on the terrain, 0.5 well behind it (load_pixel).
+    o.normal.xyz *= 1.0 - 0.5 * smoothstep(0.1, 0.5, length(q - at));
     float4 clip = mul(wf.view_proj, float4(moved ? from_plane(at) : p, 1.0));
     o.depth = moved ? saturate(clip.z / clip.w) : d;
     o.depth_copy = o.depth;
@@ -874,10 +876,12 @@ Pixel load_pixel(float2 at)
     if (!mapped && !o.own)
         discard;
     o.vis = wf.sun.w > 0.5 ? saturate(sun_vis.Load(px)) : 1.0;
-    // The field's ground and the terrain differ, so the cut itself counts as well.
-    float drop = mapped ? s.ground - min(o.q.z, carve(s, o.q.xy, s.ground, 0.5)) : 0.0;
-    if (o.own && drop > 0.04 && wf.sun.w > 0.5)
-        o.vis = lerp(o.vis, cut_vis(px.xy, o.rel, o.q, o.size), smoothstep(0.04, 0.16, drop));
+    float drop = mapped ? smoothstep(0.04, 0.16, s.ground - o.q.z) : 0.0;
+    if (o.own && o.gn.w < C_PLANT)
+        drop = max(drop, 2.0 - 2.0 * length(o.gn.xyz));
+    o.gn.xyz = normalize(o.gn.xyz + float3(0.0, 0.0, 1e-6));
+    if (o.own && drop > 0.0 && wf.sun.w > 0.5)
+        o.vis = lerp(o.vis, cut_vis(px.xy, o.rel, o.q, o.size), saturate(drop));
     return o;
 }
 

@@ -20,3 +20,8 @@
 - `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
 - `conifer-near-01-stand.jpg`: live engine, inside a dense stand at 40.6319, -111.7228, heading 300, June 26 00:45 UTC. Before: needle cards. After: grown boughs, twigs and single needles (ADR 0106, Proposed). The green ground is not part of this change.
 - `conifer-near-02-bark.jpg`: same place and time, heading 342, 40 degree lens: a Douglas fir trunk at 3 to 4 m, branches at arm's length.
+- `wetland-08-river-from-500m.jpg`: live engine, `--rivers`, 40.6860, -111.9208, eye 500 m, June 25 21 UTC. Before: baked present-day course (`STW_WETLAND=0`). After: the regenerated Jordan with bars, marsh and oxbows.
+- `wetland-09-marsh-low-sun.jpg`: live engine, marsh edge at 40.7746, -111.9312, June 26 01:45 UTC, with and without the wetland layer.
+- `wetland-10-salt-lake-shore.jpg`: live engine, Great Salt Lake margin from 60 m at 40.8202, -112.0513, with and without the wetland layer.
+- `wetland-11-cut-bank.jpg`: live engine, cut bank seen from a bar at 40.6392, -111.9225, with and without the wetland layer.
+- `wetland-12-jordan-bank.jpg`: live engine, standing on a bar of the Jordan at 40.7453, -111.9209, June 25 21 UTC. The before image comes from an earlier merge of the swarm branch.
