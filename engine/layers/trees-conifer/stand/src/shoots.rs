@@ -757,6 +757,8 @@ pub struct Shoots {
     first: Vec<[u32; 2]>,
     /// The same for [`Tree::sprays`].
     first_spray: Vec<[u32; 2]>,
+    /// Needle volumes from 4 m to here (m); 0: none.
+    spray_end: f32,
     /// Index range and base vertex of each archetype's wood, per level of detail.
     wood: Vec<[(std::ops::Range<u32>, i32); LODS]>,
     quality: f32,
@@ -879,7 +881,8 @@ impl Shoots {
         }
         graph.add_pass(Box::new(ShootPass { view: 0, shared: shared.clone(), bind: None }));
         let quality = std::env::var("STW_NEEDLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-        Shoots { shared, first, first_spray, wood, quality }
+        let spray_end = std::env::var("STW_SPRAY_END").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        Shoots { shared, first, first_spray, spray_end, wood, quality }
     }
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
@@ -975,9 +978,6 @@ impl Shoots {
         let h = a.arch.height_m * t.scale;
         let inst = InstU { pos: [x, y, z, t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
         let first = self.first[t.arch as usize];
-        if !a.sprays.is_empty() {
-            return self.grown_tree(inst, t, a, specs, px, planes, lists);
-        }
         let full = a.shoots.len() as f32;
         // Distance from the eye to the tree's axis segment.
         let d = (rel + Vec3::Z * (-z).clamp(0.0, h)).length();
@@ -1005,6 +1005,11 @@ impl Shoots {
                     }
                     // Needle width 1.2 pixels or its own.
                     let dc = (p.length() - 0.7 * r).max(0.25);
+                    if dc > 4.0 && dc < self.spray_end && ch.spray[1] > 0 {
+                        let all = a.sprays.len() as f32;
+                        lists[0][QUADS.len()].push(InstU { chunk: [self.first_spray[t.arch as usize][0] + ch.spray[0], ch.spray[1], 1, 0], lod: [0.0, all, all, 0.0], ..inst });
+                        continue;
+                    }
                     let wide = sp.under[3].max(1.2 * px * dc);
                     let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
                     let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
@@ -1026,64 +1031,6 @@ impl Shoots {
             // Quads of four to six texels of the fine map (2.7 cm).
             let edge = if d < 20.0 { 0.10 } else { 0.16 };
             far(&mut lists[2][0], full * (0.058 * 0.030) / (edge * edge * 0.5), edge);
-        }
-    }
-
-    /// A tree of [`crate::grown`]: single needles within about 4 m, volumes of needles beyond.
-    #[allow(clippy::too_many_arguments)]
-    fn grown_tree(&self, inst: InstU, t: &ExtInst, a: &Tree, specs: &[SpecU], px: f32, planes: &[(Vec3, f32)], lists: &mut [Vec<Vec<InstU>>; VIEWS]) {
-        /// Silhouette of a mean shoot (m^2).
-        const AREA: f32 = 0.10 * 0.045;
-        let rel = Vec3::from_array(t.rel);
-        let sp = &specs[a.arch.species as usize];
-        let (first, first_spray) = (self.first[t.arch as usize], self.first_spray[t.arch as usize]);
-        let d = (rel + Vec3::Z * (-rel.z).clamp(0.0, a.arch.height_m * t.scale)).length().max(0.3);
-        let full = a.sprays.len() as f32;
-        let far = |lists: &mut Vec<InstU>, want: f32| {
-            let k = want.clamp(24.0f32.min(full), full);
-            let mut r = 0u32;
-            while (r as f32) < k {
-                lists.push(InstU { chunk: [first_spray[1] + r, (a.sprays.len() as u32 - r).min(CHUNK as u32), 1, r], lod: [0.0, k, full, 0.0], ..inst });
-                r += CHUNK as u32;
-            }
-        };
-        if t.visible {
-            // A shoot covers 2.6 pixels or more, or fewer are drawn and each grows.
-            let share = AREA / (px * d * px * d) / 2.6;
-            if share < 1.0 {
-                far(&mut lists[0][QUADS.len()], full * share);
-            } else {
-                let (s, c) = (t.rot[1], t.rot[0]);
-                let per_shoot = 0.058 * sp.trans[3];
-                for (k, ch) in a.chunks.iter().enumerate() {
-                    let q = ch.centre * t.scale;
-                    let p = Vec3::new(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + rel;
-                    let r = ch.radius * t.scale + 0.15;
-                    if planes.iter().any(|(n, _)| n.dot(p) < -r) {
-                        continue;
-                    }
-                    let dc = (p.length() - 0.7 * r).max(0.25);
-                    let near = (3.4 + 1.2 * ((k as u32).wrapping_mul(2_654_435_761) >> 24) as f32 / 256.0) * 0.00107 / px;
-                    if dc < near {
-                        let wide = sp.under[3].max(1.2 * px * dc);
-                        let n = (per_shoot * sp.under[3] / wide).clamp(3.0, (QUADS[QUADS.len() - 1] - 1) as f32);
-                        let b = QUADS.iter().position(|&q| q as f32 >= n + 1.0).unwrap_or(QUADS.len() - 1).max(1);
-                        lists[0][b].push(InstU { chunk: [first[0] + ch.first, ch.count, QUADS[b], 0], lod: [n, a.shoots.len() as f32, a.shoots.len() as f32, 0.0], ..inst });
-                    } else {
-                        lists[0][QUADS.len()].push(InstU { chunk: [first_spray[0] + ch.spray[0], ch.spray[1], 1, 0], lod: [0.0, full, full, 0.0], ..inst });
-                    }
-                }
-            }
-        }
-        if t.casts[0] {
-            // Quads of a sun map texel (25 cm) or more.
-            let edge = if d < 45.0 { 0.30 } else { 0.60 };
-            far(&mut lists[1][QUADS.len()], full * AREA / (edge * edge * 0.5));
-        }
-        if t.casts[1] {
-            // Four to six texels of the fine map (2.7 cm).
-            let edge = if d < 20.0 { 0.10 } else { 0.16 };
-            far(&mut lists[2][QUADS.len()], full * AREA / (edge * edge * 0.5));
         }
     }
 }

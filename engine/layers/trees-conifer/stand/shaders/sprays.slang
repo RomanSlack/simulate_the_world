@@ -182,7 +182,7 @@ FsOut sprays_fs(SOut i)
         float reach = 0.0, across = 0.0;
         uint needle = 0u;
         bool hit = false;
-        if (h01(i.id + 43u) < streaks)
+        if (fr.misc.w < 0.5 || h01(i.id + 43u) < streaks)
         {
             float pick = gap * merge;
             [unroll] for (int k = 0; k < 6; ++k)
