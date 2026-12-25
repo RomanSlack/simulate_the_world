@@ -36,3 +36,8 @@ at 1920x1080 (indices; leaves run 4 vertices per 6 indices, wood at least 1 per 
 | olympus-air | 4,562 | 1,765,998 / 938,046 | 76,176 / 1,901,442 | at least 2.2 million | 4,562 |
 | owner | 2,498 | 972,468 / 1,306,962 | 0 / 0 | at least 1.0 million | 2,498 |
 
+Pass times on an RTX 3090 with a shared lock (indicative, p50 ms, off then on): olympus-air `trees_broadleaf.draw`
+0.19 to 0.12 and `.sun` 0.21 to 0.13; owner `.draw` 0.20 to 0.13; `trees_broadleaf.air` itself 0.006. Mean picture
+difference on against off, in brackets off against off, of 255: olympus-air 0.015 (0.011), owner 0.050 (0.971).
+Pixels off by more than 8: 3 (8) and 124 (376).
+

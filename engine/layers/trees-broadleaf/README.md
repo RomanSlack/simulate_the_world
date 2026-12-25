@@ -354,8 +354,10 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
 
 ### 2026-12-25: wind once per tree (`trees_broadleaf.air`)
 
 `wind_pair` depends on a tree's root only, but ran at every vertex of wood and leaves, and again for the sun map. A compute pass now writes it once per instance (float4: this frame's wind and the last's), and both draws read it as a per-instance attribute. Canopy tiles keep a wind per vertex, because their root changes along the tile. `STW_TREE_AIR=0` brings the old path back.
-- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+Pass times (RTX 3090, shared, p50 ms, off then on; 120 warm-up frames, 1920x1080): olympus-air draw 0.19 to 0.12, sun map 0.21 to 0.13; owner draw 0.20 to 0.13; the new pass costs 0.006. The picture stays within the noise of two equal runs: mean difference 0.015 of 255 against 0.011 at olympus-air, 0.050 against 0.971 at owner.
