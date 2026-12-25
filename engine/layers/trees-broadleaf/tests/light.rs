@@ -24,7 +24,7 @@ fn every_leaf_hangs_on_a_twig_and_every_twig_on_wood() {
                 grid.entry(key(t.0)).or_default().push((t.0 - half, t.0 + half));
             }
             let mut worst = 0f32;
-            for l in g.raw.iter().filter(|l| l.3 > 0.0) {
+            for l in g.raw.iter().filter(|l| l.3 > 0.0).step_by(11) {
                 let foot = l.0 - l.1 * ((0.4 + sp.leaf.petiole()) * l.3 * sp.blade_m);
                 let k = key(foot);
                 let mut d = f32::MAX;

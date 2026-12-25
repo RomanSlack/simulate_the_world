@@ -67,6 +67,8 @@ struct Tree {
     fork: f32,
     flat: f32,
     limbs: usize,
+    /// Parts of a cluster in the middle orders.
+    parts: usize,
 }
 
 /// Splits `idx` into at most `k` groups of near points (k-means, seeded far apart).
@@ -138,7 +140,7 @@ impl Tree {
 
     /// Splits a cluster and draws each part toward its centre.
     fn split(&mut self, idx: &[usize], lv: usize) -> Vec<Vec<usize>> {
-        let k = [self.limbs, 5, 5, 5, idx.len()][lv];
+        let k = if lv == 0 { self.limbs } else if lv == 4 { idx.len() } else { self.parts };
         let parts = cluster(&self.points, idx, k, &mut self.rng);
         let pull = [0.95, 0.90, 0.84, 0.82, 1.0][lv];
         let flat = [1.0, 1.0, self.flat + 0.15, self.flat, 1.0][lv];
@@ -259,7 +261,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
     let fork = if many { rng.range(0.02, 0.06) } else { sp.fork * rng.range(0.8, 1.3) } * h;
     let limbs = (f.limbs.0 + rng.u32() % (f.limbs.1 - f.limbs.0 + 1)) as usize;
     let lead = rng.range(0.3, 0.9);
-    let mut t = Tree { nodes: vec![Node { p: Vec3::NEG_Z * 0.3, parent: usize::MAX, order: 0 }], points, rng, h, fork, flat: f.flat, limbs };
+    let mut t = Tree { nodes: vec![Node { p: Vec3::NEG_Z * 0.3, parent: usize::MAX, order: 0 }], points, rng, h, fork, flat: f.flat, limbs, parts: if f.branchlets > 4000 { 5 } else { 4 } };
     let all: Vec<usize> = (0..f.branchlets).collect();
     let parts = t.split(&all, 0);
     let top = |g: &Vec<usize>| { let m = mean(&t.points, g) - c; m.z - lead * m.truncate().length() };
