@@ -1,6 +1,6 @@
 # Layer: Wetland (`wetland`)
 
-**Maturity:** M1 (first live version, on with `--rivers`; `STW_WETLAND=0` turns it off). Crate `stw-wetland`.
+**Maturity:** M1 (first live version, on by default; `--no-rivers` turns off the rivers and it, `STW_WETLAND=0` only the wetland). Crate `stw-wetland`.
 **Bands:** B2 to B5.
 **Depends on:** `water-rivers` (course of the Jordan, `planform`), `terrain` (heights, `terrain.depth`), `atmosphere` (sun and sky), `lighting-gi` (`light.sun_vis`), `render-core`.
 **Depended on by:** `water-rivers` (its scene copy shows banks and reeds), `apps/stw`.
