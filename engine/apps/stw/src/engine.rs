@@ -938,6 +938,8 @@ pub struct Engine {
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
     albedo_cache: Option<(DVec3, f64, [f32; 3])>,
     albedo_on: bool,
+    /// A fixed run (stills, benches): see `set_fixed`.
+    fixed: bool,
     sh9: Rc<Sh9Ring>,
     /// Latest `atmosphere.sky_sh9` (rgb per coefficient), 1 to 3 frames old.
     sky_sh: Option<[[f32; 3]; 9]>,
@@ -953,6 +955,8 @@ pub struct Engine {
     pub taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
+    /// Frames after such a reset in which the meter snaps to each measurement.
+    meter_snap: u64,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
@@ -1685,6 +1689,7 @@ impl Engine {
             sun_height: std::env::var("STW_SUN_HEIGHT").as_deref() != Ok("0"),
             albedo_cache: None,
             albedo_on: d.albedo,
+            fixed: false,
             sh9,
             sky_sh: None,
             debug_levels: false,
@@ -1696,6 +1701,7 @@ impl Engine {
             taa_prev: None,
             taa_reset: true,
             meter_after: None,
+            meter_snap: 8,
             ref_spp: 0,
             last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
@@ -1844,10 +1850,24 @@ impl Engine {
         self.overlay_on.set(old.overlay_on.get());
     }
 
+    /// A fixed run (stills, benches): the sky light, the clouds' share of it and the meter use
+    /// each GPU readback at one stated age, so a picture does not depend on when the driver
+    /// delivers them (rule 3). The live run takes the newest that is there.
+    pub fn set_fixed(&mut self, fixed: bool) {
+        self.fixed = fixed;
+        self.optics.fixed = fixed;
+        if let Some(c) = &self.clouds {
+            c.lock().unwrap().fixed = fixed;
+        }
+    }
+
     /// Everything that carries over from earlier frames back to its state at startup, so each
     /// still of a list (`--shots A,B`) is the image it would be on its own.
     pub fn restart_scene(&mut self) {
         self.reset_light_history();
+        // A still snaps until its terrain has loaded: pages arrive by wall time, and a last snap
+        // to the unfinished picture of frame 8 still showed 5% in the exposure at frame 120.
+        self.meter_snap = 60;
         self.exposure.eye_active = false;
         self.sun_cache = None;
         self.albedo_cache = None;
@@ -1910,7 +1930,7 @@ impl Engine {
         // settle after a jump between daylight and starlight.
         if let Some(first) = self.meter_after && hist.is_some() {
             self.exposure.eye_reset = true;
-            if self.frame >= first + 8 {
+            if self.frame >= first + self.meter_snap {
                 self.meter_after = None;
             }
         }
@@ -1927,7 +1947,7 @@ impl Engine {
         // (CPU twin of `sun_radiance`) and `atmosphere.sky_sh9` (read back, evaluated as
         // `sky_irradiance(up)`). Haze is off in terrain: `atmosphere.composite` applies
         // the aerial perspective to every geometry pixel.
-        if let Some(sh) = self.sh9.poll(gpu) {
+        if let Some(sh) = self.sh9.poll(gpu, self.fixed, self.frame) {
             self.sky_sh = Some(sh);
         }
         // Atmosphere on the nadir sphere (atmosphere-0006 integration note): the LUT pass

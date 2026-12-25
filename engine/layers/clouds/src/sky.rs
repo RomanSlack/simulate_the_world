@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
+use stw_render_core::readback;
 use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
 use crate::field::CloudField;
@@ -140,9 +141,9 @@ impl SkyPass {
         SkyPass { state, pipeline, layout, atmo_layout, out, ring, bind: None, frame: 0, reset_frame: 0 }
     }
 
-    /// Maps copies from earlier (submitted) frames; returns the newest ratio that arrived and
-    /// the frame of its copy.
-    fn collect(&mut self, gpu: &GpuContext) -> Option<SkySample> {
+    /// Maps copies from earlier (submitted) frames; returns the newest ratio that arrived (in
+    /// a `fixed` run the one of the stated age) and the frame of its copy.
+    fn collect(&mut self, gpu: &GpuContext, fixed: bool) -> Option<SkySample> {
         for (buf, st, f) in &self.ring {
             if st.load(Ordering::SeqCst) == COPIED && *f < self.frame {
                 st.store(MAPPING, Ordering::SeqCst);
@@ -153,6 +154,10 @@ impl SkyPass {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
         let mut newest: Option<SkySample> = None;
         for (buf, st, f) in &self.ring {
+            if st.load(Ordering::SeqCst) == FREE || !readback::due(fixed, *f, self.frame, st.load(Ordering::SeqCst) == READY) {
+                continue;
+            }
+            readback::wait(gpu, || st.load(Ordering::SeqCst) == MAPPING);
             if st.load(Ordering::SeqCst) == READY {
                 let v: Vec<[f32; 4]> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
                 buf.unmap();
@@ -210,7 +215,8 @@ impl Pass for SkyPass {
     }
     fn record(&mut self, ctx: &mut PassContext) {
         self.frame += 1;
-        let got = self.collect(ctx.gpu);
+        let fixed = self.state.lock().unwrap().fixed;
+        let got = self.collect(ctx.gpu, fixed);
         {
             let mut st = self.state.lock().unwrap();
             if st.frames <= 1 {
@@ -299,6 +305,31 @@ mod tests {
         let mut z = vec![[0.0, 0.0, 0.0, 1.0]; PARTS];
         z.push([0.0, 1.0, 1.0, 0.0]);
         assert_eq!(ratio(&z), None);
+    }
+
+    /// The cloud light after a 120 frame still when each copy takes `delay` frames to arrive.
+    /// Every frame marches other directions, so every copy holds another ratio.
+    fn light_after(fixed: bool, delay: u64) -> [f32; 3] {
+        let (mut ring, mut light) = (Vec::<u64>::new(), None);
+        for now in 1..=120 {
+            let (due, rest): (Vec<u64>, Vec<u64>) = ring.iter().partition(|&&f| readback::due(fixed, f, now, now >= f + delay));
+            ring = rest;
+            if let Some(f) = due.into_iter().max() {
+                light = Some(smooth(light, [1.4 + 0.05 * (f as f32 * 2.4).sin(); 3], 0.01 * EVERY as f64));
+            }
+            if (now % EVERY == 1 || light.is_none()) && ring.len() < 3 {
+                ring.push(now);
+            }
+        }
+        light.unwrap()
+    }
+
+    #[test]
+    fn a_still_has_one_light_whenever_the_copies_arrive() {
+        assert_eq!(light_after(true, 1), light_after(true, 2));
+        assert_eq!(light_after(true, 1), light_after(true, 3));
+        // Without the rule the first arrival decides (the fault this holds).
+        assert!((light_after(false, 1)[0] - light_after(false, 2)[0]).abs() > 1e-4 || (light_after(false, 1)[0] - light_after(false, 3)[0]).abs() > 1e-4);
     }
 
     #[test]
