@@ -31,6 +31,7 @@ pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
 /// albedo, b depth / 4 m, a interception share of the crowns.
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
@@ -445,7 +446,7 @@ impl Stand {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
-        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND];
         reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
         reads.extend(snow.then_some(SNOW_GROUND));
         reads.extend(hiders);
@@ -641,9 +642,11 @@ impl Pass for StandPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
-                    tv(10, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
-                    tv(11, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }),
+                    tv(12, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
+                    tv(13, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
