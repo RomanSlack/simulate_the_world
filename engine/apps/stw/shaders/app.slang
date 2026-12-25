@@ -39,7 +39,7 @@ struct ResolveParams
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
     float4 far_sun[32];     // terrain-0038: S and K by the sun's height at the pixel, entry x = -0.6 + 1.6 i / 31
-    float4 far_sky[32];     // with sine of elevation x |x|
+    float4 far_sky[32];     // with sine of elevation x |x|; far_sky[0].w: 0 below 50 km camera height, 1 from 100 km
     float4 block_local;
     float4x4 block_sun;
     float4x4 tree_sun;
@@ -78,7 +78,7 @@ float3 sun_height_k(float3 p)
 // and the sun stayed white at the terminator. Nothing nearer than 100 km changes.
 float3 far_light(float3 p, float3 n, float vis)
 {
-    float w = smoothstep(1e5, 4e5, length(p));
+    float w = rp.far_sky[0].w * smoothstep(1e5, 4e5, length(p));
     if (w <= 0.0)
         return 1.0;
     float3 up = normalize(p + rp.camera.xyz);

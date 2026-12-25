@@ -129,6 +129,21 @@ impl Lighting {
     }
 }
 
+/// Direct sun on ground whose sun stands at entry i of `SKY_BY_SUN`, faded out at the horizon as
+/// [`SUN_FADE_DEG`] fades the camera's own.
+fn far_beams(toa: [f32; 3], p: &AtmosphereParams) -> [[f64; 3]; stw_atmosphere::SKY_BY_SUN.len()] {
+    std::array::from_fn(|i| {
+        let mu = stw_atmosphere::sky_by_sun_mu(i);
+        let t = ((mu.asin().to_degrees() - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
+        if t == 0.0 {
+            return [0.0; 3];
+        }
+        let lifted = mu.max(SUN_FADE_DEG.1.to_radians().sin());
+        let r = p.bottom_radius_m as f64 + 1.0;
+        stw_atmosphere::sun_irradiance_at([0.0, 0.0, r], [(1.0 - lifted * lifted).sqrt(), 0.0, lifted], toa, p).map(|e| e as f64 * t * t * (3.0 - 2.0 * t))
+    })
+}
+
 /// Single scattering between the camera and the ground, missing from the eye's
 /// sky SH. Approximate the outgoing beam with the same air mass as the incident
 /// beam. The two transmittances then multiply to the existing ground beam, and
@@ -835,6 +850,8 @@ pub struct Engine {
     /// `utc` follows it only to the minute. Waves are a pure function of it (water-lakes-0005).
     pub world_t: f64,
     sun_cache: Option<SunCache>,
+    /// [`far_beams`] for a top-of-atmosphere irradiance and ground radius.
+    far_beams: Option<(([f32; 3], f32), [[f64; 3]; stw_atmosphere::SKY_BY_SUN.len()])>,
     /// atmosphere-0017: terrain and rock lit by the sun at their own height (STW_SUN_HEIGHT=0: off)
     sun_height: bool,
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
@@ -1556,6 +1573,7 @@ impl Engine {
             utc,
             world_t: crate::clock::to_seconds(utc),
             sun_cache: None,
+            far_beams: None,
             sun_height: std::env::var("STW_SUN_HEIGHT").as_deref() != Ok("0"),
             albedo_cache: None,
             albedo_on: d.albedo,
@@ -1592,6 +1610,7 @@ impl Engine {
         self.utc = utc;
         self.world_t = crate::clock::to_seconds(utc);
         self.sun_cache = None;
+        self.far_beams = None;
         Ok(())
     }
 
@@ -1699,6 +1718,7 @@ impl Engine {
         self.reset_light_history();
         self.exposure.eye_active = false;
         self.sun_cache = None;
+        self.far_beams = None;
         self.albedo_cache = None;
         self.wind_epoch = None;
         self.wind_before = None;
@@ -2056,22 +2076,20 @@ impl Engine {
         let mut far_sun = [[0.0f32; 4]; stw_atmosphere::SKY_BY_SUN.len()];
         let mut far_sky = far_sun;
         if h > 5e4 {
-            let r = self.frame_params.bottom_radius_m as f64 + 1.0;
+            let key = (light_toa, self.frame_params.bottom_radius_m);
+            if self.far_beams.is_none_or(|(k, _)| k != key) {
+                self.far_beams = Some((key, far_beams(light_toa, &self.frame_params)));
+            }
+            let beams = self.far_beams.unwrap().1;
             for (i, sky) in stw_atmosphere::SKY_BY_SUN.iter().enumerate() {
-                let mu = stw_atmosphere::sky_by_sun_mu(i);
-                let t = ((mu.asin().to_degrees() - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
-                let lifted = mu.max(SUN_FADE_DEG.1.to_radians().sin());
-                let beam = if t > 0.0 {
-                    stw_atmosphere::sun_irradiance_at([0.0, 0.0, r], [(1.0 - lifted * lifted).sqrt(), 0.0, lifted], light_toa, &self.frame_params)
-                } else {
-                    [0.0; 3]
-                };
                 for c in 0..3 {
                     let unit = std::f64::consts::PI * light.scale[c];
-                    far_sun[i][c] = (beam[c] as f64 * t * t * (3.0 - 2.0 * t) / unit) as f32;
+                    far_sun[i][c] = (beams[i][c] / unit) as f32;
                     far_sky[i][c] = ((sky[c] as f64 * light_toa[c] as f64 + NIGHT_FLOOR) / unit) as f32;
                 }
             }
+            let x = ((h - 5e4) / 5e4).min(1.0);
+            far_sky[0][3] = (x * x * (3.0 - 2.0 * x)) as f32;
         }
         let mut rp = glue::ResolveParams {
             far_sun,
