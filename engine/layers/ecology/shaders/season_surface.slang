@@ -101,7 +101,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
     int2 px = int2(id.xy);
     float4 canopy = float4(0.0, 0.0, 0.0, 1.0);
     float4 ground = float4(1.0, 1.0, 1.0, 0.0);
-    if (vis_depth.Load(int3(px, 0)) > 0.0)
+    if (F.sun.w > 0.0 && vis_depth.Load(int3(px, 0)) > 0.0) // day 0: not autumn (src/season.rs)
     {
         float3 p = rel_at(px, size);
         float foot = max(length(p) * F.camera.w, 1e-3);
@@ -135,6 +135,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
         uint2 ij = max(key.yz, uint2(half, half)) - half;
         float2 fr = float2((ij >> (sft - 8u)) & 255u) / 256.0;
         float w[7] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+        float off_map = 0.0;
         [unroll]
         for (uint k = 0u; k < 4u; k++)
         {
@@ -143,6 +144,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
             float wc = (o.x == 1u ? fr.x : 1.0 - fr.x) * (o.y == 1u ? fr.y : 1.0 - fr.y);
             uint id0 = min(wd & 1023u, F.seed.w), id1 = min((wd >> 10u) & 1023u, F.seed.w); // row seed.w: none
             float w0 = float((wd >> 20u) & 255u) / 255.0;
+            off_map += (wd & 1023u) == 1023u ? wc : 0.0;
             float4 s0 = lerp(communities[id1 * 2u], communities[id0 * 2u], w0);
             float4 s1 = lerp(communities[id1 * 2u + 1u], communities[id0 * 2u + 1u], w0);
             w[0] += wc * s0.x; w[1] += wc * s0.y; w[2] += wc * s0.z; w[3] += wc * s0.w;
@@ -150,6 +152,18 @@ void season_main(uint3 id : SV_DispatchThreadID)
         }
         float3 den = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.05) + F.sky_w.rgb;
         float3 july = max(surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6)), float3(1e-4, 1e-4, 1e-4));
+        // Past the edge of the community map: the range's usual belts, so its autumn has no border.
+        // The green gate below keeps brown valleys, and dark forest stays evergreen.
+        if (off_map > 0.0)
+        {
+            float high = smoothstep(2200.0, 2600.0, hh);
+            float leafy = off_map * smoothstep(1450.0, 1650.0, hh) * smoothstep(0.024, 0.040, dot(july, float3(0.2126, 0.7152, 0.0722)));
+            w[1] += leafy * lerp(0.10, 0.35, high);
+            w[2] += leafy * lerp(0.28, 0.05, high);
+            w[3] += leafy * lerp(0.30, 0.0, high);
+            w[6] += leafy * lerp(0.20, 0.25, high);
+            w[0] += off_map - leafy * lerp(0.88, 0.65, high);
+        }
         // The table's shares leave the rest to evergreens only where some broadleaf is listed.
         float aspen = w[1] > 0.004 && F.sun.w > 0.0 ? w[0] * autumn_aspen_share(july, hh) : 0.0;
         w[1] += aspen;

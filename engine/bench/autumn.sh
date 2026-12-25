@@ -14,6 +14,7 @@ place() {
     olympus)  echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45" ;;
     aspen)    echo "--stand 40.6420,-111.6050,170,-14 --eye 250 --fov 45" ;; # Big Cottonwood
     high)     echo "--stand 40.6600,-111.8300,110,-28 --eye 9000 --fov 45" ;;
+    grove)    echo "--stand 40.6953,-111.8553,156,-14" ;;                       # among the cottonwoods at the creek
     sat)      echo "--stand 40.6400,-111.7000,0,-89 --eye 60000 --fov 40" ;;
   esac
 }
