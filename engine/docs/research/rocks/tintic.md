@@ -26,7 +26,7 @@ the lidar or map), **derived** (sum shown) or **estimate** (judgement).
    | 50 deg | 53 % | 42 % | 5 % |
    | 60 deg | 22 % | 70 % | 8 % |
 
-   The pale sheets are Tintic; most of the steep walls above are Mutual, "grayish-red to red-purple quartzite and argillite" [1].
+   By the map, the sheets are Tintic and most of the steep walls are Mutual (not compared with the photo), "grayish-red to red-purple quartzite and argillite" [1].
    The summit point 40.6566, -111.7712 lies on Big Cottonwood quartzite. This assumes the 1:24,000 map lines are right to tens of metres.
 3. **From the valley one looks at bed tops.** 64 % of the visible Tintic steeper than 40 deg lies within 15 deg of the bedding
    (73 % within 20). So the face is long smooth sheets that step down by a bed, with clefts straight down them. Bedding shows as lines only on
@@ -74,8 +74,9 @@ the lidar or map), **derived** (sum shown) or **estimate** (judgement).
 - (a) Map symbol Ct on UGS M-285DM / OFR-687 (Sugar House). The state map (SGMC) unit is `CA1;5`; geology's class 2
   "quartzite-sandstone" lumps it with the Mutual and Big Cottonwood quartzites. The UGS polygons separate them: MapServer
   `GeolMap/7_5_Quads`, layer 3177, field `UnitSymbol` (Ct, Zm, Zbcq, Zbcs).
+- Of the Tintic polygons (262 ha), the engine's rock field calls 53 % quartzite, 30 % carbonate and 17 % loose ground (measured by rock-ophir).
 - (b) Exposed on the whole north and north-west slab of Mount Olympus and in Neffs Canyon. The Draper report (OFR-683) does not mention it.
-- (c) First at 500 m: smooth pale sheets at 47 deg stepping by a bed, straight dark clefts down the dip, red-purple walls (Mutual) behind them.
+- (c) Expected from map and lidar, not checked on a photo. First at 500 m: smooth pale sheets at 47 deg stepping by a bed, straight dark clefts down the dip, red-purple walls (Mutual) behind them.
   At 5 m: a thin orange film on bed tops and joint faces over a nearly white break, fluted cross-beds on the edges of beds.
 
 ## Engine against table
@@ -97,11 +98,13 @@ the lidar or map), **derived** (sum shown) or **estimate** (judgement).
 pub mod formation;
 pub mod forms { pub mod tintic; }
 // forms/tintic.rs, first line: `use crate::formation;` instead of the #[path] line
-const BED_DIP: (f64, f64) = (47.0, 340.7);
+// attitude for drawing the Tintic only, see below: (47.0, 340.7)
 const JOINT_A_NORMAL_AZ: f64 = 70.7;
 ```
 
-`BED_DIP` is one attitude for all rock. If it stays one, take the Tintic's: it fills 82 % of the frame. By unit: Mutual 59 toward 337,
+**Do not change the shared `BED_DIP` alone.** rock-big-cottonwood names the units from the height across the beds taken with 52.7 toward 340.1
+(92 % agreement with the map within 400 m of the summit); its band limits hold for that plane only. Keep 52.7 for naming the units and give the
+Tintic its own attitude for drawing, or fit the bands again. By unit: Mutual 59 toward 337,
 Big Cottonwood quartzite 60 toward 342 (lidar facets). A changed dip moves every joint block, so the rock pictures must be judged again.
 `height_over_base` takes NAVD88; terrain pages hold ellipsoidal heights, so remove the geoid height first. `bed` needs a loop of 7 splits without
 `break` in Slang (carry a `done` flag).
