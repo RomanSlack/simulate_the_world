@@ -92,6 +92,7 @@ impl Valley {
 /// candidate per cell of a lattice with edges of about `CELL_M` 2^k.
 pub const CLASSES: u8 = 9;
 pub const SMALLEST_M: f64 = 0.018;
+#[cfg(test)]
 const CELL_M: f64 = 0.0373;
 /// N(>d) falls as d^-SIZE_POWER.
 pub const SIZE_POWER: f64 = 3.6;
