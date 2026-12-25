@@ -454,7 +454,7 @@ impl Pass for SkyViewPass {
         }
         c.set_pipeline(&self.ap_pipeline);
         c.set_bind_group(0, ba, &[]);
-        c.dispatch_workgroups(AP_SIZE.div_ceil(8), AP_SIZE.div_ceil(8), 1);
+        c.dispatch_workgroups(AP_SIZE, AP_SIZE, 1);
     }
 }
 

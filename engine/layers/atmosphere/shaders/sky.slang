@@ -290,32 +290,47 @@ float4 composite_add_fs(VsOut i) : SV_Target0
 
 // ---- atmosphere.sky, third dispatch: the aerial-perspective froxels ----
 
-// One thread per froxel column (32 x 32), marching its 32 slices in order: each slice
-// continues the previous one's integral, 4 samples per slice.
+// One group per froxel column (32 x 32), one thread per slice: each integrates its own 4
+// samples, then the slices in front attenuate it. The same sums as one march down the column,
+// without its chain of 128 dependent samples.
+groupshared float3 ap_l[32];
+groupshared float3 ap_mie[32];
+groupshared float3 ap_thr[32];
+groupshared float3 ap_thr_dm[32];
+
 [shader("compute")]
-[numthreads(8, 8, 1)]
-void ap_volume_main(uint3 id : SV_DispatchThreadID)
+[numthreads(32, 1, 1)]
+void ap_volume_main(uint3 gid : SV_GroupID, uint k : SV_GroupIndex)
 {
-    if (id.x >= uint(AP_SLICES) || id.y >= uint(AP_SLICES))
-        return;
-    float2 uv = (float2(id.xy) + 0.5) / AP_SLICES;
+    float2 uv = (float2(gid.xy) + 0.5) / AP_SLICES;
     float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
     float3 dir = normalize(wp.xyz / wp.w);
     float3 l = float3(0.0, 0.0, 0.0);
     float3 mie = float3(0.0, 0.0, 0.0);
     float3 thr = float3(1.0, 1.0, 1.0);
     float3 thr_dm = float3(1.0, 1.0, 1.0);
-    float t_prev = 0.0;
-    for (uint k = 0; k < uint(AP_SLICES); k++)
+    float2 f = float2(float(k), float(k) + 1.0) / AP_SLICES;
+    float2 t = AP_RANGE_KM * f * f;
+    ap_integrate_parts(dir, t.x, t.y, 4, false, l, mie, thr, thr_dm);
+    ap_l[k] = l;
+    ap_mie[k] = mie;
+    ap_thr[k] = thr;
+    ap_thr_dm[k] = thr_dm;
+    GroupMemoryBarrierWithGroupSync();
+    l = float3(0.0, 0.0, 0.0);
+    mie = float3(0.0, 0.0, 0.0);
+    thr = float3(1.0, 1.0, 1.0);
+    thr_dm = float3(1.0, 1.0, 1.0);
+    for (uint j = 0; j <= k; j++)
     {
-        float f = (float(k) + 1.0) / AP_SLICES;
-        float t = AP_RANGE_KM * f * f;
-        ap_integrate_parts(dir, t_prev, t, 4, false, l, mie, thr, thr_dm);
-        t_prev = t;
-        ap_inscatter_out.Store(uint3(id.xy, k), float4(l * atmo_frame.solar.rgb, 1.0));
-        ap_inscatter_out.Store(uint3(id.xy, k + uint(AP_SLICES)), float4(mie * atmo_frame.solar.rgb, 1.0));
-        ap_transmittance_out.Store(uint3(id.xy, k), float4(thr, 1.0));
+        l += thr_dm * ap_l[j];
+        mie += thr_dm * ap_mie[j];
+        thr *= ap_thr[j];
+        thr_dm *= ap_thr_dm[j];
     }
+    ap_inscatter_out.Store(uint3(gid.xy, k), float4(l * atmo_frame.solar.rgb, 1.0));
+    ap_inscatter_out.Store(uint3(gid.xy, k + uint(AP_SLICES)), float4(mie * atmo_frame.solar.rgb, 1.0));
+    ap_transmittance_out.Store(uint3(gid.xy, k), float4(thr, 1.0));
 }
 
 // ---- Probe: sky_radiance at given directions (bench and tests) ----
