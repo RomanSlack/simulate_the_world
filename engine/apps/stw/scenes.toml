@@ -39,7 +39,7 @@ note = "owner pose facing the sunset"
 [fresh-snow]
 utc = "2026-12-07T20:30"
 stand = "40.701214,-111.858794,156,2"
-flags = ["--snow", "--weather", "off"]
+flags = ["--snow"]
 note = "first clear day after the 2026-12-05/06 storm (snow-ice-0001, ADR 0020)"
 
 [moonlit-night]
