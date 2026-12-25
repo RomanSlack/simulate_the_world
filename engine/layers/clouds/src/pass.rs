@@ -633,6 +633,7 @@ const MARCH_READS: &[ResourceId] = &[
     stw_atmosphere::sky_pass::SKY_SH9,
     stw_atmosphere::sky_pass::AP_INSCATTER,
     stw_atmosphere::sky_pass::AP_TRANSMITTANCE,
+    stw_atmosphere::sky_pass::AIR_DEFICIT,
 ];
 const MARCH_WRITES: &[ResourceId] = &[MARCH_FAR, MARCH_NEAR, MARCH_AUX, MARCH_FDEPTH];
 
