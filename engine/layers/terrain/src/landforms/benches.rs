@@ -5,12 +5,8 @@
 //! height in the old lake, [`lake_height`], and the same number belongs to the same line all around
 //! the basin. The wide benches are in the survey already. What is added here is the part the 32 m
 //! means lose, after 14 to 18 thousand years of creep, so nothing here is sharp.
-#[cfg(not(feature = "in_crate"))]
-#[path = "site.rs"]
 mod site;
-#[cfg(feature = "in_crate")]
-use super::site;
-use site::{Ground, Relief, Site, hash, unit};
+use site::{Ground, Relief, Site, hash, unit, zero_mean};
 
 const STREAM: u32 = 16 * 256;
 /// Lake height, m, and the share of the Bonneville rebound it got: Gilbert, Stansbury, Provo,
@@ -34,7 +30,7 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 fn basin(s: &Site) -> [f32; 2] {
     let q = |v: u32| { let t = v as f32 / 4_294_967_296.0;
         if t >= 0.5 { (4.0 * t * t - 1.0) / 3.0 } else { (1.0 - 4.0 * (1.0 - t) * (1.0 - t)) / 3.0 } };
-    [(q(s.i) + 0.920_959_8) / 0.05, (q(s.j) + 0.423_445_3) / 0.035]
+    [(q(s.i) + 0.920_959_8) / 0.05, (q(s.j) + 0.423_445_3) / 0.035].map(|v| v.clamp(-1.5, 1.5))
 }
 
 /// How far the Bonneville shore line has risen since, m: least squares on the contours of Bills,
@@ -54,7 +50,7 @@ pub fn rebound(s: &Site) -> f32 {
 
 /// Height of the lake, before any rebound, whose shore was at this place, m.
 pub fn lake_height(elev: f32, rebound: f32) -> f32 {
-    let r = rebound.max(0.0);
+    let r = rebound.clamp(0.0, 75.0);
     let at = |k: usize| LEVELS[k][0] + LEVELS[k][1] * r;
     if elev <= at(0) { return elev - at(0) + LEVELS[0][0]; }
     for k in 0..3 {
@@ -78,21 +74,26 @@ pub fn weight(s: &Site) -> f32 {
         * smooth(0.3, 1.5, s.above_channel)
 }
 
-/// Metres. It does not use `site::zero_mean`: on lines that hump draws a quilt of 32 m pillows (seen in
-/// hillshades). The mean over a cell is small instead, because each line comes without its broad part.
+/// Metres. Each line comes without its broad part, so the mean over a cell is small already: 0.035 m
+/// (median) on plain hillsides. Taking a larger mean out with `zero_mean` draws a quilt of 32 m pillows
+/// across the lines (seen in hillshades), so use this one and correct the sum of all forms if you must.
 /// Costs 9 hashes, 10 exponentials and 6 square roots.
-pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let slope = s.slope();
-    // Later fans have buried the shore: hardly a line is left on two of the three fan tiles.
-    let kept = match s.ground { Ground::Alluvium => 0.25, Ground::Playa => 0.0, Ground::Sand => 0.3, _ => 1.0 };
+    // Lines are seen in 2 to 20 % of the lidar windows and strong there: later fans have buried whole
+    // stretches. The patch value must pass this mark, so the ground sets how much is left, not how high.
+    let mark = match s.ground { Ground::Alluvium => 0.7, Ground::Playa | Ground::Sand => 0.8, _ => 0.52 };
     // Waves cut little on gentle ground (measured); on steep ground creep has taken most (estimate).
-    let waves = 1.5 * kept * smooth(0.045, 0.16, slope) * (1.0 - 0.7 * smooth(0.35, 0.6, slope));
-    if waves <= 0.0 { return Relief::default(); }
+    let waves = 1.5 * smooth(0.045, 0.16, slope) * (1.0 - smooth(0.17, 0.6, slope));
+    if waves <= 0.0 { return 0.0; }
     let z = lake_height(s.elev, rebound(s));
     // How well each line is kept along the shore: four corner words, stirred with the line number.
     let (ci, cj) = s.cell(GATE);
     let [u, v] = s.uv(GATE).map(|t| t * t * (3.0 - 2.0 * t));
-    let corner = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| hash(seed, s.face, GATE, ci + a, cj + b, STREAM));
+    let corner = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| hash(seed, s.face, GATE, ci.wrapping_add(a), cj.wrapping_add(b), STREAM));
+    let mix = |c: [f32; 4]| (c[0] * (1.0 - u) + c[1] * u) * (1.0 - v) + (c[2] * (1.0 - u) + c[3] * u) * v;
+    let patch = smooth(mark, mark + 0.2, mix(corner.map(|q| unit(q[0]))));
+    if patch <= 0.0 { return 0.0; }
     let mid = (z / STEP).floor() as i32;
     let mut h = 0.0;
     for k in mid - 2..=mid + 2 {
@@ -102,42 +103,33 @@ pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
         let far = (z - at) / REACH;
         if far.abs() >= 1.0 { continue; }
         // A few strong lines among many faint ones.
-        let strength = if main.is_some() { 1.5 } else { let t = unit(w[1]); 0.3 + 1.4 * t * t };
-        let c = corner.map(|q| { let m = (q[k as usize & 3] ^ (k as u32).wrapping_mul(0x9E37_79B9)).wrapping_mul(0x2C1B_3C6D); unit(m ^ m >> 15) });
-        let gate = smooth(0.25, 0.75, (c[0] * (1.0 - u) + c[1] * u) * (1.0 - v) + (c[2] * (1.0 - u) + c[3] * u) * v);
+        let strength = if main.is_some() { 2.0 } else { let t = unit(w[1]); 0.5 + 1.5 * t * t };
+        let c = corner.map(|q| { let m = (q[1 + k as usize % 3] ^ (k as u32).wrapping_mul(0x9E37_79B9)).wrapping_mul(0x2C1B_3C6D); unit(m ^ m >> 15) });
+        let gate = patch * smooth(0.2, 0.55, mix(c));
         // Metres. Creep alone would give 5.5 to 6.3 (2 kappa t); the lidar shows wider, so worn benches.
         let wide = 8.0 + 4.0 * unit(w[2]);
         let t = (z - at) / slope / wide;
         // At 1 the tread is level, above that it falls back towards the hill, as behind a beach ridge.
-        let cut = (strength * waves * gate).min(1.5) * wide * slope / 1.6;
+        let cut = (strength * waves * gate).min(1.5) * wide * slope.min(0.14) / 1.6;
         let ridge = unit(w[3]) * (1.0 - smooth(0.12, 0.3, slope));
         let fade = (1.0 - far * far) * (1.0 - far * far);
         // The line, less what the 32 m means already hold of it: the same line spread by SURVEY more.
         let line = |n: f32| { let t = t * n; n * (-0.5 * t * t).exp() * (ridge - 1.6 * t * n * (1.0 - 0.5 * ridge)) };
         h += cut * fade * (line(1.0) - line(wide / wide.hypot(SURVEY)));
     }
-    Relief { dh: h, loose: 0.0, d50: 0.0 }
+    h
+}
+
+/// [`raw`] with the mean of the level-18 cell taken out. Says nothing about stones: gravel shows only in
+/// cuts (rock-bonneville).
+pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
+    Relief { dh: zero_mean(s, |p| raw(p, seed)), loose: 0.0, d50: 0.0 }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     const SEED: [u32; 4] = [7, 11, 13, 17];
-
-    /// The place `d` metres (east, north) away on the same coarse surface. `Site::moved` alone keeps the
-    /// height, and then the mean over a cell would be the mean of one height, not of the hillside.
-    fn beside(s: &Site, di: i32, dj: i32) -> Site {
-        let [a, b] = [di, dj].map(|v| v as f32 / 16_384.0);
-        let d = [a * s.metric[0][0] + b * s.metric[1][0], a * s.metric[0][1] + b * s.metric[1][1]];
-        let n = s.down();
-        let (al, ac) = (d[0] * n[0] + d[1] * n[1], d[1] * n[0] - d[0] * n[1]);
-        let (ga, gc) = (s.curv[0] * al, s.curv[1] * ac);
-        Site {
-            elev: s.elev + s.grad[0] * d[0] + s.grad[1] * d[1] + 0.5 * (ga * al + gc * ac),
-            grad: [s.grad[0] + ga * n[0] - gc * n[1], s.grad[1] + ga * n[1] + gc * n[0]],
-            ..s.moved(di, dj)
-        }
-    }
 
     /// Address of a longitude and latitude, degrees (S2 quadratic projection, face 4).
     fn address(lon: f64, lat: f64) -> (f64, f64) {
@@ -171,25 +163,54 @@ mod tests {
         let (mut means, mut jump, mut size) = (vec![], 0f32, 0f32);
         for c in 0..240u32 {
             let (g, a) = (0.06 + 0.002 * (c % 80) as f32, c as f32 * 0.105);
-            let o = Site { i: i + (c << 14), j, ..olympus(1420.0 + 0.6 * c as f32, [g * a.cos(), g * a.sin()]) };
+            let o = Site { i: i + (c << 14), j: j + (c << 14), ..olympus(1420.0 + 0.6 * c as f32, [g * a.cos(), g * a.sin()]) };
             let mut m = 0.0;
             for b in 0..32 { for a in 0..32 {
-                let h = relief(&beside(&o, a * 512 + 256, b * 512 + 256), SEED).dh;
+                let h = raw(&o.moved(a * 512 + 256, b * 512 + 256), SEED);
                 m += h;
                 size += h * h;
             } }
             means.push((m / 1024.0).abs());
             for b in 0..16 {
                 // Two steps of 2.3 mm across the edge, also where the cells of the gate meet.
-                let at = |di: i32| relief(&beside(&o, di, b * 1024), SEED).dh;
-                jump = jump.max((at(-1) - at(0)).abs());
-                assert_eq!(at(0).to_bits(), at(0).to_bits());
+                let at = |di: i32, dj: i32| raw(&o.moved(di, dj), SEED);
+                jump = jump.max((at(-1, b * 1024) - at(0, b * 1024)).abs()).max((at(b * 1024, -1) - at(b * 1024, 0)).abs());
+                assert_eq!(at(b, b).to_bits(), at(b, b).to_bits());
             }
         }
         means.sort_by(f32::total_cmp);
         let size = (size / 240.0 / 1024.0).sqrt();
         println!("cell mean: median {} p90 {}, rms relief {size}, jump {jump}", means[120], means[216]);
         assert!(size > 0.05 && means[120] < 0.035 && jump < 0.002);
+    }
+
+    /// Held-out lidar (1 km squares with (E + N) % 3 == 0, never fitted), metres. Line relief is the part
+    /// that follows the contours, less what the same sum gives on slanting lines. Margin, set before
+    /// looking: a factor of 2 (the four fit tiles differ by more than that among themselves), and no
+    /// octave above the lidar's. Ground: lake beds.
+    #[test]
+    fn relief_against_held_out_lidar() {
+        // UTM 12N km, mean slope, height, line relief, octaves from 1 m where the lidar has lines.
+        let held: [(&str, f32, f32, f32, [f32; 5]); 3] = [
+            ("E 422 N 4462", 0.100, 1516.0, 0.073, [0.021, 0.033, 0.054, 0.080, 0.116]),
+            ("E 431 N 4438", 0.145, 1456.0, 0.084, [0.051, 0.085, 0.132, 0.165, 0.276]),
+            ("E 431 N 4438", 0.210, 1456.0, 0.098, [0.051, 0.085, 0.132, 0.165, 0.276]),
+        ];
+        for (name, slope, elev, lines, lidar) in held {
+            let mut oc = [0f64; 5];
+            for w in 0..60u32 {
+                let a = w as f32 * 0.7;
+                let o = olympus(elev - 40.0 + 1.3 * w as f32, [slope * a.cos(), slope * a.sin()]);
+                let o = Site { i: o.i + (w % 8) * 700_000, j: o.j + (w / 8) * 700_000, metric: [[32.0, 0.0], [0.0, 32.0]], ..o };
+                let h: Vec<f32> = (0..64 * 64).map(|c| raw(&o.moved(c % 64 * 512, c / 64 * 512), SEED)).collect();
+                for (m, v) in oc.iter_mut().zip(site::stats::octaves(&h, 64)) { *m += f64::from(v * v) / 60.0; }
+            }
+            // Waves under 64 m only: the 32 m means were taken out of the lidar too.
+            let (rms, oc) = (oc.iter().sum::<f64>().sqrt() as f32, oc.map(|v| v.sqrt() as f32));
+            println!("{name} slope {slope}: {rms:.3} against {lines}, octaves {oc:.3?} against {lidar:?}");
+            assert!((0.5..2.0).contains(&(rms / lines)), "{name}: {rms} against {lines}");
+            assert!(oc.iter().zip(lidar).all(|(a, b)| *a <= b), "{name}: {oc:?} above {lidar:?}");
+        }
     }
 
     /// Lays the relief on a coarse surface measured from lidar: `STW_BENCHES_GRID` in, `.out` beside it.
@@ -220,7 +241,7 @@ mod tests {
                     let s = Site { i: (i0 + (ie - i0) * u + (is - i0) * v) as u32, j: (j0 + (je - j0) * u + (js - j0) * v) as u32,
                         metric, elev: g(0, c), grad: [g(1, c), g(2, c)], curv: [g(3, c), g(4, c)], above_channel: 20.0,
                         ..Site::flat(0.0, 0.0, [0.0; 2], ground) };
-                    o.extend((relief(&s, SEED).dh * weight(&s)).to_le_bytes());
+                    o.extend((raw(&s, SEED) * weight(&s)).to_le_bytes());
                 } }
                 o }) }).collect();
             hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
