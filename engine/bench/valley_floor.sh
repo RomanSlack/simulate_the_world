@@ -7,24 +7,25 @@ if [ -z "${NOBUILD:-}" ]; then
   cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|slangc failed|error\[|error:|-->" -A6 && exit 1
 fi
 BIN=$CARGO_TARGET_DIR/release/stw
+RAW=${RAW:-$OUT/raw} # raw frames; a folder outside the worktree keeps them on the pod
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 BARE="--trees --shrubs --rock --forest --materials analytic"
 P=40.701214,-111.858794
 # Every lane starts at once when a timing run ends: wait (40 s at most) for 6 GB free.
 ROOM='sleep $((RANDOM % 6)); for k in $(seq 20); do [ "$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)" -gt 6000 ] && break; sleep 2; done; "$@"'
 one() {
-  local n=$1; shift; mkdir -p "$OUT/raw/$n"
+  local n=$1; shift; mkdir -p "$RAW/$n"
   local try
   for try in 1 2 3; do
-    tools/gpu-lock --shared bash -c "$ROOM" _ timeout 220 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" "$@" ${FLAGS:-} > "$OUT/raw/$n/log.txt" 2>&1 \
-      || grep -q "Out of Memory\|wgpu error" "$OUT/raw/$n/log.txt" || { echo "FAIL $n: $(tail -3 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
+    tools/gpu-lock --shared bash -c "$ROOM" _ timeout 220 "$BIN" --headless --no-hud --shots 0 --shots-dir "$RAW/$n" --warm "${WARM:-120}" "$@" ${FLAGS:-} > "$RAW/$n/log.txt" 2>&1 \
+      || grep -q "Out of Memory\|wgpu error" "$RAW/$n/log.txt" || { echo "FAIL $n: $(tail -3 "$RAW/$n/log.txt" | tr '\n' ' ' | cut -c1-400)"; return; }
     # a full GPU gives a black frame or an error: try again
-    grep -q "Out of Memory\|wgpu error" "$OUT/raw/$n/log.txt" || break
-    cp "$OUT/raw/$n/log.txt" "$OUT/raw/$n/fail$try.txt"
-    [ "$try" = 3 ] && { echo "FAIL $n: $(grep -m1 'Out of Memory\|wgpu error' "$OUT/raw/$n/log.txt")"; rm -f "$OUT/raw/$n/"*.ppm; return; }
+    grep -q "Out of Memory\|wgpu error" "$RAW/$n/log.txt" || break
+    cp "$RAW/$n/log.txt" "$RAW/$n/fail$try.txt"
+    [ "$try" = 3 ] && { echo "FAIL $n: $(grep -m1 'Out of Memory\|wgpu error' "$RAW/$n/log.txt")"; return; }
     sleep 8
   done
-  python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$OUT/raw/$n/"*.ppm && echo "ok $n"
+  python3 -c "from PIL import Image; Image.open('$RAW/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n"
 }
 photo() {
   python3 -c "
