@@ -138,12 +138,15 @@ float wall_y(int b, float ds)
     float t3 = r3 / 48.0;
     t3 = t3 * t3 * (3.0 - 2.0 * t3);
     uint4 a3 = cellhash(k3, b, 26u), b3 = cellhash(k3 + 1, b, 26u);
-    float wander = 4.5 * lerp(h01(a3.x), h01(b3.x), t3);
-    float deep = 0.35 + 1.1 * lerp(h01(a3.y), h01(b3.y), t3);
+    float wander = 8.0 * lerp(h01(a3.x), h01(b3.x), t3);
+    float deep = 0.10 + 1.35 * lerp(h01(a3.y), h01(b3.y), t3);
+    int q = b - int(floor(float(b) / 16.0)) * 16;
+    if (q < 2 || q > 14) deep *= 0.4; // nearly straight over a vein
     float slow = 1.5 * (lerp(h01(a3.z), h01(b3.z), t3) - 0.5);
+    float lobe = sin(2.0 * PI * r / float(L) + wander); // flattened below: round lobes, not teeth
     // rows are unequally wide
     float shift = 0.30 * ROW * (h01(h.y * 2654435769u) - 0.5);
-    return float(b) * ROW + shift + swing * deep * sin(2.0 * PI * r / float(L) + wander) + slow
+    return float(b) * ROW + shift + swing * deep * lobe / sqrt(0.45 + 0.55 * lobe * lobe) + slow
          + 0.9 * sin(2.0 * PI * r2 / float(64 + int(h.y & 31u)));
 }
 
@@ -208,8 +211,12 @@ Epi epidermis(float ds, float y)
         int ks = along(ds + 0.5 * float(CELL_L), CELL_L, at);
         float a = at - 0.5 * float(CELL_L) - end_jitter(ks, row);
         uint4 hh = cellhash(ks, row, 25u);
-        float half_l = 21.0 + 3.0 * h01(hh.y);
-        if (h01(hh.x) < 0.86 && abs(a) < half_l + 3.0)
+        float half_l = 18.5 + 6.5 * h01(hh.y);
+        float tilt = 0.16 * (h01(hh.y * 747796405u) - 0.5); // up to 4.6 degrees
+        float a0 = a;
+        a += b * tilt;
+        b -= a0 * tilt;
+        if (h01(hh.x) < 0.76 && abs(a) < half_l + 3.0)
         {
             float na = a / half_l;
             float out_b = 14.5 * sqrt(max(1.0 - na * na * na * na, 0.0)) * (1.0 - 0.22 * na * na);
