@@ -779,6 +779,10 @@ impl TreesBroadleaf {
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
             let caster = st.ranges[arch][1];
+            // The extra trees' own layer draws them from [`TreesBroadleaf::with_extra`].
+            if arch as u32 >= st.ext_base {
+                continue;
+            }
             st.draws.push(Draw { bark: true, range: r[0], caster: caster[0], instances: inst.clone() });
             if !(f.leaf_off && (arch as u32) < st.ext_base) {
                 st.draws.push(Draw { bark: false, range: r[1], caster: caster[1], instances: inst });

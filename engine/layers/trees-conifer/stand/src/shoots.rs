@@ -208,13 +208,34 @@ fn tube(m: &mut Mesh, b: &Bark, sides: usize) {
     }
 }
 
+/// Spreads the stem's foot into five or six roots that run on below the ground.
+fn roots(v: &mut [Vertex], phase: f32) {
+    let r0 = v.iter().filter(|v| v.pos[2] > 1.0).map(|v| v.meta as f32 * 0.001).fold(0.0, f32::max);
+    for v in v {
+        let z = v.pos[2];
+        let foot = (-(z + 0.05).max(0.0) / (1.6 * r0).max(0.05)).exp() * if z < -0.05 { 1.0 + (-z).min(0.5) * 2.0 } else { 1.0 };
+        let a = v.uv[0] * TAU;
+        let rib = 0.5 + 0.5 * (5.0 * a + phase + 1.3 * (2.0 * a + 2.0 * phase).sin()).cos();
+        // The bole itself is never quite round.
+        let out = r0 * (foot * (0.95 * rib * rib - 0.12) + 0.035 * (2.0 * a + phase).cos() + 0.025 * (3.0 * a - phase + 1.7 * z).sin());
+        for k in 0..2 {
+            v.pos[k] += v.nrm[k] * out;
+        }
+        // Slope of the flare and of the ribs' flanks.
+        let da = foot * 0.95 * rib * -(5.0 * a + phase + 1.3 * (2.0 * a + 2.0 * phase).sin()).sin() * 5.0 * r0 / (v.meta as f32 * 0.001 + out).max(0.02) * 0.6;
+        let n = Vec3::from_array(v.nrm);
+        let t = Vec3::new(-n.y, n.x, 0.0);
+        v.nrm = (n - t * da.clamp(-1.2, 1.2) + Vec3::Z * (foot * (0.5 + 0.7 * rib)).min(1.2)).normalize().to_array();
+    }
+}
+
 /// A bough with its side twigs. `dead` boughs carry no needles.
 #[allow(clippy::too_many_arguments)]
 fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az: f32, a0: f32, len: f32, low: f32, r0: f32, dead: bool, rng: &mut Rng) {
     // The axis: sags with its weight, the young end turns up to the light.
     let n = ((len / 0.09).ceil() as usize).clamp(3, 40);
     let s = len / n as f32;
-    let heavy = (len / 1.6).min(1.4);
+    let heavy = (len / 1.6).min(1.4) * if dead { 1.8 } else { 1.0 };
     let (sag, lift) = (hb.sag * low * heavy * rng.range(0.7, 1.3), if dead { 0.0 } else { hb.lift * low * rng.range(0.6, 1.3) });
     let mut p = start;
     let mut az = az;
@@ -294,11 +315,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let (lean, lean_az, sweep) = (rng.range(0.0, 0.04), rng.range(0.0, TAU), rng.range(-0.02, 0.02));
     let r_dbh = 0.5 * sp.dbh_over_h * h;
     let stem_at = |z: f32| Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * z * z / h) + Vec3::Z * z;
-    let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.55 * (-z / (2.2 * r_dbh)).exp();
+    let stem_r = |z: f32| r_dbh * (1.12 * (1.0 - z / h)).max(0.012).powf(0.9) + r_dbh * 0.38 * (-z.max(-0.3) / (1.8 * r_dbh)).exp();
     let zs: Vec<f32> = {
         // Dense rings in the flare, then every half metre.
-        let mut v: Vec<f32> = (0..8).map(|k| 5.0 * r_dbh * (k as f32 / 8.0).powi(2)).collect();
-        let (z0, n) = (5.0 * r_dbh, ((h - 5.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
+        let mut v: Vec<f32> = vec![-0.9, -0.55, -0.3, -0.14];
+        v.extend((0..10).map(|k| 6.0 * r_dbh * (k as f32 / 10.0).powf(1.6)));
+        let (z0, n) = (6.0 * r_dbh, ((h - 6.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
         v.extend((0..=n).map(|k| z0 + (h - z0) * k as f32 / n as f32));
         v
     };
@@ -308,13 +330,14 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     // Dead boughs below the live crown: shaded out, thin, broken.
     let mut z = (0.06 * h).max(0.35);
     while z < base {
-        if rng.f() < 0.35 + 0.6 * sp.stubs {
+        if rng.f() < 0.45 + 0.5 * sp.stubs {
             let az = rng.range(0.0, TAU);
-            let len = r_max * rng.range(0.15, 0.85);
+            // Whole near the crown, broken off shorter toward the ground.
+            let len = r_max * rng.range(0.12, 1.0) * (0.45 + 0.55 * z / base);
             let r0 = (0.004 + 0.0045 * len).min(0.5 * stem_r(z));
-            bough(&mut segs, &mut bark, &hb, stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.9, az, rng.range(-0.45, 0.05), len, 0.6, r0, true, &mut rng);
+            bough(&mut segs, &mut bark, &hb, stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.9, az, rng.range(-0.55, 0.0), len, 1.0, r0, true, &mut rng);
         }
-        z += sp.whorl_m * rng.range(0.2, 0.5);
+        z += sp.whorl_m * rng.range(0.10, 0.32);
     }
     // Live whorls, with single boughs between them.
     let mut z = base;
@@ -343,7 +366,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let r_stem = stem_r(zb);
             let len = (radius_at((zb - base) / (h - base)) * year * rng.range(0.78, 1.08) * if between { 0.6 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
-            let old = snag || (t < 0.25 && rng.f() < 0.12);
+            let old = snag || (t < 0.35 && rng.f() < 0.22);
             bough(&mut segs, &mut bark, &hb, stem_at(zb) + Vec3::new(az.cos(), az.sin(), 0.0) * r_stem * 0.9, az, a, len, 1.0 - t, r0, old, &mut rng);
         }
         z += gap;
@@ -495,6 +518,7 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
         shuffle(&mut shoots[first as usize..], rng);
         chunks.push(Chunk { centre, radius, first, count: part.len() as u32 });
     }
+    let rng_phase = rng.range(0.0, TAU);
     let mut bark: [Mesh; LODS] = Default::default();
     for (l, m) in bark.iter_mut().enumerate() {
         for (k, b) in wood.iter().enumerate() {
@@ -502,7 +526,11 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
                 continue;
             }
             let sides = if k == 0 { [28, 12, 5][l] } else { [6, 4, 3][l] };
+            let from = m.vertices.len();
             tube(m, b, sides);
+            if k == 0 {
+                roots(&mut m.vertices[from..], rng_phase);
+            }
         }
     }
     let half = 0.5 * (h - base);
@@ -638,12 +666,18 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.050, 0.088, 0.030], [0.085, 0.125, 0.072], [0.022, 0.050, 0.008], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.17, 0.135, 0.105], [0.20, 0.135, 0.07], [0.22, 0.125, 0.06], 0.0),
-        s([0.070, 0.108, 0.062], [0.095, 0.135, 0.095], [0.022, 0.048, 0.012], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.20, 0.185, 0.165], [0.19, 0.165, 0.09], [0.16, 0.17, 0.09], 0.0),
-        s([0.048, 0.086, 0.040], [0.080, 0.120, 0.080], [0.018, 0.042, 0.009], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.22, 0.205, 0.185], [0.20, 0.16, 0.11], [0.060, 0.045, 0.075], 0.0),
-        s([0.055, 0.092, 0.050], [0.058, 0.095, 0.054], [0.012, 0.028, 0.006], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.17, 0.125, 0.10], [0.27, 0.165, 0.08], [0.30, 0.19, 0.09], 1.0),
-        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.24, 0.22, 0.20], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
+        s([0.050, 0.074, 0.036], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.19, 0.155, 0.125], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.064, 0.088, 0.062], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.21, 0.20, 0.18], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
+        s([0.045, 0.067, 0.038], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.23, 0.22, 0.20], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.050, 0.071, 0.048], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.165, 0.135, 0.12], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.27, 0.255, 0.235], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
+}
+
+struct WoodDraw {
+    index: std::ops::Range<u32>,
+    base_vertex: i32,
+    inst: std::ops::Range<u32>,
 }
 
 struct Draw {
@@ -663,6 +697,11 @@ struct Shared {
     index: wgpu::Buffer,
     inst: wgpu::Buffer,
     draws: RefCell<[Vec<Draw>; 2]>,
+    wood_pipe: wgpu::RenderPipeline,
+    wood_sun_pipe: Option<wgpu::RenderPipeline>,
+    wood_vertices: wgpu::Buffer,
+    wood_index: wgpu::Buffer,
+    wood: RefCell<[Vec<WoodDraw>; 2]>,
 }
 
 /// The near conifers' twig and needle passes, after trees-broadleaf's own.
@@ -670,21 +709,27 @@ pub struct Shoots {
     shared: Rc<Shared>,
     /// First shoot of each archetype in chunk order, and in random order.
     first: Vec<[u32; 2]>,
+    /// Index range and base vertex of each archetype's wood, per level of detail.
+    wood: Vec<[(std::ops::Range<u32>, i32); LODS]>,
     quality: f32,
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool) -> wgpu::RenderPipeline {
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool) -> wgpu::RenderPipeline {
+    let mesh = wgpu::vertex_attr_array![6 => Float32x3, 7 => Float32x3, 8 => Float32x2, 9 => Uint32];
     let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint32, 3 => Uint32, 4 => Uint32x4, 5 => Float32x4];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(PASS_NAME),
         layout: None,
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some("shoots_vs"),
+            entry_point: Some(if wood { "wood_vs" } else { "shoots_vs" }),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<InstU>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs })],
+            buffers: &[
+                Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<InstU>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs }),
+                wood.then_some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &mesh }),
+            ],
         },
-        primitive: wgpu::PrimitiveState::default(),
+        primitive: wgpu::PrimitiveState { cull_mode: (wood && !sun).then_some(wgpu::Face::Back), ..Default::default() },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: Some(true),
@@ -695,7 +740,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool) -> wgpu::R
         multisample: Default::default(),
         fragment: (!sun).then_some(wgpu::FragmentState {
             module,
-            entry_point: Some("shoots_fs"),
+            entry_point: Some(if wood { "wood_fs" } else { "shoots_fs" }),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
         }),
@@ -718,6 +763,16 @@ impl Shoots {
             shuffle(&mut all[b..], &mut Rng::new([crate::LAYER_ID as u32, 0x4641_5253, k as u32, 0]));
             first.push([a, b as u32]);
         }
+        let (mut verts, mut idx, mut wood) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new());
+        for t in lib {
+            wood.push(std::array::from_fn(|l| {
+                let m = &t.arch.bark[l];
+                let (a, b) = (idx.len() as u32, verts.len() as i32);
+                verts.extend_from_slice(&m.vertices);
+                idx.extend_from_slice(&m.indices);
+                (a..idx.len() as u32, b)
+            }));
+        }
         let archs: Vec<ArchU> = lib.iter().map(|t| ArchU { corner: t.corner.extend(t.edge).to_array(), crown: [t.arch.height_m, t.arch.crown_c.z, t.arch.crown_r.x, t.arch.species as f32] }).collect();
         let module = gpu.shader_module("trees_conifer.shoots", SPIRV);
         let dev = &gpu.device;
@@ -727,8 +782,13 @@ impl Shoots {
         let index: Vec<u32> = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect();
         let sun = stw_trees_broadleaf::pass::tree_shadows();
         let shared = Rc::new(Shared {
-            pipe: pipeline(gpu, &module, false),
-            sun_pipe: sun.then(|| pipeline(gpu, &module, true)),
+            pipe: pipeline(gpu, &module, false, false),
+            sun_pipe: sun.then(|| pipeline(gpu, &module, true, false)),
+            wood_pipe: pipeline(gpu, &module, false, true),
+            wood_sun_pipe: sun.then(|| pipeline(gpu, &module, true, true)),
+            wood_vertices: buf("trees_conifer.wood.vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),
+            wood_index: buf("trees_conifer.wood.index", bytemuck::cast_slice(&idx), wgpu::BufferUsages::INDEX),
+            wood: Default::default(),
             frame: empty("trees_conifer.shoots.frame", std::mem::size_of::<FrameU>(), wgpu::BufferUsages::UNIFORM),
             sun_frame: empty("trees_conifer.shoots.sun_frame", std::mem::size_of::<FrameU>(), wgpu::BufferUsages::UNIFORM),
             archs: buf("trees_conifer.shoots.archetypes", bytemuck::cast_slice(&archs), wgpu::BufferUsages::STORAGE),
@@ -743,7 +803,7 @@ impl Shoots {
         }
         graph.add_pass(Box::new(ShootPass { sun: false, shared: shared.clone(), bind: None }));
         let quality = std::env::var("STW_NEEDLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-        Shoots { shared, first, quality }
+        Shoots { shared, first, wood, quality }
     }
 
     /// Picks chunks and needle counts for the conifers trees-broadleaf lists for this frame
@@ -755,6 +815,7 @@ impl Shoots {
         let row = |i: usize| DVec4::new(m.x_axis[i], m.y_axis[i], m.z_axis[i], m.w_axis[i]);
         let mut lists: [Vec<Vec<InstU>>; 2] = std::array::from_fn(|_| vec![Vec::new(); QUADS.len()]);
         let px = f.px_angle as f32 / self.quality;
+        let mut wood: [Vec<Vec<InstU>>; 2] = std::array::from_fn(|_| vec![Vec::new(); LODS * lib.len()]);
         let enu = trees.with_extra(|enu, list| {
             let planes: Vec<(Vec3, f32)> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)]
                 .iter()
@@ -764,6 +825,16 @@ impl Shoots {
                 })
                 .collect();
             for t in list {
+                let h = lib[t.arch as usize].arch.height_m * t.scale;
+                let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
+                let tall = h / (d * f.px_angle as f32);
+                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
+                if t.visible {
+                    wood[0][t.arch as usize * LODS + if tall > 420.0 { 0 } else if tall > 90.0 { 1 } else { 2 }].push(inst);
+                }
+                if t.casts {
+                    wood[1][t.arch as usize * LODS + 1].push(inst);
+                }
                 self.tree(t, &lib[t.arch as usize], &specs, px, &planes, &mut lists);
             }
             enu
@@ -780,6 +851,16 @@ impl Shoots {
                 }
             }
         }
+        let mut wood_draws: [Vec<WoodDraw>; 2] = Default::default();
+        for (d, l) in wood_draws.iter_mut().zip(&wood) {
+            for (k, list) in l.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+                let n = list.len().min(MAX_INST - all.len());
+                let (index, base_vertex) = self.wood[k / LODS][k % LODS].clone();
+                d.push(WoodDraw { index, base_vertex, inst: all.len() as u32..(all.len() + n) as u32 });
+                all.extend_from_slice(&list[..n]);
+            }
+        }
+        *self.shared.wood.borrow_mut() = wood_draws;
         if std::env::var_os("STW_NEEDLES_LOG").is_some() {
             let q = |d: &Vec<Draw>| d.iter().map(|d| (d.quads, d.inst.len(), d.inst.len() * (d.quads * d.shoots) as usize)).collect::<Vec<_>>();
             eprintln!("shoots: view {:?} sun {:?}", q(&draws[0]), q(&draws[1]));
@@ -864,7 +945,7 @@ impl Shoots {
 struct ShootPass {
     sun: bool,
     shared: Rc<Shared>,
-    bind: Option<wgpu::BindGroup>,
+    bind: Option<[wgpu::BindGroup; 2]>,
 }
 
 const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
@@ -886,18 +967,32 @@ impl Pass for ShootPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        let (pipe, frame) = if self.sun { (sh.sun_pipe.as_ref().unwrap(), &sh.sun_frame) } else { (&sh.pipe, &sh.frame) };
+        let (pipe, wood, frame) = if self.sun {
+            (sh.sun_pipe.as_ref().unwrap(), sh.wood_sun_pipe.as_ref().unwrap(), &sh.sun_frame)
+        } else {
+            (&sh.pipe, &sh.wood_pipe, &sh.frame)
+        };
         let bind = self.bind.get_or_insert_with(|| {
-            let e: Vec<_> = [frame, &sh.archs, &sh.specs, &sh.shoots].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
-            ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
+            let mk = |pipe: &wgpu::RenderPipeline, buffers: &[&wgpu::Buffer]| {
+                let e: Vec<_> = buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
+            };
+            let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
+            [mk(wood, if self.sun { &all[..1] } else { &all[..3] }), mk(pipe, &all)]
         });
-        let draws = sh.draws.borrow();
         let mut e = ctx.raster();
-        e.set_pipeline(pipe);
-        e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
+        e.set_pipeline(wood);
+        e.set_bind_group(0, &bind[0], &[]);
+        e.set_vertex_buffer(1, sh.wood_vertices.slice(..));
+        e.set_index_buffer(sh.wood_index.slice(..), wgpu::IndexFormat::Uint32);
+        for d in &sh.wood.borrow()[self.sun as usize] {
+            e.draw_indexed(d.index.clone(), d.base_vertex, d.inst.clone());
+        }
+        e.set_pipeline(pipe);
+        e.set_bind_group(0, &bind[1], &[]);
         e.set_index_buffer(sh.index.slice(..), wgpu::IndexFormat::Uint32);
-        for d in &draws[self.sun as usize] {
+        for d in &sh.draws.borrow()[self.sun as usize] {
             e.draw_indexed(0..6 * d.quads * d.shoots, 0, d.inst.clone());
         }
     }
