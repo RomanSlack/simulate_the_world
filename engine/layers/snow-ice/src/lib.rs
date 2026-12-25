@@ -46,6 +46,13 @@ pub fn albedo(age_days: f32) -> [f32; 3] {
     std::array::from_fn(|c| ALBEDO_FRESH[c] + (ALBEDO_AGED[c] - ALBEDO_FRESH[c]) * f)
 }
 
+/// Share of the ground in view of a wall that the sun reaches, for a wall whose own shadow is `l`
+/// times its height long (0 for a wall in the sun): the mean over the wall's height of the view
+/// factor beyond the shadow, z / sqrt(L^2 + z^2). CPU twin of `snow_land_light` (app.slang).
+pub fn sunlit_ground_share(l: f32) -> f32 {
+    (l * l + 1.0).sqrt() - l
+}
+
 /// Half width of the cover threshold transition (in units of the cell's ground fraction).
 pub const THRESHOLD_HALF_WIDTH: f32 = 0.04;
 /// Shedding (snow-ice-0002): on slopes from `SLOPE_START_DEG` to `SLOPE_FULL_DEG` the expected

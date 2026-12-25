@@ -366,17 +366,46 @@ float root_sky(float3 p, out float litter)
     return access;
 }
 
+// Snowy country around the pixel (lane season-winter). `snow_country` is how much of the cell lies
+// under snow, from its depth (the plants' own rule, 63% at 2.8 cm), so a bare cliff in a white
+// valley counts. SNOW_COUNTRY is the mean reflectance of that land with its forest and cliffs:
+// measured sky light in Salt Lake City asks for 0.45 to 0.6 (docs/research/light/season-winter.md).
+static const float SNOW_COUNTRY = 0.55;
+float snow_country(int2 px)
+{
+    return rp.snow.x > 0.5 ? 1.0 - exp(-4.0 * max(snow_ground.Load(int3(px, 0)).b, 0.0) / 0.028) : 0.0;
+}
+
+// Light a face takes from the snow below its horizon, in terrain's shade units: ground of
+// reflectance SNOW_COUNTRY under the sun and the whole sky, seen by (1 - n.up) / 2. A face turned
+// away from the sun stands over its own shadow: of the ground in its view the share
+// sqrt(l^2 + 1) - l is sunlit, l the shadow's length over the wall's height
+// (CPU twin and test: stw_snow_ice::sunlit_ground_share).
+float3 snow_land_light(int2 px, float3 n, float3 up)
+{
+    float land = snow_country(px);
+    if (land <= 0.0 || rp.micro.w < 0.5)
+        return float3(0.0, 0.0, 0.0);
+    float mu = dot(up, rp.sun.xyz);
+    float3 nh = n - up * dot(n, up);
+    float l = max(0.0, -dot(nh, rp.sun.xyz)) / max(length(nh) * mu, 1e-3);
+    float3 ground = rp.sun_w.rgb * (max(mu, 0.0) * (sqrt(l * l + 1.0) - l)) + rp.sky_w.rgb;
+    return land * SNOW_COUNTRY * (0.5 - 0.5 * dot(n, up)) * ground;
+}
+
 float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
     if (rp.micro.z < 0.5)
         return float3(1.0, 1.0, 1.0);
     float4 sv = sky_vis.Load(int3(px, 0));
     float v = sv.z;
+    float land = snow_country(px);
+    rho = lerp(rho, SNOW_COUNTRY, land);
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 b = float3(0.0, 0.0, 0.0);
     if (rp.micro.w > 0.5)
         b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, lerp(1.25, 4.0, land));
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
@@ -938,7 +967,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             rough = lerp(rough, alp.rough, w);
         }
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
-        f = ratio * num / max(den, 1e-6);
+        f = ratio * (num + root_access * snow_land_light(px, nm, up)) / max(den, 1e-6);
         if (mineral)
             spec = mineral_sun(nm, normalize(-p), rough, c * ratio / max(den, 1e-6)) * rp.sun_w.rgb * sunf * v
                  * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
@@ -1045,7 +1074,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 v *= mm.w;
             if (mineral)
                 rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * rock_sun * bare;
-            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf) / max(den, 1e-6);
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf + root_access * snow_land_light(px, nr, up)) / max(den, 1e-6);
         }
         if (on_rock1)
         {

@@ -91,3 +91,31 @@ fn overhangs_hold_no_snow() {
     let c80 = 80f32.to_radians().cos();
     assert!((cover_fine(1.0, 0.0, 0.0, c80) - (1.0 - SHED)).abs() < 1e-3);
 }
+
+/// A cliff turned away from the sun looks at its own shadow first. The closed form against a sum
+/// over the directions below the horizon from points up a wall of height 1 (cosine weighted).
+#[test]
+fn shaded_walls_see_less_sunlit_snow() {
+    for l in [0.0f32, 0.3, 1.0, 1.87, 5.4] {
+        let (nz, nt, np) = (200, 200, 100);
+        let (mut lit, mut all) = (0.0f64, 0.0f64);
+        for k in 0..nz {
+            let z = (k as f64 + 0.5) / nz as f64;
+            for i in 0..nt {
+                let t = (i as f64 + 0.5) / nt as f64 * std::f64::consts::FRAC_PI_2; // below the horizon
+                for j in 0..np {
+                    let a = ((j as f64 + 0.5) / np as f64 - 0.5) * std::f64::consts::PI;
+                    let w = t.cos() * a.cos() * t.cos(); // cosine to the wall x solid angle
+                    all += w;
+                    if z / t.tan() * a.cos() > l as f64 {
+                        lit += w;
+                    }
+                }
+            }
+        }
+        let want = lit / all;
+        let got = stw_snow_ice::sunlit_ground_share(l) as f64;
+        eprintln!("shadow {l:.2} heights: sum {want:.3} closed form {got:.3}");
+        assert!((got - want).abs() < 0.01, "{l}: {got} against {want}");
+    }
+}
