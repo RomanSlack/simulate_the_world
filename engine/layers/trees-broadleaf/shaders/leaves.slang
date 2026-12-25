@@ -49,6 +49,7 @@ struct VOut
     float3 n : NRM;                          // upper side normal (ENU)
     float3 wp : WP;                          // camera-relative ENU
     float2 blade : BLADE;                    // x across (-1 to 1), y along
+    nointerpolation float2 cut : CUT;        // outline of a near leaf: 0 kite to 1 blade with a stalk; widest point
     nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
     nointerpolation float3 tint : TINT;
     nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
@@ -102,6 +103,9 @@ float crown_path(LeafArch a, float3 p, float3 d)
     return C >= 0.0 ? 0.0 : (sqrt(B * B - A * C) - B) / A;
 }
 
+// Width of the kite that holds a cut outline, over the width of the blade.
+static const float CUT_W = 1.34;
+
 // Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
 // The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
 // full count, where every leaf has its own size.
@@ -152,10 +156,16 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float3 along = ta * cos(ang) + bi * sin(ang);
     float3 across = cross(n, along);
 
+    // From about 5 to 12 pixels long, a leaf changes from the kite to a cut outline
+    // (leaves_near_fs) on a wider kite that holds its rounded shoulders.
+    float span = len / (max(length(yaw(lp * scale, irot) + ipos.xyz), 0.3) * fr.sun.w);
+    float cut = twig || fr.leaf.y > 0.0 ? 0.0 : smoothstep(5.0, 12.0, span);
+    o.cut = float2(cut, s.trans.w);
+
     // Kite with a raised rim: corner 0 stalk, 1 right, 2 tip, 3 left.
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
-    float half_w = 0.5 * s.under.w;
+    float half_w = 0.5 * s.under.w * lerp(1.0, CUT_W, cut);
     float fold = 0.25;
     float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
     if (twig)
@@ -299,4 +309,21 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);
     return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+}
+
+// Near trees, where every leaf is drawn: the blade's outline, cut out of the kite.
+[shader("fragment")]
+float4 leaves_near_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
+{
+    // Half width of the kite at t, and of a blade with a rounded base, full shoulders and a
+    // short tip above its stalk.
+    float t = i.blade.y, x = abs(i.blade.x);
+    float kite = t < i.cut.y ? t / i.cut.y : (1.0 - t) / (1.0 - i.cut.y);
+    float b = saturate((t - 0.15) / 0.85);
+    float w = (i.cut.y - 0.15) / 0.85;
+    float blade = b < w ? sqrt(saturate(b * (2.0 * w - b))) / w : 1.0 - pow((b - w) / (1.0 - w), 1.6);
+    float outline = max(blade, t < 0.2 ? 0.035 : 0.0) / CUT_W;
+    if (i.cut.x > 0.0 && x > lerp(kite + 0.02, outline, i.cut.x))
+        discard;
+    return leaves_fs(i, front);
 }
