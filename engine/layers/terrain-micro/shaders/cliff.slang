@@ -318,7 +318,7 @@ CliffPixel fs_cliff(CliffOut i)
         past = stain > 0.12 ? 3u : stain < -0.38 ? 5u : 2u;
     }
     if (dot(n, F.up.xyz) > 0.7) past = min(past + 2u, 7u) == 4u ? 5u : min(past + 2u, 7u);
-    bool fresh = which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6;
+    bool fresh = which > 0u && which < 7u && max(r.half.x, r.half.y) < 2.0 && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6;
     if (chip > 0.5 && rim < 0.07 * chip && (r.seed & 24u) == 0u) { fresh = true; which = 0u; } // a bite out of the edge
     if (fresh) past = u01(pcg3d(uint3(r.seed, which, 0x43u)).x) > 0.5 ? 0u : 1u;
     // a dark streak where water runs down a steep face
@@ -343,7 +343,7 @@ CliffPixel fs_cliff(CliffOut i)
     return o;
 }
 
-// ---- plants rooted in the cracks: grass tufts and flowering cushions at the upper edge of a block ----
+// ---- plants rooted in the cracks: grass tufts and cushions at the upper edge of a block ----
 
 static const uint BLADES = 64u; // cliff_pass.rs
 static const float PLANT_GONE = 45.0; // m
@@ -378,13 +378,11 @@ PlantOut vs_plant(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     float3 side = cross(up, along), dir = cos(turn) * along + sin(turn) * side;
     float ring = sqrt(u01(a.y));
     float3 root = mid + p - 0.03 * up + dir * ring * spread * 0.5 + 0.3 * r.n * spread + along * (u01(a.z) - 0.5) * 3.0 * spread;
-    bool flower = cushion && (kind.y & 1u) == 0u && blade % 7u == 0u;
-    float tall = (cushion ? 0.05 + 0.05 * u01(b.x) + (flower ? 0.05 : 0.0) : 0.12 + 0.24 * u01(b.x)) * size;
+    float tall = (cushion ? 0.05 + 0.05 * u01(b.x) : 0.12 + 0.24 * u01(b.x)) * size;
     float lean = (cushion ? 0.9 : 0.35) * ring + 0.35 * u01(b.y);
     uint row = corner / 2u;
     float h = float(row) / 3.0, w = corner == 6u ? 0.0 : (corner & 1u) == 0u ? -1.0 : 1.0;
     float wide = cushion ? (row == 1u ? 0.009 : row == 2u ? 0.007 : 0.003) : 0.0022 * (1.0 - 0.6 * h);
-    if (flower) wide = row == 2u ? 0.009 : 0.0015;
     wide = max(wide * size, 0.45 * dist * F.cam_sub.w * (1.0 - 0.7 * h));
     float3 at = root + tall * (h * up * (1.0 - 0.35 * lean * h) + dir * lean * h * h * 1.3);
     float3 across = normalize(cross(dir, at) + 1e-5);
@@ -394,7 +392,6 @@ PlantOut vs_plant(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     o.n = normalize(up + 0.8 * dir * ring + 0.3 * r.n);
     float dry = cushion ? 0.12 * u01(b.z) : smoothstep(0.35, 0.8, u01(b.z) * 0.6 + 0.5 * u01(kind.y));
     float3 c = lerp(cushion ? float3(0.055, 0.095, 0.035) : float3(0.075, 0.115, 0.040), float3(0.31, 0.25, 0.14), dry);
-    if (flower && row >= 2u) c = float3(0.46, 0.14, 0.30);
     o.color = c * lerp(0.4, 1.0, h);
     return o;
 }

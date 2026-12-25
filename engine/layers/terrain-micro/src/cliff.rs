@@ -206,7 +206,8 @@ impl Cliffs {
     /// How much of a wall the ground is here: 0 on slopes that hold soil, 1 on bedrock steeper
     /// than about 50 deg.
     pub fn wall(cos: f64, share: f64, lith: u8) -> f64 {
-        if lith < 2 {
+        // the joints were measured on the quartzite of Mount Olympus; other rock keeps the terrain's look
+        if lith != 2 {
             return 0.0;
         }
         ramp(0.82, 0.70, cos) * ramp(0.0, 0.12, share + 0.5 * ramp(0.70, 0.5, cos))
@@ -370,6 +371,7 @@ impl Cliffs {
         if l >= 3 {
             let q = mid + bend(mid);
             let mut here = p.at(q);
+            let plane = here.s;
             // over a crest or beside a rib the ground is farther than its slope says
             here.s += 2.5 * p.at(q - here.n * here.s).s.max(0.0);
             let ext = half.dot(here.n.abs());
@@ -389,20 +391,15 @@ impl Cliffs {
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
             let whole = l == 3 && calm && half.max_element() < 2.8 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
-            // a block sits in the rock, and a long one lies on it from end to end, or it is a box
-            // stuck on the wall or a plank in the air
+            // a block sits in the rock, and the ground does not fall away under any corner of it (over
+            // a gully, a crest or an edge), or it is a box stuck on the wall or a plank in the air
             let rooted = here.s < 0.5 * ext + 0.25
-                && (0..3).filter(|&k| half[k] > 1.2).all(|k| {
-                    [-0.85, 0.85].iter().all(|t| {
-                        let mut e = DVec3::ZERO;
-                        e[k] = t * half[k];
-                        let end = p.at(q + e);
-                        end.s < 0.6 * (ext - half[k] * here.n[k].abs()) + 0.3 && end.wall > 0.35
-                    })
+                && (0..8).all(|k| {
+                    let side = |b: i32| if k & b != 0 { 0.8 } else { -0.8 };
+                    let off = half * DVec3::new(side(1), side(2), side(4));
+                    let corner = p.at(q + off);
+                    corner.s - off.dot(here.n) - plane < 0.7 && corner.wall > 0.3
                 });
-            // and does not stick up over a crest
-            let top = p.at(q + p.up * 0.8 * half.dot(p.up.abs()));
-            let rooted = rooted && top.s < 0.6 * ext + 1.2;
             if l == 4 && !rooted {
                 return;
             }
