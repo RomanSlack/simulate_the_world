@@ -8,13 +8,14 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DMat3, DVec3, Mat4};
+use glam::{DVec3, Mat4};
 use stw_ecology::{CommunityField, gpu::GpuField};
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::map::{BLOCK, GpuMap, MAP_N};
+use crate::keeper::MapKeeper;
+use crate::map::{BLOCK, MAP_N};
 use crate::near::NearPlacement;
 use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
@@ -74,6 +75,7 @@ struct StandFrame {
     map_j: [f32; 8],
     map_rho: [f32; 4],
     map_tau: [f32; 4],
+    map_cell: [i32; 4],
     wind_field: stw_wind::FieldRows,
 }
 
@@ -155,37 +157,14 @@ pub struct Stand {
     /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
     edge: f32,
     instances: bool,
-    /// The tree map (ADR 0090): its source, the one drawn, and one being built.
+    /// The tree map (ADR 0090): its source, and when it is built and swapped in.
     pub placement: Option<Arc<NearPlacement>>,
-    /// Take a new map after a fixed number of frames, waiting if it is late (replays repeat);
-    /// off in live flight, which takes it when it is ready and never waits.
-    pub deterministic: bool,
-    map: Option<MapFrame>,
-    building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
-    /// A finished map on its way to the GPU, and the words already there.
-    uploading: Option<(GpuMap, usize)>,
-    frame: u64,
+    pub keeper: MapKeeper,
     /// The forms table as uploaded ([`Stand::leave_to`] edits it).
     forms_cpu: Vec<[f32; 4]>,
     /// Reflectance of the mapped trees' crowns: the mixed-conifer community's.
     needle_rho: [f32; 3],
 }
-
-/// Frame of the uploaded tree map.
-struct MapFrame {
-    anchor: DVec3,
-    enu: DMat3,
-    h0: f64,
-    cell_i: [f32; 6],
-    cell_j: [f32; 6],
-}
-
-/// The map is rebuilt around the camera when it has moved this far from the map's middle (m),
-/// taken from its thread this many frames later (a fixed count, so a replay repeats) and
-/// uploaded over [`MAP_UPLOAD_FRAMES`] (53 MB in one frame would be a hitch).
-const MAP_SHIFT_M: f64 = 700.0;
-const MAP_AFTER_FRAMES: u64 = 480;
-const MAP_UPLOAD_FRAMES: usize = 50;
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -410,7 +389,7 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, keeper: MapKeeper::default(), forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -429,69 +408,7 @@ impl Stand {
 
     /// Drops the tree map: the next frame builds one around the camera in place, as at startup.
     pub fn restart_map(&mut self) {
-        (self.map, self.building, self.uploading) = (None, None, None);
-        self.frame = 0; // `update_map` builds in place on frame 1 only
-    }
-
-    /// Keeps a tree map around the camera: the first in place, later ones on a thread.
-    fn update_map(&mut self, gpu: &GpuContext, camera: DVec3) {
-        let Some(p) = self.placement.clone() else { return };
-        self.frame += 1;
-        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera);
-        let far = |m: &MapFrame| {
-            let d = m.enu.transpose() * (camera - m.anchor);
-            d.x.hypot(d.y) > MAP_SHIFT_M
-        };
-        let mut chunk = 0;
-        if let Some((m, _)) = &self.uploading {
-            chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
-        } else if let Some((since, rx)) = &self.building {
-            let map = if !self.deterministic {
-                match rx.try_recv() {
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("tree map thread"),
-                    m => m.ok(),
-                }
-            } else if self.frame >= since + MAP_AFTER_FRAMES {
-                Some(rx.recv().expect("tree map thread"))
-            } else {
-                None
-            };
-            if let Some(m) = map {
-                self.building = None;
-                self.uploading = Some((m, 0));
-            }
-        } else if h < 60_000.0 {
-            // In place only on the very first frame, where nothing is moving yet.
-            if self.frame == 1 {
-                let t = std::time::Instant::now();
-                let m = p.gpu_map(lat, lon);
-                eprintln!("trees-conifer: tree map of {} trees in {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
-                chunk = m.words.len();
-                self.uploading = Some((m, 0));
-            } else if self.map.as_ref().is_none_or(far) {
-                let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = tx.send(p.gpu_map(lat, lon));
-                });
-                self.building = Some((self.frame, rx));
-            }
-        }
-        if chunk == 0 {
-            return;
-        }
-        let back = 1 - self.shared.front.get();
-        if let Some((m, done)) = &mut self.uploading {
-            let end = (*done + chunk).min(m.words.len());
-            gpu.queue.write_buffer(&self.shared.trees[back], 8 * *done as u64, bytemuck::cast_slice(&m.words[*done..end]));
-            *done = end;
-        }
-        if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
-            self.shared.front.set(back);
-            if self.map.is_some() {
-                eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
-            }
-            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
-        }
+        self.keeper.restart();
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &StandFrameInput) {
@@ -528,12 +445,17 @@ impl Stand {
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         let h = handover_m();
         u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0];
-        self.update_map(gpu, f.camera_ecef);
-        if let Some(m) = &self.map {
+        if let Some(p) = &self.placement {
+            let trees = &self.shared.trees;
+            self.keeper.step(p, f.camera_ecef, |k, first, words| gpu.queue.write_buffer(&trees[k], 8 * first as u64, bytemuck::cast_slice(words)));
+            self.shared.front.set(self.keeper.front());
+        }
+        if let Some(m) = self.keeper.map() {
             let q = m.enu.transpose() * (f.camera_ecef - m.anchor);
             u.map_o = q.as_vec3().extend(1.0).to_array();
             u.map_axes = [m.enu.x_axis, m.enu.y_axis, m.enu.z_axis].map(|a| a.as_vec3().extend(0.0).to_array());
             u.map_axes[0][3] = m.h0 as f32;
+            u.map_cell = [m.origin[0] as i32, m.origin[1] as i32, 0, 0];
             u.map_i[..6].copy_from_slice(&m.cell_i);
             u.map_j[..6].copy_from_slice(&m.cell_j);
             u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];

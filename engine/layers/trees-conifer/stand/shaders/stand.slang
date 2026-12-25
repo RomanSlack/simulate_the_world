@@ -73,6 +73,7 @@ struct StandFrame
     float4 map_j1;
     float4 map_rho; // needle crowns' reflectance
     float4 map_tau; // and transmittance
+    int4 map_cell;  // planet-fixed index of the map's first cell
     float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
 };
 
@@ -559,7 +560,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             // height; block by block, so the change is ragged (ADR 0090).
             MapPoint mp = map_point(p);
             float2 edge = min(mp.cell, float(MAP_N) - mp.cell);
-            float mh = float(pcg3d(uint3(uint2(int2(floor(mp.cell)) >> 3), 77u)).x >> 8u) / 16777216.0;
+            float mh = float(pcg3d(uint3(uint2((int2(floor(mp.cell)) + F.map_cell.xy) >> 3), 77u)).x >> 8u) / 16777216.0;
             bool mapped = F.map_o.w > 0.5 && min(edge.x, edge.y) > 30.0 + 90.0 * mh && foot < 3.5 + 2.5 * mh;
             float w0 = float((wd >> 20u) & 255u) / 255.0;
             // Terrain albedo from its shade over its Lambert weights at this normal.
