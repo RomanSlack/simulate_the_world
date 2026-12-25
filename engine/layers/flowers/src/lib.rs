@@ -11,6 +11,7 @@
 //! `grass.surface` and `vis.depth` with grass's contract, after grass, so the resolve, sun
 //! visibility and aerial perspective treat a petal like a blade.
 
+pub mod forms;
 pub mod mesh;
 pub mod pass;
 pub mod place;

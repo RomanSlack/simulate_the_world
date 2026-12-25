@@ -99,6 +99,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, b (1 - r) x the canopy's direct share, a canopy coverage
 #include "rock_unmix.slang"
+#include "terrain_shade.slang"
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
@@ -431,7 +432,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
     // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
     bool by_blade = gb.r > 0.0;
-    if (!by_blade && gb.a > 0.0)
+    if (!by_blade && (gb.a > 0.0 || (rp.trees.y > 0.5 && rp.snow.x > 0.5))) // the snow buries the canopy, not the blades
         by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
@@ -548,8 +549,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             nn = -nn;
         nn = shading_normal(px, nn); // the normal terrain shaded c with (ADR 0028)
         float3 up = normalize(p + rp.camera.xyz);
-        float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-        float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
+        float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, nn, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
         float3 rho = max(c / max(den, 1e-6), 1e-4);
         if (rp.block_local.w > 0. && rp.substrate.w == 0.)
         {
@@ -679,6 +679,22 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.x > 0.5)
     {
         float4 sn = snow_surface.Load(int3(px, 0));
+        // Behind a thin blade or an open seed head the snow is the ground's, not what lies under
+        // the blade's own position (white cones over bare ground): the nearest pixel beside it.
+        if (gb.r > 0.0 && gb.r < .8)
+        {
+            bool found = false;
+            [loop] for (int j = 1; j < 12; ++j)
+            {
+                float a = float(j) * 2.399963;
+                int2 q = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+                if (!found && grass_surface.Load(int3(q, 0)).r <= 0.0)
+                {
+                    sn = snow_surface.Load(int3(q, 0));
+                    found = true;
+                }
+            }
+        }
         // Class 1 (crowns over rock, ADR 0025 amendment): the stand's crowns hide the snow
         // themselves, so the rock takes the cover before canopy hiding (ADR 0038 point 3);
         // snow_ice.surface's cover is after it and would hide twice.
@@ -776,10 +792,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             n = -n;
         float3 ns = shading_normal(px, n);
         float3 up = normalize(p + rp.camera.xyz);
-        // floor: a quarter of flat ground's shading (the depth-derivative normal is
-        // garbage across silhouettes, and dividing by it there drew a bright fringe)
-        float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-        float3 den = max(rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)), 0.25 * flat);
+        float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, ns, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
         // ground normal and albedo ratio: terrain-micro's grain where it drew one, then
         // materials' detail on top (it was evaluated on the same surface)
         float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : ns;
@@ -947,7 +960,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                  * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
+        // as gsky below: the sky beside a blade was traced from the blade's depth quad
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * (by_blade ? float3(root_access) : skf)) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
@@ -987,7 +1001,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 den = s + k;
         float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
-        f_snow = f;
+        f_snow = by_blade ? (s * v + slope_sky(n, up) * root_access) / max(den, 1e-6) : f;
     }
     if (gb.r > 0.0)
     {
@@ -1040,8 +1054,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 n0 = -n0;
             n0 = shading_normal(px, n0); // the denominator matches terrain's shade (ADR 0028)
             float3 up = normalize(p + rp.camera.xyz);
-            float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-            float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
+            float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, n0, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
