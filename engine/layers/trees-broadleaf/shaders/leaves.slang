@@ -95,13 +95,17 @@ float cell_hash(float3 p, uint seed)
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
 
-// Path (m, archetype) from p along d to the edge of the crown ellipsoid.
+// Path (m, archetype) from p along d inside the crown ellipsoid, also for p outside it.
 float crown_path(LeafArch a, float3 p, float3 d)
 {
     float3 q = (p - a.crown_c.xyz) / a.crown_r.xyz;
     float3 e = d / a.crown_r.xyz;
     float A = dot(e, e), B = dot(q, e), C = dot(q, q) - 1.0;
-    return C >= 0.0 ? 0.0 : (sqrt(B * B - A * C) - B) / A;
+    float disc = B * B - A * C;
+    if (disc <= 0.0)
+        return 0.0;
+    float s = sqrt(disc);
+    return (max(s - B, 0.0) - max(-s - B, 0.0)) / A;
 }
 
 // Width of the kite that holds a cut outline, over the width of the blade.

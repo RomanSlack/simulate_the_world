@@ -7,7 +7,13 @@ use stw_trees_broadleaf::species::SPECIES;
 const PRELUDE: &str = "#include <cmath>\n#include <cstdio>\nusing uint = unsigned;\n\
 struct float2 { float x, y; float2(float a, float b) : x(a), y(b) {} };\n\
 static float min(float a, float b) { return a < b ? a : b; }\nstatic float max(float a, float b) { return a > b ? a : b; }\n\
-static float saturate(float x) { return min(max(x, 0.f), 1.f); }\n";
+static float saturate(float x) { return min(max(x, 0.f), 1.f); }\n\
+static float smoothstep(float a, float b, float x) { float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }\n\
+struct float3 { float x, y, z; float3(float a, float b, float c) : x(a), y(b), z(c) {} };\n\
+static float3 operator-(float3 a, float3 b) { return float3(a.x - b.x, a.y - b.y, a.z - b.z); }\n\
+static float3 operator/(float3 a, float3 b) { return float3(a.x / b.x, a.y / b.y, a.z / b.z); }\n\
+static float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }\n\
+struct Row { float3 xyz; };\nstruct LeafArch { Row crown_c, crown_r; };\n";
 
 /// The numbers `body` prints, one per line, with function `name` of `source` in scope.
 fn run(source: &str, name: &str, body: &str) -> Vec<f32> {
@@ -65,4 +71,34 @@ fn leaves_do_not_pop_at_the_full_count() {
     }
     eprintln!("largest change of leaf length (rms) {jump:.4}, of leaf area {area:.4}");
     assert!(jump < 0.05 && area < 0.02, "rms length jump {jump}, area error {area}");
+}
+
+/// The way of a light ray through the crown, also for a leaf outside the ellipsoid. Before the fix
+/// such a leaf had no crown between it and the sun even on the shaded side, so past the sun map
+/// crowns kept a sunlit rim all round.
+#[test]
+fn leaves_outside_the_ellipsoid_are_shaded_by_the_crown() {
+    let src = include_str!("../shaders/leaves.slang");
+    let path = |p: [f32; 3], d: [f32; 3]| {
+        run(src, "crown_path", &format!(
+            "LeafArch a = {{ {{ float3(0, 0, 10) }}, {{ float3(4, 4, 5) }} }}; printf(\"%g\\n\", crown_path(a, float3({}, {}, {}), float3({}, {}, {})));",
+            p[0], p[1], p[2], d[0], d[1], d[2]
+        ))[0]
+    };
+    // From the centre, from just inside and just outside the shaded edge, and from the sunny edge.
+    let v = [path([0.0, 0.0, 10.0], [1.0, 0.0, 0.0]), path([-3.99, 0.0, 10.0], [1.0, 0.0, 0.0]), path([-4.01, 0.0, 10.0], [1.0, 0.0, 0.0]), path([4.01, 0.0, 10.0], [1.0, 0.0, 0.0]), path([-3.0, 4.1, 10.0], [1.0, 0.0, 0.0])];
+    // How many leaves this is about, for a sun 35 degrees high.
+    let sun = glam::Vec3::new(35f32.to_radians().cos(), 0.0, 35f32.to_radians().sin());
+    for c in library().iter().filter(|c| c.arch.variant == 0) {
+        let (a, mut out) = (&c.arch, 0);
+        for l in &c.leaves[..4000] {
+            let p = c.origin + glam::Vec3::new((l.0[0] & 0xffff) as f32, (l.0[0] >> 16) as f32, (l.0[1] & 0xffff) as f32) * (c.extent / 65535.0);
+            let (q, e) = ((p - a.crown_c) / a.crown_r, sun / a.crown_r);
+            let (aa, b, cc) = (e.dot(e), q.dot(e), q.dot(q) - 1.0);
+            out += (cc > 0.0 && b < 0.0 && b * b > aa * cc && 2.0 * (b * b - aa * cc).sqrt() / aa > 1.0) as u32;
+        }
+        eprintln!("{:22} {:4.1}% of the leaves outside the ellipsoid with over 1 m of crown toward the sun", SPECIES[a.species as usize].name, out as f32 / 40.0);
+    }
+    let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+    assert!(near(v[0], 4.0) && near(v[1], 8.0) && near(v[2], 8.0) && v[3] == 0.0 && v[4] == 0.0, "{v:?}");
 }
