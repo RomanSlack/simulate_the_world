@@ -42,7 +42,7 @@ int main(int, char** a)
     bind(g.forms_0, b[1]); bind(g.cover_grid_0, b[2]); bind(g.eco_tables_0, b[3]); bind(g.eco_slots_0, b[4]); bind(g.eco_state_0, b[5]);
     g.vis_depth_0.texture = &depth; g.surface_ldr_0.texture = &ldr; g.sun_vis_0.texture = &one; g.sky_vis_0.texture = &one;
     g.grass_surface_0.texture = &none; g.geology_rock_0.texture = &none; g.out_shrubs_0.texture = &out;
-    g.season_canopy_0.texture = &green; g.season_ground_0.texture = &summer; // nothing has turned (ADR 0130)
+    g.season_canopy_0.texture = &green; g.season_ground_0.texture = &summer; g.terrain_normal_0.texture = &none; // nothing has turned (ADR 0130)
     std::vector<std::thread> t;
     const uint32_t N = 4, rows = (h + 7) / 8;
     for (uint32_t k = 0; k < N; k++)

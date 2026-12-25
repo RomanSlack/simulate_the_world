@@ -26,6 +26,8 @@ pub const SHRUBS_SURFACE: ResourceId = ResourceId::Shared("shrubs.surface");
 pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// The normal terrain shaded `app.surface_ldr` with (terrain).
+pub const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
@@ -264,16 +266,16 @@ struct ShrubsPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GEOLOGY_ROCK, GRASS_SURFACE];
-const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GRASS_SURFACE];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, GEOLOGY_ROCK, GRASS_SURFACE];
+const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, TERRAIN_NORMAL, GRASS_SURFACE];
 
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
         let reads = match (self.shared.rock, self.shared.grass) {
             (true, true) => READS,
-            (true, false) => &READS[..7],
+            (true, false) => &READS[..8],
             (false, true) => READS_GRASS,
-            (false, false) => &READS[..6],
+            (false, false) => &READS[..7],
         };
         PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 1 }
     }
@@ -299,6 +301,7 @@ impl Pass for ShrubsPass {
                     tv(10, r.view(SEASON_CANOPY)),
                     tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
+                    tv(12, r.view(TERRAIN_NORMAL)),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
