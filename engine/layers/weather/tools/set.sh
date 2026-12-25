@@ -1,0 +1,42 @@
+#!/bin/bash
+# Local-weather review views from the live engine (ADR 0110).
+#   tools/remote layers/weather/tools/set.sh OUT_DIR [view,view,...|all] [extra stw flags]
+# Shared GPU lock, three at a time, no timing claims. WARM frames default to 120.
+set -uo pipefail
+OUT=$(realpath -m "$1"); WANT=$2; shift 2; mkdir -p "$OUT/raw"
+FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
+P=40.701214,-111.858794
+one() { local n=$1; shift
+  [[ $WANT == all || ,$WANT, == *,$n,* ]] || return 0
+  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  { mkdir -p "$OUT/raw/$n"
+    tools/gpu-lock --shared timeout 170 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$n" --warm "${WARM:-120}" $FULL "$@" > "$OUT/raw/$n/log.txt" 2>&1 \
+      && python3 -c "from PIL import Image; Image.open('$OUT/raw/$n/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n" \
+      || { echo "FAIL $n"; grep -v "^ " "$OUT/raw/$n/log.txt" | tail -4 | cut -c1-400; }
+    grep -A6 -m1 "Validation Error" "$OUT/raw/$n/log.txt" | cut -c1-300
+    rm -f "$OUT/raw/$n/"*.ppm; } &
+}
+X=("$@")
+lapse() { # name, shots, flags: several instants of one storm or dawn from one process
+  local n=$1 shots=$2; shift 2
+  [[ $WANT == all || ,$WANT, == *,$n,* ]] || return 0
+  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  { mkdir -p "$OUT/raw/$n"
+    tools/gpu-lock --shared timeout 170 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots "$shots" --shots-dir "$OUT/raw/$n" --warm 60 $FULL "$@" > "$OUT/raw/$n/log.txt" 2>&1
+    python3 -c "
+from PIL import Image; import glob
+for f in sorted(glob.glob('$OUT/raw/$n/*.ppm')): Image.open(f).save('$OUT/$n-'+f[-9:-4]+'.jpg', quality=90)"
+    ls "$OUT/$n-"*.jpg > /dev/null && echo "ok $n" || tail -3 "$OUT/raw/$n/log.txt" | cut -c1-300
+    rm -f "$OUT/raw/$n/"*.ppm; } &
+}
+one fog-owner --stand $P,120,4 --fov 50 --utc 2012-10-25T14:10 --weather fog=0.8,haze=1 "${X[@]}"
+one fog-above --stand 40.6560,-111.7900,290,-8 --eye 500 --fov 55 --utc 2012-10-25T15:00 --weather fog=1,haze=1 "${X[@]}"
+one mist-canyon --stand 40.6560,-111.7710,148,-6 --eye 500 --fov 45 --utc 2012-06-26T01:00 --weather mist=1,wet=0.6 "${X[@]}"
+one storm-owner --stand $P,120,4 --fov 50 --utc 2012-06-25T23:15 --weather storm "${X[@]}"
+one storm-valley --stand 40.6560,-111.7900,235,-3 --eye 300 --fov 55 --utc 2012-06-25T23:15 --weather storm "${X[@]}"
+one storm-ksl --stand 40.6660,-111.7850,318,1 --eye 160 --fov 48 --utc 2012-06-25T23:40 --weather storm "${X[@]}"
+one storm-late --stand 40.6560,-111.7900,300,-3 --eye 300 --fov 55 --utc 2012-06-26T01:10 --weather storm "${X[@]}"
+lapse day-ksl 0,80,160,240,320,399 --stand 40.6660,-111.7850,318,1 --eye 160 --fov 48 --utc 2012-06-25T18:00 --time-lapse 2012-06-26T02:00,4 --weather storm "${X[@]}"
+lapse day-owner 0,80,160,240,320,399 --stand $P,120,4 --fov 50 --utc 2012-06-25T18:00 --time-lapse 2012-06-26T02:00,4 --weather storm "${X[@]}"
+lapse dawn-above 0,80,160,240,320,399 --stand 40.6560,-111.7900,290,-8 --eye 500 --fov 55 --utc 2012-10-25T12:30 --time-lapse 2012-10-25T17:30,4 --weather fog=1,haze=1 "${X[@]}"
+wait
