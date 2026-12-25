@@ -838,7 +838,8 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float az = 2.0 * PI * hashf(h.w);
     float lean = stalk ? .05 + .50 * hashf(k.z) : .42;
     // The same wind as the blades it stands for, as a tilt of the whole wisp.
-    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12);
+    float shelter = wind_fraction(c.pos.xyz);
+    float4 felt = wind_pair(fr.wind_field, c.pos.xyz, .12) * shelter;
     float4 push = felt * float4((.28 / (7. + length(felt.xy))).xx, (.28 / (7. + length(felt.zw))).xx);
     float3 stand = up + lean * (ea * cos(az) + no * sin(az)) + .22 * (ea * fr.wind.x + no * fr.wind.y);
     float3 axis = normalize(stand + ea * push.x + no * push.y);
@@ -853,7 +854,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float3 p = pc + across * (.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + (was - axis) * (len * t));
-    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
+    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
