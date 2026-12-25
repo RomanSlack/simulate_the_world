@@ -137,8 +137,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     // The current carries the small ones off: few stay in the main flow,
                     // about a third on the wet margin.
                     let keep = match (level, channel) {
-                        (25.., Some(ch)) => 0.05 + 0.30 * f64::from(ch.across.abs()).powi(2),
-                        (24, Some(_)) => 0.45,
+                        (25.., Some(ch)) => 0.30 * f64::from(ch.across.abs()).powi(2),
+                        (24, Some(_)) => 0.30,
                         (_, Some(_)) => 0.8,
                         (..=24, None) => 0.6,
                         _ => 0.35,
@@ -313,6 +313,7 @@ pub struct Blocks {
 const CREEK_STONES: usize = 24_576;
 /// The working set moves with the camera in steps of this many metres.
 const CREEK_STEP_M: f64 = 4.0;
+const WAKE_REACH_M: f64 = 30.0;
 
 struct Stream {
     terrain: Arc<Terrain>,
@@ -352,7 +353,12 @@ impl Set {
             }).collect()
         } else { Vec::new() };
         let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
-        let wakes = river.map(|r| r.wakes(&obstacles));
+        // The map has 1024 texels a side. Over the nearest 30 m that is 7 cm, enough for a
+        // foam collar; over the whole set it was 19 cm, about one texel per boulder.
+        let wakes = river.map(|r| {
+            let near: Vec<_> = obstacles.iter().copied().filter(|o| o.0.distance(origin) < WAKE_REACH_M).collect();
+            r.wakes(&near)
+        });
         Self { origin, data, extents, split_count, obstacles, radius, wakes }
     }
 

@@ -153,7 +153,7 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, float stones, out float2 froth)
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, float rapid, float smallPacket, float gate, out float2 froth)
 {
     froth = 0.0;
     if (s.bed == 5u)
@@ -200,8 +200,8 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     // Aerated tails decay into sparse bubbles, leaving transparent gaps.
     float p_tail = saturate(I * WW_TAIL * exp(-x / tail_len) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
-    // Round placed stones the wakes carry the foam: keep less of the statistical bands.
-    p *= 1.0 - .7 * stones;
+    // Where stones are placed the foam gathers at them (see the caller).
+    p = saturate(p * gate);
     p += (1.0 - p) * agitation;
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
     // soft foam over three octaves (0.5 x 0.45, 0.125 x 0.14 and 0.0625 x 0.045,
@@ -585,7 +585,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Steep downstream faces and converging wakes break locally.
     // Retain darker, unbroken tongues between rollers.
     float breaker = smoothstep(0.09,0.36,-dot(geom.yz,fdir)) * hit;
-    float churn = agitation * saturate(0.37*wake.x + 0.16*wake.z + 0.49*breaker);
+    float churn = agitation * saturate(0.75*wake.x + 0.60*wake.z*wake.z + 0.49*breaker);
     churn *= saturate(0.74 + 1.4 * boil);
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
@@ -602,7 +602,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // The core of an upwelling carries bubbles. The gaps expose
     // the bed through the smoother water between these cores.
     rapid *= smoothstep(-.18, .24, boil);
-    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, stones, froth);
+    // Placed stones are the cause of the broken water here, so its foam moves to their
+    // bows and wakes and leaves clear tongues between. The share left open and the gain at
+    // a wake are set by eye to keep about the same cover as the far mean (UNVERIFIED).
+    float gate = lerp(1.0, .06 + 1.9 * saturate(wake.x + wake.z), stones);
+    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, rapid, smallPacket, gate, froth);
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
