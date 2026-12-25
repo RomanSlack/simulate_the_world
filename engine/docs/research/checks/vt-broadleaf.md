@@ -106,4 +106,4 @@ They hold the generated trees well: counts, leans, spacing and elevation splits 
     }
 ```
 
-Run on pod 4: passes on the six entries as they are, fails with the wrong box elder height, width and trunk, narrowleaf trunk, willow crown base and birch width from the list above. Not run inside the crate. Not every range is a measurement: crown base of Fremont and willow and the crown widths of Fremont, willow and birch come from photos and guides, the willow's trunk and the birch's upper trunk limit are judgement.
+Run on pod 4: passes on the six entries as they are, fails with the wrong box elder height, width and trunk, narrowleaf trunk and willow crown base from the list above. It still lets birch width .62 pass, since two of the four photographed clumps are that narrow (.6). The colour cases were not run. Not run inside the crate. Not every range is a measurement: crown base of Fremont and willow and the crown widths of Fremont, willow and birch come from photos and guides, the willow's trunk and the birch's upper trunk limit are judgement.
