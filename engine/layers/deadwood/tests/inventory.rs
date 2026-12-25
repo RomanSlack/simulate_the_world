@@ -25,6 +25,13 @@ fn slope(_: u8, i: u64, j: u64) -> Option<f64> {
     Some(2500.0 + (i as f64 - I0 as f64) * 0.0008 + (j as f64 - J0 as f64) * 0.0003)
 }
 
+/// Hills of 60 and 140 m, so the slope is another one under every log: on a plane a height rounded
+/// in the window's own frame (a fault fixed on 2026-12-24) goes unnoticed.
+fn hills(_: u8, i: u64, j: u64) -> Option<f64> {
+    let (x, y) = ((i as f64 - I0 as f64) / 458.0, (j as f64 - J0 as f64) / 458.0);
+    Some(2500.0 + 0.2 * x + 6.0 * (x / 22.0 + y / 40.0).sin() + 3.0 * (y / 9.5 - x / 31.0).sin())
+}
+
 fn is_log(i: &Item) -> bool {
     (Shape::LogBoughs as usize..=Shape::LogSunken as usize).contains(&i.shape())
 }
@@ -56,9 +63,9 @@ fn pieces_give_back_the_inventory() {
 #[test]
 fn windows_and_order_agree() {
     let mut stems = stand(Kind::SpruceFir);
-    let (off, a) = place(&slope, &stems, 4, I0, J0);
+    let (off, a) = place(&hills, &stems, 4, I0, J0);
     stems.reverse();
-    let (o2, b) = place(&slope, &stems, 4, I0 + 40_000, J0 - 25_000);
+    let (o2, b) = place(&hills, &stems, 4, I0 + 40_000, J0 - 25_000);
     let world = |o: &stw_planet_shape::offset::OffsetAnchor, i: &Item| o.origin() + o.basis * glam::DVec3::new(i.pos[0] as f64, i.pos[1] as f64, i.pos[2] as f64);
     let key = |i: &Item| i.info;
     let there: std::collections::HashMap<_, _> = b.iter().map(|i| (key(i), world(&o2, i))).collect();
