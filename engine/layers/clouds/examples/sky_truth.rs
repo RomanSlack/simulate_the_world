@@ -291,7 +291,8 @@ fn main() {
     let mut s = vec![0f32; nx * nx * nz];
     let mut ice = vec![0u8; nx * nx * nz];
     // rows of (z, y), interleaved over the threads
-    let rows: Vec<(usize, (&mut [f32], &mut [u8]))> = s.chunks_mut(nx).zip(ice.chunks_mut(nx)).enumerate().collect();
+    type Row<'a> = (usize, (&'a mut [f32], &'a mut [u8]));
+    let rows: Vec<Row> = s.chunks_mut(nx).zip(ice.chunks_mut(nx)).enumerate().collect();
     let mut lanes: Vec<Vec<_>> = (0..threads).map(|_| Vec::new()).collect();
     for r in rows {
         lanes[r.0 % threads].push(r);
