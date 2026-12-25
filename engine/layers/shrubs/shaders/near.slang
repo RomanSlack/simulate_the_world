@@ -97,10 +97,11 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         return o;
     }
     // The crown bends as one, as in shrubs.slang: the wind is read at its root. Metres per squared metre of height.
+    float4 felt = wind_pair(F.wind_field, pos_h.xyz, 0.4);
     float3 lean[2];
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
-        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
+        float2 air = f == 0u ? felt.xy : felt.zw;
         lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 / (1.0 + 0.05 * length(air)));
     }
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
