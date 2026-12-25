@@ -1945,7 +1945,8 @@ impl Engine {
 
         // Material-resolve placeholder: terrain shade back to radiance x pre_exposure,
         // direct sun times `light.sun_vis`.
-        let k = light.scale.map(|x| (x * pre) as f32);
+        let gain = std::env::var("STW_GROUND_GAIN").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.0); // diagnostic: 0 leaves the air alone
+        let k = light.scale.map(|x| (x * pre * gain) as f32);
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
         // Preserve the horizontal match to Lighting::new. Only the
