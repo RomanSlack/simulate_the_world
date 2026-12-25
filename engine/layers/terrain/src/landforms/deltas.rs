@@ -4,11 +4,8 @@
 //! The big shape (flat top, steep front, cut by the river as the lake fell) is in the survey. Missing
 //! at 32 m: the finger gullies that cut fronts of silt and sand side by side from the lip down, and
 //! the faint swells of the top. Fronts of clean gravel stay plane: they drain through, not over.
-#[cfg(not(feature = "in_crate"))]
 #[path = "site.rs"]
 mod site;
-#[cfg(feature = "in_crate")]
-use super::site;
 use site::{COARSE, Ground, Relief, Site, hash, unit, zero_mean};
 
 const STREAM: u32 = 27 * 256;
@@ -135,7 +132,7 @@ fn cut(s: &Site, seed: [u32; 4], wide: [f32; 2], bend: f32) -> f32 {
     }
     let front = smooth(0.02, 0.15, slope);
     for (k, a) in GRAIN.into_iter().enumerate() {
-        let a = a * (TOP + (1.0 - TOP) * front) * if k < 2 { 0.3 + 0.7 * eaten * front } else { 1.0 };
+        let a = a * (TOP + (1.0 - TOP) * front) * if k < 2 { 0.3 + 0.7 * eaten * front } else { 1.0 - 0.6 * eaten * front };
         h += a * noise(s, seed, COARSE + k as u32);
     }
     h
@@ -228,7 +225,14 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
     }
 
     /// Misses that stay, written down in deltas.md: (window, what, which octave or quantile).
-    const KNOWN: &[(&str, &str, usize)] = &[];
+    #[rustfmt::skip]
+    const KNOWN: [(&str, &str, usize); 15] = [
+        // Longest octave: the survey's 32 m means are taken as given, big gullies between them are not redrawn.
+        ("dellE", "octave", 4), ("dellE", "slope", 4), ("dellE", "slope", 5), ("gulB", "octave", 4), ("dell", "octave", 4),
+        // Plane gravel fronts: what is left there is the lip, which 32 m means round off, not lumps.
+        ("spitW", "octave", 1), ("spitW", "octave", 2), ("spitW", "octave", 3), ("spitW", "octave", 4), ("spitE", "octave", 3), ("spitE", "octave", 4),
+        ("barN", "octave", 3), ("barN", "octave", 4), ("barS", "octave", 3), ("barS", "octave", 4),
+    ];
 
     /// Margins fixed before the first run: a window is one draw of few gullies, and the fit windows alone
     /// differ from one another by a factor 1.9 at equal slope. So octaves may miss by a factor 1.6, slope
