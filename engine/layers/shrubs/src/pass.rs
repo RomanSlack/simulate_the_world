@@ -29,6 +29,8 @@ pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const MAX_OCT: usize = 8;
+/// Pixels per side of a patch noise tile (shrubs.slang PATCH_TILE).
+const PATCH_TILE: u32 = 4;
 /// Depth-difference span for the shading normal (px), as the stand and snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
 
@@ -55,6 +57,7 @@ struct ShrubFrame {
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     shelter: [[f32; 4]; 18],
+    view_proj: [[f32; 4]; 4],
 }
 
 /// Per-frame inputs (the app's per-frame state, as the stand's).
@@ -85,6 +88,8 @@ pub struct ShrubFrameInput {
 
 struct Shared {
     pipeline: wgpu::ComputePipeline,
+    patch_pipeline: wgpu::ComputePipeline,
+    patches: wgpu::TextureView,
     uniforms: wgpu::Buffer,
     forms: wgpu::Buffer,
     cover: wgpu::Buffer,
@@ -133,14 +138,30 @@ impl Shrubs {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>, grass: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs", SPIRV);
-        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some(PASS_NAME),
-            layout: None,
-            module: &module,
-            entry_point: Some("shrubs_main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let mk = |entry: &str| {
+            dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(PASS_NAME),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let (pipeline, patch_pipeline) = (mk("shrubs_main"), mk("shrubs_patch"));
+        let patches = dev
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("shrubs.surface.patches"),
+                size: wgpu::Extent3d { width: width.div_ceil(PATCH_TILE), height: height.div_ceil(PATCH_TILE), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default());
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shrubs.surface.frame"),
             size: std::mem::size_of::<ShrubFrame>() as u64,
@@ -179,7 +200,7 @@ impl Shrubs {
             texture_binding_view_dimension: None,
         });
         let rock_stand_in = stand_in.create_view(&Default::default());
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends, grass, rock_stand_in, width, height });
+        let shared = Rc::new(Shared { pipeline, patch_pipeline, patches, uniforms, forms, cover: cov, eco, rock: rock_ends, grass, rock_stand_in, width, height });
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -193,6 +214,7 @@ impl Shrubs {
         u.rock[2..4].copy_from_slice(&f.wind_response);
         u.rock[1] = f.snow_depth_m;
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
+        u.view_proj = f.inv_view_proj.as_dmat4().inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
         let units = c * 256.0;
@@ -235,7 +257,7 @@ fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
 
 struct ShrubsPass {
     shared: Rc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
 const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, GRASS_SURFACE];
@@ -249,7 +271,7 @@ impl Pass for ShrubsPass {
             (false, true) => READS_GRASS,
             (false, false) => &READS[..4],
         };
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 2 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -271,18 +293,27 @@ impl Pass for ShrubsPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
+                    tv(11, &sh.patches),
                 ],
+            });
+            let bgp = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shrubs.surface.patches"),
+                layout: &sh.patch_pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() }, tv(1, &depth), tv(10, &sh.patches)],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
             // derived layout, so only the ones present are bound (as the stand).
             let layout1 = sh.pipeline.get_bind_group_layout(1);
             let entries: Vec<_> = [0u32, 1, 2].iter().map(|&b| wgpu::BindGroupEntry { binding: b, resource: sh.eco[b as usize].as_entire_binding() }).collect();
             let bg1 = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("shrubs.surface.eco"), layout: &layout1, entries: &entries });
-            self.bind = Some((ctx.generation, bg0, bg1));
+            self.bind = Some((ctx.generation, bg0, bg1, bgp));
         }
         let mut c = ctx.compute();
-        c.set_pipeline(&sh.pipeline);
         let b = self.bind.as_ref().unwrap();
+        c.set_pipeline(&sh.patch_pipeline);
+        c.set_bind_group(0, &b.3, &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(8 * PATCH_TILE), sh.height.div_ceil(8 * PATCH_TILE), 1);
+        c.set_pipeline(&sh.pipeline);
         c.set_bind_group(0, &b.1, &[]);
         c.set_bind_group(1, &b.2, &[]);
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);

@@ -64,6 +64,7 @@ struct ShrubFrame
     uint4 oct[MAX_OCT];
     uint4 off[MAX_OCT];
     float4 shelter[18];
+    float4x4 view_proj;     // camera-relative position -> clip (inverse of inv_view_proj)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ShrubFrame> F;
@@ -76,6 +77,11 @@ struct ShrubFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
+// Patch noise at one pixel per PATCH_TILE x PATCH_TILE tile (its centre): x value, yzw gradient per metre.
+[[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_patch;
+[[vk::binding(11, 0)]] Texture2D<float4> patch_tiles;
+static const int PATCH_TILE = 4;        // src/pass.rs PATCH_TILE
+static const float PATCH_REACH_M = 3.0; // a tile serves a walk station this close to its point
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
@@ -279,6 +285,36 @@ LatticePoint3 lattice_at(float3 prel)
     return lp;
 }
 
+// The patch noise around a station `cs` of the crown walk: from the tile of the pixel that sees the
+// ground there, else evaluated. `at`: the point pa.zn and pa.gzn hold at.
+void patch_near(inout Patch pa, float3 cs, float foot, uint2 size, out float3 at)
+{
+    at = cs;
+    bool found = false;
+    float4 c = mul(F.view_proj, float4(cs, 1.0));
+    float2 q = (float2(c.x, -c.y) / max(c.w, 1e-6) * 0.5 + 0.5) * float2(size);
+    if (c.w > 0.0 && all(q >= 0.0) && all(q < float2(size)))
+    {
+        int2 tile = int2(q) / PATCH_TILE;
+        float3 g = rel_at(tile * PATCH_TILE + PATCH_TILE / 2, size);
+        if (dot(g - cs, g - cs) < PATCH_REACH_M * PATCH_REACH_M)
+        {
+            float4 zz = patch_tiles.Load(int3(tile, 0));
+            pa.zn = zz.x;
+            pa.gzn = zz.yzw;
+            at = g;
+            found = true;
+        }
+    }
+    if (!found)
+    {
+        float keep2;
+        float4 zz = patch_noise(lattice_at(cs), foot, keep2);
+        pa.zn = zz.x;
+        pa.gzn = zz.yzw;
+    }
+}
+
 // Shear of the crowns by the wind (the ground plane stays fixed), per unit height.
 float3 wind_shear(float3 x, float3 n)
 {
@@ -294,7 +330,7 @@ float3 wind_shear(float3 x, float3 n)
 // most crowns of a 16 m clone cell (ragged: each crown reads the cell of a jittered point), so
 // clones differ in height and tone; crowns shrink toward the patch edge. Radius r sqrt(h / hbar).
 // The lattice is walked along the ray from the crown tops down (K stations of 27 cells).
-Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 shear, float3 n, float r, float3 cum, float hbar, float h0, float hmax, Patch pa0, float foot, bool sage)
+Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 shear, float3 n, float r, float3 cum, float hbar, float h0, float hmax, Patch pa0, float foot, bool sage, uint2 size)
 {
     Hit h;
     h.hit = 0.0;
@@ -329,13 +365,9 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
             Patch pa = pa0; // membership around this station
             // the pixel's own noise and gradient serve within 6 m, less than the smallest strong octave's half wave
             bool away = pa.zt > -9.0 && dot(cs - p0, cs - p0) > 36.0;
+            float3 at = p0;
             if (away)
-            {
-                float keep2;
-                float4 zz = patch_noise(lattice_at(cs), foot, keep2);
-                pa.zn = zz.x;
-                pa.gzn = zz.yzw;
-            }
+                patch_near(pa, cs, foot, size, at);
             for (int k = 0; k < 27; k++)
             {
                 int3 dd = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
@@ -349,7 +381,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
                     float hn = dot(q - p0, n);
                     float3 base = q - n * hn;
-                    float pp = patch_prob(pa, base - (away ? cs : p0));
+                    float pp = patch_prob(pa, base - at);
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
                     bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
                     if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
@@ -360,7 +392,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
                         // the thicket domes: tallest in the middle of a clone, low at its rim
                         if (pa.zt > -9.0)
-                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
+                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - at) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
                         if (sage)
                         {
@@ -730,7 +762,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Patch-scale cast shadows: the ground lies in shadow where the point a shadow
                     // length toward the sun (h cot(sun elevation over the slope)) is canopy; so
                     // every thicket has its dark band downslope of the sun, and height reads at range.
-                    if (occ_mean < 0.999 && cs < 0.995 && cos_s > 0.02)
+                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot); // 1: only explicit crowns are drawn
+                    if (occ_mean < 0.999 && cs < 0.995 && cos_s > 0.02 && wc < 1.0)
                     {
                         float L_sh = min(hshadow * sqrt(max(1.0 - cos_s * cos_s, 0.0)) / max(cos_s, 0.1), 60.0);
                         if (L_sh > 0.5 * foot)
@@ -751,7 +784,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
                     float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
-                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     if (dir_on && !sagey && wc < 1.0)
                     {
                         // height past the crowns: mounds with a lit and a shaded side
@@ -797,7 +829,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float3 rag = leaf_relief(lp, foot).xyz;
                             rag -= n * dot(rag, n);
                             float3 foot_p = p + rag * (sagey ? 0.05 : 0.14);
-                            hv = crowns_along(lp.p, lp.sub, p, foot_p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
+                            hv = crowns_along(lp.p, lp.sub, p, foot_p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey, size);
                         }
                         float3 dsun = -l + shear * ndl;
                         float3 Le;
@@ -809,9 +841,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float3 X = p + (v - shear * dot(v, n)) * hv.t;
                             float hh = max(dot(X - p, n), 0.0);
                             float lit = 0.0;
-                            if (ndl > 0.04)
+                            if (ndl > 0.04 && vis > 0.0)
                             {
-                                Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
+                                Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey, size);
                                 lit = hs.hit > 0.5 ? exp(-1.0 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
@@ -842,7 +874,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         else
                         {
                             // ground: is the sun ray blocked by a crown?
-                            Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
+                            Hit hs;
+                            hs.hit = 0.0;
+                            if (vis > 0.0 || sagey) // sagebrush takes its cover from this shadow
+                                hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey, size);
                             float lit = 1.0 - 0.92 * hs.hit;
                             // under the crowns: less sky, and the green light that came through the leaves
                             Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.55 * c_in * occ)) + a_can * F.sun_w.rgb * vis * (0.12 * hs.hit);
@@ -888,4 +923,25 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
         }
     }
     out_shrubs.Store(id.xy, outv);
+}
+
+// One patch noise per tile, for the stations of the crown walk (patch_near).
+[numthreads(8, 8, 1)]
+void shrubs_patch(uint3 id : SV_DispatchThreadID)
+{
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    int2 px = int2(id.xy) * PATCH_TILE + PATCH_TILE / 2;
+    float4 o = float4(0.0, 0.0, 0.0, 0.0);
+    if (vis_depth.Load(int3(min(px, int2(size) - 1), 0)) > 0.0)
+    {
+        float3 p = rel_at(px, size);
+        float foot = max(length(p) * F.camera.w, 1e-3);
+        if (foot * F.crown.z < 1.5 * 1.4 * F.crown.x) // farther out no crown is drawn (radius at most 1.4 cells)
+        {
+            float keep2;
+            o = patch_noise(lattice_at(p), foot, keep2);
+        }
+    }
+    out_patch.Store(id.xy, o);
 }
