@@ -62,7 +62,69 @@ struct SpireHit
     float3 n;     // east, north, up
     float inside; // 0 at a tier's shaded underside, 1 at its lit edge
     uint2 w;
+    float bare;  // 1 on dead wood
+    float dense; // foliage density of the tree, 0 to 7
 };
+
+// The crown its neighbours left a tree (ADR 0178; CPU side: src/crowns.rs `Crown::pack`).
+static const float LEAN[4] = { 0.0, 0.04, 0.09, 0.16 }; // crowns.rs
+static const float FOLIAGE_PER_M = 2.4; // extinction inside a full bough
+
+uint crown_word(int2 c)
+{
+    uint i = uint(c.y * MAP_N + c.x), nb = uint(MAP_N / MAP_BLOCK);
+    uint2 p = tree_map[uint(MAP_N * MAP_N) + nb * nb + (i >> 1u)];
+    return (i & 1u) != 0u ? p.y : p.x;
+}
+
+float2 crown_tilt(uint cr)
+{
+    float az = float((cr >> 24u) & 7u) * (PI / 4.0);
+    return LEAN[(cr >> 27u) & 3u] * float2(cos(az), sin(az));
+}
+
+float hash01(uint h) { return float(h >> 8u) / 16777216.0; }
+
+// Extinction per metre at q (m east, north of the leaning axis), z m over the foot. x: foliage,
+// y: 0 at a bough's shaded underside to 1 at its lit upper side.
+float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, float z, float res)
+{
+    float r = length(q);
+    // direction in eighths of a turn from east (the diamond angle, exact at the eight)
+    float v = q.y / max(abs(q.x) + abs(q.y), 1e-4);
+    float d = 2.0 * (q.x >= 0.0 ? (q.y >= 0.0 ? v : 4.0 + v) : 2.0 - v);
+    uint i = uint(d) & 7u;
+    float f = frac(d);
+    f = f * f * (3.0 - 2.0 * f);
+    float light = lerp(float((cr >> (2u * i)) & 3u), float((cr >> (2u * ((i + 1u) & 7u))) & 3u), f) / 3.0;
+    uint top = (cr >> 16u) & 3u;
+    float cut = float((cr >> 18u) & 7u) / 16.0, dense = float((cr >> 21u) & 7u) / 7.0;
+    float age = float((cr >> 29u) & 3u) / 3.0, rock = float(cr >> 31u);
+    float P = top == 2u ? 1.0 / (1.0 - cut) : (top == 3u ? 1.0 - cut : 1.0); // the live crown's own top
+    uint3 h0 = pcg3d(uint3(seed, uint(d * 1.25), 2u));
+    float cb = lerp(0.46, CROWN_BASE[kind][2], light) * (1.0 - rock) + 0.13 * (hash01(h0.y) - 0.4) * (1.0 - 0.6 * rock) - 0.04 * rock;
+    float zc = (z / H - cb) / (P - cb);
+    float2 o = OUTLINE[kind].xy;
+    o.y *= (top == 1u ? 0.62 : 1.0) * (1.12 - 0.3 * age);
+    float zz = clamp(zc, 0.02, 1.0), zm = o.x / (o.x + o.y);
+    float env = R * lerp(0.42, 1.0, light) * pow(zz / zm, o.x) * pow((1.0 - zz) / (1.0 - zm), o.y);
+    env = min(env, (top == 1u || rock > 0.5 ? 1.2 : TIP_SLOPE) * max(P * H - z, 0.0));
+    // Boughs: whorls drooping outward, each split into eleven of uneven length, some missing.
+    float gap = clamp(0.065 * H, 0.42, 1.15) * (1.0 + 0.35 * age);
+    float ph = (z + 0.45 * r) / gap + 0.8 * hash01(h0.x);
+    uint wh = uint(int(floor(ph)) + 64);
+    float fr = frac(ph);
+    uint3 hs = pcg3d(uint3(seed, wh, uint(d * 1.375 + 5.0 * hash01(pcg3d(uint3(seed, wh, 3u)).x)) + 16u));
+    float len = hash01(hs.y) < 0.08 + 0.30 * (1.0 - dense) ? 0.38 : 0.50 + 0.62 * sqrt(hash01(hs.x));
+    float rr = r / max(env, 0.01);
+    float thick = lerp(1.02, 0.55, saturate(rr / len));
+    float bough = rr < len ? 1.0 - smoothstep(thick - 0.12, thick + 0.05, fr) : 0.0;
+    float mean = 0.62 * (1.0 - smoothstep(0.6, 1.05, rr)); // where boughs are under a pixel
+    float s = lerp(mean, bough, res);
+    if (zc <= 0.0 || zc >= 1.0 || (top == 2u && z > H * (1.0 - 0.16 * hash01(hs.z))))
+        s = 0.0;
+    return float2(FOLIAGE_PER_M * (0.15 + 0.95 * dense) * s, lerp(0.55, saturate(fr / thick), res));
+}
 
 // From point m (raised by lift) along the unit direction d (east, north, up). view 1: the hit
 // nearest the ray's far end (the camera's side); 0: any hit (a shadow), leaving tree `self`.
@@ -75,6 +137,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     r.n = float3(0.0, 0.0, 1.0);
     r.inside = 1.0;
     r.w = uint2(0u, 0u);
+    r.bare = 0.0;
+    r.dense = 7.0;
     float dh = max(length(d.xy), 0.04);
     float2 e = length(d.xy) > 1e-4 ? d.xy / length(d.xy) : float2(1.0, 0.0);
     float g = d.z / dh;
@@ -134,6 +198,67 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     // crown R at its widest, a point at the top
                     uint form = (w.y >> 24u) & 3u;
                     uint kind = min(w.y >> 29u, 4u);
+                    if (F.hand.w > 0.5 && kind < 4u)
+                    {
+                        // March the ray through the crown's own volume (ADR 0178).
+                        uint cr = crown_word(c);
+                        float2 tilt = crown_tilt(cr);
+                        float2 pe = e - tilt * g, pq = x + tilt * (h0 - zb); // off the axis: pe s - pq
+                        float A = max(dot(pe, pe), 1e-4), mid = dot(pe, pq) / A;
+                        float w2 = (R * R * 1.21 - (dot(pq, pq) - mid * mid * A)) / A;
+                        if (w2 > 0.0)
+                        {
+                            float hw = sqrt(w2), lo = max(mid - hw, 0.0), hi = mid + hw;
+                            if (abs(g) > 1e-3)
+                            {
+                                float za = (zb - h0) / g, zt = (zb + H - h0) / g;
+                                lo = max(lo, min(za, zt));
+                                hi = min(hi, max(za, zt));
+                            }
+                            else if (h0 < zb || h0 > zb + H)
+                                hi = lo - 1.0;
+                            bool drawn = hi > lo;
+                            if (drawn && view && F.hand.z > 0.5)
+                            {
+                                // the near instances draw this tree (ADR 0026 decision 3)
+                                float td = saturate((length(m.enu + float3(x, zb - m.h)) - F.hand.x) / (F.hand.y - F.hand.x));
+                                drawn = (float((w.y >> 16u) & 255u) + 0.5) / 256.0 >= td * td * (3.0 - 2.0 * td);
+                            }
+                            if (drawn && (r.hit < 0.5 || hi > r.s))
+                            {
+                                float res = 1.0 - smoothstep(0.5, 1.4, foot);
+                                float slant = sqrt(1.0 + g * g);
+                                int n = view ? int(clamp((hi - lo) * slant / max(0.30, 0.7 * foot), 3.0, 10.0)) : 4;
+                                float ds = (hi - lo) / float(n), tau = 0.0;
+                                uint top = (cr >> 16u) & 3u;
+                                bool found = false;
+                                for (int i = 0; i < n && !found; i++)
+                                {
+                                    float s = view ? hi - (float(i) + 0.5) * ds : lo + (float(i) + 0.5) * ds;
+                                    float z = h0 + s * g - zb;
+                                    float2 off = pe * s - pq;
+                                    float2 y = crown_density(cr, w.y, kind, H, R, off, z, res);
+                                    tau += y.x * ds * slant;
+                                    // the dead leader over a live crown
+                                    bool wood = top == 3u && z > H * (1.0 - float((cr >> 18u) & 7u) / 16.0) && length(off) < 0.5 * ds + 0.1 && abs(b + dot(tilt, float2(-e.y, e.x)) * z) < 0.012 * (H - z) + 0.10;
+                                    if ((tau > 0.7 || wood) && (r.hit < 0.5 || s > r.s))
+                                    {
+                                        found = true;
+                                        r.hit = 1.0;
+                                        r.s = s;
+                                        r.t = z / H;
+                                        r.n = float3(off / max(length(off), 0.3), 0.35);
+                                        r.inside = y.y;
+                                        r.w = w;
+                                        r.bare = wood && tau <= 0.7 ? 1.0 : 0.0;
+                                        r.dense = float((cr >> 21u) & 7u);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
                     float cb = CROWN_BASE[kind][form];
                     float Z = zb + H - h0 - a * g; // top over the ray at the axis
                     float down1 = saturate(Z / (H * (1.0 - cb)));
@@ -197,6 +322,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                                 r.w = w;
                             }
                         }
+                    }
                     }
                 }
             }

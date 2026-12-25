@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use stw_procgen_core::noise::pcg3d;
 
+use crate::crowns::Crown;
 use crate::map::{Axes, Ground, MAX_TREE_M, MapTree, Site, Window, given_height, rows, smoothstep, species, unit};
 use crate::near::{CONIFERS, NearPlacement, SNAG, crown_dims};
 
@@ -260,7 +261,7 @@ impl NearPlacement {
                 .clamp(1.8, MAX_TREE_M);
                 // One kind leads a group.
                 let pick = if unit(h2[2]) < 0.8 { g[2] } else { h[1] };
-                let (species, stands_m, broken) = species(&cell.site, pick, h2, height);
+                let (species, stands_m, broken) = species(&cell.site, self.shaped, pick, h2, height);
                 // Skirts to the ground around the outside, slimmer trees within.
                 let variant: u8 = if stands_m < 4.0 + 3.0 * unit(h[1].rotate_left(9)) {
                     3
@@ -292,6 +293,8 @@ impl NearPlacement {
                     fade: (h2[0] >> 8) as u8,
                     hash: h[1] ^ h2[2],
                     ground: 0.0,
+                    site: cell.site.stand(cell.top > 3.0),
+                    crown: Crown::default(),
                 });
             }
         }
@@ -327,6 +330,7 @@ mod tests {
             rock: Some(Arc::new(move |_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(cover), margin: Some(-2.0) }))),
             taken: None,
             groups: Some(Groups { field: field.map(Arc::new) }),
+            shaped: false,
         }
     }
 

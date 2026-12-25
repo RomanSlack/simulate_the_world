@@ -679,6 +679,8 @@ pub struct NearPlacement {
     pub taken: Option<TakenFn>,
     /// Trees placed as groups instead of cell by cell (ADR 0166).
     pub groups: Option<crate::groups::Groups>,
+    /// Crowns shaped by their neighbours (ADR 0178).
+    pub shaped: bool,
 }
 
 impl NearPlacement {

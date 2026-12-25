@@ -14,7 +14,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::map::{BLOCK, GpuMap, MAP_N};
+use crate::map::{GpuMap, MAP_WORDS, shaped_crowns};
 use crate::near::NearPlacement;
 use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
@@ -426,7 +426,7 @@ impl Stand {
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
         let trees = [0, 1].map(|_| dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("trees_conifer.stand.trees"),
-            size: if instances { 8 * (MAP_N * MAP_N + (MAP_N / BLOCK).pow(2)) as u64 } else { 16 },
+            size: if instances { 8 * MAP_WORDS as u64 } else { 16 },
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
@@ -551,7 +551,7 @@ impl Stand {
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         let h = handover_m();
-        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0];
+        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, shaped_crowns() as u32 as f32];
         self.update_map(gpu, f.camera_ecef);
         if let Some(m) = &self.map {
             let q = m.enu.transpose() * (f.camera_ecef - m.anchor);
