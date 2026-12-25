@@ -1,4 +1,7 @@
-//! Frame graph v0: layers register passes that declare what they read and write;
+//! Frame graph v0: layers register passes that deany(|c| c == pass)
+}
+
+impllare what they read and write;
 //! the graph orders them, gives each its own wgpu pass with GPU timestamps,
 //! allocates transient resources (aliasing those whose lifetimes do not overlap),
 //! and enforces each pass's declared dispatch budget.
@@ -362,6 +365,12 @@ pub struct FrameGraph {
 /// Timestamp query slots in the timer ring.
 pub const TIMER_SLOTS: usize = 8;
 
+/// `STW_CUT=pass,pass`: these compute and raster passes record nothing (clears still happen). The
+/// picture is then equal exactly when they paint nothing, so a walk along a path finds their waste.
+fn cut(pass: &str) -> bool {
+    static CUT: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CUT.get_or_init(|| std::env::var("STW_CUT").map_or(Vec::new(), |v| v.split(',').map(String::from).collect())).iter().any(|c| c == pass)
+}
 impl FrameGraph {
     /// Up to `max_passes` timed passes per frame.
     pub fn new(gpu: &GpuContext, max_passes: u32) -> Self {
@@ -590,7 +599,9 @@ impl FrameGraph {
                         draws: 0,
                     };
                     res.looked_up.borrow_mut().clear();
-                    entry.pass.record(&mut ctx);
+                    if !cut(desc.name) {
+                        entry.pass.record(&mut ctx);
+                    }
                     (ctx.dispatches, ctx.draws)
                 }
                 PassKind::Raster(targets) => {
@@ -640,7 +651,9 @@ impl FrameGraph {
                         draws: 0,
                     };
                     res.looked_up.borrow_mut().clear();
-                    entry.pass.record(&mut ctx);
+                    if !cut(desc.name) {
+                        entry.pass.record(&mut ctx);
+                    }
                     (ctx.dispatches, ctx.draws)
                 }
                 PassKind::Copy => {
