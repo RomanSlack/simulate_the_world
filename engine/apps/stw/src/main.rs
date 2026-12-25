@@ -2097,7 +2097,8 @@ fn headless(args: Args) -> Result<(), String> {
                     std::fs::write(stem.with_extension(ext), dump_texture(&gpu, res.texture(rid), px, wgpu::TextureAspect::All)).unwrap();
                 }
                 let (cam, vp, sun) = run.engine.last_view;
-                let j = serde_json::json!({"w": w, "h": h, "camera_ecef": cam.to_array(), "view_proj_rte_cols": vp.to_cols_array(), "sun_dir": sun.to_array(), "frames_averaged": dump_k});
+                let j = serde_json::json!({"w": w, "h": h, "camera_ecef": cam.to_array(), "view_proj_rte_cols": vp.to_cols_array(), "sun_dir": sun.to_array(), "frames_averaged": dump_k,
+                    "light": run.engine.last_light, "ground_albedo": run.last_info.ground_albedo, "pre_exposure": run.last_info.pre_exposure});
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
