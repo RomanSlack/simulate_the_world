@@ -916,7 +916,11 @@ impl Engine {
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
-            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            // The mountains east of the valley crop (aspen groves, ADR 0113).
+            if let Ok(east) = stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
+                field.merge(east);
+            }
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
             let extra = near_conifers.clone().map(|p| {
@@ -1772,6 +1776,7 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     plant_snow,
                     wind_response: tree_wind,
                     crown_gust,
@@ -1868,6 +1873,7 @@ impl Engine {
                     wind_response: flow.as_vec3().to_array(),
                     crown_gust,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 },
             );
         }

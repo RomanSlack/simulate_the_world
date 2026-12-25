@@ -78,6 +78,8 @@ pub const SPECIES: &[Species] = &[
     Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.270, 0.099], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false },
     Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.280, 0.104], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true },
     Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.059, 0.109, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false },
+    // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
+    Species { code: "BRMA4", name: "mountain brome", green: [0.062, 0.118, 0.042], green_t: 0.11, cured: [0.30, 0.235, 0.095], cured_share: 0.06, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.80, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 7, involute: false },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -98,14 +100,15 @@ pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065] },
     Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15] },
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105] },
-    Profile { name: "montane riparian understory", slots: [("CAGE2", 0.55), ("PSSP6", 0.25), ("POSE", 0.20), ("POSE", 0.0)], density: 10.0, ground: [0.12, 0.092, 0.057] },
+    // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
+    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 17.0, ground: [0.12, 0.092, 0.057] },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
 /// does not draw (forest, barren, water) get none.
 pub fn community_profile(name: &str) -> Option<(usize, u8)> {
     let n = name.to_ascii_lowercase();
-    if n.starts_with("rocky mountain ") && n.contains("montane riparian") {
+    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || n.contains("aspen forest")) {
         Some((4, 255))
     } else if n.contains("riparian") {
         Some((1, 255))

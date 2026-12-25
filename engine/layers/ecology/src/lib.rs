@@ -16,6 +16,7 @@
 //! - [`CommunityField::stratum_cover`]: expected cover per [`Stratum`] in Q16. Levels 12 to 20
 //!   read the area-weighted pyramid; levels 21 and finer blend the community cover table.
 
+pub mod clones;
 pub mod field;
 pub mod gpu;
 pub mod pages;
