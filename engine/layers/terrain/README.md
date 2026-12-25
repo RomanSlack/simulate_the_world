@@ -126,7 +126,7 @@ Against the ARCHITECTURE §6 frame plan (Generation 1.5 ms, Culling + visibility
   - S1 measured drawing at 0.8 to 1.1 ms (warm clocks) for 2.8 to 4.2 M triangles at the 4 px target, with forward shading and no occlusion culling. **The 0.7 ms raster target is below what S1 measured**; it assumes occlusion culling (most terrain behind the near ridge at 100 m altitude is hidden) and visibility-buffer output instead of shading. At a 2 px target S1 drew 10 to 15 M triangles in 4.4 to 8.4 ms: unaffordable with hardware rasterization, so the target stays at 4 px until a software rasterizer for small triangles exists.
   - Terrain taking 0.9 of the shared 2.0 ms leaves 1.1 ms for grass, shrubs, trees and rocks. That split is probably wrong for vegetation-heavy views; it must be revisited when the first vegetation layer is measured.
   - CPU: S1's single-threaded CPU selection costs 10 to 14 ms per frame, alone more than the whole frame. Target: at most 0.2 ms CPU per frame for terrain (GPU-driven selection).
-- **VRAM:** counts every terrain buffer and texture (restated 2026-12-12; the old 384 MB line counted only the cluster pool and page cache and predates albedo and GPU selection). Today, by allocation size with terrain-0026: about 474 MB. Data pages 151.5, cluster vertices 127.4 (131,072 slots x 81 vertices x 12 bytes), albedo atlas 66.6, normal tiles 35.7 (terrain-0026), slot records 23.1, page bounds 21.0, generation jobs 20.9 (65,536 x 320 bytes), selection edits 8.4, readback ring 5.6, leaves 4.2, and under 2.1 each for instances, child links, lists, slot meta, page info and table, stamps and requests. Target 400 MB with the tiles (terrain-0027: trim jobs, edits and page bounds to measured high-water marks). Render targets (colour, depth, normal: 25 MB at 1080p) are not counted here.
+- **VRAM:** counts every terrain buffer and texture (restated 2026-12-12; the old 384 MB line counted only the cluster pool and page cache and predates albedo and GPU selection). Today, by allocation size with terrain-0026: about 547 MB (474 before card-parity). Data pages 151.5, cluster vertices 127.4 (131,072 slots x 81 vertices x 12 bytes), albedo atlas 66.6, normal tiles 109 (terrain-0026, 35.7 before card-parity), slot records 23.1, page bounds 21.0, generation jobs 20.9 (65,536 x 320 bytes), selection edits 8.4, readback ring 5.6, leaves 4.2, and under 2.1 each for instances, child links, lists, slot meta, page info and table, stamps and requests. Target 400 MB with the tiles (terrain-0027: trim jobs, edits and page bounds to measured high-water marks). Render targets (colour, depth, normal: 25 MB at 1080p) are not counted here.
 - **Disk (cached tiles, Phase 1):** at most 60 GB of the 150 GB world-data budget ([HARDWARE.md](../../docs/HARDWARE.md)). This rules out global 30 m data (see Open questions).
 
 ## Metrics
@@ -507,7 +507,15 @@ Tiles needed at 1080p or the photo size: vv001 43,026, vv014 36,984, vv009 12,56
 air 11,414, high over the range 6,234, valley trees 6,103, owner 5,185. Limit: vv014 at 3840 x 2160
 draws 88,348 clusters and needs more than the pool, so there the order still decides. Next step for
 that: hand out tiles by size on screen, or drop the tile for clusters whose cells are near 1 px.
-Frame time is not measured.
+
+In the app (merged on dce250f4, L40S, vv014, four runs each, alternating or minutes apart): every pair
+of fixed runs differs in 0.001% of pixels or less, every pair without the fix in 0.37 to 0.69%.
+With against without: owner view 0.005%, vv001 0.66%, vv014 0.28%. Nobody has judged the look yet.
+
+Cost, shared card, so indicative: median frame equal (9.33 and 9.34 ms in the quietest pair). The
+slowest 1% of terrain CPU time in the 400 warm-up frames was 32, 59, 37 and 7 ms with the fix and
+9, 8, 6 and 68 ms without. Load explains part of it, more tiles to bake may explain the rest. A flight
+with an exclusive timing run is still to do.
 ### 2026-12-25, published frame textures (doc-core, docs only)
 
 `gpu::NORMAL` and `gpu::SNOW_BED` are now under Outputs, with encoding, users and what may not change (hard rule 6). The alpha of `terrain.normal` was given as always 1 on the ground; loose stones have carried 2/3 there since ADR 0112, and geology depends on it.

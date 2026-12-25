@@ -608,11 +608,12 @@ ERA5, 20 and 50 km, with and without fine shapes):
 
 | Card, driver | Points over 1%, first case | Worst error, all 8 cases |
 |---|---|---|
-| RTX 4090, 595.112.13 | 0 | 1.10% (1 point, fine shapes) |
+| RTX 4090, 595.112.13, before | 0 | 1.10% (1 point, fine shapes) |
 | RTX PRO 4500, 595.112.07, before | 37,775 of 56,664 cloudy | 100% (stops at the first case) |
-| RTX PRO 4500, after | 0 | 0.60% (fine shapes), 0.36% (others) |
+| RTX PRO 4500, after | 0 | 0.60% (synthetic fine shapes) |
+| RTX 4090 and L40S, after | 0 | test passes (under its limits) |
 
-The 4090 row comes from audit-sky's build of the test, whose 50 km cases use another cloud age.
+The 4090 row "before" comes from audit-sky's build of the test, whose 50 km cases use another cloud age.
 
 First wrong value: `v[4]` (layer base) held field 3 (noise offset) and `v[5]` held field 4, so every
 layer was empty. `clouds.slang` filled `v[fi]` from an inner loop over the four snapshot nodes, and
@@ -628,7 +629,7 @@ Other GPU tests, one binary on both cards, one test at a time: atmosphere (gpu, 
 orbit, sky), ecology, geology (niches, rock face with its joints), terrain (whole globe),
 terrain-micro, materials (parity, foliage, aggregate), grass, shrubs, broadleaf (shading, pipeline),
 lighting (gpu, local, sun), lakes (waves), planet-shape and procgen (keys, noise, placement, seeds)
-pass on both. The camera-optics tests need a software driver that no pod has. Conifers have no
+pass on both. Not run: render-core and ocean. The camera-optics tests need a software driver that no pod has. Conifers have no
 CPU/GPU parity test.
 
 Two suspicions of audit-sky, checked by reading only. The sun map ignores receiver height: true and
