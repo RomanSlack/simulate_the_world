@@ -16,13 +16,14 @@ fn bins(c:&[(V,f64)],d:V,ext:f64)->Bins{ // axis in plane perpendicular to d
     let mut ax=[d[1],-d[0],0.0]; let l=(ax[0]*ax[0]+ax[1]*ax[1]).sqrt(); ax= if l<1e-6{[1.0,0.0,0.0]}else{mul(ax,1.0/l)};
     let cell=ext*0.5; let mut lo=1e30;let mut hi=-1e30; for (p,_) in c{let x=dot(*p,ax);lo=x.min(lo);hi=x.max(hi);} lo-=ext;hi+=ext;
     let n=((hi-lo)/cell) as usize+2; let mut list=vec![vec![];n];
-    for (i,(p,s)) in c.iter().enumerate(){let x=dot(*p,ax);let e=ext*s;let a=((x-e-lo)/cell).max(0.0) as usize;let b=(((x+e-lo)/cell) as usize).min(n-1);for k in a..=b{list[k].push(i as u32);}}
+    for (i,(p,s)) in c.iter().enumerate(){let x=dot(*p,ax);let e=ext*s;let a=((x-e-lo)/cell).max(0.0) as usize;let b=(((x+e-lo)/cell) as usize).min(n-1);for x in &mut list[a..=b]{x.push(i as u32);}}
     Bins{ax,lo,cell,list}
 }
 /// r,b,hc crown; c map-view cover; v,l,n,up unit; image w x h pixels of size px (m) perpendicular to v.
 pub fn trace(r:f64,b:f64,hc:f64,c:f64,v:V,l:V,n:V,up:V,w:usize,h:usize,px:f64,seed:u64,vary:f64)->Img{
     // plane frame: z=n, y along v's in-plane direction
-    let mut ey=sub(v,mul(n,dot(v,n))); if dot(ey,ey)<1e-8{ey=sub(l,mul(n,dot(l,n)));} if dot(ey,ey)<1e-8{ey=sub([1.0,0.0,0.0],mul(n,n[0]));}
+    let mut ey=sub(v,mul(n,dot(v,n))); if dot(ey,ey)<1e-8{ey=sub(l,mul(n,dot(l,n)));}
+    if dot(ey,ey)<1e-8{ey=sub([1.0,0.0,0.0],mul(n,n[0]));}
     let ey=norm(ey);let ex=cross(ey,n);let to=|a:V|->V{[dot(a,ex),dot(a,ey),dot(a,n)]};
     let (v,l,up)=(to(v),to(l),to(up));let n=[0.0,0.0,1.0];
     let cv=v[2];let top=hc+b;
@@ -46,7 +47,7 @@ pub fn trace(r:f64,b:f64,hc:f64,c:f64,v:V,l:V,n:V,up:V,w:usize,h:usize,px:f64,se
         let mut best:Option<(f64,u32)>=None;
         for &i in &bi.list[k]{ if i==skip{continue;} let (p,s)=cr[i as usize];let q=sc(sub(o,p));let bb=dot(q,ds);let cc=dot(q,q)-r*r*s*s;let disc=bb*bb-a*cc;if disc<=0.0{continue;}
             let t=(-bb+disc.sqrt())/a; if t<=1e-6{continue;} let _=d;
-            if far{ if best.map_or(true,|x|t>x.0){best=Some((t,i));} } else {return Some((t,i));} }
+            if far{ if best.is_none_or(|x|t>x.0){best=Some((t,i));} } else {return Some((t,i));} }
         best};
     let dsc:Vec<(V,f64)>=dirs.iter().map(|d|{let x=sc(*d);(x,dot(x,x))}).collect();let mut skyv=vec![0f32;w*h];
     let mut kind=vec![0u8;w*h];let mut cosl=vec![0f32;w*h];
@@ -56,7 +57,7 @@ pub fn trace(r:f64,b:f64,hc:f64,c:f64,v:V,l:V,n:V,up:V,w:usize,h:usize,px:f64,se
             Some((t,id))=>{let p=add(o,mul(v,t));let (c0,s)=cr[id as usize];let q=sc(sub(p,c0));let nn=norm(sc(mul(q,1.0/(r*s))));
                 // underground part of a crown is ground
                 let ndl=dot(nn,l);cosl[j*w+i]=ndl as f32;let dk=(rng.f()*nd as f64) as usize;let ck=dot(nn,dirs[dk]);if ck>0.0&&hit(&bs[dk],p,dsc[dk].0,dsc[dk].1,dirs[dk],false,id).is_none(){skyv[j*w+i]=(2.0*ck) as f32;}
-                kind[j*w+i]=if ndl<=0.0{3}else if hit(&bl,p,ls,la,l,false,id).is_some(){3}else{2};}
+                kind[j*w+i]=if ndl<=0.0||hit(&bl,p,ls,la,l,false,id).is_some(){3}else{2};}
             None=>{let dk=(rng.f()*nd as f64) as usize;if hit(&bs[dk],o,dsc[dk].0,dsc[dk].1,dirs[dk],false,u32::MAX).is_none(){skyv[j*w+i]=(2.0*dirs[dk][2]) as f32;} cosl[j*w+i]=l[2] as f32;kind[j*w+i]=if l[2]<=0.0||hit(&bl,o,ls,la,l,false,u32::MAX).is_some(){1}else{0};}
         }}}
     let _=n;
