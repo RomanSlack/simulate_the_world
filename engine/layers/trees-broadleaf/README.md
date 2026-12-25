@@ -357,6 +357,8 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 
 ### 2026-12-25, what the broadleaf passes spend (cost-broadleaf)
 
+**The counts are measured, the cuts are not.** No build slot came free, so no picture and no GPU time exists for them. They sit behind `STW_TREE_CUTS`, off by default. To prove them: `tools/cost_bench.sh OUT "0 0b 1 2 4 8 16 32 64 127"`.
+
 Counted on the CPU (flat ground, 1920x1080, perf's swept caster test, leaves and triangles submitted per frame):
 
 | view | trees in view | leaves, camera | wood triangles, camera (under 25 px) | casters | leaves, sun map |
@@ -366,8 +368,10 @@ Counted on the CPU (flat ground, 1920x1080, perf's swept caster test, leaves and
 | above an aspen grove | 38,936 | 1.44 M | 6.46 M (6.46 M) | 19 | 0.004 M |
 | inside it | 50,302 | 16.4 M | 9.18 M (7.16 M) | 12,327 | 4.6 M |
 
-- Draws halved in length from level to level, so 18 to 38% of the leaves sent were past the tree's count and thrown away in the vertex stage. Four levels per octave leave 5 to 14% (`leaf_level`).
-- A tree 4 pixels tall drew up to 870 wood triangles (an aspen about 200). Under 12 pixels (aspens 30) a tree in leaf now draws its heavy stems alone in four steps, 12 to 144 triangles (`far_wood`). Bare trees keep their limbs.
-- The sun map ran the bark's fragment shader for nothing (opaque, no colour target) and computed light, colour and last frame's motion for every leaf. `leaves_sun_vs` and `tree_sun_vs` return the position alone (SPIR-V instructions 2,256 to 1,577 and 1,659 to 1,357).
-- The far shadow drew every placed tree into both rings, though 13 to 61% stand in the inner one. It now draws by cells that reach the ring, and the outer ring leaves out the middle that nobody reads.
-- The conifer archetypes' meshes were uploaded here and never drawn (their own layer draws them).
+- Draws halved in length from level to level, so 18 to 38% of the leaves sent were past the tree's count and thrown away in the vertex stage. Bit 1: four levels per octave leave 5 to 14% (`leaf_level`).
+- A tree 4 pixels tall drew up to 870 wood triangles (an aspen about 200). Bit 16: under 12 pixels (aspens 30) a tree in leaf draws its heavy stems alone in four steps, 12 to 144 triangles (`far_wood`). Bare trees keep their limbs.
+- The sun map ran the bark's fragment shader for nothing (opaque, no colour target) and computed light, colour and last frame's motion for every leaf. Bit 4: `leaves_sun_vs` and `tree_sun_vs` return the position alone (SPIR-V instructions 2,256 to 1,577 and 1,659 to 1,357).
+- The far shadow drew every placed tree into both rings, though 13 to 61% stand in the inner one. Bit 8: it draws by cells that reach the ring, and the outer ring leaves out the middle that nobody reads.
+- The conifer archetypes' meshes were uploaded here and never drawn (their own layer draws them). They are left out, without a switch.
+- Bit 2 sorts draws near to far. Bit 32 grows the leaves of casters past 90 m up to 1.8 times and draws fewer: it changes the sun map, so drop it if a picture shows it. Bit 64 passes over whole 64 m cells of trees in the per-frame loop.
+- `perf-plants` measured no gain from its own finer levels with position-only entries in a grove (draw 2.66 to 2.68 ms, sun map 1.00 to 1.07 ms, RTX 4090, shared), so bits 1 and 4 may be worth nothing there.

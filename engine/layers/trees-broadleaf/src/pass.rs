@@ -81,10 +81,10 @@ fn caster_leaf(d: f32) -> f32 {
 /// the leaves of a draw past a tree's count run through the vertex stage for nothing.
 const LEAF_STEPS: usize = 4;
 const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
-/// `STW_TREE_CUTS`: bits of the cost cuts in use, all by default; 0 for before and after timings.
+/// `STW_TREE_CUTS`: bits of the cost cuts in use, none by default until pictures prove them equal.
 /// 1 finer leaf levels, 2 near to far, 4 position-only sun map, 8 far shadow by cells, 16 far
 /// stems, 32 larger leaves on far casters, 64 trees by cell.
-pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
+pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
 
 /// Leaves in a draw of this level, of `n`.
 fn level_leaves(n: u32, level: usize) -> u32 {

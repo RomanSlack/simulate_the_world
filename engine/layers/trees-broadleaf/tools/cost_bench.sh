@@ -1,5 +1,6 @@
 #!/bin/bash
 # The broadleaf passes alone, by STW_TREE_CUTS (pod, tests compiled before): tools/cost_bench.sh OUT "CUTS..."
+# 0b is a second run of 0, for the noise: it does not parse, so the default (0) holds.
 # OUT: a new folder outside the worktree. Times (shared runs, indicative) and differences to the first of CUTS.
 set -uo pipefail
 export CB_OUT=$1 STW_ASPEN=${STW_ASPEN:-1}
