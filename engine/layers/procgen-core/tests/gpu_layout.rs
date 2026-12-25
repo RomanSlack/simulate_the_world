@@ -37,6 +37,8 @@ const PAIRS: &[(&str, &str, &str)] = &[
     ("layers/water-rivers/shaders/river_probe.slang", "RiverSegment", "layers/water-rivers/src/lib.rs::SegmentGpu"),
     ("layers/water-rivers/shaders/rivers.slang", "RiverSegment", "layers/water-rivers/src/lib.rs::SegmentGpu"),
     ("layers/water-rivers/shaders/rivers.slang", "RiverPassFrame", "layers/water-rivers/src/pass.rs::PassFrameGpu"),
+    ("layers/weather/shaders/air.slang", "AirFrame", "layers/weather/src/air.rs::AirGpu"),
+    ("layers/weather/shaders/air_map.slang", "AirFrame", "layers/weather/src/air.rs::AirGpu"),
     ("layers/wetland/shaders/wetland.slang", "WetFrame", "layers/wetland/src/pass.rs::FrameU"),
 ];
 
@@ -47,7 +49,7 @@ const BY_HAND: &[(&str, usize, &str, &str)] = &[
     ("Block", 96, "apps/stw/", "apps/stw/src/blocks.rs, [[f32; 4]; 6]"),
     ("Flurry", 17440, "apps/stw/", "apps/stw/src/snowfall.rs, u[..], SOURCE_IDS = 25 is particle_sources"),
     ("GroundFrame", 80, "layers/atmosphere/", "layers/atmosphere/src/bin/sky-bench.rs"),
-    ("ClParamBlock", 2832, "layers/clouds/", "layers/clouds/src/field.rs, one array of vec4"),
+    ("ClParamBlock", 2832, "layers/", "layers/clouds/src/field.rs, one array of vec4"),
     ("FadeFrame", 32, "layers/clouds/", "layers/clouds/src/shadow.rs, fade_uniform"),
     ("Params", 32, "layers/core-coords/", "layers/core-coords/src/gpu.rs, time_determinism_gpu"),
     ("Clump", 32, "layers/grass/", "written by the GPU"),
