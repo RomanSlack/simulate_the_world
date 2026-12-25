@@ -91,7 +91,9 @@ CloudSample cloud_density(float3 o, float fp)
         for (uint fi = 0u; fi < 10u; fi++)
         {
             float acc = 0.0;
-            for (uint k = 0u; k < 4u; k++)
+            // Unrolled on purpose (card-parity): as a loop inside the fi loop, the RTX PRO 4500
+            // (driver 595.112) stored each field one place late: v[4] held field 3.
+            [ForceUnroll] for (uint k = 0u; k < 4u; k++)
                 acc += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), l * CL_LAYER_FIELDS + fi);
             v[fi] = acc;
         }
