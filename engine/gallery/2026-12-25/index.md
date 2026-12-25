@@ -114,3 +114,6 @@ Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/
 - `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
 - `grass-11-seedheads.jpg`: live engine, eye 0.9 m, pitch -50, 45 degree lens. Seed heads before and after spikelets, awns and nodding by species.
 - `grass-12-vv009.jpg`: live engine, vv009 photo pose with clouds and `--grass`, before and after the new heads and the thinning of stalks in front of a long lens.
+- `deadwood-01-gap.jpg`: live engine, spruce-fir slope at 40.5988, -111.5786, without and with dead wood (fallen trunks, branches, snags; ADR 0142).
+- `deadwood-02-forest-edge.jpg`: live engine, forest edge at 40.5985, -111.5790, without and with dead wood: thrown tree with its root plate, a broken silver log.
+- `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.

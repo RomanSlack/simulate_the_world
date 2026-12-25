@@ -897,6 +897,7 @@ pub struct Engine {
     pub trees: Option<TreesBroadleaf>,
     /// Twigs and needles of the near conifers (ADR 0106).
     shoots: Option<stw_trees_conifer_stand::shoots::Shoots>,
+    pub deadwood: Option<crate::deadwood::DeadWood>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
@@ -1158,6 +1159,7 @@ impl Engine {
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;
+        let mut deadwood = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let mut field = stw_ecology::CommunityField::load_to(&dir, 21).map_err(|e| format!("--trees: ecology field {}: {e} (layers/ecology/tools/build_field.py)", dir.display()))?;
@@ -1197,6 +1199,11 @@ impl Engine {
                 tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
             }
             shoots = near_conifers.is_some().then(|| stw_trees_conifer_stand::shoots::Shoots::new(gpu, &mut graph));
+            // Dead wood after all trees, before grass (ADR 0142); it draws the snags of the conifers' map.
+            if std::env::var("STW_DEADWOOD").as_deref() != Ok("0") {
+                deadwood = Some(crate::deadwood::DeadWood::new(gpu, &mut graph, terrain.clone()));
+                shoots.iter_mut().for_each(|s| s.draw_snags = false);
+            }
             Some(tb)
         } else {
             None
@@ -1623,6 +1630,7 @@ impl Engine {
             materials_lod: None,
             trees,
             shoots,
+            deadwood,
             grass,
             grass_time_s: 0.0,
             lakes,
@@ -2251,6 +2259,9 @@ impl Engine {
             t.set_frame(gpu, &frame);
             if let Some(s) = &self.shoots {
                 s.set_frame(gpu, &frame, t);
+            }
+            if let Some(d) = &mut self.deadwood {
+                d.set_frame(gpu, t, &frame);
             }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
