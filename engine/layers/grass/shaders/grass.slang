@@ -1567,7 +1567,8 @@ float2 wisp_cover(BladeOut i, float f, float ft)
     float x = i.ext.x / max(i.ext.y, 1e-4);
     float t = i.leaf.x;
     float clear = 1.0, tone = 0.0, sum = 1e-4;
-    [loop] for (uint j = 0u; j < 12u; ++j)
+    uint count = stalk ? 5u : 12u;
+    [loop] for (uint j = 0u; j < count; ++j)
     {
         uint4 h = hash4(asuint(i.leaf.y), j, 0x77a1u, 0x3c5eu);
         float top = stalk ? .55 + .45 * hashf(h.x) : .30 + .70 * hashf(h.x);
