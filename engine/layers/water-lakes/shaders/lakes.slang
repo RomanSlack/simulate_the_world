@@ -434,6 +434,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // Water fraction: per-pixel shoreline near data resolution, coverage pyramid beyond.
     float still_depth = level - bed_h;
     float edge = min(.02, max(.002, .6 * fwidth(still_depth))) + .002 * foot;
+    // A tarn's lidar surface is the water of the survey day. Ground below it is not lake bed
+    // but the slope under the outlet, in any month. Twin of LakeBody::is_spill: tarns have a
+    // steep synthesized bed, Utah Lake's flat one may lie deeper. The drawn ground is right to
+    // about a pixel: without that allowance the coarse mesh loses every tarn seen from afar.
+    if (b.level.z < .5 && b.bed.x > .05 && still_depth > max(b.level.y, 0.0) + .35 + foot && t_fine < 1.0)
+        discard;
     float wet_px = smoothstep(-edge, edge, still_depth);
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
     float a = lerp(wet_px, cs.x, t_fine);

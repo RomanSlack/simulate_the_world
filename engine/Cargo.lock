@@ -1951,6 +1951,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rayon",
  "serde_json",
  "stw-planet-shape",
  "stw-procgen-core",
@@ -2049,9 +2050,11 @@ dependencies = [
  "glam",
  "pollster",
  "stw-core-coords",
+ "stw-ecology",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-water-rivers",
  "wgpu",
 ]
 
