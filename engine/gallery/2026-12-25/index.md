@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `hour-1830-01-backlit-grass.jpg`: grass towards the sun at 18:30 and 19:45 on 15 July, before (left) and after the measured colour of light through a blade. The lime cast goes; some straw turns orange. Not merged, no blind verdict. Live engine, RTX PRO 4500, 100% crops.
