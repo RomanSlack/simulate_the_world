@@ -16,5 +16,8 @@ stw-terrain = { path = "../terrain" }
 stw-atmosphere = { path = "../atmosphere" }
 stw-clouds = { path = "../clouds" }
 
+[dev-dependencies]
+stw-snow-ice = { path = "../snow-ice" }
+
 [lints]
 workspace = true
