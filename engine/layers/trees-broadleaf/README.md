@@ -354,3 +354,5 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+- 2026-12-25 placement metrics by address (audit-geodesy). Density and genet size now come from the level-12 cell (about 2 km) that holds the tree, with the sine of the axis angle in the area; before, they came from the cell at the camera's anchor and the area was 3.3% too large here. The block of cells reaches the edge of the disc in both lattice directions (441 of 27,086 trees were missing at the edge of 3 km).
