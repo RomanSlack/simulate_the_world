@@ -7,7 +7,7 @@ O=out/air; mkdir -p $O; B=$CARGO_TARGET_DIR/release/stw; W=${1:-120}
 P=40.701214,-111.858794
 F="--trees --shrubs --rock --forest --materials analytic"
 one() { # name, STW_AIR_SHADOW, flags
-  local d=$O/raw/$1-$2; mkdir -p $d; rm -f $d/*
+  local d=$O/raw/$1-$2; mkdir -p $d;
   STW_AIR_SHADOW=$2 tools/gpu-lock --shared timeout -k 10 150 $B --headless --no-hud --shots 0 --warm $W --size 1280x720 --shots-dir $d --stats $d/stats.jsonl "${@:3}" $F > $d/log.txt 2>&1 || tail -3 $d/log.txt
 }
 view() {
@@ -23,7 +23,6 @@ d = np.asarray(b, float) - np.asarray(a, float)
 Image.fromarray(np.clip(128 + 4 * d, 0, 255).astype("uint8")).save(f"{o}/{n}-diff4.jpg", quality=90)
 print(f"{n}: mean change {d.mean():.2f} codes, 1st and 99th percentile {np.percentile(d,1):.1f} {np.percentile(d,99):.1f}")
 PY
-  rm -f $O/raw/$1-*/*.ppm
 }
 view sunrise --stand $P,65,8 --fov 60 --utc 2012-06-25T12:35
 view sunrise-west --stand $P,247,3 --fov 60 --utc 2012-06-25T12:35
