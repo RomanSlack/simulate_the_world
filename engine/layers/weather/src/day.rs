@@ -78,6 +78,19 @@ fn storm(hour: f64) -> (f32, f32, f32, f32) {
     (deck as f32, rain as f32, wet as f32, mist as f32)
 }
 
+/// Local days on which a measured winter storm ended, for the dates that have
+/// snow fields: 10 to 12 January 2013 (Salt Lake City airport reports), 1 February
+/// 2013 and 5 to 6 December 2026 (SNODAS, layers/snow-ice/README.md).
+const STORM_END: [i64; 3] = [15_717, 15_737, 20_793];
+
+/// Days since the last winter front. A measured storm counts for eleven days.
+/// Outside those windows fronts pass every eleven days or so, set by a hash.
+fn since_front(day: i64, hour: f64) -> f64 {
+    let measured = STORM_END.iter().map(|end| day - end).find(|n| (0..=11).contains(n));
+    let n = measured.unwrap_or_else(|| (day + (hash(day.div_euclid(11), 2) * 4.) as i64).rem_euclid(11));
+    n as f64 + hour / 24.
+}
+
 /// Local weather at `unix_s`. `spec` is the `--weather` value: `auto` (default),
 /// `off`, `storm`, or a list of overrides such as `fog=1,mist=0.6,rain=1`.
 pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec: &str) -> Now {
@@ -97,8 +110,7 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
     // Over a cold valley the winter lid outlasts noon and thickens from one
     // front to the next. Salt Lake City, January 2013: clear for four days
     // after the storm of the 12th, then hazy every day to the 23rd.
-    let since_front = (day + (hash(day.div_euclid(11), 2) * 4.) as i64).rem_euclid(11) as f64 + hour / 24.;
-    let spell = smooth(0.55, 0.95, winter) * smooth(2., 8., since_front) * (0.8 + 0.2 * ((hour - 7.) / 12. * std::f64::consts::PI).cos());
+    let spell = smooth(0.55, 0.95, winter) * smooth(2., 8., since_front(day, hour)) * (0.8 + 0.2 * ((hour - 7.) / 12. * std::f64::consts::PI).cos());
     now.haze = now.haze.max(spell as f32);
     now.rain = 1.;
     let mut parts = spec.split(',');
@@ -165,6 +177,15 @@ mod tests {
         let december = DAY + 170. * 86_400.;
         assert_eq!(snow_share(december, 40.7, 1300.), 1.);
         assert_eq!(snow_share(DAY, 40.7, 1300.), 0.);
+    }
+
+    #[test]
+    fn air_is_clean_after_a_measured_storm_and_thickens_later() {
+        // The fresh-snow scene (2026-12-07 20:30 UTC), then January 2013 at 18:00 UTC.
+        let haze = |t: f64, el| at(t, 40.7, LON, el, "auto").haze;
+        assert_eq!(haze(1_796_675_400., 24.5), 0.);
+        let january = |d: f64| haze(1_356_998_400. + (d - 1.) * 86_400. + 18. * 3600., 24.);
+        assert!(january(13.) < 0.02 && january(17.) > january(15.) && january(23.) > 0.6);
     }
 
     #[test]
