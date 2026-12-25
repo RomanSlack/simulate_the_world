@@ -765,6 +765,7 @@ impl Run {
         if let Some(f) = &engine.flowers {
             f.set_deterministic(!args.live());
         }
+        engine.set_fixed(!args.live());
         engine.set_utc(world).expect("utc");
         // Scoring keeps the neutral camera below; every other view is developed as the median of 92
         // real cameras develops its own raw files (camera-optics-0016).

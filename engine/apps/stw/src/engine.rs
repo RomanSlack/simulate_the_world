@@ -704,6 +704,8 @@ pub struct FrameInfo {
     pub terrain: GpuFrame,
     /// Latest GPU selection counters (they arrive 1 to 3 frames late).
     pub sel: SelCounters,
+    /// A fixed run (stills, benches): see `set_fixed`.
+    fixed: bool,
     /// Terrain CPU this frame (`prepare_gpu` wall time).
     pub terrain_cpu_ms: f64,
     /// Grass CPU this frame (`Grass::set_frame` wall time; window builds run on workers).
@@ -938,6 +940,8 @@ pub struct Engine {
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
     albedo_cache: Option<(DVec3, f64, [f32; 3])>,
     albedo_on: bool,
+    /// A fixed run (stills, benches): see `set_fixed`.
+    fixed: bool,
     sh9: Rc<Sh9Ring>,
     /// Latest `atmosphere.sky_sh9` (rgb per coefficient), 1 to 3 frames old.
     sky_sh: Option<[[f32; 3]; 9]>,
@@ -1685,6 +1689,7 @@ impl Engine {
             sun_height: std::env::var("STW_SUN_HEIGHT").as_deref() != Ok("0"),
             albedo_cache: None,
             albedo_on: d.albedo,
+            fixed: false,
             sh9,
             sky_sh: None,
             debug_levels: false,
@@ -1844,6 +1849,17 @@ impl Engine {
         self.overlay_on.set(old.overlay_on.get());
     }
 
+    /// A fixed run (stills, benches): the sky light, the clouds' share of it and the meter use
+    /// each GPU readback at one stated age, so a picture does not depend on when the driver
+    /// delivers them (rule 3). The live run takes the newest that is there.
+    pub fn set_fixed(&mut self, fixed: bool) {
+        self.fixed = fixed;
+        self.optics.fixed = fixed;
+        if let Some(c) = &self.clouds {
+            c.lock().unwrap().fixed = fixed;
+        }
+    }
+
     /// Everything that carries over from earlier frames back to its state at startup, so each
     /// still of a list (`--shots A,B`) is the image it would be on its own.
     pub fn restart_scene(&mut self) {
@@ -1927,7 +1943,7 @@ impl Engine {
         // (CPU twin of `sun_radiance`) and `atmosphere.sky_sh9` (read back, evaluated as
         // `sky_irradiance(up)`). Haze is off in terrain: `atmosphere.composite` applies
         // the aerial perspective to every geometry pixel.
-        if let Some(sh) = self.sh9.poll(gpu) {
+        if let Some(sh) = self.sh9.poll(gpu, self.fixed, self.frame) {
             self.sky_sh = Some(sh);
         }
         // Atmosphere on the nadir sphere (atmosphere-0006 integration note): the LUT pass
