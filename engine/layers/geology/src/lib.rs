@@ -382,9 +382,10 @@ pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
     let r = x.x.hypot(x.y);
     let mut k = 1.0 / (1.0 - E2);
     for _ in 0..3 {
-        let lat = (x.z * k).atan2(r);
-        let n = 6_378_137.0 / (1.0 - E2 * lat.sin().powi(2)).sqrt();
-        let h = r / lat.cos() - n;
+        let (s, c) = (x.z * k).atan2(r).sin_cos();
+        let w = (1.0 - E2 * s * s).sqrt();
+        let n = 6_378_137.0 / w;
+        let h = r * c + x.z * s - 6_378_137.0 * w; // not r / c: that is 0 / 0 at the poles
         k = 1.0 / (1.0 - E2 * n / (n + h));
     }
     let p = glam::DVec3::new(x.x, x.y, x.z * k).normalize();
@@ -699,6 +700,8 @@ mod tests {
             let off_m = (a - i).hypot(b - j) * 38.2 / 16384.0;
             assert!(f == face && off_m < 0.05, "{off_m} m off at height {h}");
         }
+        let (f, i, j) = cube_key_f64(glam::DVec3::new(0.0, 0.0, 6_356_752.3 + 2800.0)); // the pole itself
+        assert_eq!((f, i, j), (2, 2147483648.0, 2147483648.0));
     }
 
     #[test]
