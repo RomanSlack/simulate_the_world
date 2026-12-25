@@ -244,6 +244,10 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
     for k in 0..n {
         let t = (k as f32 + 0.5) / n as f32;
         wander = 0.8 * wander + rng.range(-0.05, 0.05);
+        // Now and then the leader of a limb died and a side twig took over: a bend.
+        if len > 0.8 && rng.f() < 0.09 {
+            wander += rng.range(-0.22, 0.22);
+        }
         az += wander * 0.5;
         let e = ((t - 0.5) / 0.5).max(0.0);
         let a = a0 - sag * (1.0 - (1.0 - t) * (1.0 - t)) + (sag + lift) * e * e + wander;
@@ -253,8 +257,13 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
     let axis = Axis { pts, len };
     let r1 = 0.0016f32.min(r0);
     if r0 > TUBE_RADIUS[0] {
-        let m = (len / 0.25).ceil().max(2.0) as usize;
-        bark.push(Bark { pts: (0..=m).map(|k| axis.at(len * k as f32 / m as f32).0).collect(), radii: (0..=m).map(|k| r0 + (r1 - r0) * (k as f32 / m as f32).powf(0.8)).collect() });
+        // A collar where it leaves the stem, then knuckles along it.
+        let m = (len / 0.16).ceil().max(2.0) as usize;
+        let step = len / m as f32;
+        let collar = [0.0, 1.2 * r0, 2.6 * r0, 5.0 * r0].into_iter().filter(|&x| x < 0.8 * step);
+        let xs: Vec<f32> = collar.chain((1..=m).map(|k| step * k as f32)).collect();
+        let radii = xs.iter().map(|&x| (r0 + (r1 - r0) * (x / len).powf(0.8)) * (1.0 + 0.55 * (-x / (1.8 * r0)).exp() + if x > 5.0 * r0 { rng.range(-0.07, 0.10) } else { 0.0 })).collect();
+        bark.push(Bark { pts: xs.iter().map(|&x| axis.at(x).0).collect(), radii });
     }
     let live_from = (len - hb.live_m * rng.range(0.8, 1.2)).max(0.10 * len);
     let wood = |x: f32| if dead { Kind::Dead } else if x < live_from { Kind::Bare } else { Kind::Live };
@@ -303,6 +312,12 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
     }
 }
 
+/// The stub of a limb that broke off long ago: thick, short, its end closed.
+fn stub(start: Vec3, az: f32, a: f32, len: f32, r: f32) -> Bark {
+    let d = Vec3::new(a.cos() * az.cos(), a.cos() * az.sin(), a.sin());
+    Bark { pts: [0.0, 0.25 * len, 0.75 * len, len, len + 0.08 * r].map(|x| start + d * x).to_vec(), radii: vec![1.7 * r, 1.15 * r, r, 0.9 * r, 0.002] }
+}
+
 /// Grows conifer `species` (index into [`CONIFERS`], the last is the snag), `variant`, `h` m tall.
 pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let sp: &ConiferSpecies = CONIFERS.get(species as usize).unwrap_or(&SNAG);
@@ -343,6 +358,12 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let r0 = (0.004 + 0.0045 * len).min(0.5 * stem_r(z));
             bough(&mut segs, &mut bark, &hb, stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.9, az, rng.range(-0.55, 0.0), len, 1.0, r0, true, &mut rng);
         }
+        if r_dbh > 0.05 && rng.f() < 0.45 {
+            let az = rng.range(0.0, TAU);
+            let r = rng.range(0.07, 0.16) * stem_r(z).min(0.09);
+            let foot = stem_at(z) + Vec3::new(az.cos(), az.sin(), 0.0) * stem_r(z) * 0.92;
+            bark.push(stub(foot, az, rng.range(-0.3, 0.5), rng.range(0.02, 0.13), r));
+        }
         z += sp.whorl_m * rng.range(0.10, 0.32);
     }
     // Live whorls, with single boughs between them.
@@ -371,7 +392,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             let a = ang + rng.range(-0.24, 0.22);
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
-            let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
+            let r0 = (0.0032 + 0.0062 * len).min(0.5 * r_stem);
             let old = snag || (t < 0.35 && rng.f() < 0.22);
             bough(&mut segs, &mut bark, &hb, stem_at(zb) + Vec3::new(az.cos(), az.sin(), 0.0) * r_stem * 0.9, az, a, len, 1.0 - t, r0, old, &mut rng);
         }
@@ -533,7 +554,7 @@ fn pack(sp: &ConiferSpecies, species: u8, variant: u32, h: f32, (r_max, base): (
             if k > 0 && b.radii[0] < TUBE_RADIUS[l] {
                 continue;
             }
-            let sides = if k == 0 { [28, 12, 5][l] } else { [6, 4, 3][l] };
+            let sides = if k == 0 { [28, 12, 5][l] } else { [if b.radii[0] > 0.02 { 10 } else { 6 }, 4, 3][l] };
             let from = m.vertices.len();
             tube(m, b, sides);
             if k == 0 {
@@ -656,6 +677,15 @@ struct InstU {
     lod: [f32; 4],
 }
 
+/// How far down the sun's ray a tree's shadow may matter (m): past the sun map's far side.
+const SHADOW_REACH_M: f32 = 600.0;
+
+/// Can the shadow of a tree (bounding sphere at `c`) reach the view? It fills the sphere swept
+/// along `away`, down the sun's ray; outside one of the view's planes at both ends, it cannot.
+fn shadow_in_view(c: Vec3, r: f32, away: Vec3, planes: &[(Vec3, f32)]) -> bool {
+    planes.iter().all(|(n, _)| n.dot(c).max(n.dot(c + away)) > -r)
+}
+
 /// Quads per shoot of each draw (one is the twig): the shader draws a continuous number below.
 const QUADS: [u32; 9] = [1, 4, 7, 11, 17, 27, 43, 69, 111];
 const MAX_INST: usize = 1 << 18;
@@ -674,7 +704,7 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.150, 0.122, 0.098], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
         s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
         s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
         s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
@@ -703,6 +733,8 @@ struct Shared {
     specs: wgpu::Buffer,
     shoots: wgpu::Buffer,
     index: wgpu::Buffer,
+    /// One triangle a shoot, for shoots drawn as one element.
+    tri_index: wgpu::Buffer,
     inst: wgpu::Buffer,
     draws: RefCell<[Vec<Draw>; 2]>,
     wood_pipe: wgpu::RenderPipeline,
@@ -796,6 +828,7 @@ impl Shoots {
         let empty = |label: &str, size: usize, usage| dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let quads = CHUNK as u32 * QUADS[QUADS.len() - 1];
         let index: Vec<u32> = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect();
+        let tri_index: Vec<u32> = (0..CHUNK as u32).flat_map(|q| [4 * q, 4 * q + 1, 4 * q + 2]).collect();
         let sun = stw_trees_broadleaf::pass::tree_shadows();
         let shared = Rc::new(Shared {
             pipe: pipeline(gpu, &module, false, false),
@@ -811,6 +844,7 @@ impl Shoots {
             specs: buf("trees_conifer.shoots.species", bytemuck::cast_slice(&specs()), wgpu::BufferUsages::STORAGE),
             shoots: buf("trees_conifer.shoots.shoots", bytemuck::cast_slice(&all), wgpu::BufferUsages::STORAGE),
             index: buf("trees_conifer.shoots.index", bytemuck::cast_slice(&index), wgpu::BufferUsages::INDEX),
+            tri_index: buf("trees_conifer.shoots.tri_index", bytemuck::cast_slice(&tri_index), wgpu::BufferUsages::INDEX),
             inst: empty("trees_conifer.shoots.instances", MAX_INST * std::mem::size_of::<InstU>(), wgpu::BufferUsages::VERTEX),
             draws: Default::default(),
         });
@@ -840,8 +874,12 @@ impl Shoots {
                     ((enu.transpose() * n / n.length()).as_vec3(), 0.0)
                 })
                 .collect();
+            let away = -(enu.transpose() * f.sun_dir).as_vec3() * SHADOW_REACH_M;
             for t in list {
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
+                let mut t = *t;
+                t.casts &= shadow_in_view(Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h, 0.7 * h, away, &planes);
+                let t = &t;
                 let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
                 let tall = h / (d * f.px_angle as f32);
                 let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
@@ -994,7 +1032,7 @@ impl Pass for ShootPass {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
             };
             let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
-            [mk(wood, if self.sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)]
+            [mk(wood, &all[..2]), mk(pipe, &all)]
         });
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.inst.slice(..));
@@ -1007,9 +1045,10 @@ impl Pass for ShootPass {
         }
         e.set_pipeline(pipe);
         e.set_bind_group(0, &bind[1], &[]);
-        e.set_index_buffer(sh.index.slice(..), wgpu::IndexFormat::Uint32);
         for d in &sh.draws.borrow()[self.sun as usize] {
-            e.draw_indexed(0..6 * d.quads * d.shoots, 0, d.inst.clone());
+            let (index, n) = if d.quads == 1 { (&sh.tri_index, 3) } else { (&sh.index, 6 * d.quads) };
+            e.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+            e.draw_indexed(0..n * d.shoots, 0, d.inst.clone());
         }
     }
 }
@@ -1066,6 +1105,17 @@ mod tests {
             assert!(foot < 0.06 * t.arch.height_m, "{} m tree: foot {foot} m", t.arch.height_m);
         }
         assert_eq!(lib.len(), (CONIFERS.len() + 1) * PER_SPECIES as usize);
+    }
+
+    #[test]
+    fn casters_outside_the_view_still_count_when_their_shadow_enters_it() {
+        // Looking east with 45 degrees to each side; the planes pass through the eye.
+        let planes = [(Vec3::new(1.0, 1.0, 0.0).normalize(), 0.0), (Vec3::new(1.0, -1.0, 0.0).normalize(), 0.0)];
+        let west_sun = Vec3::new(1.0, 0.0, -0.4).normalize() * SHADOW_REACH_M; // shadows run east
+        let behind = Vec3::new(-60.0, 0.0, 8.0);
+        assert!(shadow_in_view(behind, 5.0, west_sun, &planes));
+        assert!(!shadow_in_view(behind, 5.0, Vec3::new(-1.0, 0.0, -0.4).normalize() * SHADOW_REACH_M, &planes));
+        assert!(shadow_in_view(Vec3::new(60.0, 0.0, 8.0), 5.0, -west_sun, &planes));
     }
 
     #[test]

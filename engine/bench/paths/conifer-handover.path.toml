@@ -1,0 +1,22 @@
+format = "stw.path/1"
+name = "conifer-handover"
+planet = "wgs84"
+description = "Straight in toward a slope of conifers: 440 m in 11 keys of 40 m (frame = 100 k), so its trees cross the 300 to 420 m handover from traced spire to grown tree. near_views.sh with PATHF."
+
+[[segment]]
+kind = "fly"
+name = "in"
+key = [
+  { t = 0.0, position = [40.63585950, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 1.0, position = [40.63549955, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 2.0, position = [40.63513959, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 3.0, position = [40.63477964, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 4.0, position = [40.63441968, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 5.0, position = [40.63405973, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 6.0, position = [40.63369977, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 7.0, position = [40.63333982, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 8.0, position = [40.63297986, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 9.0, position = [40.63261991, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 10.0, position = [40.63225995, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+  { t = 11.0, position = [40.63190000, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 10, roll_deg = 0.0, fov_y_deg = 24 },
+]

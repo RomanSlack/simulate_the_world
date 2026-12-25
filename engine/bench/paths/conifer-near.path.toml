@@ -1,0 +1,24 @@
+format = "stw.path/1"
+name = "conifer-near"
+planet = "wgs84"
+description = "Conifers from the trunk to the slope: stills at the keys (frame = 100 k), layers/trees-conifer/tools/near_views.sh. Ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "views"
+key = [
+  # stand: in a dense stand
+  { t = 0.0, position = [40.63190000, -111.72280000, 1953.06], heading_deg = 300, pitch_deg = 5, roll_deg = 0.0, fov_y_deg = 60 },
+  # floor: its floor
+  { t = 1.0, position = [40.63190000, -111.72280000, 1953.06], heading_deg = 300, pitch_deg = -28, roll_deg = 0.0, fov_y_deg = 50 },
+  # stand180: the same place, other way
+  { t = 2.0, position = [40.63190000, -111.72280000, 1953.06], heading_deg = 180, pitch_deg = 5, roll_deg = 0.0, fov_y_deg = 60 },
+  # bark: a Douglas fir trunk at 3 to 4 m
+  { t = 3.0, position = [40.63190000, -111.72280000, 1953.06], heading_deg = 342, pitch_deg = 0, roll_deg = 0.0, fov_y_deg = 40 },
+  # slope: 80 to 500 m, over the handover
+  { t = 4.0, position = [40.63190000, -111.72280000, 2011.36], heading_deg = 180, pitch_deg = 12, roll_deg = 0.0, fov_y_deg = 40 },
+  # edge: another stand
+  { t = 5.0, position = [40.63840000, -111.72000000, 1998.47], heading_deg = 180, pitch_deg = 5, roll_deg = 0.0, fov_y_deg = 60 },
+  # down: a stand from 150 m above
+  { t = 6.0, position = [40.63300000, -111.72300000, 2031.01], heading_deg = 180, pitch_deg = -50, roll_deg = 0.0, fov_y_deg = 40 },
+]

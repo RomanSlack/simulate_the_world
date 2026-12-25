@@ -1,10 +1,62 @@
 # Ground litter
 
+**The crate `stw-ground-litter` (ADR 0131, proposed) is the current system.** The opt-in study of ADR 0052 (`STW_FOREST_FLOOR=1`) is kept below as history until 0131 is accepted.
+
+## One litter system (2026-12-24)
+
+Give it the plants that stand there. It returns what lies under them.
+
+| File | What |
+|---|---|
+| `src/shed.rs` | 22 species: leaf shape and size, fresh and old colour, cones, bark, forest type; colour by day of the year |
+| `src/loads.rs` | dead wood, twigs, litter depth and seedlings of 10 forest types, measured |
+| `src/field.rs` | litter cover, colour, leaf shape per 1.1 m cell, integer sum over the plants, 573 m window |
+| `src/place.rs` | logs, stumps, branches, cones, seedlings, stones, burrow mounds, mushrooms |
+| `src/mesh.rs` | their shapes, 11 kinds x 3 variants x 3 levels |
+| `src/pass.rs` | `litter.cull`, `litter.draw`, field texture and uniform for the ground pass |
+| `shaders/litter_floor.slang` | needles, leaves, twigs, trails: a pure function of address, field and footprint |
+| `shaders/litter_field.slang` | the same from the field texture; `litter_app.slang` is the resolve's side |
+
+### Inputs and outputs
+
+In: `LitterFrame` (camera, sun and terrain's shade weights, day, snow depth, `plants`) and a `Ground` (height under a lattice address, `None` where nothing may lie). Out: colour, `grass.surface` coverage and depth as ADR 0101, and the litter field for any ground pass.
+
+### Switch it on
+
+On by default with `--trees --grass`, `STW_LITTER=0` turns it off. A new species: append one row to `SHEDS` with its USDA symbol; `apps/stw/src/litter.rs` finds it by the symbol of its tree. Another ground shader: include `litter_field.slang`, bind `Litter::field_view()` and `Litter::view_buffer()`, call `litter_at()`.
+
+### Measured inputs
+
+US Forest Inventory and Analysis plots, Utah tables from the USFS FIA DataMart, read 2026-12-24, reduced by `tools/fia_loads.py`. Wasatch counties, cottonwood statewide. Means.
+
+| Forest type | Plots | Down logs /ha | m/ha | m3/ha | Litter + duff cm | Seedlings /ha | Live / dead standing over 12.7 cm, /ha |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Spruce-fir | 126 | 924 | 2695 | 88.7 | 2.1 + 1.5 | 3044 | 354 / 134 |
+| Douglas-fir | 64 | 684 | 1855 | 61.8 | 2.8 + 1.8 | 1866 | 322 / 57 |
+| White fir | 38 | 468 | 1284 | 41.8 | 2.7 + 1.5 | 3679 | 319 / 78 |
+| Lodgepole | 60 | 837 | 2481 | 84.6 | 1.8 + 1.3 | 4126 | 505 / 253 |
+| Aspen | 248 | 852 | 2321 | 48.7 | 1.8 + 1.0 | 3285 | 344 / 81 |
+| Cottonwood | 34 | 381 | 1013 | 21.9 | 1.9 + 0.5 | 2136 | 284 / 8 |
+| Gambel oak | 244 | 106 | 239 | 2.8 | 2.8 + 0.9 | 14124 | 170 / 29 |
+| Bigtooth maple | 95 | 436 | 1096 | 16.4 | 2.6 + 1.1 | 9514 | 324 / 37 |
+| Pinyon-juniper | 273 | 107 | 279 | 5.2 | 0.9 + 0.2 | 1286 | 263 / 19 |
+| Mountain mahogany | 50 | 100 | 266 | 6.2 | 1.7 + 0.8 | 3885 | 308 / 41 |
+
+Ground cover on the few plots that recorded it (4 to 26 per forest type here): litter and duff 64 to 86%, bare soil 1 to 22%, wood 0.4 to 6%, **moss 0.1 to 1.3%**. Decay classes 3 to 5 (bark gone, sinking in) hold 60 to 85% of log length.
+
+Colours are the measured spectra of the `optics` lane. Not measured, and marked so in the code: rotting needles, red maple leaves, brown rot, length of branch pieces, number of cones, stumps, stones and mushrooms, spacing of trails.
+
+### Checks
+
+CHECKS_HERE
+
+## The study of 2026-12-13 (ADR 0052)
+
 M1, B3 to B5. The goal is to carry the organic horizon down to the
 needle and flake scale without baking imagery or losing parallax while
 walking. This is an opt-in live study, see [ADR 0052](../../docs/decisions/0052-forest-floor.md).
 
-## Inputs
+### Inputs
 
 Use active stem contacts from ADR 0046, terrain shade and its normal,
 sun visibility, incident sky, grass and shrub coverage, snow and exposed
@@ -12,7 +64,7 @@ rock. The grass pass supplies the near terrain grid, integer candidate
 addresses, wet exclusions, daylight, snow and wind. No reference image
 is a simulation input.
 
-## Outputs
+### Outputs
 
 An analytic reflectance, micro-normal and roughness contribution to
 app.surface_resolve before runoff. Near plants and downed wood reuse
@@ -20,7 +72,7 @@ grass.draw and its published colour, depth and coverage. No new graph
 resource or independent frame budget. Recheck the vegetation and resolve
 slices before enabling this path outside a study.
 
-## Field evidence and placement
+### Field evidence and placement
 
 * [Mauk and Henderson, Coniferous Forest Habitat Types of Northern Utah,
   figures 15 to 17](https://www.fs.usda.gov/rm/pubs_series/int/gtr/int_gtr170.pdf#page=48).
@@ -55,7 +107,7 @@ slices before enabling this path outside a study.
   lichen on the shaded side of bark and true twig shadows are further
   checks. No density or site label is inferred from the close photographs.
 
-## Test scene
+### Test scene
 
 Use the normal Blanche summer tree and terrain data, STW_FOREST_FLOOR=1,
 --trees --grass --shrubs --forest --materials analytic --micro --rock
@@ -66,7 +118,7 @@ FOV 62. The near camera at 40.603611,-111.690829 faces 215 degrees at
 -20 degrees, press W from 0.4 to 4.4 seconds, look -9 7 from 4.6 to 6.2
 seconds and stop at 7.2 seconds.
 
-## 2026-12-13 comparisons
+### 2026-12-13 comparisons
 
 The 1280 by 720 low view uses the crop [12,1268) by [98,675). Detail
 is the standard deviation in 8-bit luma after subtracting a Gaussian
@@ -113,7 +165,7 @@ not certify the Dive or the reference desktop. App library tests passed
 stills are much darker with only 32 warmup frames than the 1280 px
 100-frame view. Use equal warmup for future comparisons.
 
-## Persistent stand support, 09 to 11
+### Persistent stand support, 09 to 11
 
 Use STW_FLOOR_DENSITY=1 with STW_FOREST_FLOOR=1, --trees and --forest.
 Observe [ADR 0026](../../docs/decisions/0026-extra-trees-in-the-broadleaf-pass.md)'s applied crown cells in the

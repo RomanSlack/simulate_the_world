@@ -380,6 +380,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/ground-litter/shaders/litter_app.slang"
 
 // grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
 // sunlight, so recover the share per channel from the two sources' own colours.
@@ -994,6 +995,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
+    float needles = litter_needles(p); // no brush where conifers bury the ground in needles
     float shrubCover = 0.;
     float stand_keep = 1.; // ADR 0095: shrubs.surface.a over 1 is the share the shrubs own; the stand keeps the rest
     if (rp.trees.w > 0.5)
@@ -1006,7 +1008,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // Match the explicit woody sprays disappearing over 15 to 36 m.
         stand_keep = 1. - saturate(sb.a - 1.);
         float local = smoothstep(.0, .25, gb.a) * (1. - smoothstep(15., 36., length(p)));
-        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
+        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local) * (1. - needles);
         if (shrubCover > 0.)
         {
             float3 shrub = sb.rgb * mat_over * stand_k + snow_out;
@@ -1077,7 +1079,24 @@ float4 resolve_fs(VsOut i) : SV_Target0
         gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
         outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
     }
-    if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
+    // One litter system (ground-litter README): over the forest floor below when it is on.
+    if (litter_view.anchor.w > .5 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
+    {
+        float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
+        if (dot(ns,p) > 0.0) ns = -ns;
+        float open = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
+        float shade = 1.0;
+        if (rp.trees.z > .5)
+        {
+            // A mapped tree (alpha -4) covers the litter, its shadow (-1 - share) darkens it, and
+            // the stand's painted ground (alpha over 0) gives way to needles.
+            float sa = stand_surface.Load(int3(px,0)).a;
+            open *= 1.0 - stand_keep * stand_hides(sa, false) * (sa > 0.0 ? 1.0 - needles : 1.0);
+            if (sa < -1.0 && sa > -3.5) shade = 1.0 - saturate(-1.0 - sa);
+        }
+        outc = litter_ground(px, p, ns, footprint, open, shade, root_access, sunlight, rock_m, outc, bare, snow_out);
+    }
+    else if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
         if (dot(ns,p) > 0.0) ns = -ns;

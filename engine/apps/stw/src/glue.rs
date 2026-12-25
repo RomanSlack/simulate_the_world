@@ -212,6 +212,8 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// uncovered.
 pub struct SurfaceResolve {
     alpine: wgpu::TextureView,
+    /// Litter field and its uniform (ground-litter; ADR proposed).
+    litter: (wgpu::TextureView, wgpu::Buffer),
     runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
@@ -242,7 +244,7 @@ pub struct SurfaceResolve {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, alpine: wgpu::TextureView, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool, litter: Option<(wgpu::TextureView, wgpu::Buffer)>) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
@@ -273,8 +275,14 @@ impl SurfaceResolve {
             wgpu::util::TextureDataOrder::LayerMajor,
             &data,
         );
+        // zeros switch litter_ground() off
+        let litter = litter.unwrap_or_else(|| {
+            let t = texture(gpu, "app.surface_resolve.no_litter", 1, 1, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::TEXTURE_BINDING);
+            (t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }), uniform(gpu, "app.surface_resolve.no_litter", 112))
+        });
         Self {
             alpine,
+            litter,
             runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
             substrate: substrate.create_view(&Default::default()),
             no_far: substrate.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
@@ -426,6 +434,8 @@ impl Pass for SurfaceResolve {
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
+                    wgpu::BindGroupEntry { binding: 40, resource: self.litter.1.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(&self.litter.0) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::far_shadow::FAR_SHADOW) { r.view(stw_trees_broadleaf::far_shadow::FAR_SHADOW) } else { &self.no_far }
                     ) },
