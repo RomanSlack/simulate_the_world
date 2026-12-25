@@ -127,7 +127,8 @@ float4 cover_at(float2 du, float along)
 {
     float2 uv = (F.steppe_cover.xy + du / 16384.0) * F.steppe_cover.zw;
     bool on = F.steppe_cover.z > 0.0 && all(uv > 0.0) && all(uv < 1.0);
-    return on ? land_cover.SampleLevel(land_sampler, uv, max(log2(max(along, 1.0) / 70.0), 0.0)) : float4(0.0, 0.0, 0.0, 0.0);
+    float4 c = on ? land_cover.SampleLevel(land_sampler, uv, max(log2(max(along, 1.0) / 70.0), 0.0)) : float4(0.0, 0.0, 0.0, 0.0);
+    return float4(c.xyz / max(c.w, 1.0 / 255.0), c.w); // the map's shares are of the whole cell
 }
 
 // Salt keeps pans bare.

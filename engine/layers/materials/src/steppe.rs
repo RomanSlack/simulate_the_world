@@ -35,20 +35,23 @@ fn cover_at(c: &LandCover, i: u32, j: u32) -> [f32; 4] {
     };
     let ((x0, x1, u), (y0, y1, v)) = (at(i, c.origin[0], c.size[0]), at(j, c.origin[1], c.size[1]));
     let px = |x: usize, y: usize, k: usize| c.rgba[(y * c.size[0] as usize + x) * 4 + k] as f32 / 255.0;
-    std::array::from_fn(|k| {
+    let c: [f32; 4] = std::array::from_fn(|k| {
         (px(x0, y0, k) * (1.0 - u) + px(x1, y0, k) * u) * (1.0 - v) + (px(x0, y1, k) * (1.0 - u) + px(x1, y1, k) * u) * v
-    })
+    });
+    let part = c[3].max(1.0 / 255.0); // the map's shares are of the whole cell
+    [c[0] / part, c[1] / part, c[2] / part, c[3]]
 }
 
-/// Shares of cells holding a sagebrush and a tussock at (i, j), in 1/256.
+/// Shares of cells holding a sagebrush and a tussock at (i, j), in 1/256, on the part that is
+/// steppe: `material_main` blends the result by that part.
 pub fn densities(cover: &LandCover, i: u32, j: u32) -> [u8; 2] {
     let lc = cover_at(cover, i, j);
     let s = 0x51a7;
     let x = field(i, j, 16, s) + 0.65 * field(i, j, 15, s + 1) + 0.45 * field(i, j, 14, s + 2) + 0.32 * field(i, j, 13, s + 3);
     let stand = x * 1.25 / (0.30 + x.abs());
     let open = 1.0 - smoothstep(0.55, 0.85, lc[2] - 0.35 * stand);
-    let shrub = ((0.62 * lc[0] + 0.03) * (1.0 + 0.95 * stand)).clamp(0.0, 1.0) * open * lc[3];
-    let tuft = (0.62 + 0.35 * lc[1] - 0.25 * lc[2] - 0.12 * stand).clamp(0.0, 1.0) * (1.0 - 0.9 * (1.0 - open)) * lc[3];
+    let shrub = ((0.62 * lc[0] + 0.03) * (1.0 + 0.95 * stand)).clamp(0.0, 1.0) * open;
+    let tuft = (0.62 + 0.35 * lc[1] - 0.25 * lc[2] - 0.12 * stand).clamp(0.0, 1.0) * (1.0 - 0.9 * (1.0 - open));
     [shrub, tuft].map(|d| (d * 255.0 + 0.5) as u8)
 }
 
@@ -73,5 +76,13 @@ mod tests {
         assert!(salt[0] < 0.6 * steppe[0] && salt[1] < 0.7 * steppe[1], "{salt:?} {steppe:?}");
         assert!(brush[0] > 1.6 * steppe[0], "{brush:?} {steppe:?}");
         assert!((0.15..0.5).contains(&steppe[0]), "{steppe:?}");
+    }
+
+    /// A cell half steppe, half forest grows the same steppe on its half.
+    #[test]
+    fn mixed_cells_grow_the_steppe_of_their_part() {
+        let flat = |v: [u8; 4]| LandCover { face: 4, origin: [0, 0], size: [256, 256], rgba: v.repeat(256 * 256) };
+        let (all, half) = (mean(&flat([128, 40, 12, 255])), mean(&flat([64, 20, 6, 128])));
+        assert!((0..2).all(|k| (all[k] - half[k]).abs() < 0.02), "{all:?} {half:?}");
     }
 }
