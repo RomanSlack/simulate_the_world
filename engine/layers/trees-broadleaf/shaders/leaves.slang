@@ -5,6 +5,7 @@
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
 #include "../../weather/shaders/crown.slang"
+#include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
 {
@@ -50,6 +51,8 @@ struct VOut
     float2 blade : BLADE;                    // x across (-1 to 1), y along
     nointerpolation float4 light : LIGHT;    // sun transmission, sky access, scattered, resolved
     nointerpolation float3 tint : TINT;
+    nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
+    nointerpolation float3 fall_trans : FALL_TRANS;
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
 };
@@ -65,6 +68,14 @@ uint hash(uint x)
 }
 float h01(uint x) { return float(hash(x) >> 8) * (1.0 / 16777216.0); }
 float3 yaw(float3 v, float2 r) { return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z); }
+
+// The unit sun direction in the crown's own frame. The length of `r` is the width of a thinned
+// aspen stem (pass.rs), which must not count as a longer way through the leaves.
+float3 sun_in_crown(float3 sun, float2 r)
+{
+    float w = max(length(r), 1e-6);
+    return yaw(sun, float2(r.x / w, -r.y / w));
+}
 
 float3 unoct(uint x, uint y)
 {
@@ -120,6 +131,9 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float height = a.crown_c.w * scale;
     float px = height / (max(length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)), 0.5) * fr.sun.w);
     float want = fr.leaf.x * px * px;
+    // Most of an aspen's height is bare stem: count leaves by the crown's own pixels (pass.rs).
+    if (uint(a.crown_r.w) == SP_ASPEN)
+        want *= min(5.0 * a.crown_r.x * a.crown_r.z / (a.crown_c.w * a.crown_c.w), 1.0);
     if (fr.leaf.y > 0.0)
         want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
     float k = clamp(want, min(24.0, full), full);
@@ -176,7 +190,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // Optical depth toward the sun and the sky from the six stored axes.
     float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) / 28.0;
     float3 dn = float3(float(rec.z >> 24u), float((rec.w >> 8u) & 255u), float(rec.w >> 24u)) / 28.0;
-    float3 sl = yaw(fr.sun.xyz, float2(irot.x, -irot.y));
+    float3 sl = sun_in_crown(fr.sun.xyz, irot);
     float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
     float depth = dot(toward, sl * sl);
     // The rest of the crown: the tree sun map where it reaches, else the mean density.
@@ -206,9 +220,17 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float hb = cell_hash(lp * 0.45, iseed + 5u) - 0.5;
     float hl = h01(id + 7u) - 0.5;
     float warm = (ht - 0.5) * 0.42 + hb * 0.25 + hl * 0.32 * resolved;
+    // One genotype per grove: aspen stems share their hue.
+    warm *= o.species < SP_ASPEN ? 1.0 : 0.45;
     float3 tint = float3(1.0 + warm, 1.0 + 0.25 * warm, 1.0 - 0.6 * warm) * (0.8 + 0.4 * vt) * (1.0 + 0.45 * hl * resolved + 0.2 * hb);
-    if (h01(id + 11u) < 0.018 * resolved)
+    if (o.species < SP_ASPEN && h01(id + 11u) < 0.018 * resolved)
         tint *= float3(2.3, 1.25, 0.8);
+    LeafSeason season = season_leaf(o.species, iseed, h01(id + 29u), fr.leaf.w);
+    tint *= lerp(season.fresh, float3(1.0, 1.0, 1.0), season.turned);
+    o.fall_refl = float4(season.refl, season.turned);
+    o.fall_trans = season.trans;
+    if (!season.on && !twig)
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
 }
@@ -233,8 +255,14 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 l = fr.sun.xyz;
     float resolved = i.light.w;
 
-    float3 refl = (top ? s.refl.rgb : s.under.rgb) * i.tint;
-    float3 trans = s.trans.rgb * i.tint;
+    // Autumn colours are pigments in the blade: both sides show them.
+    float turned = i.fall_refl.w;
+    float3 refl = lerp(top ? s.refl.rgb : s.under.rgb, i.fall_refl.rgb, turned) * i.tint;
+    float3 trans = lerp(s.trans.rgb, i.fall_trans, turned) * i.tint;
+    // A leaf gives back at most 95% of the light it meets.
+    float3 spare = min(0.95 / max(refl + trans, 0.95), 1.0);
+    refl *= spare;
+    trans *= spare;
     if (i.twig != 0u)
     {
         refl = (s.bark.rgb + 0.04) * i.tint;
@@ -264,7 +292,7 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * saturate(-nl) + min(spec, 1.5));
     float3 around = refl * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
     float3 sky = fr.sky_w.rgb * i.light.y * (around + 1.35 * sheen * (0.6 + 0.4 * n.z));
-    float3 r = s.refl.rgb + s.trans.rgb;
+    float3 r = lerp(s.refl.rgb + s.trans.rgb, i.fall_refl.rgb + i.fall_trans, turned);
     float3 inner = fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * r * r * 0.5;
     sky += ground_bounce(n) * refl * (0.25 + 0.75 * i.light.y) * 0.7;
     direct += inner;

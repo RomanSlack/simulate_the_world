@@ -77,6 +77,10 @@ fn habit(sp: &Species) -> Habit {
         "ACNE2" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), flat: 0.75, hang: 0.4, points: 4200 },
         "SAAM2" => Habit { masses: (5, 8), mass_r: (0.40, 0.66), flat: 0.9, hang: 0.55, points: 3700 },
         "SAEX" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), flat: 1.25, hang: -0.6, points: 1200 },
+        "POTR5" => Habit { masses: (6, 9), mass_r: (0.46, 0.72), flat: 0.85, hang: 0.15, points: 1500 },
+        "ACGR3" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), flat: 0.75, hang: 0.1, points: 2600 },
+        "BEOC2" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), flat: 1.0, hang: 0.5, points: 2400 },
+        "PRVI" => Habit { masses: (5, 8), mass_r: (0.38, 0.60), flat: 0.9, hang: 0.0, points: 1300 },
         _ => Habit { masses: (6, 9), mass_r: (0.38, 0.60), flat: 0.8, hang: 0.0, points: 1900 },
     }
 }
@@ -170,11 +174,13 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let step = (0.021 * h).clamp(0.09, 0.42);
     let kill = 1.45 * step;
     let stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
-    let fork = (sp.fork * h * rng.range(0.8, 1.35)).max(2.0 * step);
+    // Species without scaffold limbs (aspen) keep one straight leader through the crown.
+    let leader = sp.scaffolds.1 == 0;
+    let fork = (sp.fork * h * if leader { rng.range(0.94, 1.06) } else { rng.range(0.8, 1.35) }).max(2.0 * step);
     let mut nodes: Vec<Node> = Vec::new();
     for s in 0..stems {
         let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
-        let lean = if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
+        let lean = if leader { rng.range(0.0, 0.05) } else if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
         let side = Vec3::new(az.cos(), az.sin(), 0.0);
         let rs = if stems > 1 { sp.stem_spread * rxy * rng.range(0.2, 1.0).sqrt() + 0.012 * h } else { 0.0 };
         let mut p = side * rs - Vec3::Z * 0.3;
@@ -189,7 +195,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                 let q = nodes[parent].parent;
                 nodes[q].kids += 1;
             }
-            d = (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize();
+            d = if leader { (d + rng.unit() * 0.035 + Vec3::Z * 0.06).normalize() } else { (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize() };
             p += d * step;
             tip = Some((parent, p, d));
         }
@@ -212,11 +218,13 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
+    // Limbs leave a leader all through the crown.
+    let low = if leader { base } else { 0.9 * fork };
     // Nearest live node of every point, kept up to date as nodes appear.
     let mut near: Vec<(usize, f32)> = points
         .iter()
         .map(|q| {
-            nodes.iter().enumerate().filter(|(_, n)| n.p.z > 0.9 * fork).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
+            nodes.iter().enumerate().filter(|(_, n)| n.p.z > low).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
         })
         .collect();
     for _ in 0..260 {

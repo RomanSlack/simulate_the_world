@@ -329,3 +329,12 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 - Blind reviews against the merged crowns: near side view new (moderately), creek row new (clearly), Olympus oaks new (small margin, colour). [Before and after](../../gallery/2026-12-25/valley-trees-03-crowns.jpg).
 - Without the skirt the near tree lost: long bare limbs under a flat top.
 - Open, from the critic: few visible twigs, so outer leaves float. The trunk swells just under the fork. Bark furrows are shallow. The largest leaves read as flat diamonds within about 5 m.
+
+### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
+
+Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark and leaf season: `shaders/aspen.slang`; clones and season: `layers/ecology` (`clones.rs`, `clones.slang`, `season.slang`). Review views on the pod: `tools/aspen_set.sh OUT "inside edge top far" "jun sep jan"`, one engine start per date.
+
+- Cost is the open problem: 6 to 12 ms for the tree draw plus 3 to 6 ms for the tree sun map in and above groves (L40S, shared runs, indicative), about 0.1 ms before. Not timed on the reference machine.
+- A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
+- Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
+- Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.

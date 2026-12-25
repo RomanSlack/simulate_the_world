@@ -27,8 +27,8 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{Tree, place};
-use crate::species::{LeafShape, SPECIES};
+use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
+use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const LEAVES_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaves.spv"));
@@ -147,6 +147,8 @@ pub struct TreeFrameInput {
     pub wind_response: [f32; 2],
     /// Phase and gain of the travelling canopy gust (ADR 0076).
     pub crown_gust: [[f32; 4]; 2],
+    /// Day of year of the world date, for the leaf season of clonal species (ADR 0113).
+    pub doy: f32,
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -809,6 +811,18 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
+            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer stems, each wider, at the same cover.
+            let mut rot = rot;
+            if a.species == QUAKING_ASPEN {
+                let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
+                if u >= keep {
+                    continue;
+                }
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
+                let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
+                rot = rot.map(|v| v * wide);
+            }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
             // Horizontal scale of measured crowns. Their bases, height
@@ -839,7 +853,9 @@ impl TreesBroadleaf {
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
-                    leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
+                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
                 }
                 if in_shadow(ecef, r) {
                     let blade = SPECIES[a.species as usize].blade_m;
@@ -965,7 +981,7 @@ impl TreesBroadleaf {
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.leaf_off as u32 as f32],
             plant_snow: f.plant_snow,
             crown_gust: f.crown_gust,
-            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, 0.0],
+            leaf: [LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {

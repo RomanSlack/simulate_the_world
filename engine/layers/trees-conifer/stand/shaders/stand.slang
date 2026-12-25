@@ -20,6 +20,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "aspen_far.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
@@ -60,7 +61,7 @@ struct StandFrame
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
-    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
+    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper, w day of year
     float4 crown_gust[2];
 };
 
@@ -503,6 +504,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
             if (id0 < ECO_W_WATER)
             {
+                // Aspen groves by clone (ADR 0113): the June albedo of a grove or its glade.
+                AspenFar asp;
+                asp.grove = 0.0;
+                asp.season = float3(1.0, 1.0, 1.0);
+                float asp_share = max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
+                if (asp_share > 0.0 && !on_rock)
+                {
+                    asp = aspen_far(key, asp_share, foot, F.crown_sway.w);
+                    alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
+                }
                 float4 f0 = forms[id0 * FORM_STRIDE];
                 float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
                 float4 c0 = forms[id0 * FORM_STRIDE + 1u];
@@ -564,6 +575,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float inst = lerp(i0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].x : i0, t1);
                     float hand = F.hand.z > 0.5 && inst > 0.5 ? 1.0 : 0.0;
                     float w = (hand > 0.5 ? 1.0 : near_w) * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+                    // The canopy closes behind the drawn aspen stems, which thin with distance.
+                    w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
 
                     // Clumps (step 3).
                     // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).
@@ -764,6 +777,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // albedo is June's); the deciduous share then keeps LEAF_OFF_COVER of its
                     // cover as bare stems at bark reflectance (not scaled by the June pins),
                     // opaque. The solved ground stays.
+                    if (asp.grove > 0.0 && F.refl.y < 0.5)
+                    {
+                        float3 k = lerp(float3(1.0, 1.0, 1.0), asp.season, asp.grove);
+                        rho_c *= k;
+                        tau_c *= k;
+                        rg *= lerp(float3(1.0, 1.0, 1.0), k, 0.6); // litter and small stems
+                        lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    }
                     float dec = lerp(dec0, dec1, t1);
                     if (F.refl.y > 0.5 && dec > 0.0)
                     {
