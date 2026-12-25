@@ -186,6 +186,9 @@ impl Streamside {
                         }
                         let (lat, lon) = geodetic_from_normal(nrm);
                         let h = ground.height(lat.to_degrees(), lon.to_degrees());
+                        if !h.is_finite() {
+                            return None; // open water: NaN would pass every threshold below
+                        }
                         let mut acc = 0.0;
                         let n = niches.iter().enumerate().find_map(|(i, n)| {
                             // Species keep company with their own kind: patches a few metres across.

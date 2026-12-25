@@ -39,6 +39,22 @@ fn species_follow_the_water_outward() {
     let _ = [LADY_FERN, THIMBLEBERRY, COW_PARSNIP].map(mean);
 }
 
+/// Ground without a height (open water) carries no plant, and the rest of the belt stays.
+#[test]
+fn no_plant_without_ground() {
+    let Some((s, all)) = belt() else { return };
+    let dry = |t: &Tree| s.at(t.base).is_some_and(|(d, _)| d >= 1.5);
+    let bank = |lat: f64, lon: f64| match s.at(geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 1770.0)) {
+        Some((d, _)) if d < 1.5 => f64::NAN,
+        Some((d, h)) => h + d / 6.0,
+        None => 1770.0,
+    };
+    let trees = s.place(40.629371, -111.739258, 300.0, &bank);
+    assert!(trees.iter().all(|t| t.base.is_finite()));
+    let want = all.iter().filter(|t| dry(t)).count();
+    assert!(want > 100 && trees.len().abs_diff(want) * 50 < want, "{} plants, {want} on dry ground before", trees.len());
+}
+
 #[test]
 fn herbs_are_leaves_that_stand_on_the_ground() {
     for c in library().iter().filter(|c| c.arch.species >= LADY_FERN) {

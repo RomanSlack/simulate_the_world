@@ -35,7 +35,7 @@ its strip is wider than the belt, often beside the creek, and holds every specie
    Coverage 1 in `grass.surface` marks a bed, and the resolve does not unmix terrain's cell
    colour there.
 7. `water.rivers` allows the ground to stand 0.3 m above the water in mid-channel, but only
-   0.05 m next to the banks. Before, the water climbed the banks.
+   0.05 m next to the banks. The water climbs the banks less than before, not zero.
 8. Near shrub crowns leave the belt (`Streamside::owns`, less than 4 m above the water beside
    it), and flowers leave the wetted channel. Not yet: shrub crowns past 70 m, whose cover comes
    from 38 m cells, still cross the creek.

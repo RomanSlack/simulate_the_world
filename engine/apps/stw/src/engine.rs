@@ -1020,6 +1020,7 @@ impl Engine {
         let level = d.lakes.and_then(lake_level);
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
+        let creek_belt: Arc<std::sync::OnceLock<stw_trees_broadleaf::streamside::Streamside>> = Arc::default();
         let mut shoots = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
@@ -1035,14 +1036,17 @@ impl Engine {
             let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let wet = wet_field.clone();
+                let belt = creek_belt.clone();
                 Arc::new(move |lat, lon| {
                     let h = t.height_at(lat, lon, 22).0;
-                    // No tree stands in the river or in a marsh pool.
+                    let p = stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
+                    // No tree stands in the river or in a marsh pool. Canyon creeks are left to
+                    // the belt, whose willows root at the water line (ADR 0129).
                     let water = wet.as_ref().is_some_and(|(f, plane)| {
-                        let (e, n) = plane.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h));
+                        let (e, n) = plane.project(p);
                         f.at(e, n).is_some_and(|w| w.sd < 1.5 || w.still < 0.5)
                     });
-                    if water { f64::NAN } else { h }
+                    if water && belt.get().is_none_or(|b| b.at(p).is_none()) { f64::NAN } else { h }
                 })
             };
             let extra = near_conifers.clone().map(|p| {
@@ -1068,7 +1072,6 @@ impl Engine {
             None
         };
         // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
-        let creek_belt: Arc<std::sync::OnceLock<stw_trees_broadleaf::streamside::Streamside>> = Arc::default();
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
@@ -1198,12 +1201,14 @@ impl Engine {
             }
             None => None,
         };
+        // What the resolve shows without reading materials, the shrubs or the stand.
+        let hiders: Vec<_> = [trees.as_ref().map(|_| stw_trees_broadleaf::pass::SURFACE), grass.as_ref().map(|_| stw_grass::GRASS_SURFACE)].into_iter().flatten().collect();
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
-            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
-                m.steppe_near.set((30.0, 60.0));
+                m.steppe_near.set((15.0, 32.0)); // the blades thin out from about 30 m
             }
             let t = terrain.clone();
             m.set_ground(Arc::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
