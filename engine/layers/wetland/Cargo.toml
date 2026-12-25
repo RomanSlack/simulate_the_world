@@ -17,5 +17,8 @@ stw-planet-shape = { path = "../planet-shape" }
 stw-atmosphere = { path = "../atmosphere" }
 stw-water-rivers = { path = "../water-rivers" }
 
+[dev-dependencies]
+stw-terrain = { path = "../terrain" }
+
 [lints]
 workspace = true

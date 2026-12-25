@@ -204,23 +204,20 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         })
         .collect();
     let end_h = baked.last().unwrap()[2];
-    let mut down = med.clone();
+    // Running minimum only: any share of a running maximum lifts the water over every dip of
+    // the plain, up to 11 m above the ground beside it.
+    let mut down = med;
     for i in 1..down.len() {
         down[i] = down[i].min(down[i - 1]);
     }
-    let mut up = med;
-    for i in (0..up.len() - 1).rev() {
-        up[i] = up[i].max(up[i + 1]);
-    }
     let level = |i: usize| -> f64 {
-        let g = |k: usize| 0.65 * down[k] + 0.35 * up[k];
         let k = (i / 4).min(gr.len() - 1);
         let k1 = (k + 1).min(gr.len() - 1);
         let t = (i % 4) as f64 / 4.0;
-        let g = g(k) * (1.0 - t) + g(k1) * t;
+        let g = down[k] * (1.0 - t) + down[k1] * t;
         // Banks 1.5 m high up the valley, half a metre by the lake.
         let rise = 0.45 + 1.15 * ((g - end_h) / 12.0).clamp(0.0, 1.0);
-        (g - rise).max(end_h)
+        g - rise
     };
     let mut course: Vec<CoursePoint> = Vec::with_capacity(pts.len());
     for (i, p) in pts.iter().enumerate() {
