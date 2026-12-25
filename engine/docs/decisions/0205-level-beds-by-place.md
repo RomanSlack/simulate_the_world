@@ -3,6 +3,7 @@
 **Status:** Proposed
 **Date:** 2026-12-25
 **Affects:** ecology (alpine ground, ADR 0107), apps/stw (alpine frame)
+**State:** written, but not compiled, tested or rendered as of 2026-12-25 01:20 (no build slot). Do not accept before the `basin` pose and a home view were compared with `STW_BEDS=0`.
 
 ## Context
 
