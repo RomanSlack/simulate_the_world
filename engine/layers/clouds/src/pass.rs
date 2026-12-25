@@ -397,6 +397,11 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         params.water_sat_m = crate::density::CU_WATER_SAT_M as f32;
         eprintln!("clouds: cumulus water levels off over {} m", params.water_sat_m);
     }
+    // Flat undersides; `STW_CLOUDS_BASE=1`, for A/B until it is judged.
+    if std::env::var("STW_CLOUDS_BASE").is_ok_and(|v| v != "0") {
+        params.base_relief_m = crate::density::CU_BASE_RELIEF_M as f32;
+        eprintln!("clouds: cumulus undersides within {} m", params.base_relief_m);
+    }
     let mut settings = CloudSettings::default();
     if let Ok(spec) = std::env::var("STW_CLOUDS_SETTINGS") {
         settings.apply_overrides(&spec);

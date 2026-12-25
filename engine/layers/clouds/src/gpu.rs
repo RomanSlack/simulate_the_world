@@ -92,8 +92,9 @@ pub fn param_words(
     params[3..6].copy_from_slice(&[f(up.x), f(up.y), f(up.z)]);
     params[6..9].copy_from_slice(&[f(e.x), f(e.y), f(e.z)]);
     params[9..12].copy_from_slice(&[f(n.x), f(n.y), f(n.z)]);
-    // Q of the anchor for cl_height (clouds_common.slang); word 13 is free.
+    // Q of the anchor for cl_height (clouds_common.slang).
     params[12] = f((anchor.x * anchor.x + anchor.y * anchor.y) / (WGS84.a * WGS84.a) + (anchor.z * anchor.z) / (WGS84.b * WGS84.b) - 1.0);
+    params[13] = p.base_relief_m.to_bits();
     params[14] = p.water_sat_m.to_bits();
     params[15] = f(dt_s);
     let (i0, j0, nh, nw) = window;

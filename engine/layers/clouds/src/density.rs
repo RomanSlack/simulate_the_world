@@ -80,6 +80,11 @@ pub const CU_LWC1_KG_M3: f64 = 0.6e-3;
 /// Height (m) over which the mean water of a cumulus stops growing, tanh(z / this), as in our own convection
 /// solver and in Warner 1955 (docs/research/rivals-clouds-2026-12-25.md). `CloudParams::water_sat_m`.
 pub const CU_WATER_SAT_M: f64 = 500.0;
+/// Relief (m) of a cumulus underside: 75% of it lies within 80 m of the cloud's base in the same solver.
+/// `CloudParams::base_relief_m`.
+pub const CU_BASE_RELIEF_M: f64 = 80.0;
+/// The relief before it was measured.
+pub const CU_BASE_RELIEF_OLD_M: f64 = 420.0;
 pub const RHO_ICE: f64 = 917.0;
 
 /// Versioned density parameters (spec Outputs). A change is a world change.
@@ -110,6 +115,8 @@ pub struct CloudParams {
     pub fine_shapes: bool,
     /// Cumulus water grows as tanh(z / this) instead of with height without end. 0: the old line.
     pub water_sat_m: f32,
+    /// Most a cumulus underside rises over the condensation level where its lobes part (m).
+    pub base_relief_m: f32,
 }
 
 impl Default for CloudParams {
@@ -126,6 +133,7 @@ impl Default for CloudParams {
             noise_periods_m: [128_000.0, 16_000.0, 12_800.0, 3_200.0],
             fine_shapes: false,
             water_sat_m: 0.0,
+            base_relief_m: CU_BASE_RELIEF_OLD_M as f32,
         }
     }
 }
@@ -187,10 +195,11 @@ pub fn cumulus_water(z: f64, sat_m: f64) -> f64 {
 /// Cumulus extinction at height `hz` above the layer base: the dome (`reach`) displaced along its
 /// normal by the puffs, over a flat base lifted a little where lobes part. Crisp skin on growing
 /// towers; the thin rim of the base and scraps outside the outline (`s0` < 0) are mixing with
-/// dry air and fade out over a hundred metres. Droplet radius `r_liq` (m), footprint `fp`, `sat_m` as in `cumulus_water`.
+/// dry air and fade out over a hundred metres. Droplet radius `r_liq` (m), footprint `fp`, `sat_m` as in
+/// `cumulus_water`, `relief_m` as in `CloudParams::base_relief_m`.
 #[allow(clippy::too_many_arguments)]
-pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64, sat_m: f64) -> f64 {
-    let base = (80.0 - 0.45 * puff_coarse_m - 0.35 * (puff_m - puff_coarse_m)).clamp(0.0, 420.0);
+pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64, sat_m: f64, relief_m: f64) -> f64 {
+    let base = (80.0 - 0.45 * puff_coarse_m - 0.35 * (puff_m - puff_coarse_m)).clamp(0.0, relief_m);
     // Puffs belong to a parent: outside the outline their push fades out, so none float alone.
     let mut push = puff_m * (0.55 + 0.45 * smoothstep(0.0, 400.0, hz));
     if push > 0.0 {
@@ -449,7 +458,7 @@ pub fn density_at(
                     let reach = cumulus_reach(s0, hz, c.top_m - c.base_m, dome);
                     if reach > -crate::noise::PUFF_MAX_M {
                         let (b, bc) = noise.puff(l, (pos - d - shift).to_array(), footprint_m);
-                        cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq, f64::from(p.water_sat_m));
+                        cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq, f64::from(p.water_sat_m), f64::from(p.base_relief_m));
                     }
                 }
             }
@@ -493,11 +502,11 @@ pub fn column_cover(
 
 #[cfg(test)]
 mod tests {
-    use super::{CU_LWC1_KG_M3, CU_S0_M, CU_WATER_SAT_M, cumulus_reach, cumulus_sigma, cumulus_water};
+    use super::{CU_BASE_RELIEF_OLD_M, CU_LWC1_KG_M3, CU_S0_M, CU_WATER_SAT_M, cumulus_reach, cumulus_sigma, cumulus_water};
 
     #[test]
     fn puffs_move_the_cumulus_surface_along_its_normal() {
-        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0, CU_S0_M), puff, puff, hz, 2.0, 1e-5, 0.0);
+        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0, CU_S0_M), puff, puff, hz, 2.0, 1e-5, 0.0, CU_BASE_RELIEF_OLD_M);
         assert_eq!(sigma(800.0, 200.0, -1.0), 0.0); // flat base
         assert!(sigma(800.0, 0.0, 700.0) > 0.0 && sigma(800.0, 0.0, 1100.0) == 0.0); // dome top at 980 m
         assert!(sigma(800.0, 300.0, 1100.0) > 0.0 && sigma(800.0, -300.0, 800.0) == 0.0); // turret, crease

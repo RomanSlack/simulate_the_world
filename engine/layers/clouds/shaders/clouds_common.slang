@@ -385,9 +385,9 @@ float cl_cumulus_water(float z)
 
 float cl_cumulus_sigma(float s0, float reach, float dome, float puff, float coarse, float hz, float fp, float sig1)
 {
-    // Condensation level: flat, lifted a little where the lobes part.
+    // Condensation level: flat, lifted a little where the lobes part (word 13: CloudParams::base_relief_m).
     float fine = puff - coarse;
-    float base = clamp(80.0 - 0.45 * coarse - 0.35 * fine, 0.0, 420.0);
+    float base = clamp(80.0 - 0.45 * coarse - 0.35 * fine, 0.0, cl_pf(13u));
     // Puffs belong to a parent: outside the outline their push fades out, so none float alone.
     float push = puff * (0.55 + 0.45 * cl_smoothstep(0.0, 400.0, hz));
     if (push > 0.0) push *= cl_smoothstep(-120.0, 200.0, s0);
