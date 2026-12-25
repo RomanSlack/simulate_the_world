@@ -43,8 +43,10 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
     float3 q = rp.duff.xyz + p;
     float patch = chip_plane(q * 2.0, origin * 2).w;
     float4 humus = chip_plane(q * 11.0, origin * 11);
-    float4 crumbs = chip_plane(q * 38.0, origin * 38) * (1.0 - smoothstep(.008,.024,fp));
-    float4 grit = chip_plane(q * 171.0, origin * 171) * (1.0 - smoothstep(.0018,.006,fp));
+    // finer lattices only where a pixel still shows them
+    float4 crumbs = float4(0.0), grit = float4(0.0);
+    if (fp < .024) crumbs = chip_plane(q * 38.0, origin * 38) * (1.0 - smoothstep(.008,.024,fp));
+    if (fp < .006) grit = chip_plane(q * 171.0, origin * 171) * (1.0 - smoothstep(.0018,.006,fp));
     float moss = .15 * smoothstep(.20,.67,patch + .53 * humus.w + .26 * crumbs.w);
     weight *= smoothstep(-1.08, -.18, patch + .42 * humus.w + .16 * crumbs.w - .30 * rock);
     float3 rho = lerp(float3(.061,.031,.016), float3(.034,.046,.015), moss);

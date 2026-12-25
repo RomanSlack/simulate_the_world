@@ -26,10 +26,12 @@ const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 const NEAR_VEGETATION: ResourceId = ResourceId::Shared("grass.surface");
 const VISIBLE: ResourceId = ResourceId::Shared("flowers.visible");
 const ARGS: ResourceId = ResourceId::Shared("flowers.args");
+/// How far each visible plant leans, this frame and the last (cull writes, draw reads).
+const LEAN: ResourceId = ResourceId::Shared("flowers.lean");
 
 /// Plants are drawn whole inside R0 and handed to the drifts by R1 (m).
-const R0_M: f32 = 34.0;
-const R1_M: f32 = 58.0;
+pub(crate) const R0_M: f32 = 34.0;
+pub(crate) const R1_M: f32 = 58.0;
 /// Drifts fade out over this range (inside the 9 km bloom window).
 const FAR_M: [f32; 2] = [3200.0, 4200.0];
 /// Room for every candidate cell within reach (about 180,000), so none is ever cut.
@@ -39,10 +41,15 @@ const CAP: [u64; LODS] = [256, 2048, 8192, 32768];
 const CAP_AT: [u64; LODS] = [0, 256, 2304, 10496];
 const CAP_ALL: u64 = 43264;
 /// Anchor snap (finest units, about 9 m) and bloom window snap (texels).
-const SNAP: u64 = 4096;
-const WINDOW_SNAP: i64 = 32;
+pub(crate) const SNAP: u64 = 4096;
+pub(crate) const WINDOW_SNAP: i64 = 32;
 /// Forbs bend under a few centimetres of wet snow: none are drawn above this depth.
 const SNOWED_IN_M: f32 = 0.05;
+/// A half-metre plant this tall in pixels seen from the camera's own height above the ground:
+/// whole from the first, only the tint below the second (from the air a plant is less than a pixel).
+const HIGH_PX: [f32; 2] = [3.0, 1.5];
+/// Anchor snap from the air (75 m): the tint needs no plants, so nothing is placed on the way.
+const HIGH_SNAP: u64 = 32768;
 const TREES: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 const APPLY_AFTER_FRAMES: u64 = 2;
 
@@ -71,6 +78,7 @@ struct SpeciesGpu {
     drift: [f32; 4],
     flower: [f32; 4],
     green: [f32; 4],
+    bound: [f32; 4],
 }
 
 /// Per-frame inputs from the app.
@@ -89,7 +97,32 @@ pub struct FlowerFrame<'a> {
     pub snow_depth_m: f32,
 }
 
-type Key = (u8, u64, u64, u32);
+/// Height in pixels of a half-metre plant seen straight down from `height_m`.
+pub(crate) fn plant_px(ppr: f64, height_m: f64) -> f32 {
+    (0.5 * ppr / height_m.max(0.05)) as f32
+}
+
+/// Distances (m) where plants start to thin out and where none are left.
+pub(crate) fn reach_at(px: f32) -> [f32; 2] {
+    let f = ((px - HIGH_PX[1]) / (HIGH_PX[0] - HIGH_PX[1])).clamp(0.0, 1.0);
+    [R0_M * f, (R1_M * f).max(0.01)]
+}
+
+/// Middle height and radius (m) of a sphere around every form and level of a species at scale 1,
+/// bent by the wind too: the head swings by up to a third of its height.
+pub(crate) fn bounds(vtx: &[Vertex]) -> [f32; 2] {
+    let top = vtx.iter().fold(0f32, |a, v| a.max(v.pos[2]));
+    let mid = glam::Vec3::Z * (top * 0.5);
+    [top * 0.5, vtx.iter().fold(0f32, |a, v| a.max(mid.distance(v.pos.into()))) + top * 0.35]
+}
+
+/// A saving's switch: on unless the variable is 0.
+fn on(name: &str) -> bool {
+    std::env::var(name).map_or(true, |v| v != "0")
+}
+
+/// Face, anchor (finest units), day of year, seen from too high for plants.
+type Key = (u8, u64, u64, u32, bool);
 struct Built {
     key: Key,
     off: OffsetAnchor,
@@ -121,6 +154,10 @@ struct Shared {
     deterministic: bool,
     /// Snow deeper than [`SNOWED_IN_M`] lies on the plants.
     snowed_in: bool,
+    /// The ground the plants stand on is in the frame.
+    in_view: bool,
+    /// Switches of the savings: STW_FLOWERS_LEAN, _SKIP, _HIGH, _VIEW.
+    save: [bool; 4],
     /// `trees_broadleaf.surface` exists: the tint stays off its pixels.
     trees: bool,
     no_trees: wgpu::Texture,
@@ -131,14 +168,18 @@ pub struct Flowers {
 }
 
 fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
-    let (face, i0, j0, doy) = key;
+    let (face, i0, j0, doy, high) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
     let (window, new_window) = match old.filter(|w| (w.face, w.ci, w.cj) == want && old_doy == doy) {
         Some(w) => (w, false),
         None => (Arc::new(build_window(t, field, doy as f32, want)), true),
     };
-    let (off, plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
+    let (off, plants) = if high {
+        (OffsetAnchor::enu(face, i0, j0, t.height_at_key(face, i0, j0, glam::DVec2::ZERO, 26).0), Vec::new())
+    } else {
+        place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0)
+    };
     assert!(plants.len() <= MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
@@ -153,6 +194,7 @@ impl Flowers {
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
         for (k, s) in SPECIES.iter().enumerate() {
             let (mut flower, mut green) = ([0f32; 4], [0f32; 4]);
+            let first = vtx.len();
             for v in 0..VARIANTS {
                 for lod in 0..LODS {
                     let m = build(k, v, lod);
@@ -171,7 +213,8 @@ impl Flowers {
             }
             flower[3] = s.stem_m;
             green[3] = salt(k) as f32;
-            table.push(SpeciesGpu { rgbt: s.rgbt, drift: [s.density, threshold(s.drift_share), EDGE, s.form as u32 as f32], flower, green });
+            let [mid, radius] = bounds(&vtx[first..]);
+            table.push(SpeciesGpu { rgbt: s.rgbt, drift: [s.density, threshold(s.drift_share), EDGE, s.form as u32 as f32], flower, green, bound: [mid, radius, 0.0, 0.0] });
         }
         let init = |label: &str, contents: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
         let empty = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
@@ -179,6 +222,7 @@ impl Flowers {
         let meshes = (SPECIES.len() * VARIANTS) as u64;
         graph.import_buffer(VISIBLE, empty("flowers.visible", meshes * CAP_ALL * 4, U::STORAGE));
         graph.import_buffer(ARGS, empty("flowers.args", ranges.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST));
+        graph.import_buffer(LEAN, empty("flowers.lean", MAX_PLANTS as u64 * 16, U::STORAGE));
         let bloom = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("flowers.bloom"),
             size: wgpu::Extent3d { width: WINDOW, height: WINDOW, depth_or_array_layers: WINDOW_LAYERS as u32 },
@@ -219,6 +263,8 @@ impl Flowers {
             frame: 0,
             deterministic: true,
             snowed_in: false,
+            in_view: true,
+            save: ["LEAN", "SKIP", "HIGH", "VIEW"].map(|n| on(&format!("STW_FLOWERS_{n}"))),
             trees,
             no_trees,
         }));
@@ -246,10 +292,16 @@ impl Flowers {
         s.frame += 1;
         s.snowed_in = f.snow_depth_m > SNOWED_IN_M;
         let cam = f.cam;
-        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(cam.pos);
         let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
-        let snap = |x: u32| (x as u64 / SNAP) * SNAP + SNAP / 2;
-        let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year);
+        let ppr = cam.viewport.y as f64 / (2.0 * (cam.fov_y * 0.5).tan());
+        let above = h - s.terrain.height_at_key(k.face, k.i as u64, k.j as u64, glam::DVec2::ZERO, 18).0;
+        let px = if s.save[2] { plant_px(ppr, above) } else { f32::MAX };
+        // the plants are placed a little before the first of them shows
+        let high = px < 0.9 * HIGH_PX[1];
+        let step = if high { HIGH_SNAP } else { SNAP };
+        let snap = |x: u32| (x as u64 / step) * step + step / 2;
+        let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year, high);
         if s.current.is_none() {
             let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0);
             s.apply(gpu, b);
@@ -279,14 +331,17 @@ impl Flowers {
             s.pending = Some((want, s.frame, rx));
         }
         let cur = s.current.as_ref().unwrap();
-        let (_, i0, j0, _) = cur.key;
+        let (_, i0, j0, ..) = cur.key;
         let basis = cur.off.basis;
         let r = cur.off.origin() - cam.pos;
         let vp = stw_core_coords::view_proj_rte_f64(cam);
         let col = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
-        let ppr = cam.viewport.y as f64 / (2.0 * (cam.fov_y * 0.5).tan());
         let m = unit_to_local(&cur.off).inverse();
         let at = |c: i64, x: u64| ((c << WINDOW_SHIFT) - x as i64) as i32;
+        let reach = if std::env::var_os("STW_FLOWERS_FAR").is_some() { [0.0, 0.01] } else { reach_at(px) };
+        // plants stand within this many metres of the camera's foot, on slopes up to 48 degrees
+        let foot = -basis.z_axis * above;
+        s.in_view = !s.save[3] || (reach[0] > 0.0 && sphere_in_view(&vp, foot, reach[1] as f64 * 1.5 + 3.0));
         let fg = FrameGpu {
             view_proj: vp.as_mat4().to_cols_array_2d(),
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
@@ -300,12 +355,19 @@ impl Flowers {
             cell0: [i0 as u32, j0 as u32, cur.plants.len() as u32, SPECIES.len() as u32],
             // STW_FLOWERS_FAR=1: the far tint right up to the camera, to compare it with the plants
             // (tools/handoff.sh)
-            lod: if std::env::var_os("STW_FLOWERS_FAR").is_some() { [0.0, 0.01, FAR_M[0], FAR_M[1]] } else { [R0_M, R1_M, FAR_M[0], FAR_M[1]] },
-            wind: [0.0; 4],
+            lod: [reach[0], reach[1], FAR_M[0], FAR_M[1]],
+            wind: [f32::from(u8::from(s.save[0])), f32::from(u8::from(s.save[1])), f32::from(u8::from(s.save[3])), 0.0],
             wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
+}
+
+/// Whether a sphere (centre relative to the camera, m) reaches into the frame.
+fn sphere_in_view(vp: &glam::DMat4, c: DVec3, r: f64) -> bool {
+    let p = *vp * c.extend(1.0);
+    let side = |k: usize| r * (1.0 + vp.row(k).truncate().length_squared()).sqrt();
+    p.w > -r && p.x.abs() <= p.w + side(0) && p.y.abs() <= p.w + side(1)
 }
 
 impl Shared {
@@ -325,7 +387,7 @@ impl Shared {
         self.current = Some(b);
     }
     fn active(&self) -> bool {
-        !self.snowed_in && self.current.as_ref().is_some_and(|c| !c.plants.is_empty())
+        !self.snowed_in && self.in_view && self.current.as_ref().is_some_and(|c| !c.plants.is_empty())
     }
 }
 
@@ -358,7 +420,7 @@ fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
 
 impl Pass for CullPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_CULL, kind: PassKind::Compute, reads: &[], writes: &[VISIBLE, ARGS], max_dispatches: 1 }
+        PassDesc { name: PASS_CULL, kind: PassKind::Compute, reads: &[], writes: &[VISIBLE, ARGS, LEAN], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -372,7 +434,7 @@ impl Pass for CullPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CULL),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[buf(0, &s.frame_buf), buf(2, &s.plants), buf(3, ctx.resources.buffer(VISIBLE)), buf(4, ctx.resources.buffer(ARGS))],
+                entries: &[buf(0, &s.frame_buf), buf(1, &s.species), buf(10, ctx.resources.buffer(LEAN)), buf(2, &s.plants), buf(3, ctx.resources.buffer(VISIBLE)), buf(4, ctx.resources.buffer(ARGS))],
             });
             self.bind = Some((ctx.generation, bg));
         }
@@ -497,7 +559,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: PASS_DRAW,
             kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
-            reads: &[VISIBLE, ARGS],
+            reads: &[VISIBLE, ARGS, LEAN],
             writes: &[],
             max_dispatches: 1,
         }
@@ -512,7 +574,7 @@ impl Pass for DrawPass {
             let bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_DRAW),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[buf(0, &s.frame_buf), buf(1, &s.species), buf(2, &s.plants)],
+                entries: &[buf(0, &s.frame_buf), buf(1, &s.species), buf(2, &s.plants), buf(11, ctx.resources.buffer(LEAN))],
             });
             let layout = self.pipeline.get_bind_group_layout(1);
             let lists = (0..s.ranges.len())
@@ -533,9 +595,10 @@ impl Pass for DrawPass {
         e.set_bind_group(0, &b.1, &[]);
         e.set_vertex_buffer(0, s.vertices.slice(..));
         e.set_index_buffer(s.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (m, list) in b.2.iter().enumerate() {
+        // nearest level first, so near plants hide the far ones before they are shaded
+        for m in (0..LODS).flat_map(|lod| (lod..b.2.len()).step_by(LODS)) {
             if here[m / (LODS * VARIANTS)] {
-                e.set_bind_group(1, list, &[]);
+                e.set_bind_group(1, &b.2[m], &[]);
                 e.draw_indexed_indirect(&args, m as u64 * 20);
             }
         }

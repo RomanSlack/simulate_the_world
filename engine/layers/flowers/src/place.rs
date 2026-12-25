@@ -23,7 +23,7 @@ pub const CELL: i64 = 128;
 const GRID: usize = 256;
 const GRID_UNITS: i64 = 256;
 /// Drift octaves (finest-unit shifts: 71, 18 and 4.4 m) and weights; shader twins.
-const DRIFT: [(u32, f32); 3] = [(15, 0.375), (13, 0.375), (11, 0.25)];
+pub(crate) const DRIFT: [(u32, f32); 3] = [(15, 0.375), (13, 0.375), (11, 0.25)];
 /// Standard deviation of one bilinear octave of bytes, and of the weighted sum.
 const NOISE_SD: f32 = 49.3;
 /// Half width of a drift's edge in noise units.
@@ -55,7 +55,7 @@ pub fn threshold(share: f32) -> f32 {
     127.5 + field_sd() * z * sgn
 }
 
-fn noise8(i: u32, j: u32, shift: u32, salt: u32) -> f32 {
+pub(crate) fn noise8(i: u32, j: u32, shift: u32, salt: u32) -> f32 {
     let (ci, cj) = (i >> shift, j >> shift);
     let s = (1u32 << shift) as f32;
     let m = (1u32 << shift) - 1;
@@ -114,7 +114,7 @@ pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj
 
 impl Window {
     /// Bilinear density share of every species at a finest-unit address.
-    fn at(&self, i: i64, j: i64) -> [f32; 4 * WINDOW_LAYERS] {
+    pub(crate) fn at(&self, i: i64, j: i64) -> [f32; 4 * WINDOW_LAYERS] {
         let s = (1i64 << WINDOW_SHIFT) as f32;
         let f = |x: i64, c: i64| ((x - (c << WINDOW_SHIFT)) as f32 / s - 0.5).clamp(0.0, WINDOW as f32 - 1.001);
         let (x, y) = (f(i, self.ci), f(j, self.cj));

@@ -48,8 +48,9 @@ SteppeFloor forest_floor(float2 u, uint2 origin, float fu)
 {
     SteppeFloor s;
     float2 g0, g1, g2;
-    float wide = sf_noise(u, origin, 9u, 61u, g0), patch = sf_noise(u, origin, 7u, 62u, g1), crumb = sf_noise(u, origin, 3u, 63u, g2);
+    float wide = sf_noise(u, origin, 9u, 61u, g0), patch = sf_noise(u, origin, 7u, 62u, g1);
     float k3 = 1.0 - smoothstep(2.0, 5.0, fu);
+    float crumb = sf_noise_seen(k3, u, origin, 3u, 63u, g2);
     s.open = 1.0;
     s.rho = float3(.060, .045, .031) * (1.0 + .15 * patch + .35 * k3 * crumb);
     s.slope = .10 * g1 + k3 * .5 * g2;

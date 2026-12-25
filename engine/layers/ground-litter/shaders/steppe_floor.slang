@@ -38,6 +38,16 @@ float sf_noise(float2 u, uint2 origin, uint shift, uint salt, out float2 grad)
     return lerp(lerp(a, b, w.x), lerp(d, e, w.x), w.y) * 2.0 - 1.0;
 }
 
+// The same where it still shows (`fade` over 0), else the zero it would be multiplied by.
+float sf_noise_seen(float fade, float2 u, uint2 origin, uint shift, uint salt, out float2 grad)
+{
+    grad = float2(0.0);
+    float n = 0.0;
+    if (fade > 0.0)
+        n = sf_noise(u, origin, shift, salt, grad);
+    return n;
+}
+
 // Shrinkage cracks: distance to the nearest border between crust plates, in cells.
 float sf_plates(float2 u, uint2 origin, uint shift, out float2 toward, out float id, out float pair)
 {
@@ -170,10 +180,10 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     float2 g0, g1, g2, g3, g4;
     float wide = sf_noise(u, origin, 9u, 11u, g0);      // 1.2 m
     float patch = sf_noise(u, origin, 7u, 12u, g1);     // 0.3 m
-    float lump = sf_noise(u, origin, 5u, 13u, g2);      // 7 cm
-    float crumb = sf_noise(u, origin, 2u, 14u, g3);     // 9 mm
-    float grain = sf_noise(u, origin, 0u, 15u, g4);     // 2 mm
     float k5 = 1.0 - smoothstep(8.0, 20.0, fu), k2 = 1.0 - smoothstep(1.0, 2.6, fu), k0 = 1.0 - smoothstep(.25, .7, fu);
+    float lump = sf_noise_seen(k5, u, origin, 5u, 13u, g2);  // 7 cm
+    float crumb = sf_noise_seen(k2, u, origin, 2u, 14u, g3); // 9 mm
+    float grain = sf_noise_seen(k2, u, origin, 0u, 15u, g4); // 2 mm; the cracks' warp needs it past k0
     float litter = saturate(.56 + .55 * wide + .42 * patch + .8 * thatch);
     float crust = smoothstep(.0, .55, -.9 * wide - .35 * patch + .12) * (1.0 - thatch);
     // Silt loam: paler where the surface sealed, darker and browner under decaying litter.

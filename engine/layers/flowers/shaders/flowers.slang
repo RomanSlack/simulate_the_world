@@ -37,7 +37,7 @@ struct Frame
     int4 window;       // bloom window: texels, shift, first dI, first dJ
     uint4 cell0;       // anchor finest i, j; plants; species
     float4 lod;        // plants whole inside x, none beyond y (m); drifts fade z to w (m)
-    float4 wind;       // xyz unused, w debug view
+    float4 wind;       // switches: x lean per plant, y drift skips, z tight frustum
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
@@ -47,6 +47,7 @@ struct Species
     float4 drift;    // plants per m^2 in a drift, noise threshold, edge half width, form
     float4 flower;   // projected flower area per plant at 10, 35, 80 deg elevation (m^2), stem height
     float4 green;    // same for leaves and stems, salt
+    float4 bound;    // sphere around the plant at scale 1: middle height, radius (m)
 };
 
 struct Plant
@@ -66,6 +67,8 @@ struct Plant
 [[vk::binding(7, 0)]] SamplerState lin;
 [[vk::binding(8, 0)]] Texture2D<float4> terrain_normal;
 [[vk::binding(9, 0)]] Texture2D<float4> trees_surface; // a > 0 where a broadleaf tree was drawn
+[[vk::binding(10, 0)]] RWStructuredBuffer<float4> lean_out; // per plant: lean this frame, last frame
+[[vk::binding(11, 0)]] StructuredBuffer<float4> lean_in;
 [[vk::binding(0, 1)]] StructuredBuffer<uint> list;
 
 float hashf(uint s) { return float(s >> 8u) * (1.0 / 16777216.0); }
@@ -83,6 +86,22 @@ float sun_part(float3 direct, float3 sky)
     float3 w = direct + sky;
     float a = dot(direct, w) * dot(F.sun_w.rgb, luma);
     return a / max(a + dot(sky, w) * dot(F.sky_w.rgb, luma), 1e-9);
+}
+
+// How far a plant leans in the wind (east, north), this frame and the last: layers/wind at the
+// root, with a springy tremble as the blades.
+float4 plant_lean(Plant p)
+{
+    float3 root = F.anchor_rel.xyz + to_ecef(p.pos.xyz);
+    float rnd = hashf(p.info.z);
+    float2 lean[2];
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = wind_velocity(F.wind_field, root, f, 0.12);
+        float speed = length(air);
+        lean[f] = p.pose.yz + air * (0.6 / (7.0 + speed) + 0.075 / (3.0 + speed) * wind_beat(F.wind_field, f, 0.8 + 0.7 * rnd, 7.0 * rnd).x);
+    }
+    return float4(lean[0], lean[1]);
 }
 
 // ------------------------------------------------------------------ flowers.cull
@@ -104,8 +123,19 @@ void cull_cs(uint3 id : SV_DispatchThreadID)
     float px = 0.5 * F.anchor_rel.w / max(d, 0.05); // height of a half-metre plant
     // margin of one plant radius around the frustum
     float mx = c.w * 1.02 + 1.6;
-    if (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0)
+    if (F.wind.z < 0.5 && (c.w < -0.6 || abs(c.x) > mx || abs(c.y) > mx + 1.0))
         return;
+    if (F.wind.z > 0.5)
+    {
+        // the plant's own sphere against the frustum planes
+        float2 b = species[p.info.x].bound.xy * p.pos.w;
+        float4 m = mul(F.view_proj, float4(F.anchor_rel.xyz + to_ecef(p.pos.xyz + float3(0.0, 0.0, b.x)), 1.0));
+        float2 side = b.y * sqrt(1.0 + float2(dot(F.view_proj[0].xyz, F.view_proj[0].xyz), dot(F.view_proj[1].xyz, F.view_proj[1].xyz)));
+        if (m.w < -b.y || abs(m.x) > m.w + side.x || abs(m.y) > m.w + side.y)
+            return;
+    }
+    if (F.wind.x > 0.5)
+        lean_out[id.x] = plant_lean(p);
     float j = 0.86 + 0.28 * hashf(p.info.z * 2654435769u);
     uint lod = px * j > 280.0 ? 0u : px * j > 95.0 ? 1u : px * j > 36.0 ? 2u : 3u;
     uint mesh = (p.info.x * VARIANTS + p.info.y) * LODS + lod;
@@ -150,20 +180,11 @@ VOut plant_vs(VIn i, uint inst : SV_VulkanInstanceID)
     float3 n = i.nrm.xyz;
     n.xy = float2(cy * n.x - sy * n.y, sy * n.x + cy * n.y);
     // lean and wind: a cantilever, so the root stays put and the head moves most
-    // (layers/wind at the root, this frame and the last, with a springy tremble as the blades)
-    float3 root = F.anchor_rel.xyz + to_ecef(p.pos.xyz);
-    float rnd = hashf(p.info.z);
-    float2 lean[2];
-    [unroll] for (uint f = 0u; f < 2u; f++)
-    {
-        float2 air = wind_velocity(F.wind_field, root, f, 0.12);
-        float speed = length(air);
-        lean[f] = p.pose.yz + air * (0.6 / (7.0 + speed) + 0.075 / (3.0 + speed) * wind_beat(F.wind_field, f, 0.8 + 0.7 * rnd, 7.0 * rnd).x);
-    }
-    float2 bend = lean[0];
+    float4 lean = F.wind.x > 0.5 ? lean_in[list[inst]] : plant_lean(p);
+    float2 bend = lean.xy;
     float z = max(q.z, 0.0);
     float k = z * z / (0.45 * p.pos.w + z);
-    float3 last = q + float3(lean[1] * k, -0.5 * dot(lean[1], lean[1]) * k);
+    float3 last = q + float3(lean.zw * k, -0.5 * dot(lean.zw, lean.zw) * k);
     q.xy += bend * k;
     q.z -= 0.5 * dot(bend, bend) * k;
     n = normalize(n - float3(0.0, 0.0, 1.0) * dot(n.xy, bend) * 0.8);
@@ -452,13 +473,23 @@ Targets drift_fs(FsIn i)
     }
     float sd = NOISE_SD * sqrt(lost);
     // clumps (place.rs, shift 9) and single plants, while a pixel can hold them
+    bool skip = F.wind.y > 0.5;
+    float4 w[4];
+    for (uint k = 0u; k < 4u; k++)
+        w[k] = bloom_tex.SampleLevel(lin, float3(uv, float(k)), 0.0);
+    // nothing blooms within 35 m of here
+    float4 top = max(max(w[0], w[1]), max(w[2], w[3]));
+    if (skip && max(max(top.x, top.y), max(top.z, top.w)) <= 0.004)
+        return o;
+    // the most the octaves after k can still add
+    float rest[3];
+    rest[2] = 0.0;
+    rest[1] = DRIFT_AMP[2] * (127.5 + 127.5 * keep[2]);
+    rest[0] = rest[1] + DRIFT_AMP[1] * (127.5 + 127.5 * keep[1]);
     float kc = saturate((512.0 / foot - 1.0) / 2.0), kp = saturate((192.0 / foot - 1.0) / 2.0);
     float clump = kc > 0.0 ? lerp(1.0, 0.25 + 1.5 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc) : 1.0;
     float tf = 0.0, tg = 0.0, lai = 0.0;
     float3 cf = float3(0.0, 0.0, 0.0), cg = float3(0.0, 0.0, 0.0);
-    float4 w[4];
-    for (uint k = 0u; k < 4u; k++)
-        w[k] = bloom_tex.SampleLevel(lin, float3(uv, float(k)), 0.0);
     uint n = min(F.cell0.w, MAX_SPECIES);
     for (uint s = 0u; s < n; s++)
     {
@@ -466,14 +497,21 @@ Targets drift_fs(FsIn i)
         if (b > 0.004)
         {
             Species S = species[s];
-            float x = 0.0;
-            for (uint k = 0u; k < 3u; k++)
-            {
-                float nv = keep[k] > 0.0 ? fnoise(absu, f - fi, DRIFT_SHIFT[k], uint(S.green.w)) : 127.5;
-                x += DRIFT_AMP[k] * lerp(127.5, nv, keep[k]);
-            }
             // octaves under the footprint widen the edge, so the mean share stays (ADR 0010)
             float hw = sqrt(S.drift.z * S.drift.z + sd * sd * 4.5);
+            float x = 0.0;
+            bool alive = true; // this pixel can still lie in a drift
+            for (uint k = 0u; k < 3u; k++)
+            {
+                if (alive)
+                {
+                    float nv = keep[k] > 0.0 ? fnoise(absu, f - fi, DRIFT_SHIFT[k], uint(S.green.w)) : 127.5;
+                    x += DRIFT_AMP[k] * lerp(127.5, nv, keep[k]);
+                    alive = !skip || x + rest[k] > S.drift.y - hw;
+                }
+            }
+            if (alive)
+            {
             float m = smoothstep(S.drift.y - hw, S.drift.y + hw, x);
             float lam = S.drift.x * m * b * clump;
             if (kp > 0.0)
@@ -497,6 +535,7 @@ Targets drift_fs(FsIn i)
             cf += lam * a * pet;
             tg += lam * g;
             cg += lam * g * S.rgbt[0].rgb;
+            }
         }
     }
     // Flowers stand among leaves and grass (HERB_AREA of blades per m^2 of ground at flower
