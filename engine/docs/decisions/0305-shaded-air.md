@@ -37,7 +37,7 @@
 - `ap_froxel` stays unshaded; a caller that uses it alone (weather's fog march) subtracts `air_deficit_scaled` itself.
 - Known fault: a small bright wedge is left on the crest right in front of the sun (sunrise view, x 910 to 980, y 570 to 595). Suspects, not tested: 200 m texels, the edge width right at the crest, slices 3 km thick at 20 km.
 - The automatic exposure answers the darker haze (1.1 to 1.4 times brighter in the first pairs). Compare pictures only at a fixed exposure (`--exif N,T,ISO`).
-- The first frame reads 1.05 million heights on the frame thread (not timed; the app logs the ms).
+- The first frame reads 1.05 million heights on the frame thread: 160 ms, one reading on pod 7, a visible hitch. Fill the rows over several frames before this is on by default.
 - Not covered: shade of the haze seen from above 10 to 15 km, water reflections of the sky, the timed storm deck (it publishes no shadow map).
 
 ## How we would know we were wrong
