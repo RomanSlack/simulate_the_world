@@ -60,22 +60,24 @@ Newer on the swarm branch (terrain train T8, tip 521029e00), all automatic: 5210
 - Inside the lanes: plant-shadows 7e14536d9, de3ad3870, fed44060f, a97b8d21c, 3b49e1038 (the loss), 0c9b04fdb, 3913a276e, 718ea963f, 373129004; autumn 5f6802ce5, 9561b13a0, 0e00dc748, 5353ac374, 31a776ac6; aspen a7aa6195f, 9d9d53ac0. a97b8d21c drops audit-continuity's `canopy_plants` from `app.slang`; the train has it at both uses, plant-shadows and plant-shadows-b2 still lack it.
 - Lead 4's bundles (bundle-plants, bundle-green, bundle-green-2): a021c38b4, 874fc1082, a9af3d1bc, 2560e98e5 right. Automatic: 91fd7df1d, 3f8c16988, 0b12f7c36, 314cc718b, a55718235, be0a1a196, 339e4d261, 92a5787c8, c17c07c3b, e9d87719b, 788068eb8, 0e24b5903, eec20a080, f3015e926, aa692049e.
 
-## Round 2 (01:10 to 01:25): names and lines, all areas
+## Round 2 (00:55 to 01:26): names and lines, all areas
 
 Question: did a function, constant, binding, test, flag or graph pass vanish in a merge although the deleting lane never owned it (as `canopy_plants` did)?
 
-**Result: none found on the swarm branch up to `dce250f47` (S8), except the three files above, which are back.** Read and compared with git only; nothing built, tested or rendered.
+**Result: none found on the swarm branch up to `8a17a9bef` (F12, with S8, T11 and bundle-green inside), except the three files above, which are back.** Read and compared with git only; nothing built, tested or rendered.
 
 | Check | Extent | Found |
 |---|---|---|
 | Names (`fn`, `const`, `struct`, `#[test]`, `STW_*`, flags, bindings, resource strings) that a parent has and the result lacks | 277 merges and all plain commits, `d5687d569..217f56070` | 119 names gone; each traced to its owner's commit or a titled withdrawal; foreign ones only in the three files |
-| The same against the later tips 4361d187b, 5d9e9faa3, dce250f47 | their new merges | `expose_pixel` (b78f200d2), `CAMERA_SATURATION` (4fbfa6c0f), `SUN_FADE_DEG` (4bdd221de), `set_clean_summer_sky` (2de936dd4), all by their owners |
+| The same against the later tips 4361d187b, 5d9e9faa3, dce250f47, 9593b6c34, 8a17a9bef | their new merges | `expose_pixel` (b78f200d2), `CAMERA_SATURATION` (4fbfa6c0f), `SUN_FADE_DEG` (4bdd221de), `set_clean_summer_sky` (2de936dd4), all by their owners |
 | Definitions that lost their last use | 272 unused names, 466 merge parents | none lost in a merge |
-| Code lines dropped by a merge resolution and absent on the tip | 1,041 lines to 217f56070, then S8's own merges | none lost. 851 code lines (comments left out) passed through a filter: 100 name a variable that its file no longer has; those were read, and the doubtful ones compared with the tip: newer forms, or withdrawn by title. Of S8's own lines, at most 40 per merge were read |
+| Code lines dropped by a merge resolution and absent on the tip | 1,041 lines to 217f56070, then S8's and T11's own merges | none lost. 851 code lines (comments left out) passed through a filter: 100 name a variable that its file no longer has; those were read, and the doubtful ones compared with the tip: newer forms, or withdrawn by title. Of S8's own lines, at most 40 per merge were read |
 | Plain commits removing another line's text | 138 pairs of commits; the ten doubtful ones read | replacements by title |
 | Simulated merge of every branch newer than 23:30 into 5d9e9faa3 | 593 branches | tip names a branch would remove: traced by sample (33 cases) to a commit of the lane |
 
 Checked by reading in S8 because two lanes changed the same place: `terrain_shade.slang` moved to `one_light.slang` (no line lost), camera passes (`direct` and glare both kept), read lists and bindings of shrubs and stand (agree), `plant_sky` under blades (kept).
+
+Landed since: T11 9593b6c34, then F12 8a17a9bef (01:24). No name or file lost against either parent. The slopes merge 09622c4a8 replaces one ground colour line in `app.slang` on purpose and keeps the brush step after it.
 
 Waiting trains, each merged on trial into dce250f47: F12 b3ce2b37b, T11 9593b6c34, S9 fe1f8cb4d. No code conflict, no file or name lost (F12 renames the string "test_field.spv"). In all three, `tuft_h` and `tuft_near` are set in both blade paths, the three files are there, aspen groves are off by default.
 
