@@ -106,7 +106,9 @@ TalusPixel fs_talus(TalusOut i)
     past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
     TalusPixel o;
     // alpha, 7 bits (the 8th is free for walls, lane cliffs): past in 4, the block's own tone in 3
-    float code = floor(saturate(past) * 15.99) * 8.0 + floor(saturate(i.tint.x) * 7.99);
+    float own = floor(saturate(i.tint.x) * 7.99);
+    if (own == 0.0 && frac(i.tint.y * 11.7) > 0.55) own = 3.0; // iron stains the joints a block broke along, not all of it
+    float code = floor(saturate(past) * 15.99) * 8.0 + own;
     o.color = float4(saturate(rock_mean(i.lith) * tone * light), code / 255.0);
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;

@@ -246,7 +246,11 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         // a stone's alpha (terrain-micro, ADR 0112): what its face has been through, and the tone of the block
         uint code = stone ? uint(surface_ldr.Load(int3(int2(px), 0)).a * 255.0 + 0.5) & 127u : 0u;
         RfOut r = rock_face(i, qj, N, lith, stone, float(code >> 3u) / 15.0);
-        if (stone) r.refl *= lerp(0.66, 1.30, float(code & 7u) / 7.0);
+        if (stone) // 0 rusty joint face, 1 dark grey, 2 to 7 from grey brown to the cliff's tone
+        {
+            uint t = code & 7u;
+            r.refl *= t == 0u ? float3(0.84, 0.64, 0.51) : t == 1u ? float3(0.50, 0.50, 0.51) : float3(lerp(0.70, 1.08, float(t - 2u) / 5.0));
+        }
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
