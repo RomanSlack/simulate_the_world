@@ -945,8 +945,9 @@ impl Engine {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground));
-                graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs");
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
             }),
             _ => None,
@@ -1813,6 +1814,7 @@ impl Engine {
                 sun_dir: sun,
                 sun_w: sw,
                 sky_w: light.sky,
+                sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
                 wind: tree_wind,
             });
         }
