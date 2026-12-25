@@ -1,6 +1,7 @@
 // Driver of light_shares.slang on the CPU: prints lines tests/light_shares.rs reads.
 #include <cstdio>
 typedef Vector<float, 3> V3;
+static V3 operator*(V3 a, float k) { return V3(a.x * k, a.y * k, a.z * k); }
 static V3 cross3(V3 a, V3 b) { V3 c(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); return c * (1.f / sqrtf(c.x * c.x + c.y * c.y + c.z * c.z)); }
 static float step_(float a, float b, float x) { float t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 int main()
