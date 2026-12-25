@@ -122,7 +122,7 @@ static const float3 FRESH = float3(0.363, 0.204, 0.110);
 static const float3 TWIG = float3(0.157, 0.127, 0.098);
 static const float3 MOSSY = float3(0.105, 0.088, 0.063);
 static const float3 ROT = float3(0.128, 0.080, 0.046);  // brown cubical rot, by eye
-static const float3 DUFF = float3(0.135, 0.090, 0.055); // old needles (litter_fir, darker)
+static const float3 DUFF = float3(0.112, 0.083, 0.054); // old needles (litter_fir, darker and greyer)
 
 float3 bark_of(uint kind)
 {
@@ -248,8 +248,11 @@ Lit wood_fs(VOut i)
         float2 q = float2(i.uv.x * 40.0, i.size.z * 14.0);
         float a = vnoise(q, 40, seed + 1u), b = vnoise(q * float2(3.0, 3.0), 120, seed + 2u) * (1.0 - smoothstep(0.01, 0.04, fp)), c = vnoise(q * float2(11.0, 11.0), 440, seed + 3u) * (1.0 - smoothstep(0.003, 0.012, fp));
         float3 soil = float3(0.089, 0.059, 0.036);
-        rho = mat == SOIL ? soil * (0.85 + 0.45 * a + 0.35 * b + 0.25 * c) : lerp(lerp(soil, TWIG, 0.35 + 0.5 * decay), GREY * 1.2, decay) * (0.85 + 0.3 * a);
+        rho = mat == SOIL ? soil * (0.85 + 0.45 * a + 0.35 * b + 0.25 * c) : lerp(lerp(soil, TWIG, 0.35), lerp(GREY, SILVER, 0.6), smoothstep(0.12, 0.42, decay)) * (0.80 + 0.30 * a + 0.20 * b);
         ao = mat == SOIL ? 0.62 + 0.3 * saturate(a + 0.5 * b) : 0.8;
+        // rain washes an old plate down to its roots, from the rim inwards
+        if (shape == PLATE && mat == SOIL && i.size.z + 0.45 * a + 0.30 * b > 1.35 - 1.1 * decay)
+            discard;
         if (shape == PIT)
         {
             if (i.size.z + 0.22 * a + 0.12 * b > 0.86)
@@ -327,7 +330,7 @@ Lit wood_fs(VOut i)
         bare *= (1.0 + 0.20 * s.fib + 0.18 * streak) * (1.0 - 0.72 * keep * (s.bark < 0.5 ? 1.0 : 0.0)) * (1.0 - 0.5 * s.cube);
         float3 bark = bark_of(kind) * (kind == 3u ? lerp(1.0, 0.10, s.crack) : 1.12 - 0.42 * s.crack) * (1.0 + 0.2 * streak);
         rho = lerp(bare, bark, s.bark);
-        if (mat == LIMB) rho = lerp(rho, TWIG * 1.1, 0.5);
+        if (mat == LIMB) rho = lerp(rho, TWIG, 0.7);
         if (mat == BROKEN)
         {
             // torn fibres: fresh wood goes grey in a few years, the heart rots first

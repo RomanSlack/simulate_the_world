@@ -366,9 +366,9 @@ impl Ctx<'_> {
             let away = (Vec3::new(-ahead.x, -ahead.y, 0.0).normalize_or(Vec3::X) + Vec3::Z * tilt).normalize();
             out.push(self.item(Shape::Plate, base + Vec3::Z * r * (0.50 - 0.35 * decay), 0.01, away, [r, r], e[3], decay, kind, reach(0.5 * r)));
             butt_up = 0.15 * r * (1.0 - decay);
-            // the hollow lies on the side the plate came from; older ones have filled in
+            // the hollow lies on the side the plate came from; older ones have filled in and grown over
             let c = to(-0.6 * r);
-            if class < 3 && let (Some(p), Some(q)) = (self.at(c[0], c[1]), self.at(c[0] + d[1] * units(r) / 1024, c[1] - d[0] * units(r) / 1024)) {
+            if class < 2 && let (Some(p), Some(q)) = (self.at(c[0], c[1]), self.at(c[0] + d[1] * units(r) / 1024, c[1] - d[0] * units(r) / 1024)) {
                 let (p, across) = (p.as_vec3(), (q - p).as_vec3());
                 let n = across.cross(ahead);
                 let n = if n.z < 0.0 { -n } else { n }.normalize_or(Vec3::Z);

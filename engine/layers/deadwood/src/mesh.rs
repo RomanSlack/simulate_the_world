@@ -334,7 +334,7 @@ fn snag(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize, stage: usize) {
             let pts = line(start, out + Vec3::X * rise, len, vec3(-0.45 * (1.0 - t) + 0.25 * t, 0.0, 0.0), 0.05, [7, 4, 2][lod], g);
             // whole points: the axis coordinate is `w` here, x stays 0
             let r0 = (0.0007 + 0.017 * full).min(0.45 * bole(x));
-            let r1 = r0 * (1.0 - 0.85 * keep);
+            let r1 = r0 * (1.0 - 0.85 * keep.max(0.6)); // short ones are snapped to a sliver, not sawn
             m.limb(0.0, &pts, [r0, r1], [5, 4, 3][lod], 0.0, LIMB, r0);
             if lod == 2 && stage > 0 {
                 continue;
@@ -496,7 +496,7 @@ fn plate(m: &mut Mesh, g: &mut Rng, lod: usize) {
     for (dir, thick) in [(1.0f32, 0.26f32), (-1.0, 0.13)] {
         let h = |q: f32, a: f32| {
             let lump = 0.05 * (9.0 * q + 3.0 * a + ph[3]).sin() + 0.04 * (17.0 * q - 5.0 * a + ph[4]).sin() + 0.03 * (13.0 * a + 21.0 * q).sin();
-            dir * (thick * (1.0 - q.powi(4)) + lump * (1.0 - q * q) + 0.02)
+            dir * (thick * (1.0 - q.powi(4)) + lump * (1.0 - q * q))
         };
         let point = |q: f32, a: f32| vec3(h(q, a), q * edge(a) * a.cos(), q * edge(a) * a.sin());
         let mut prev: Option<u32> = None;
@@ -518,15 +518,18 @@ fn plate(m: &mut Mesh, g: &mut Rng, lod: usize) {
         }
     }
     // roots run out along the plate and snap a little beyond it, some hang free
-    for k in 0..[34, 18, 8][lod] {
+    // the first dozen are the main roots, thick where they leave the stump
+    for k in 0..[44, 22, 10][lod] {
+        let main = k < 12;
         let a = k as f32 * 2.4 + g.range(-0.2, 0.2);
-        let q = g.range(0.05, 0.6);
-        let p = vec3(g.range(0.10, 0.26), q * a.cos(), q * a.sin());
+        let q = if main { g.range(0.02, 0.12) } else { g.range(0.1, 0.7) };
+        let p = vec3(g.range(0.06, 0.24) * if k % 3 == 2 { -0.6 } else { 1.0 }, q * a.cos(), q * a.sin());
         let d = vec3(g.range(-0.25, 0.55), a.cos(), a.sin());
-        let len = g.range(0.3, 1.0) * (1.15 - 0.5 * q);
+        let d = if main { vec3(d.x * 0.6, d.y, d.z) } else { d };
+        let len = if main { g.range(0.75, 1.25) } else { g.range(0.3, 0.9) * (1.15 - 0.5 * q) };
         let pts = line(p, d, len, vec3(g.range(-0.5, 0.3), g.range(-0.6, 0.6), g.range(-0.6, 0.6)), 0.16, [8, 4, 2][lod], g);
-        let r = g.range(0.012, 0.05);
-        m.limb(0.0, &pts, [r, 0.25 * r], [6, 4, 3][lod], 0.0, ROOT, r);
+        let r = if main { g.range(0.055, 0.11) } else { g.range(0.010, 0.032) };
+        m.limb(0.0, &pts, [r, 0.14 * r], [8, 5, 3][lod], 0.0, ROOT, r);
         if lod == 0 {
             for h in 1..4 {
                 let i = 2 * h;
