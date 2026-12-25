@@ -66,6 +66,7 @@ struct Plant
 [[vk::binding(7, 0)]] SamplerState lin;
 [[vk::binding(8, 0)]] Texture2D<float4> terrain_normal;
 [[vk::binding(9, 0)]] Texture2D<float4> trees_surface; // a > 0 where a broadleaf tree was drawn
+[[vk::binding(13, 0)]] Texture2D<float4> terrain_color; // terrain.color: the ground's measured albedo in terrain's own shade (10 to 12: swarm/fast-flowers)
 [[vk::binding(0, 1)]] StructuredBuffer<uint> list;
 
 float hashf(uint s) { return float(s >> 8u) * (1.0 / 16777216.0); }
@@ -408,6 +409,8 @@ static const float HERB_AREA = 0.30;
 static const float GRASS_SIDE = 0.35;
 static const float GRASS_TIP = 0.55;
 static const float FLOWER_TOP = 1.0;
+// Leaves keep their own brightness up to x (m) and take the ground's from y on (drift_fs).
+static const float2 OWN_LEVEL = float2(58.0, 200.0);
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
 static const uint DRIFT_SHIFT[3] = { 15u, 13u, 11u };
 static const float DRIFT_AMP[3] = { 0.375, 0.375, 0.25 };
@@ -516,8 +519,11 @@ Targets drift_fs(FsIn i)
     float vf = hit * tf * FLOWER_TOP / all_t;
     float vg = hit * tg / all_t;
     float cover = vf + vg;
-    // the ground and low grass under a leafy stand get less light, near and far
-    float shade = reach * (1.0 - exp(-0.7 * lai));
+    // Far ground is a satellite mean: its brightness already holds the leaves and their shade.
+    // Painting a closed carpet over it in the leaves' own dark green drew a black patch on Olympus.
+    float own = tn.w > 0.5 ? 1.0 - smoothstep(OWN_LEVEL.x, OWN_LEVEL.y, d) : 1.0;
+    // near, the ground and low grass under a leafy stand get less light
+    float shade = own * reach * (1.0 - exp(-0.7 * lai));
     if (max(cover * far, shade) < 0.001)
         return o;
     cover = max(cover, 1e-6);
@@ -529,8 +535,21 @@ Targets drift_fs(FsIn i)
     float back = 0.5 - 0.5 * dot(v, normalize(F.sun.xyz)); // looking into the sun: transmitted
     float sunf = (0.30 + 0.38 * mu) * lerp(1.0, 0.72, back);
     float sung = (0.14 + 0.34 * mu) * lerp(1.0, 0.85, back);
-    float3 direct = (vf * cf * sunf + vg * cg * sung) / cover;
-    float3 sky = (vf * cf * 0.95 + vg * cg * 0.62) / cover;
+    // The leaves' two parts of light: their own near, far their hue at the brightness of the ground
+    // they cover, lit as terrain lights it (terrain_shade.slang).
+    float3 leaf_sun = cg * sung, leaf_sky = cg * 0.62;
+    if (own < 1.0)
+    {
+        const float3 luma = float3(0.2126, 0.7152, 0.0722);
+        float gs = max(dot(gn, normalize(F.sun.xyz)), 0.0), gk = 0.6 + 0.4 * dot(gn, up);
+        float3 light = F.sun_w.rgb * gs + F.sky_w.rgb * gk;
+        float level = dot(terrain_color.Load(int3(px, 0)).rgb / max(light, 1e-6), luma);
+        float3 hue = cg * (level / max(dot(cg, luma), 1e-6));
+        leaf_sun = lerp(hue * gs, leaf_sun, own);
+        leaf_sky = lerp(hue * gk, leaf_sky, own);
+    }
+    float3 direct = (vf * cf * sunf + vg * leaf_sun) / cover;
+    float3 sky = (vf * cf * 0.95 + vg * leaf_sky) / cover;
     float3 all = F.sun_w.rgb * direct + F.sky_w.rgb * sky;
     float share = sun_part(direct, sky);
     float a = cover * far * reach;

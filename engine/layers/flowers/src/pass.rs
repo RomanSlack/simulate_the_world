@@ -9,7 +9,7 @@ use stw_core_coords::CameraState;
 use stw_ecology::CommunityField;
 use stw_planet_shape::{cube::normal_to_key, offset::OffsetAnchor};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
-use stw_terrain::{Terrain, gpu::NORMAL};
+use stw_terrain::{Terrain, gpu::{COLOR, NORMAL}};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
@@ -421,7 +421,7 @@ impl DriftPass {
 impl Pass for DriftPass {
     fn desc(&self) -> PassDesc {
         // vis.depth is only sampled; declared written to keep the order after grass.draw
-        PassDesc { name: PASS_DRIFT, kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: None }), reads: if self.shared.borrow().trees { &[VIS_DEPTH, NORMAL, TREES] } else { &[VIS_DEPTH, NORMAL] }, writes: &[VIS_DEPTH], max_dispatches: 1 }
+        PassDesc { name: PASS_DRIFT, kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: None }), reads: if self.shared.borrow().trees { &[VIS_DEPTH, NORMAL, COLOR, TREES] } else { &[VIS_DEPTH, NORMAL, COLOR] }, writes: &[VIS_DEPTH], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -444,6 +444,7 @@ impl Pass for DriftPass {
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&s.sampler) },
                     tv(8, r.view(NORMAL)),
                     tv(9, if s.trees { r.view(TREES) } else { &none }),
+                    tv(13, r.view(COLOR)),
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -584,6 +585,31 @@ mod tests {
         }
         let far = lost.iter().map(|l| l.3).fold(0.0, f32::max);
         assert!(lost.is_empty(), "{} plants in view are not drawn, up to {far} m away: {:?}", lost.len(), &lost[..lost.len().min(8)]);
+    }
+
+    /// Port of drift_fs for a closed stand of leaves past OWN_LEVEL: rule 4, the tint keeps the
+    /// brightness of the ground it covers. In their own colour the leaves drew a patch at half of it.
+    #[test]
+    fn far_leaves_keep_the_brightness_of_the_ground() {
+        let luma = Vec3::new(0.2126, 0.7152, 0.0722);
+        let (sun_w, sky_w) = (Vec3::new(1.0, 0.93, 0.82), Vec3::new(0.10, 0.13, 0.19));
+        let (mut worst, mut old) = (0f32, 1f32);
+        for s in SPECIES {
+            let cg = Vec3::from_slice(&s.rgbt[0][..3]);
+            for rho in [Vec3::new(0.16, 0.12, 0.08), Vec3::new(0.10, 0.11, 0.045), Vec3::splat(0.30)] {
+                for el in [20f32, 45., 65.] {
+                    let (gs, gk) = (el.to_radians().sin(), 1.0);
+                    let light = sun_w * gs + sky_w * gk;
+                    let ground = rho * light; // terrain.color
+                    let hue = cg * ((ground / light).dot(luma) / cg.dot(luma));
+                    worst = worst.max(((hue * light).dot(luma) / ground.dot(luma) - 1.0).abs());
+                    let own = cg * (sun_w * (0.14 + 0.34 * gs) + sky_w * 0.62);
+                    old = old.min(own.dot(luma) / ground.dot(luma));
+                }
+            }
+        }
+        assert!(worst < 0.1, "leaves change the brightness of far ground by {worst}");
+        assert!(old < 0.6, "the leaves' own colour was the fault this guards against: {old}");
     }
 
     /// Port of what the resolve makes of a drift over ground without grass (app.slang, the
