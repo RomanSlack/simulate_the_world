@@ -782,9 +782,15 @@ FsOut bark_fs(VOut i)
     float span = max(filter.x * plates.x, filter.y * plates.y);
     if (span < 1.2)
     {
-        float fibre = wood_noise(p * float3(61,61,17), i.seed + 3u);
-        float fleck = wood_noise(p * float3(182,182,60), i.seed + 17u);
-        float2 q = uv * plates + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
+        // Furrows leave out the octaves below the pixel: fibre moves them by a tenth of a cell, fleck
+        // has grains of 5 mm. Their share of `grain` has ended before.
+        float2 fine = furrowed ? 1.0 - smoothstep(float2(.25, .007), float2(.4, .012), float2(span, fp)) : float2(1.0, 1.0);
+        float fibre = 0.0, fleck = 0.0;
+        if (fine.x > 0.0 || fp < .021)
+            fibre = wood_noise(p * float3(61,61,17), i.seed + 3u);
+        if (fine.y > 0.0)
+            fleck = wood_noise(p * float3(182,182,60), i.seed + 17u);
+        float2 q = uv * plates + float2(weather*.53 + .10*fibre*fine.x, .13*fibre*fine.x) + .046*fleck*fine.y;
         warp = q - uv * plates;
         if (!furrowed)
             plate = bark_flake(q, around, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));

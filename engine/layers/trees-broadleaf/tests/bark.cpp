@@ -175,8 +175,10 @@ bool shade(bool fresh_code, float radius, float away, int x, int y, float3 sun, 
     float weather = wood_noise(p * float3(4.8, 4.8, 2.5), seed) * (1 - smoothstep(.16, .55, fp));
     if (span < 1.2)
     {
-        float fibre = wood_noise(p * float3(61, 61, 17), seed + 3u), fleck = wood_noise(p * float3(182, 182, 60), seed + 17u);
-        warp = float2(weather * .53 + .10 * fibre, .13 * fibre) + .046 * fleck;
+        float fx = fresh_code ? 1 - smoothstep(.25, .4, span) : 1, fy = fresh_code ? 1 - smoothstep(.007, .012, fp) : 1;
+        float fibre = fx > 0 || fp < .021 ? wood_noise(p * float3(61, 61, 17), seed + 3u) : 0;
+        float fleck = fy > 0 ? wood_noise(p * float3(182, 182, 60), seed + 17u) : 0;
+        warp = float2(weather * .53 + .10 * fibre * fx, .13 * fibre * fx) + .046 * fleck * fy;
         grain = fibre * (1 - smoothstep(.006, .021, fp)) + fleck * (1 - smoothstep(.002, .009, fp));
         if (fp < .004) grain += .75 * wood_noise(p * float3(670, 670, 230), seed + 29u) * (1 - smoothstep(.001, .004, fp));
     }
