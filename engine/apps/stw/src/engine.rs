@@ -385,13 +385,14 @@ pub enum ObserverMode {
     Eye,
 }
 
-/// Exposure compensation (EV) by metered luminance (cd/m^2): 0 in daylight, easing to -1.5
-/// over dusk. A meter that puts every scene at the same grey turns blue hour and moonlight into
-/// an overcast noon; cameras and photographers keep dark scenes dark. The amount is a choice
-/// (ADR 0108): the auto-key fit of Krawczyk et al. 2005 falls by 2 stops from 1000 to 1 cd/m^2.
+/// Exposure compensation (EV) by metered luminance (cd/m^2) once the sun is down: the auto key
+/// of Krawczyk et al. 2005, 1.03 - 2 / (2 + lg(L + 1)), against its value in daylight
+/// (1000 cd/m^2). 0.7 stops at 10 cd/m^2, 2 at 1. Held at 1.5 (a choice, ADR 0108), or shadows go
+/// black. A meter that puts every scene at the same grey turns blue hour and moonlight into an
+/// overcast noon.
 pub fn dusk_compensation(l: f64) -> f64 {
-    let t = ((2.0 - l.max(1e-9).log10()) / 3.0).clamp(0.0, 1.0);
-    -1.5 * t * t * (3.0 - 2.0 * t)
+    let key = |l: f64| 1.03 - 2.0 / (2.0 + (l + 1.0).log10());
+    (key(l.max(0.0)) / key(1000.0)).log2().clamp(-1.5, 0.0)
 }
 
 /// Metered luminance over the glow's when the glow sits at white (just under 2 stops over the meter's grey).
@@ -429,6 +430,9 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
+    /// Weight of `dusk_compensation`: 0 while the sun is 3 deg up or higher, so shade by day keeps
+    /// the plain meter, 1 from sun -1 deg down.
+    pub dusk: f64,
     /// Weight of leaving black space out of the meter: 1 by day at any height, at night 0 on the
     /// ground and 1 from 120 km up.
     pub space: f64,
@@ -479,6 +483,7 @@ impl Exposure {
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
             space: 0.0,
+            dusk: 1.0,
             glow: 0.0,
             binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
@@ -523,7 +528,7 @@ impl Exposure {
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
-        self.program.compensation_ev = dusk_compensation(self.log_l.exp());
+        self.program.compensation_ev = self.dusk * dusk_compensation(self.log_l.exp());
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         if self.eye_reset && hist.is_some() {
             self.eye = EyeState::steady(self.metered);
@@ -1750,6 +1755,7 @@ impl Engine {
         let ramp = |x: f64, a: f64, b: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
         let up_there = ramp(h, 40_000.0, 120_000.0);
         self.exposure.glow = ramp(el.to_degrees(), 1.5, -0.5) * (1.0 - up_there);
+        self.exposure.dusk = ramp(el.to_degrees(), 3.0, -1.0);
         self.exposure.space = 1.0 - (1.0 - ramp(el.to_degrees(), -4.0, -2.0)) * (1.0 - up_there);
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
@@ -2738,6 +2744,22 @@ mod tests {
         // A rising orange moon in blue twilight.
         let k = awb_gains([1.0 / 0.9, 1.0, 1.0 / 0.9]);
         assert!((k[0] * k[2] - 0.97).abs() < 1e-9 && (k[0] / k[2] - 1.0).abs() < 0.2, "{k:?}");
+    }
+
+    #[test]
+    fn dusk_stays_darker_than_day_and_day_keeps_its_exposure() {
+        assert!((dusk_compensation(10.0) + 0.75).abs() < 0.05, "{}", dusk_compensation(10.0));
+        assert_eq!((dusk_compensation(5000.0), dusk_compensation(0.001)), (0.0, -1.5));
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(10.0)] = 1000;
+        let ev = |dusk: f64| {
+            let mut e = Exposure::new(10.0);
+            e.dusk = dusk;
+            (0..5).for_each(|_| e.update(Some(&h), 1e3));
+            (e.settings.ev100(), e.program.compensation_ev)
+        };
+        assert_eq!(ev(0.0).1, 0.0);
+        assert!((ev(1.0).0 - ev(0.0).0 - 0.75).abs() < 0.1);
     }
 
     #[test]
