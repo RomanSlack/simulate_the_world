@@ -57,12 +57,7 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
-- `conifer-a-03-draw.jpg`, `conifer-a-03-mid.jpg`: live engine, conifer bands shaded by their own neighbours and needles less yellow, against the step before. `conifer-a-03-vv014.jpg`: the vv014 photo (evaluation reference), the engine before the swarm and now; the rock in the last panel includes other lanes' work.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-08-heads.jpg`: live engine, valley-trees pose, foreground crop enlarged 2 times. Spike heads before and after slimming.
-- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
-- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
-- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `wetland-13-rivers-default.jpg`: live engine, RTX 4090 pod, four of the ten review views with rivers off (left) and on (right): only a creek between the trees and small gaps along water change.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
@@ -85,8 +80,6 @@
 
 - `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
 - `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
-- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
-- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
 - `grass-11-seedheads.jpg`: live engine, eye 0.9 m, pitch -50, 45 degree lens. Seed heads before and after spikelets, awns and nodding by species.
 - `grass-12-vv009.jpg`: live engine, vv009 photo pose with clouds and `--grass`, before and after the new heads and the thinning of stalks in front of a long lens.
 - `wind-05-lake-gusts.jpg`: live engine, Great Salt Lake from 60 m, before and after the lake reads the shared gusts. Blind critic: new, small margin.
@@ -103,7 +96,5 @@
 - `water-snow-03-creek-foam.jpg`: live engine, L40S, a small creek. After: foam breaks up into flecks instead of chrome-like swirls. An early step: the light on the water changed later that night (08 and 09).
 - `snow-lay-01-valley.jpg`: live engine, RTX 4090 pod, scene fresh-snow. Before: noise decides where snow lies. After: terrain, wind and sun decide, on open flats nothing changes.
 - `snow-lay-02-blanche.jpg`: live engine, RTX 4090 pod, Lake Blanche in December. Before: a white sheet on the steepest wall. After: dark rock with ledge snow over a white apron.
-- `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
-- `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
 - `wetland-14-cut-banks.jpg`: live engine, two cut banks of the regenerated Jordan before (left) and after (right): slumps and clods, trees at the edge, the bank mirrored in the river (with water-snow), shadows of trees on the bank.
 - `wetland-15-oxbows-from-500m.jpg`: live engine, old river loops from 500 m before (left: near black, reeds missing) and after (right: reed belts around open water).
