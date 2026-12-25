@@ -649,7 +649,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 float3 q = F.lay_rel.xyz + p;
                 float2 qh = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz));
                 float h = dot(q, cross(F.lay_e.xyz, F.lay_n.xyz)) + dot(qh, qh) / (2.0 * 6374000.0);
-                lw.p = (lp.p >> 3) + int3(0, 0, int(round(h * 256.0)));
+                lw.p = (lp.p >> 2) + int3(0, 0, int(round(h * 256.0)));
                 lw.sub = 0.0;
             }
             float mixRms = rsqrt(wall * wall + (1.0 - wall) * (1.0 - wall));
@@ -658,9 +658,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             for (uint o = 0u; o < no; o++)
             {
                 uint w = F.oct[o].w;
-                // Flatter spectrum than depth itself: clods, stones and ledges break the edge up. On
-                // open ground nothing rougher than 2 m; longer drifts are in the thickness.
-                float amp = asfloat(F.off[o].w) * exp2((8.0 - float(w)) * 0.3) * saturate(lerp(9.0, pk.top, wall) + 1.0 - float(w));
+                // Flatter spectrum than depth itself on open ground: clods and stones break the edge up.
+                // Nothing rougher than 2 m there; longer drifts are in the thickness.
+                float amp = asfloat(F.off[o].w) * exp2((8.0 - float(w)) * 0.3 * (1.0 - wall)) * saturate(lerp(9.0, pk.top, wall) + 1.0 - float(w));
                 float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
                 all += amp * amp;
                 if (amp * m > 0.0)

@@ -29,18 +29,15 @@ pub const Z_GROUND: f32 = 0.015;
 pub const Z_LEDGE: f32 = 0.30;
 /// Thickness is stored as sqrt(d / D_MAX).
 pub const D_MAX: f32 = 8.0;
-/// New snow keeps this much on the ledges of a wall (m, area mean), gone with an age of 6 days
-/// (estimate; photos of Sundial: about a quarter white after a storm, 3% in May).
-const LEDGE_FRESH: f32 = 0.08;
 /// Drift octaves on open ground (w, 2^(w - 8) m): 16 to 128 m, and their strength.
 const DRIFT_W: std::ops::RangeInclusive<u32> = 12..=15;
 const DRIFT: f32 = 0.22;
 
 /// Greatest thickness (m) that stays on a slope: metres at 35 degrees, a dusting past 60. Between
 /// the 50 to 55 degree limit of continuous cover (McClung and Schaerer 2006) and the ledges that
-/// keep `ledge_m` on every wall. `coarse_deg` makes up for slope lost to the cell size.
-pub fn holds(slope_deg: f32, coarse_deg: f32, ledge_m: f32) -> f32 {
-    2.5 * (-(slope_deg + coarse_deg - 35.0) / 6.0).exp() + ledge_m * ramp(85.0, 60.0, slope_deg)
+/// keep some on every wall. `coarse_deg` makes up for slope lost to the cell size.
+pub fn holds(slope_deg: f32, coarse_deg: f32) -> f32 {
+    2.5 * (-(slope_deg + coarse_deg - 35.0) / 6.0).exp()
 }
 
 /// Wasatch snow depth at the peak (about 1 April) and the depth a flat open field could lose by
@@ -129,7 +126,7 @@ pub fn bake(ground: &Ground, pack: &Pack<'_>, a: (i32, i32), n: usize, cell_m: f
     for &k in &order {
         let k = k as usize;
         let (x, y) = (k % n, k / n);
-        let over = d[k] - holds(cos[k].acos().to_degrees(), coarse, LEDGE_FRESH * (-measured[k].1 / 6.0).exp());
+        let over = d[k] - holds(cos[k].acos().to_degrees(), coarse);
         if over <= 0.0 || x == 0 || y == 0 || x == n - 1 || y == n - 1 {
             continue;
         }
