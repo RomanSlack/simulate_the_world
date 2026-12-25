@@ -407,7 +407,7 @@ impl RiversGpu {
                     count: None,
                 },
                 tex(5), // optional dry bank radiance
-                tex(8), // light.sky_vis
+                tex(9), // light.sky_vis
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: vis,
@@ -713,7 +713,7 @@ impl Pass for RiversPass {
                             resource: tv(&wake),
                         },
                         wgpu::BindGroupEntry {
-                            binding: 8,
+                            binding: 9,
                             resource: tv(res.view(LIGHT_SKY_VIS)),
                         },
                     ],

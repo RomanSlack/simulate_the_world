@@ -56,7 +56,7 @@ struct RiverPassFrame
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
-[[vk::binding(8, 0)]] Texture2D<float4> sky_vis; // light.sky_vis
+[[vk::binding(9, 0)]] Texture2D<float4> sky_vis; // light.sky_vis
 
 static const float G = 9.80665;
 static const float TAU = 6.28318530718;

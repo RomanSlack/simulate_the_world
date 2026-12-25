@@ -1,6 +1,6 @@
 #!/bin/bash
-# Lane one-light: does every surface at one point get the same sun and sky? One engine start per
-# binary, all poses at one time of day. Runs on the pod:
+# Lane one-light: does every surface at one point get the same sun and sky? All poses at one
+# time of day. Runs on the pod:
 #   STW_REMOTE_WT=/root/wt tools/remote bench/one_light.sh "OUT=BINARY ..." "POSES" [stw flags]
 # BINARY: a name in /root/one-light-bin. UTC, WARM, SIZE: overrides. No timing claims.
 set -uo pipefail
@@ -22,12 +22,19 @@ for p in $POSES; do case $p in
 import json;p=json.load(open('bench/mountains/views.json'))['vv014']['pose']
 print('vv014:%.6f,%.6f,%.3f,%.3f:%.2f:%.4f'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg']))") ;;
 esac; list="$list$p;"; done
+# One process per pose: after a jump of over 700 m the far conifers keep the earlier place's map.
 one() {
-  local out=$1 bin=$2; shift 2; rm -rf "$out"; mkdir -p "$out/raw"
-  tools/gpu-lock --shared timeout "${LIMIT:-400}" /root/one-light-bin/$bin --headless --no-hud --stand 40.6294,-111.7393,75,3 --poses "$list" \
+  local out=$1 bin=$2 pose=$3 n=${3%%:*}; shift 3
+  tools/gpu-lock --shared timeout "${LIMIT:-400}" /root/one-light-bin/$bin --headless --no-hud --stand 40.6294,-111.7393,75,3 --poses "$pose;" \
     --shots 0 --shots-dir "$out/raw" --warm "${WARM:-120}" --size "${SIZE:-1600x900}" --utc "${UTC:-2012-06-25T15:00}" \
-    --clouds --trees --grass --shrubs --rock --forest --rivers --materials analytic "$@" > "$out/log.txt" 2>&1 || { echo "FAIL $out"; tail -4 "$out/log.txt" | cut -c1-300; }
-  grep -m3 "wgpu error" "$out/log.txt"
-  for f in "$out"/raw/*.ppm; do n=$(basename "$f" -shot-00000.ppm); python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2], quality=95)" "$f" "$out/$n.jpg" && rm "$f" && echo "ok $out $n"; done
+    --clouds --trees --grass --shrubs --rock --forest --rivers --materials analytic "$@" > "$out/$n.txt" 2>&1 || { echo "FAIL $out $n"; tail -4 "$out/$n.txt" | cut -c1-300; }
+  grep -m3 "wgpu error" "$out/$n.txt"
+  local f="$out/raw/$n-shot-00000.ppm"
+  [ -f "$f" ] && python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2], quality=95)" "$f" "$out/$n.jpg" && rm "$f" && echo "ok $out $n"
 }
-for o in $OUTS; do one "${o%%=*}" "${o#*=}" "$@" & done; wait
+for o in $OUTS; do rm -rf "${o%%=*}"; mkdir -p "${o%%=*}/raw"; done
+IFS=';' read -ra all <<< "$list"
+for q in "${all[@]}"; do for o in $OUTS; do
+  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  one "${o%%=*}" "${o#*=}" "$q" "$@" &
+done; done; wait
