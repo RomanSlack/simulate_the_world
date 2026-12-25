@@ -6,3 +6,5 @@
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `alpine-04-lake-blanche-before-after.jpg`: live engine, Lake Blanche on June 25, same build with the alpine ground (ADR 0107) off and on: polished slab, turf, lasting snow, no trees in the lake.
+- `alpine-05-cecret-lake-photo-before-after.jpg`: Cecret Lake, July 21 2023. Left: photos (evaluation only). Middle and right: live engine at the solved poses, alpine ground off and on.

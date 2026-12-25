@@ -1150,7 +1150,7 @@ impl Engine {
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
         let alpine = crate::alpine::Alpine::new(gpu, terrain.clone());
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.views(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         // ADR 0049. Both passes sample the same dry scene. The lake
