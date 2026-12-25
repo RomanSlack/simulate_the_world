@@ -119,6 +119,13 @@ float3 shading_normal(int2 px, float3 n_face)
     return normalize(t.xyz * 2.0 - 1.0);
 }
 
+// terrain.normal's alpha is 2/3 where a loose stone (terrain-micro, ADR 0112) covers the pixel.
+bool on_stone(int2 px)
+{
+    float a = terrain_normal.Load(int3(px, 0)).w;
+    return a > 0.5 && a < 0.9;
+}
+
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
@@ -549,6 +556,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
+    float3 stone_rho = float3(0.0, 0.0, 0.0); // the rock colour c_rock got on a loose stone, 0 elsewhere
     float4 rock_nm = float4(0.0, 0.0, 0.0, 0.0); // the rock's material normal, w 1 where evaluated
     float rock_sun = 1.0;                      // direct sun past the rock's own block steps (geology.rock_normal.w)
     if (rp.rock.x > 0.5)
@@ -602,6 +610,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             bed_gain = lerp(1.0 - .38 * pale, .24, loose);
         }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
+        // a loose stone (terrain-micro) is rock only: no canopy in the mean it is compared with
+        if (mix.valid && on_stone(px))
+            stone_rho = mix.a_rock = rp.rock_rgb[mix.lith].rgb;
         if (mix.valid)
         {
             // With cell-mean exposure and no crowns, both components share
@@ -748,6 +759,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         na = shading_normal(px, na);
         float3 up = normalize(p + rp.camera.xyz);
         alp = alpine_ground(rp.alpine, p, na, up, footprint);
+        if (on_stone(px))
+        {
+            // Loose stones lie on it, in the colour of its rock (slab and iron skin in alpine.slang,
+            // less what the stone's own detail adds): the satellite's end member holds grass there.
+            if (stone_rho.x > 0.0)
+                c_rock *= lerp(1.0, float3(0.310, 0.245, 0.205) / stone_rho, alp.w);
+            alp.w = 0.0;
+            alp.bare = 0.0;
+        }
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;

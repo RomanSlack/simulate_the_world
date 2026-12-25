@@ -14,6 +14,16 @@
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
+- `boulders-01-summit-talus.jpg`: live engine, loose rock as geometry (ADR 0112) near the Olympus summit at eye level, June 25 18 UTC. Before: blocks off (`STW_TALUS=0`). After: on.
+- `boulders-02-gully-floor.jpg`: live engine, the floor of an Olympus gully, same time, blocks off and on.
+- `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `boulders-04-summit-shapes.jpg`: live engine, Olympus summit rubble, June 25 18 UTC, before and after wedge shapes, chipped edges, three storeys, soil between.
+- `boulders-05-castle-far.jpg`: live engine, talus 0.8 km away, before and after blocks from 0.6 m stay until 1.3 px.
+- `boulders-06-skyline.jpg`: live engine, vv014 pose, before and after no large blocks on crests.
+- `boulders-07-cecret-colour.jpg`: live engine, talus above Cecret Lake, June 25 18 UTC, before and after stones take the colour of the rock beside them (alpine ground had wiped their material to white) and rubble also lies on ground mapped as soil below walls. RTX PRO 4500 pod, both sides.
+- `boulders-08-fan-toe.jpg`: live engine, the same talus from 0.8 km, before and after.
 - `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
 - `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
 - `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
@@ -23,9 +33,6 @@
 - `valley-floor-03-vv001.jpg`: the same for vv001. Crowns nearer than about 40 m are still round.
 - `valley-floor-04-ownertele.jpg`: owner's place at 12 degrees field of view; only the strip between the grass and the trees changes.
 - `valley-floor-05-olympus-air.jpg`: check that mountain ground is untouched (0.3 % of pixels differ).
-- `boulders-01-summit-talus.jpg`: live engine, loose rock as geometry (ADR 0112) near the Olympus summit at eye level, June 25 18 UTC. Before: blocks off (`STW_TALUS=0`). After: on.
-- `boulders-02-gully-floor.jpg`: live engine, the floor of an Olympus gully, same time, blocks off and on.
-- `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.

@@ -269,7 +269,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     x.close = w05;
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
-    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
+    s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.07 : 1.0; // a loose stone broke along its open joints
     s.iron = 0.40 * n128.x + 0.34 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
     { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
     { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
@@ -292,7 +292,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         if (lw >= 1.0 && lw <= 11.0)
         {
             float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
-            float3 gt = g.yzw * exp2(lw) * 0.20 * gw;
+            float3 gt = g.yzw * exp2(lw) * (stone ? 0.13 : 0.20) * gw;
             tilt -= gt - n * dot(gt, n);
             grain += gw * g.x;
         }
@@ -332,7 +332,10 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     }
 
     RfOut o;
-    o.refl = col * tone / pal.mean;
+    // A loose stone keeps the mean its lane judged (boulders, 0.82 of the palette): it has few of the
+    // joints and less of the varnish that the measured mean of a cliff holds.
+    float3 stone_mean = 0.82 * (0.86 * (0.30 * pal.pale + 0.47 * pal.body + 0.23 * pal.iron) + 0.07 * pal.varnish + 0.07 * pal.crust);
+    o.refl = col * tone / (stone ? stone_mean : pal.mean);
     o.n = normalize(nf + tilt);
     o.sun = shade;
     return o;

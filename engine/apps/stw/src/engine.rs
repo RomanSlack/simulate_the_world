@@ -951,7 +951,7 @@ impl Engine {
             }
             _ => None,
         };
-        for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
+        for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS, stw_terrain_micro::scree_pass::SCREE_COLOR_PASS, stw_terrain_micro::scree_pass::SCREE_NORMAL_PASS] {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
         graph.add_pass(Box::new(TerrainBridge));

@@ -30,7 +30,7 @@ A height field has one surface per point. It cannot make a block with a gap unde
 
 - Loose rock is separate geometry with real gaps and shadows, and terrain, plants and water see it through depth.
 - The CPU walks cost time when flying into new steep ground; tiles stream in at a fixed number per frame.
-- Below 2.5 px a block is gone: the ground there must carry the same mean colour, which `geology` and `slopes` own.
+- Below 2.5 px (1.3 px from 0.6 m up) a block is gone. Out to 2 km the ground there gets the broken faces of stones a few pixels across (`terrain_micro.scree_color`, `scree_normal`), written into terrain's own shade and normal so its measured colour stays the mean. `terrain.depth` gained TEXTURE_BINDING for it. Beyond 2 km `geology` and `slopes` own the look.
 - Plants do not know the blocks yet: a shrub or a grass tuft can stand through one.
 
 ## How we would know we were wrong
