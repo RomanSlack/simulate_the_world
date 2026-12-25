@@ -239,8 +239,8 @@ fn main() {
         let long = set.iter().copied().fold(0.0, f64::max);
         print!("{label}: set_frame p50 {:.3} longest {long:.2} ms, record p50 {:.3} ms", p50(&mut set), p50(&mut rec));
         for (n, v) in &mut gpu_ms {
-            let worst = v.iter().copied().fold(0.0, f64::max);
-            print!(", {n} p50 {:.3} longest {worst:.3} ms", p50(v));
+            let (least, worst) = v.iter().fold((f64::MAX, 0.0f64), |a, &x| (a.0.min(x), a.1.max(x)));
+            print!(", {n} p50 {:.3} least {least:.3} longest {worst:.3} ms", p50(v));
         }
         println!(" ({}, shared)", gpu.adapter_info.name);
     };
