@@ -263,18 +263,22 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
-fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
     let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::prepare(gpu, graph, r)) {
+    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+}
+
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
-            eprintln!("stw: lakes from {} (month {m})", root.display());
+            eprintln!("stw: lakes from {}", stw_water_lakes::default_dir().display());
             Some(l)
         }
         Err(e) => {
@@ -728,6 +732,9 @@ pub struct Engine {
     pub rock_debug: u32,
     rock_lift: f32,
     substrate: f32,
+    /// Alpine ground above the closed forest (ADR 0107); `STW_ALPINE=0` turns it off.
+    alpine: crate::alpine::Alpine,
+    alpine_on: bool,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
@@ -922,6 +929,9 @@ impl Engine {
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                if crate::alpine::enabled() {
+                    crate::alpine::add_islands(&mut x, terrain.clone(), d.lakes.and_then(|m| Some((stw_water_lakes::Lakes { region: open_region(m)? }, m))));
+                }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
@@ -1098,7 +1108,8 @@ impl Engine {
             None
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let alpine = crate::alpine::Alpine::new(gpu, terrain.clone());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         // ADR 0049. Both passes sample the same dry scene. The lake
@@ -1281,6 +1292,8 @@ impl Engine {
             materials,
             geology,
             rock_debug: 0,
+            alpine,
+            alpine_on: crate::alpine::enabled(),
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
             } else if std::env::var_os("STW_SUNDIAL").is_some() {
@@ -1722,6 +1735,7 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
+            alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2) as f64) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,

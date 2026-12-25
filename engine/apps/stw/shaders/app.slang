@@ -17,6 +17,9 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 }
 
 // ---- app.surface_resolve: material-resolve placeholder ----
+[[vk::binding(28, 0)]] SamplerState substrate_sampler;
+[[vk::binding(35, 0)]] Texture2DArray<float4> alpine_field; // stw_ecology::alpine (ADR 0107)
+#include "alpine.slang"
 
 struct ResolveParams
 {
@@ -49,6 +52,7 @@ struct ResolveParams
     float4 runoff_n;
     float4 rain;
     float4 shower; // wetness, active rain, local seconds, field soil
+    AlpineFrame alpine;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -114,7 +118,6 @@ float3 shading_normal(int2 px, float3 n_face)
 }
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
-[[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
@@ -661,6 +664,23 @@ float4 resolve_fs(VsOut i) : SV_Target0
             snow_c *= 1. - .48 * saturate(cover * .35) * (1.-smoothstep(1.,3.,length(p)));
         }
     }
+    // Alpine ground (ADR 0107) replaces terrain, rock and canopy shade where it lies.
+    AlpineGround alp;
+    alp.w = 0.0;
+    alp.bare = 0.0;
+    if (rp.alpine.q.w != 0 && rp.scale.w < 1.5)
+    {
+        float3 na = normalize(n_dd);
+        if (dot(na, p) > 0.0) na = -na;
+        na = shading_normal(px, na);
+        float3 up = normalize(p + rp.camera.xyz);
+        float3 den = max(rp.sun_w.rgb * max(dot(na, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(na, up)), 0.1 * rp.sky_w.rgb);
+        alp = alpine_ground(rp.alpine, p, na, up, surface_ldr.Load(int3(px, 0)).rgb / max(den, 1e-6), footprint);
+        rock_m *= 1.0 - alp.w;
+        grass_cov *= 1.0 - alp.w;
+        talus *= 1.0 - alp.w;
+        if (alp.w > 0.5) on_rock1 = false;
+    }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
     // depth-derivative normal (the stand lights its gaps at the latter), so the stand's mean
@@ -680,7 +700,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float field_offset = 0.0;
     if (rp.shower.w > .5 && mm.w >= 0.0)
         field_offset = micro_surface.Load(int3(px,0)).w;
-    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001)
+    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001 || alp.w > 0.0)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -845,6 +865,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 rock_nm.xyz = normalize(rock_nm.xyz + nm - before);
                 c_rock *= chips;
             }
+        }
+        if (alp.w > 0.0)
+        {
+            float w = alp.w * (1.0 - saturate(gb.r)); // blades keep their share
+            nm = normalize(lerp(nm, alp.n, w));
+            c = lerp(c * ratio, alp.albedo * den * bare, w);
+            ratio = 1.0;
+            sunf = lerp(sunf, 1.0, w);
+            rough = lerp(rough, alp.rough, w);
         }
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
         f = ratio * num / max(den, 1e-6);
