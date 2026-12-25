@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const N: usize = 160;
+const N: usize = 80;
 /// Samples per cell of N, each way: the grains (rock_grain.slang, 1 to 4 mm) are averaged, not
 /// picked at points 2.5 mm apart, where they counted as relief of 1 to 2 cm.
 const FINE: usize = 5;
