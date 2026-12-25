@@ -487,79 +487,124 @@ pub fn build_transmittance_lut(p: &AtmosphereParams, w: usize, h: usize, steps: 
     Lut2 { width: w, height: h, data }
 }
 
-/// CPU multiple-scattering LUT (Hillaire 2020 section 5.5), `dirs_sqrt`^2 directions and
-/// `steps` midpoint samples per ray, sun transmittance from `trans`. Returns the two
-/// layers (ADR 0016): psi at ground albedo 0, and d psi / d albedo. Hillaire's transfer
-/// factor f_ms has no ground term, so psi(a) = (L2_air + a G) / (1 - f_ms) is exactly
-/// linear in the albedo a.
+/// Elevation quadrature of the multiple-scattering LUT: x in 0..1 to (cos zenith angle,
+/// weight relative to a uniform sphere). Half the samples lie above the texel's own horizon
+/// `horizon` (cos zenith angle) and half below, crowding quadratically towards it: that is
+/// where the light is at low sun. 8 uniform bands read 38% low on average at sun -5 to -9 deg.
+fn ms_direction(horizon: f64, x: f64) -> (f64, f64) {
+    let s = 2.0 * x - 1.0;
+    let span = if s < 0.0 { 1.0 - horizon } else { -1.0 - horizon };
+    (horizon + span * s * s, 2.0 * s.abs() * span.abs())
+}
+
+/// Step boundary f in 0..1 of a multiple-scattering ray to the fraction of its length:
+/// quadratic from the dense end (the start of a climbing ray, the end of one that meets the
+/// ground), uniform through a tangent point.
+fn ms_step(ct: f64, ground: bool, f: f64) -> f64 {
+    if ground {
+        1.0 - (1.0 - f) * (1.0 - f)
+    } else if ct >= 0.0 {
+        f * f
+    } else {
+        f
+    }
+}
+
+/// CPU multiple-scattering LUT, `dirs_sqrt`^2 directions and `steps` midpoint samples per ray
+/// ([`ms_direction`], [`ms_step`]; shipping `MULTISCATTER_DIRS`, `MULTISCATTER_STEPS`), sun
+/// transmittance from `trans`. Returns the two layers (ADR 0016): psi at ground albedo 0, and
+/// d psi / d albedo. The first pass is Hillaire 2020 section 5.5, which closes the orders after
+/// the second with 1 / (1 - f_ms) as if every point had the texel's own light. Each of the
+/// `MULTISCATTER_REFINES` passes after it reads the previous psi along the ray instead, and the
+/// ground reflects the sky's light as well as the sun's. The light that has met the ground
+/// twice is left out, so psi stays linear in the albedo.
 pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dirs_sqrt: usize, steps: usize) -> (Lut2, Lut2) {
+    let mut l = multiscatter_pass(p, trans, w, h, dirs_sqrt, steps, None);
+    for _ in 0..crate::lut_pass::MULTISCATTER_REFINES {
+        l = multiscatter_pass(p, trans, w, h, dirs_sqrt, steps, Some(&l));
+    }
+    let [psi, albedo, _] = l;
+    (psi, albedo)
+}
+
+/// One pass of [`build_multiscatter_lut`]: psi, d psi / d albedo, and the sky's irradiance on a
+/// horizontal plane at albedo 0 (used at the ground), per unit solar irradiance.
+fn multiscatter_pass(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dirs_sqrt: usize, steps: usize, prev: Option<&[Lut2; 3]>) -> [Lut2; 3] {
+    use rayon::prelude::*;
     let m = Model::new(p);
     let zero = Lut2 { width: 1, height: 1, data: vec![[0.0; 4]] };
     let luts = Luts { transmittance: trans.clone(), multiscatter: zero.clone(), multiscatter_albedo: zero };
-    let mut data = Vec::with_capacity(w * h);
-    let mut data_albedo = Vec::with_capacity(w * h);
     let iso = 1.0 / (4.0 * PI);
-    for y in 0..h {
-        for x in 0..w {
-            let mu_s = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64));
-            let r = (m.bottom + unit_from_texel((y as f64 + 0.5) / h as f64, h as f64) * (m.top - m.bottom))
-                .clamp(m.bottom + 1.0, m.top - 1.0);
-            let sun = [(1.0 - mu_s * mu_s).max(0.0).sqrt(), 0.0, mu_s];
-            let mut l_sum = [0.0; 3];
-            let mut g_sum = [0.0; 3];
-            let mut f_sum = [0.0; 3];
-            for k in 0..dirs_sqrt * dirs_sqrt {
-                let (i, j) = (k % dirs_sqrt, k / dirs_sqrt);
-                let phi = 2.0 * PI * (i as f64 + 0.5) / dirs_sqrt as f64;
-                let ct = 1.0 - 2.0 * (j as f64 + 0.5) / dirs_sqrt as f64;
-                let st = (1.0 - ct * ct).max(0.0).sqrt();
-                let dir = [st * phi.cos(), st * phi.sin(), ct];
-                let ground = m.distance_to_ground(r, ct);
-                let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, ct));
-                let dt = t_max / steps as f64;
-                let mut thr = [1.0; 3];
-                // Phase x 4 pi for sunlight scattered towards the texel along -dir; the
-                // aerosol peak inside FORWARD_PEAK_DEG is truncated (it stays in the beam).
-                let c_sun = dot(dir, sun);
-                let s1_ray = 4.0 * PI * rayleigh_phase(c_sun);
-                let s1_mie = if c_sun < FORWARD_PEAK_DEG.to_radians().cos() { m.mie_phase(c_sun).map(|v| 4.0 * PI * v) } else { [0.0; 3] };
-                for s in 0..steps {
-                    let t = (s as f64 + 0.5) * dt;
-                    let pp = [dir[0] * t, dir[1] * t, r + dir[2] * t];
-                    let rp = dot(pp, pp).sqrt();
-                    let med = m.medium(rp - m.bottom);
-                    // Delta-M (atmosphere-0009): the aerosol forward peak stays in the beam.
-                    let ts = luts.sun_transmittance_dm(&m, rp, dot(pp, sun) / rp);
-                    for c in 0..3 {
-                        let sca = med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c];
-                        let ext = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
-                        let st = (-ext * dt).exp();
-                        // First scattering of sunlight with the real (truncated) phase,
-                        // not Hillaire's isotropic one: at low sun the isotropic phase
-                        // loses 20% of the second-order energy (atmosphere-0009).
-                        let s1 = s1_ray * med.sca_ray[c] + s1_mie[c] * med.sca_mie[c];
-                        l_sum[c] += thr[c] * ts[c] * s1 * iso * (1.0 - st) / ext;
-                        f_sum[c] += thr[c] * sca * (1.0 - st) / ext;
-                        thr[c] *= st;
-                    }
-                }
-                if let Some(dg) = ground {
-                    let pg = [dir[0] * dg, dir[1] * dg, r + dir[2] * dg];
-                    let n = dot(pg, pg).sqrt();
-                    let mu_sg = dot(pg, sun) / n;
-                    let ts = luts.sun_transmittance_dm(&m, m.bottom, mu_sg);
-                    for c in 0..3 {
-                        g_sum[c] += thr[c] * ts[c] * mu_sg.max(0.0) / PI;
-                    }
+    let nd = (dirs_sqrt * dirs_sqrt) as f64;
+    let texel = |n: usize| {
+        let (x, y) = (n % w, n / w);
+        let mu_s = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64));
+        let r = (m.bottom + unit_from_texel((y as f64 + 0.5) / h as f64, h as f64) * (m.top - m.bottom)).clamp(m.bottom + 1.0, m.top - 1.0);
+        let sun = [(1.0 - mu_s * mu_s).max(0.0).sqrt(), 0.0, mu_s];
+        let (mut l_sum, mut g_sum, mut e_sum, mut f_sum) = ([0.0; 3], [0.0; 3], [0.0; 3], [0.0; 3]);
+        let horizon = -((r - m.bottom) * (r + m.bottom)).sqrt() / r;
+        for k in 0..dirs_sqrt * dirs_sqrt {
+            let (i, j) = (k % dirs_sqrt, k / dirs_sqrt);
+            let (ct, w_dir) = ms_direction(horizon, (j as f64 + 0.5) / dirs_sqrt as f64);
+            // The sky is symmetric about the sun's vertical plane: half the circle is enough.
+            let phi = PI * (i as f64 + 0.5) / dirs_sqrt as f64;
+            let st = (1.0 - ct * ct).max(0.0).sqrt();
+            let dir = [st * phi.cos(), st * phi.sin(), ct];
+            let ground = m.distance_to_ground(r, ct);
+            let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, ct));
+            let mut thr = [w_dir; 3];
+            // Phase x 4 pi for sunlight scattered towards the texel along -dir; the
+            // aerosol peak inside FORWARD_PEAK_DEG is truncated (it stays in the beam).
+            let c_sun = dot(dir, sun);
+            let s1_ray = 4.0 * PI * rayleigh_phase(c_sun);
+            let s1_mie = if c_sun < FORWARD_PEAK_DEG.to_radians().cos() { m.mie_phase(c_sun).map(|v| 4.0 * PI * v) } else { [0.0; 3] };
+            for s in 0..steps {
+                let t0 = t_max * ms_step(ct, ground.is_some(), s as f64 / steps as f64);
+                let t1 = t_max * ms_step(ct, ground.is_some(), (s as f64 + 1.0) / steps as f64);
+                let (t, dt) = (0.5 * (t0 + t1), t1 - t0);
+                let pp = [dir[0] * t, dir[1] * t, r + dir[2] * t];
+                let rp = dot(pp, pp).sqrt();
+                let mu_p = dot(pp, sun) / rp;
+                let med = m.medium(rp - m.bottom);
+                // Delta-M (atmosphere-0009): the aerosol forward peak stays in the beam.
+                let ts = luts.sun_transmittance_dm(&m, rp, mu_p);
+                let (u, v) = m.multiscatter_uv(rp, mu_p, w as f64, h as f64);
+                let (psi, psi_a) = prev.map_or(([0.0; 3], [0.0; 3]), |q| (q[0].sample(u, v), q[1].sample(u, v)));
+                for c in 0..3 {
+                    let sca = med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c];
+                    let ext = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
+                    let st = (-ext * dt).exp();
+                    // First scattering of sunlight with the real (truncated) phase,
+                    // not Hillaire's isotropic one: at low sun the isotropic phase
+                    // loses 20% of the second-order energy (atmosphere-0009).
+                    let s1 = s1_ray * med.sca_ray[c] + s1_mie[c] * med.sca_mie[c];
+                    let a = thr[c] * (1.0 - st) / ext;
+                    let l = a * (ts[c] * s1 * iso + psi[c] * sca);
+                    l_sum[c] += l;
+                    g_sum[c] += a * psi_a[c] * sca;
+                    e_sum[c] += l * ct.max(0.0);
+                    f_sum[c] += a * sca;
+                    thr[c] *= st;
                 }
             }
-            let nd = (dirs_sqrt * dirs_sqrt) as f64;
-            let k = |c: usize, v: &[f64; 3]| ((v[c] / nd) / (1.0 - f_sum[c] / nd)) as f32;
-            data.push([k(0, &l_sum), k(1, &l_sum), k(2, &l_sum), 1.0]);
-            data_albedo.push([k(0, &g_sum), k(1, &g_sum), k(2, &g_sum), 1.0]);
+            if let Some(dg) = ground {
+                let pg = [dir[0] * dg, dir[1] * dg, r + dir[2] * dg];
+                let mu_sg = dot(pg, sun) / dot(pg, pg).sqrt();
+                let ts = luts.sun_transmittance_dm(&m, m.bottom, mu_sg);
+                let (u, v) = m.multiscatter_uv(m.bottom, mu_sg, w as f64, h as f64);
+                let e_sky = prev.map_or([0.0; 3], |q| q[2].sample(u, v));
+                for c in 0..3 {
+                    g_sum[c] += thr[c] * (ts[c] * mu_sg.max(0.0) + e_sky[c]) / PI;
+                }
+            }
         }
-    }
-    (Lut2 { width: w, height: h, data }, Lut2 { width: w, height: h, data: data_albedo })
+        // The seed closes the higher orders with Hillaire's transfer factor (no ground term).
+        let k = |c: usize, v: &[f64; 3]| (v[c] / nd / if prev.is_some() { 1.0 } else { 1.0 - f_sum[c] / nd }) as f32;
+        let e = |c: usize| (4.0 * PI * e_sum[c] / nd) as f32;
+        [[k(0, &l_sum), k(1, &l_sum), k(2, &l_sum), 1.0], [k(0, &g_sum), k(1, &g_sum), k(2, &g_sum), 1.0], [e(0), e(1), e(2), 1.0]]
+    };
+    let out: Vec<[[f32; 4]; 3]> = (0..w * h).into_par_iter().map(texel).collect();
+    [0, 1, 2].map(|i| Lut2 { width: w, height: h, data: out.iter().map(|o| o[i]).collect() })
 }
 
 // ---------------------------------------------------------------- sky ray march
@@ -721,5 +766,81 @@ fn solar_table_matches_independent_samples() {
             let r = p.bottom_radius_m as f64 + 1.0 + 250.0 * i as f64;
             assert_eq!(*v, sun_irradiance_at([0.0, 0.0, r], sun, toa, &p));
         }
+    }
+}
+
+/// The multiple-scattering LUT's shipping quadrature against a converged one, on a coarse grid
+/// of the same parameterisation, 0 to 25 km weighted by the air's density. The 8 x 8 uniform
+/// directions and 20 uniform steps it replaces fail every band (5.9% to 40%).
+#[test]
+fn multiscatter_quadrature_is_converged() {
+    use crate::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let t = build_transmittance_lut(&p, 256, 64, 200);
+    let (w, h) = (28, 17);
+    let a = build_multiscatter_lut(&p, &t, w, h, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
+    let b = build_multiscatter_lut(&p, &t, w, h, 32, 60);
+    for (lo, hi, limit) in [(-9.0, -5.0, 0.15), (-5.0, -2.0, 0.05), (-2.0, 1.0, 0.02), (1.0, 10.0, 0.02), (10.0, 90.0, 0.015)] {
+        let (mut n, mut e) = (0.0f64, 0.0f64);
+        for x in 0..w {
+            let el = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64)).asin().to_degrees();
+            if el < lo || el >= hi {
+                continue;
+            }
+            for y in 0..5 {
+                let k = (-(y as f64) * 6.25 / 8.0).exp();
+                for c in 0..3 {
+                    let psi = |l: &(Lut2, Lut2)| l.0.data[y * w + x][c] as f64 + 0.15 * l.1.data[y * w + x][c] as f64;
+                    n += k;
+                    e += k * (psi(&a) / psi(&b) - 1.0).abs();
+                }
+            }
+        }
+        println!("sun {lo} to {hi} deg: mean error {:.2}%", 100.0 * e / n);
+        assert!(e / n < limit, "sun {lo} to {hi}: {} over {limit}", e / n);
+    }
+}
+
+/// Sky and haze luminance against the spectral Monte Carlo reference (tools/reference/sky_mc.py:
+/// 41 wavelengths, all orders; standard error 0.5%, 2% at -6 deg), AOD 0.05, ground albedo 0.15.
+/// The limits are the accuracy measured on 2026-12-24 (day sky 1 to 7% bright, haze 3 to 5% dark,
+/// zenith at -6 deg 14% bright: orders above the first are isotropic here). Hillaire's closed
+/// form on 8 x 8 directions fails the haze at sun 60, 20 and 0 and both rows at -6 deg.
+/// Rows: sun elevation, view zenith angle, azimuth from the sun, path km (0 = sky), W m-2 sr-1.
+#[test]
+fn sky_and_haze_match_the_spectral_reference() {
+    use crate::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS};
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let t = build_transmittance_lut(&p, 512, 128, 200);
+    let [w, h] = MULTISCATTER_SIZE;
+    let (ms, ms_a) = build_multiscatter_lut(&p, &t, w as usize, h as usize, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
+    let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
+    let mut m = Model::new(&p);
+    m.albedo = [0.15; 3];
+    let toa = [214.1387f64, 192.5952, 183.7061];
+    for (sun, zen, az, km, want, limit) in [
+        (60.0, 0.0, 90.0, 0.0, 4.298, 0.07),
+        (60.0, 45.0, 180.0, 0.0, 2.405, 0.07),
+        (60.0, 90.0, 90.0, 15.0, 4.248, 0.08),
+        (20.0, 0.0, 90.0, 0.0, 1.433, 0.07),
+        (20.0, 45.0, 180.0, 0.0, 1.837, 0.07),
+        (20.0, 90.0, 90.0, 15.0, 2.789, 0.08),
+        (5.0, 0.0, 90.0, 0.0, 0.6774, 0.07),
+        (5.0, 45.0, 180.0, 0.0, 1.139, 0.07),
+        (5.0, 90.0, 90.0, 15.0, 0.9824, 0.08),
+        (0.0, 0.0, 90.0, 0.0, 0.1956, 0.07),
+        (0.0, 45.0, 180.0, 0.0, 0.3414, 0.07),
+        (0.0, 90.0, 90.0, 15.0, 0.1271, 0.08),
+        (-6.0, 0.0, 90.0, 0.0, 0.0009117, 0.15),
+        (-6.0, 45.0, 180.0, 0.0, 0.001184, 0.15),
+    ] {
+        let rad = |d: f64| d.to_radians();
+        let v = [rad(zen).sin() * rad(az).cos(), rad(zen).sin() * rad(az).sin(), rad(zen).cos()];
+        let s = [rad(sun).cos(), 0.0, rad(sun).sin()];
+        let eye = [0.0, 0.0, m.bottom + 1.7];
+        let l = if km > 0.0 { aerial_perspective(&m, &luts, eye, v, s, km * 1e3, 256).0 } else { sky_radiance(&m, &luts, eye, v, s, 256) };
+        let y = 0.2126 * l[0] * toa[0] + 0.7152 * l[1] * toa[1] + 0.0722 * l[2] * toa[2];
+        println!("sun {sun:4} zenith angle {zen:4} azimuth {az:3} km {km:2}: {y:.4e} / {want:.4e} = {:.3}", y / want);
+        assert!((y / want - 1.0).abs() < limit, "sun {sun} zenith angle {zen} km {km}: {}", y / want);
     }
 }
