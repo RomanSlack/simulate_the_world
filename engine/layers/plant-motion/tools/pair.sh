@@ -5,6 +5,8 @@
 set -uo pipefail
 D=$1; SETS=$2; S=${3:-4}
 mkdir -p "$D"
+BIN=$CARGO_TARGET_DIR/release/stw
+[ "$BIN" -nt layers/plant-motion/shaders/sway.slang ] || { echo "stw is older than the shaders: build first"; exit 1; }
 for set in $SETS; do
   v=${set%%:*}; w=${set#*:}
   for o in 0 1; do

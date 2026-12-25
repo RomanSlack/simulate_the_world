@@ -851,7 +851,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float3 p = pc + across * (.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + (was - axis) * (len * t));
-    o.shine = osc ? 1. : honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
+    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz));
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
@@ -1135,7 +1135,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float shelter = float(asuint(c.pos.w) & 255u) / 255.;
     bool osc = plant_osc(fr.wind_field);
     float4 felt = (osc ? osc_air(fr.wind_field, c.pos.xyz, GRASS_HZ) : wind_pair(fr.wind_field, c.pos.xyz, .12)) * shelter;
-    o.shine = osc ? 1. : honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
+    o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
     float2x3 gusts;
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
@@ -2035,17 +2035,17 @@ float4 canopy_main(FsIn i, out float share)
     {
         float span = d / fr.anchor_rel.w / max(.02, mu_v);
         float keep = 1. - smoothstep(6., 25., span);
-        if (plant_osc(fr.wind_field))
+        bool osc = plant_osc(fr.wind_field);
+        float2 felt = osc ? osc_air(fr.wind_field, p, GRASS_HZ).xy : wind_velocity(fr.wind_field, p, 0u, .12);
+        shade_sun *= lerp(1., honami(felt, calm * wind_exposure(fr.wind_field, p)), keep);
+        if (osc)
         {
-            // The blades below are lit as they lie in this gust: the wave is their tilt, so it
-            // is paler or darker by where the sun and the eye stand.
-            float2 felt = osc_air(fr.wind_field, p, GRASS_HZ).xy;
+            // The blades below are lit as they lie in this gust. That alone is 1 to 11 % of light,
+            // paler or darker by where the sun and the eye stand; honami adds the rest.
             float2 rest = float2(fr.wind_field[0].w, fr.wind_field[1].w);
             felt = lerp(rest, felt, keep);
             laid = (ea * felt.x + no * felt.y) * (.95 * .8 / (8. + length(felt)));
         }
-        else
-            shade_sun *= lerp(1., honami(wind_velocity(fr.wind_field, p, 0u, .12), calm * wind_exposure(fr.wind_field, p)), keep);
     }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;

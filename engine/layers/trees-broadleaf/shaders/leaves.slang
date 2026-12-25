@@ -182,7 +182,7 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float own = h01(index ^ iseed);
     if (plant_osc(fr.wind_field))
     {
-        bool flat_stalk = uint(a.crown_r.w) == SP_ASPEN || uint(a.crown_r.w) == 0u;
+        bool flat_stalk = uint(a.crown_r.w) == SP_ASPEN || uint(a.crown_r.w) <= 1u;
         twist = loose * float2(leaf_tremble(fr.wind_field, 0u, blow, own, flat_stalk),
                                leaf_tremble(fr.wind_field, 1u, length(air.zw), own, flat_stalk));
     }
