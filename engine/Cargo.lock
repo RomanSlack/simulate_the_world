@@ -2218,6 +2218,7 @@ dependencies = [
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-terrain",
  "stw-wind",
  "wgpu",
 ]

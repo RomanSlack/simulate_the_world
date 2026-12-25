@@ -126,8 +126,8 @@ fn canyon_streams_carry_the_canyon_mix() {
         eprintln!("skipped: no field at {}", dir.display());
         return;
     };
-    // Little Cottonwood Creek in its canyon, and Emigration Canyon, where the mountain field has no page
-    for (lat, lon) in [(40.576_966, -111.796_167), (40.7600, -111.7850)] {
+    // A foothill stream, and Emigration Canyon, where the mountain field has no page
+    for (lat, lon) in [(40.6766, -111.7748), (40.7600, -111.7850)] {
         let trees = place(&field, lat, lon, 300.0, &|_: f64, _: f64| 1500.0);
         let birches = trees.iter().filter(|t| t.species == WATER_BIRCH).count();
         eprintln!("{lat}, {lon}: {} trees, {birches} birches", trees.len());
