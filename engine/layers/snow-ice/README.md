@@ -222,3 +222,10 @@ The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Storm snapshots integrate signed horizontal displacement separately from scalar travel and the mobile snow budget. The final wind continues advancing transport after precipitation ends. The settled pack remains unchanged. A one-second linear reversal from +4 to -4 m/s should give zero net displacement and 2 m of travel. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-25, one ground share for readers (swarm port-water)
+
+`ground_share(f_ground, storm_m)` is the share of the ground under snow as the pass draws it on average: the measured share of
+the cell plus new snow on what was bare. Trees (light from below) and the lake mirror read it. Before, the trees worked the
+share out from the depth, 1 - exp(-depth / 2.8 cm): 0.78 where the ground shows 0.36 (2 to 5 cm deep cells, 2026-12-07).
+Mid-winter fields change by less than 0.05.

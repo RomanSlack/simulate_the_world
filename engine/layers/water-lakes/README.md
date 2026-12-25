@@ -117,6 +117,9 @@ pub fn water_at(pos: WorldPos, t: SimTime) -> Option<WaterSample>;   // level in
 pub fn shore_signed_distance_m(pos: WorldPos, t: SimTime) -> f32;   // negative in water; for soil and ecology
 pub fn fetch_m(pos: WorldPos, wind_dir_rad: f32) -> f32;
 pub fn runup_band_m(pos: WorldPos, t: SimTime) -> f32;              // vertical extent of the wet swash band
+// Built (degrees and ellipsoidal metres): may anything with roots stand here?
+impl LakeBody { pub fn high_h(lat, lon) -> f64; pub fn reaches(lat, lon, ground_h, bank_m) -> bool; } // highest level of the year
+impl Region { pub fn reaches(lat, lon, ground_h, bank_m) -> bool; }
 ```
 
 GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`.
@@ -490,3 +493,11 @@ of the light always hit whatever stood on the horizon: a low island became a tal
 area, Fresnel and slope, within 0.01 of the integral (test `land_share_matches_the_facet_integral`).
 The skyline comes from the off-screen mirror by bisection. The mirrored land's snow share now comes
 from the snow field around the camera instead of a fit to the screen.
+
+### 2026-12-25, one lake rule for roots (swarm port-water)
+
+`LakeBody::reaches(lat, lon, ground_h, bank_m)`: does the lake stand over this ground, or less than `bank_m` under it, in any
+month of the year? The slope below an outlet is not lake, as in `is_spill`. Trees must not come and go with the season, so the
+rule uses the year's highest level (a tarn stands 0.7 m higher in June than from October to April). The app asks it for conifers
+(near and far), broadleaf trees and near shrubs; `STW_LAKE_ROOTS=0` turns it off. Still on their own rule: grass, flowers, loose
+stones, the far shrub shader. Comparison of all rules: `docs/research/rivals-water-2026-12-25.md`.
