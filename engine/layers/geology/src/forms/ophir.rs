@@ -9,6 +9,9 @@
 //! What exists, its size class, habit and colour index come from integer hashes only; positions
 //! and sizes inside a class are floats (hard rule 3). Uses `std` only.
 
+#[path = "../formation.rs"] mod formation;
+use formation::*;
+
 /// Members from the base up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Member {
@@ -96,12 +99,34 @@ pub fn outcrop_width(thick: f32, cos_between: f32) -> f32 {
 
 // ------------------------------------------------------------------ colours (linear Rec.709)
 
+/// The band's row in the formation table: the lower shale, over half of it and the part that lies
+/// on the Tintic. Marks in `docs/research/rocks/ophir.md`, "The row".
+pub const FORMATION: Formation = Formation {
+    name: "ophir",
+    class: 4,
+    beds: Some(range(0.002, 0.01, 0.20)),
+    bed_dip: Some((47.4, 342.5)),
+    joints: [
+        Some(JointSet { spacing: range(0.05, 0.15, 0.50), dip_az: 72.5, dip: 90.0, open: range(0.0005, 0.002, 0.01) }),
+        Some(JointSet { spacing: range(0.05, 0.20, 0.60), dip_az: 162.5, dip: 42.6, open: range(0.0005, 0.002, 0.01) }),
+    ],
+    block: range(0.010, 0.017, 0.042),
+    block_ratio: [0.59, 0.09],
+    block_round: 0.15,
+    fresh: [0.1548, 0.2088, 0.1509],
+    weathered: [0.2264, 0.1897, 0.1225],
+    stained: [0.2111, 0.0958, 0.0496],
+    share: Shares { fresh: 0.07, stained: 0.20, varnish: 0.0, lichen_dark: 0.02, lichen_green: 0.01 },
+    clasts: None,
+    rough: range(0.002, 0.006, 0.015),
+};
+
 pub type Rgb = [f32; 3];
 
 /// Chip colours with their weights in 256ths.
 pub const LOWER: [(Rgb, u32); 5] = [
-    ([0.2207, 0.1921, 0.1203], 77), // light olive gray 5Y 5/2
-    ([0.1548, 0.2088, 0.1509], 38), // grayish green 10GY 5/2, least altered
+    ([0.2207, 0.1921, 0.1203], 97), // light olive gray 5Y 5/2
+    ([0.1548, 0.2088, 0.1509], 18), // grayish green 10GY 5/2, least altered
     ([0.1388, 0.1159, 0.0658], 51), // olive gray 5Y 4/2
     ([0.2111, 0.0958, 0.0496], 52), // reddish brown iron oxide coat 5YR 4/4
     ([0.3585, 0.2827, 0.2042], 38), // pale yellowish brown 10YR 6/2
@@ -155,7 +180,8 @@ pub fn classes(h: Habit) -> [Class; 5] {
     c
 }
 
-/// Length over width (range), taper of the ends (share of the half length, depth), and
+/// Length over width (range), the two opposite corners broken off (share of the half length,
+/// depth in half widths), and
 /// thickness over width (range) with its limits in mm.
 struct Shape {
     lw: (f32, f32),
@@ -166,9 +192,9 @@ struct Shape {
 }
 fn shape(h: Habit) -> Shape {
     match h {
-        Habit::Flake => Shape { lw: (1.2, 2.4), end: 0.6, cut: 0.5, tw: (0.08, 0.25), mm: (0.5, 5.0) },
-        Habit::Slab => Shape { lw: (1.2, 2.2), end: 0.4, cut: 0.4, tw: (0.08, 0.25), mm: (1.0, 20.0) },
-        Habit::Pencil => Shape { lw: (2.9, 8.3), end: 0.5, cut: 0.6, tw: (0.6, 1.0), mm: (1.0, 25.0) },
+        Habit::Flake => Shape { lw: (1.2, 2.4), end: 0.8, cut: 1.0, tw: (0.08, 0.25), mm: (0.5, 5.0) },
+        Habit::Slab => Shape { lw: (1.2, 2.2), end: 0.5, cut: 0.7, tw: (0.08, 0.25), mm: (1.0, 20.0) },
+        Habit::Pencil => Shape { lw: (2.9, 8.3), end: 0.5, cut: 1.4, tw: (0.6, 1.0), mm: (1.0, 25.0) },
     }
 }
 
@@ -180,7 +206,7 @@ fn mean_area(h: Habit) -> f32 {
     let s = shape(h);
     let l2 = 0.75 / (2.0 * std::f32::consts::LN_2);
     let wl = (1.0 / s.lw.0 - 1.0 / s.lw.1) / (s.lw.1 / s.lw.0).ln();
-    l2 * wl * (1.0 - 0.5 * s.end * s.cut)
+    l2 * wl * (1.0 - 0.25 * s.end * s.cut)
 }
 
 fn slot_odds(h: Habit, c: Class) -> u32 {
@@ -208,6 +234,37 @@ fn unit(x: u32) -> f32 {
     (x >> 8) as f32 / 16_777_216.0
 }
 
+/// Palette index by weight from 8 random bits.
+fn pick(m: Member, mut r: u32) -> u8 {
+    let p = palette(m);
+    for (k, (_, w)) in p.iter().enumerate() {
+        if r < *w {
+            return k as u8;
+        }
+        r -= *w;
+    }
+    p.len() as u8 - 1
+}
+
+/// How far a chip's colour is its own; the rest is the bed it came from.
+const OWN: f32 = 0.3;
+
+/// Colour index of the bed under a chip cell's `corner` (mm): the nearest of one jittered point
+/// per 512 mm square, in integers.
+fn patch(m: Member, corner: [i64; 2], seed: u32) -> u8 {
+    let c = corner.map(|v| v.div_euclid(512));
+    let mut best = (i64::MAX, 0);
+    for dj in -1..=1 {
+        for di in -1..=1 {
+            let r = pcg3d([(c[0] + di) as u32, (c[1] + dj) as u32, seed ^ 0x2545_f491]);
+            let x = (c[0] + di) * 512 + (r[0] >> 23) as i64 - corner[0];
+            let y = (c[1] + dj) * 512 + (r[1] >> 23) as i64 - corner[1];
+            best = best.min((x * x + y * y, r[2] >> 24));
+        }
+    }
+    pick(m, best.1)
+}
+
 /// Habit of the shale at 8 m address `(i, j)`: the lower member flakes; the upper is slabs with
 /// patches of pencils (2 in 5).
 pub fn habit(m: Member, i: i32, j: i32, seed: u32) -> Habit {
@@ -228,6 +285,8 @@ pub struct Chip {
     pub azimuth: f32, // radians, long axis
     pub tilt: [f32; 2], // slope of its top along and across the long axis
     pub skew: f32,
+    /// Which pair of opposite corners is broken off.
+    pub flip: bool,
     pub colour: u8, // index into the member's palette
     pub tone: f32,
 }
@@ -248,15 +307,6 @@ pub fn chip(m: Member, h: Habit, class: usize, i: i32, j: i32, slot: u32, seed: 
     let length = c.max * 0.5 * 2f32.powf(unit(b[0]));
     let width = length / (s.lw.0 * (s.lw.1 / s.lw.0).powf(unit(b[1])));
     let thickness = (width * (s.tw.0 + (s.tw.1 - s.tw.0) * unit(d[0]))).clamp(s.mm.0, s.mm.1);
-    let mut pick = e[0] >> 24;
-    let mut colour = 0u8;
-    for (k, (_, w)) in palette(m).iter().enumerate() {
-        colour = k as u8;
-        if pick < *w {
-            break;
-        }
-        pick -= *w;
-    }
     Some(Chip {
         centre: [unit(a[1]) * c.max, unit(a[2]) * c.max],
         length,
@@ -264,8 +314,9 @@ pub fn chip(m: Member, h: Habit, class: usize, i: i32, j: i32, slot: u32, seed: 
         thickness,
         azimuth: unit(d[1]) * std::f32::consts::PI,
         tilt: [0.36 * (unit(e[1]) - 0.5), 0.36 * (unit(e[2]) - 0.5)],
-        skew: 0.8 * (unit(d[2]) - 0.5),
-        colour,
+        skew: 1.2 * (unit(d[2]) - 0.5),
+        flip: a[0] & 1 == 1,
+        colour: pick(m, e[0] >> 24),
         tone: 0.8 + 0.4 * unit(b[2]),
     })
 }
@@ -276,8 +327,10 @@ pub fn inside(h: Habit, c: &Chip, x: f32, y: f32) -> bool {
     let (sn, cs) = c.azimuth.sin_cos();
     let v = (cs * y - sn * x) * 2.0 / c.width;
     let u = (cs * x + sn * y) * 2.0 / c.length - c.skew * v * c.width / c.length;
+    // broken corners: only where u and v have the same (or, flipped, the other) sign
+    let side = if (u < 0.0) != c.flip { -v } else { v };
     let taper = 1.0 - s.cut * ((u.abs() - 1.0 + s.end) / s.end).max(0.0);
-    u.abs() <= 1.0 && v.abs() <= taper
+    u.abs() <= 1.0 && v.abs() <= 1.0 && side <= taper
 }
 
 /// What the ground is at a point.
@@ -292,7 +345,8 @@ pub struct Sample {
 }
 
 /// The shale ground at `(x, y)` mm of a planet-fixed tangent lattice, seen with a pixel of
-/// `footprint` mm. Classes smaller than the pixel become their mean, so the mean colour is the same at every distance.
+/// `footprint` mm. Classes smaller than the pixel become their mean, so the mean colour is the
+/// same at every distance. Shale only: for the limestone member see [`limestone_mean`].
 pub fn sample(m: Member, h: Habit, x: f64, y: f64, footprint: f32, seed: u32) -> Sample {
     let mut left = 1.0f32; // share of the pixel not yet covered
     let mut o = Sample { colour: [0.0; 3], height: 0.0, slope: [0.0; 2], on_chip: false };
@@ -309,7 +363,7 @@ pub fn sample(m: Member, h: Habit, x: f64, y: f64, footprint: f32, seed: u32) ->
         let s = c.max as f64;
         let (ci, cj) = ((x / s).floor() as i32, (y / s).floor() as i32);
         let mut best = u32::MAX;
-        let mut top: Option<Chip> = None;
+        let mut top: Option<(Chip, [i64; 2])> = None;
         for dj in -1..=1 {
             for di in -1..=1 {
                 let (i, j) = (ci.wrapping_add(di), cj.wrapping_add(dj));
@@ -321,16 +375,19 @@ pub fn sample(m: Member, h: Habit, x: f64, y: f64, footprint: f32, seed: u32) ->
                     let rank = pcg3d([i as u32, j as u32, seed ^ slot ^ 0x7ed5_5d16])[0];
                     if rank < best && inside(h, &p, dx, dy) {
                         best = rank;
-                        top = Some(p);
+                        top = Some((p, [i as i64 * c.max as i64, j as i64 * c.max as i64]));
                     }
                 }
             }
         }
-        if let Some(p) = top {
+        if let Some((p, corner)) = top {
             let (sn, cs) = p.azimuth.sin_cos();
-            let rgb = palette(m)[p.colour as usize].0;
+            let own = palette(m)[p.colour as usize].0;
+            // chips stray over the border between two beds
+            let stray = [corner[0] + (best >> 24) as i64 * 2 - 256, corner[1] + ((best >> 16) & 255) as i64 * 2 - 256];
+            let bed = palette(m)[patch(m, stray, seed) as usize].0;
             for q in 0..3 {
-                o.colour[q] += left * rgb[q] * p.tone;
+                o.colour[q] += left * (OWN * own[q] + (1.0 - OWN) * bed[q]) * p.tone;
             }
             o.height = p.thickness;
             o.slope = [cs * p.tilt[0] - sn * p.tilt[1], sn * p.tilt[0] + cs * p.tilt[1]];
@@ -389,6 +446,33 @@ mod tests {
     fn pct(mut v: Vec<f32>, p: f32) -> f32 {
         v.sort_by(f32::total_cmp);
         v[((v.len() - 1) as f32 * p) as usize]
+    }
+
+    #[test]
+    fn row_agrees_with_the_chips() {
+        FORMATION.check().unwrap();
+        let (row, chips) = (FORMATION.mean_rgb(), palette_mean(Member::LowerShale));
+        for q in 0..3 {
+            assert!((row[q] / chips[q] - 1.0).abs() < 0.03, "{row:?} against {chips:?}");
+        }
+        // the row's block is the chip most of the ground shows, by laid area
+        let (mut v, mut area) = (Vec::new(), 0.0);
+        for k in 0..5 {
+            let n = 1280 / classes(Habit::Flake)[k].max as i32;
+            for c in all(Member::LowerShale, Habit::Flake, k, n, 21) {
+                area += c.length * c.width;
+                v.push((c.length, c.length * c.width));
+            }
+        }
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let at = |p: f32| {
+            let mut sum = 0.0;
+            v.iter().find(|c| { sum += c.1; sum >= p * area }).unwrap().0 / 1000.0
+        };
+        let b = FORMATION.block;
+        for (p, want) in [(0.1, b.lo), (0.5, b.mid), (0.9, b.hi)] {
+            assert!((0.8..=1.25).contains(&(at(p) / want)), "{p}: {} m, row {want}", at(p));
+        }
     }
 
     #[test]
@@ -457,7 +541,7 @@ mod tests {
             let s = shape(h);
             for (k, c) in classes(h).iter().enumerate() {
                 let n = 160;
-                let a: f32 = all(m, h, k, n, 11).iter().map(|p| p.length * p.width * (1.0 - 0.5 * s.end * s.cut)).sum();
+                let a: f32 = all(m, h, k, n, 11).iter().map(|p| p.length * p.width * (1.0 - 0.25 * s.end * s.cut)).sum();
                 let lay = a / (n as f32 * c.max).powi(2);
                 assert!((lay / c.lay - 1.0).abs() < 0.10, "{h:?} {k}: {lay} for {}", c.lay);
             }

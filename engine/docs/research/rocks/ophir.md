@@ -22,6 +22,7 @@ show it, not the rock. Bare shale is seen in cuts, gullies and small scars: thin
 | thickness, City Creek | 70 to 105 m from the map; 120 m in an older report | M | [2], [1] |
 | thickness, Big and Little Cottonwood | 125 m (420 ft) | M | [3], [4] |
 | lower shale / middle limestone / upper shale | 240 / 80 / about 100 ft of 420, so 0.571 / 0.191 / 0.238 | M, shares D | [4] |
+| same members, City Creek | 250 / 80 / about 70 of 400 ft | M, last one D | [9] |
 | same members, Ogden | 40 to 100 / 6 to 20 / 40 to 80 m | M | [5] |
 | base | gradational over about 10 m, quartzite beds between shale | M | [5] |
 
@@ -53,11 +54,32 @@ The member shares are the Cottonwoods'. Nobody gives them for Olympus.
 | upper, weathered | yellowish brown, deep into the rock [4] | 10YR 5/4 0.288 0.176 0.078; 10YR 6/2 0.359 0.283 0.204 | same |
 | upper, fresh | pale brownish or greenish grey, rarely seen [4] | 5Y 6/2 0.330 0.293 0.192 | same |
 | check | brown and buff shale chips, 7 spectra | 0.255 0.209 0.169 (10 to 90%: 0.174 0.134 0.105 to 0.366 0.307 0.254) | M, `measured-optics.md` |
-| ground, far mean, lower flakes / upper slabs / upper pencils | | printed by `mean_colour`: see "Tests" | D, with E weights |
+| bare ground, far mean (`mean_colour`) | lower flakes, 61% chips | 0.222 0.168 0.106 | D, with E weights |
+| | upper slabs, 59% | 0.272 0.201 0.124 | same |
+| | upper pencils, 64% | 0.275 0.204 0.126 | same |
 | sheen | locally metallic, from mica on the partings [2] | roughness 0.45 on partings, 0.9 on fines | words M, numbers E |
 
 Munsell to linear: renotation table (`real.dat`, RIT), Y x 0.975, Bradford from C to D65. The same sum gives 10YR 5/2 as 0.243 0.185 0.128, the value
 `raw/soils/colours.jsonl` already has.
+
+## The row (`FORMATION`, struct of ADR 0253)
+
+| field | value | mark |
+|---|---|---|
+| beds p10 / median / p90 | 0.002 / 0.01 / 0.20 m | E. Bounds from words: "thinly laminated to medium-bedded" [2], papery 2 mm and shaly 10 mm [7] |
+| bed dip | 47.4 toward 342.5 | D: mean of 10 map symbols on the Tintic just below, read by `col-rocks` from [1]; the contact is conformable. Not measured on the shale |
+| bed dip in the Cottonwoods | not looked up | |
+| joints | square to the bedding, across and along the strike, 0.05 to 0.6 m apart, open 0.5 to 10 mm | E, all of it. No source gives spacing or direction |
+| block: length p10 / median / p90 by area | 10 / 17 / 42 mm, middle 0.59, short 0.09 of the long axis | E, the chips of the form (tested within 25%) |
+| roundness | 0.15 | E ("angular", [8]) |
+| fresh, weathered, stained | see "Colour": 10GY 5/2; the olive and pale chips by weight; 5YR 4/4 | words M, chips E |
+| shares fresh / stained / varnish / dark lichen / green lichen | 0.07 / 0.20 / 0 / 0.02 / 0.01 | E: the face sheds chips too fast to grow over |
+| rough, over 1 m | 2 / 6 / 15 mm | E |
+
+- (a) Map symbols: `Co` on UGS M-285DM and OFR-767, "Ophir Formation". The state map cannot tell it here: it gives carbonate or loose ground.
+- (b) Exposed: "poorly exposed" on the slope north of Mount Olympus and in Neffs Canyon [1]; upper City Creek and Mill Creek as vegetated swales with the limestone member as a marker bed [2]; best in the Cottonwoods and around Alta, where heat hardened it [4].
+- (c) At 500 m: a smoother, gentler strip of broadleaf brush between two rocky, conifer-dark strips, with now and then the thin grey ledge of the limestone member inside it.
+  At 5 m: a litter of flat olive and rusty chips, not blocks.
 
 ## Slope, cover and roughness against the neighbours
 
@@ -111,21 +133,21 @@ Gappmayer-Wallsburg association, very steep 50%; Harkers soils 19%; Fewkes-Hades
 
 ## Tests
 
-`tools/remote sh -c 'nice -n 10 rustc --edition 2024 -O --test layers/geology/src/forms/ophir.rs -o /tmp/ophir && /tmp/ophir'` (16 s): 9 of 9 pass on the pod, 2026-12-25.
+`tools/remote sh -c 'nice -n 10 rustc --edition 2024 -O --test layers/geology/src/forms/ophir.rs -o /tmp/ophir && /tmp/ophir'` (7 s): 10 of 10 pass on the pod, 2026-12-25. Four broken versions (darker tone, short pencils, laminae 25 mm apart, wrong member shares) each fail the test meant for them (run just before the bed colours went in). A CPU picture of the three habits, with a simple light and not an engine render: `/data/stw/swarm/live/rock-ophir-01-chips-cpu.jpg`. One fault only the picture showed: chips with fully independent colours look like terrazzo. So 70% of a colour now comes from the bed under it, in patches of about half a metre (E).
 
 ## Wiring (for col-rocks)
 
 ```rust
 // layers/geology/src/lib.rs
-#[path = "forms/ophir.rs"]
-pub mod ophir;
+// first line of ophir.rs after its doc comment: use crate::formation::*;
+pub mod forms { pub mod ophir; }
 ```
 
-- **Lithology.** Keep id 4 for the argillite. The cell code has 4 bits for the class and 9 to 15 are free: add id 9 `"ophir-shale"` to `LITHOLOGY` (and to `LITH` in `tools/build_rock.py`, and the arrays of length 9, `end_members` among them).
-  The band must first be in the field: burn the 24k polygons over the state map. Sugar House is layer 3177, Fort Douglas 3970 of
-  `https://webmaps.geology.utah.gov/arcgis/rest/services/GeolMap/7_5_Quads/MapServer`, `/query?where=UnitSymbol='Co'&outFields=UnitSymbol,UnitName&outSR=26912&f=json`. Without that step nothing of this can be seen.
-- **Until then, id 4 as it is needs no change from here:** it does not occur on this band.
-- `rock_face`, id 9: skip the block levels over 1 m (`RELIEF_RATIO` allows half their height), palette mean from `mean_colour`.
+- **Lithology.** `col-rocks` gives the band code `4 | 1 << 4` ("ophir") from the 24k polygons (`tools/build_formation.py`, ADR 0253): use that. Row: `(4, 1, (forms::ophir::FORMATION, rock_cells))`.
+  Until that map is in, nothing of this can be seen, because class 4 does not occur on the band.
+- Class 4 has no satellite end member in the rock field (`index.json` has quartzite, carbonate and granite), so the colour must come from the row, not from a ratio to a class mean.
+- **Rock is 1.7% of this ground.** The right colour changes close views and scars; from afar the band shows by its plants and its smoother ground.
+- `rock_face` for this formation: skip the block levels over 1 m, halve the relief below that (`RELIEF_RATIO`).
 - **Close:** port `sample`. As written it reads 9 cells x 8 slots x 5 classes, for tests only. In a shader draw at most the two classes just above the pixel and take the closed form for the rest:
   a class laid with `lay` covers `1 - exp(-lay)` of what is left, with the palette mean.
 - **Plants:** `LAND` against `LAND_TINTIC` as targets for the ecology lanes, not a rule to paint with.
@@ -142,4 +164,6 @@ pub mod ophir;
 7. McKee and Weir 1953, terminology for stratification, [USGS TEI-269](https://pubs.usgs.gov/tei/269/report.pdf), table 2 (scan partly unreadable; only the two limits above are used).
 8. Shale Hills observatory, [GSA abstract 232353](https://gsa.confex.com/gsa/2013AM/webprogram/Paper232353.html).
 
-Not opened: Crittenden 1965 (GQ-379, GQ-380: the web file holds the envelope only), Rigo 1968, Granger 1952 and 1953.
+9. Granger 1953, USGS Circular 296, [pdf](https://pubs.usgs.gov/circ/1953/0296/report.pdf), p. 2.
+
+Not opened: Crittenden 1965 (GQ-379, GQ-380: the web file holds the envelope only), Rigo 1968, Granger and others 1952.
