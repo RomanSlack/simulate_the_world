@@ -346,7 +346,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             if (keep > 0.0 && got < 0.99)
             {
                 float tone;
-                float4 b = alp_block(q, sub, bw, 51u + uint(k), ns, k == 0 ? 0.30 + 0.35 * saturate(0.5 + n13.w) : k == 1 ? 0.72 : 1.0, tone);
+                float4 b = alp_block(q, sub, bw, 51u + uint(k), ns, k == 0 ? 0.30 + 0.35 * saturate(0.5 + n13.w) : k == 1 ? 0.60 : 0.55, tone);
                 if (b.w > 0.0)
                 {
                     float take = keep * (1.0 - got);

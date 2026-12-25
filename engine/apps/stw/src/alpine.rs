@@ -180,7 +180,6 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
-        let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
         let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.3].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
         all.retain(|t| {
             // the ground's height: a base is sunk by a share of the tree's, which reads as a spill
@@ -190,6 +189,7 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         });
         let ground = field(&terrain, alpine::anchor(lat, lon));
         *held.lock().unwrap() = Some(ground.clone());
+        let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, |c| alpine::wood_share(c, ground.stone(la, lo)));
         let mix = |la: f64, lo: f64, h: f64, nu: f32| {
             ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
         };

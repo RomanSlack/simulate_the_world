@@ -333,6 +333,13 @@ impl Field {
         }))
     }
 
+    /// How much of the ground within about 15 m is bedrock by its relief (0 to 1).
+    pub fn stone(&self, lat: f64, lon: f64) -> f32 {
+        let (dy, dx) = (12.0 / M_PER_DEG, 12.0 / (M_PER_DEG * lat.to_radians().cos()));
+        let at = |y: f64, x: f64| self.texel(lat + y * dy, lon + x * dx).map_or(0.0, |t| smooth(0.34, 0.52, t[0]));
+        (at(0.0, 0.0) + at(1.0, 0.0) + at(-1.0, 0.0) + at(0.0, 1.0) + at(0.0, -1.0)) / 5.0
+    }
+
     /// The mix at a ground point: `ecef` metres, `nu` the cosine of the slope. Same thresholds
     /// as `alpine_ground` at a footprint under a decimetre.
     pub fn mix(&self, lat: f64, lon: f64, ecef: [f64; 3], nu: f32, snow_at: f32) -> Mix {
@@ -409,11 +416,13 @@ pub fn plant_share(rgb: [f32; 3]) -> f32 {
 /// Crown cover (0 to 1) of a 30 m July albedo. Around Cecret Lake (HLS July composite, 2.2 km,
 /// medians): spruce and fir r .049 g .050 b .026; lush meadow .051 .064 .031 (as dark in red,
 /// greener); open woodland over quartzite .086 .083 .048; bare quartzite .164 .137 .091. Water is
-/// dark and blue.
-pub fn wood_share([r, g, b]: [f32; 3]) -> f32 {
+/// dark and blue. A pixel mixes crowns (green 0.055) with what lies between them, and the mix
+/// alone is ambiguous: woodland over slab has the colour of a meadow. `stone` (0 to 1,
+/// [`Field::stone`]) says which it is: turf (green 0.084) or slab and scree (0.135).
+pub fn wood_share([r, g, b]: [f32; 3], stone: f32) -> f32 {
     let green = g / r.max(1e-3);
-    // a 30 m pixel mixes crowns (green 0.055) with pale slab and scree (0.135 and up)
-    ((0.135 - g) / 0.08).clamp(0.0, 1.0) * (1.0 - smooth(1.0, 1.22, green)) * (1.0 - smooth(0.72, 0.90, b / g.max(1e-3)))
+    let between = 0.084 + 0.051 * stone;
+    ((between - g) / (between - 0.055)).clamp(0.0, 1.0) * (1.0 - smooth(1.0, 1.22, green)) * (1.0 - smooth(0.72, 0.90, b / g.max(1e-3)))
 }
 
 /// Trees of the islands within `radius_m` of (lat, lon) degrees: a function of the lattice cell
@@ -605,11 +614,13 @@ mod tests {
 
     #[test]
     fn crown_cover_tells_forest_from_meadow_rock_and_water() {
-        assert!(wood_share([0.049, 0.050, 0.026]) > 0.9);
-        assert!(wood_share([0.051, 0.064, 0.031]) < 0.15);
-        assert!((0.5..0.75).contains(&wood_share([0.086, 0.083, 0.048]))); // 0.62 as a mix of the first and next line
-        assert_eq!(wood_share([0.164, 0.137, 0.091]), 0.0);
-        assert_eq!(wood_share([0.040, 0.060, 0.055]), 0.0);
+        assert!(wood_share([0.049, 0.050, 0.026], 0.0) > 0.9);
+        assert!(wood_share([0.051, 0.064, 0.031], 0.0) < 0.15);
+        // one colour, two places: open woodland over quartzite, and the meadow of photo ab081
+        assert!((0.5..0.75).contains(&wood_share([0.086, 0.083, 0.048], 1.0)));
+        assert!(wood_share([0.080, 0.080, 0.046], 0.0) < 0.2);
+        assert_eq!(wood_share([0.164, 0.137, 0.091], 1.0), 0.0);
+        assert_eq!(wood_share([0.040, 0.060, 0.055], 0.0), 0.0);
     }
 
     #[test]
