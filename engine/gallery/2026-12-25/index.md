@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `hour-0630-01-shadow-edge.jpg`: live engine, RTX PRO 4500. The Wasatch shadow on the valley floor, 15 July 06:30 MDT, before and after arc pages: 36.7% against 0.95% of the ground in view on the wrong side of the edge (cast rays).
