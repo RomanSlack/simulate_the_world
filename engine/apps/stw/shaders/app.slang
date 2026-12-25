@@ -409,6 +409,58 @@ float blade_sun(int2 px, float own, float dist)
     // covers the whole neighbourhood is real there.
     return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
 }
+// The nearest pixel without a blade: what is seen behind a thin one. A blade writes depth, so
+// everything looked up by depth at its own pixel belongs to the blade's place.
+bool beside_blade(int2 px, uint2 size, out int2 q)
+{
+    q = px;
+    bool found = false;
+    [loop] for (int j = 1; j < 12 && !found; ++j)
+    {
+        float a = float(j) * 2.399963;
+        int2 c = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+        if (grass_surface.Load(int3(c, 0)).r <= 0.0)
+        {
+            q = c;
+            found = true;
+        }
+    }
+    return found;
+}
+
+float view_distance(int2 px, uint2 size, float z)
+{
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 h = mul(rp.inv_view_proj, float4(ndc, z, 1.0));
+    return length(h.xyz / h.w);
+}
+
+// A blade that covers part of its pixel with sky or far land behind it. Haze, clouds and sky come
+// by depth later in the frame, so the background's share would stay dark (black dashes along
+// thin blades). The resolve writes the blade's share alone, thin_blades_fs adds the rest.
+bool blade_over_far(int2 px, uint2 size, float z, float cover, out int2 q)
+{
+    q = px;
+    if (cover <= 0.0 || cover >= 1.0 || z <= 0.0 || !beside_blade(px, size, q))
+        return false;
+    float zq = vis_depth.Load(int3(q, 0));
+    return zq <= 0.0 || (zq * 4.0 < z && view_distance(q, size, zq) > 300.0);
+}
+
+[[vk::binding(40, 0)]] Texture2D<float4> finished; // color.hdr with haze, sky and clouds
+[shader("fragment")]
+float4 thin_blades_fs(VsOut i) : SV_Target0
+{
+    int2 px = int2(i.pos.xy);
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    float cover = grass_surface.Load(int3(px, 0)).r;
+    int2 q;
+    if (!blade_over_far(px, size, vis_depth.Load(int3(px, 0)), cover, q))
+        discard;
+    return float4(finished.Load(int3(q, 0)).rgb * (1.0 - cover), 0.0);
+}
+
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -438,6 +490,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    int2 behind;
+    if (rp.trees.y > 0.5 && blade_over_far(px, size, depth, gb.r, behind))
+    {
+        float litter_here;
+        float open = root_sky(p, litter_here);
+        float3 blade = max(surface_ldr.Load(int3(px, 0)).rgb - (1.0 - gb.r) * surface_ldr.Load(int3(behind, 0)).rgb, 0.0);
+        return float4(blade * lerp(float3(open), float3(rp.scale.w > 0.5 ? sunlight : 1.0), sun_share(saturate(gb.g / gb.r))) * rp.scale.rgb, 1.0);
+    }
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -681,20 +741,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float4 sn = snow_surface.Load(int3(px, 0));
         // Behind a thin blade or an open seed head the snow is the ground's, not what lies under
         // the blade's own position (white cones over bare ground): the nearest pixel beside it.
-        if (gb.r > 0.0 && gb.r < .8)
-        {
-            bool found = false;
-            [loop] for (int j = 1; j < 12; ++j)
-            {
-                float a = float(j) * 2.399963;
-                int2 q = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
-                if (!found && grass_surface.Load(int3(q, 0)).r <= 0.0)
-                {
-                    sn = snow_surface.Load(int3(q, 0));
-                    found = true;
-                }
-            }
-        }
+        int2 q;
+        if (gb.r > 0.0 && gb.r < .8 && beside_blade(px, size, q))
+            sn = snow_surface.Load(int3(q, 0));
         // Class 1 (crowns over rock, ADR 0025 amendment): the stand's crowns hide the snow
         // themselves, so the rock takes the cover before canopy hiding (ADR 0038 point 3);
         // snow_ice.surface's cover is after it and would hide twice.

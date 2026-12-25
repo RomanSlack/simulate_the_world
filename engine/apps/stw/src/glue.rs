@@ -39,7 +39,7 @@ pub fn texture(gpu: &GpuContext, label: &str, w: u32, h: u32, format: wgpu::Text
     })
 }
 
-fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
+pub(crate) fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
 }
 

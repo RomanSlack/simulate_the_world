@@ -1358,6 +1358,9 @@ impl Engine {
         } else {
             add_slot(&mut graph, "clouds.march");
         }
+        if grass.is_some() {
+            crate::thin_blades::register(gpu, &mut graph, &module, &resolve_params, w, h);
+        }
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
