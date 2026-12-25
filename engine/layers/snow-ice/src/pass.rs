@@ -10,6 +10,7 @@ use glam::{DVec3, Mat4};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::field::SnowField;
+use crate::lay;
 use crate::{DRIFT_CELL_M, DRIFT_FADE_M, DRIFT_N, MOUND_DEPTH, TAIL_DEPTH, TAIL_K, TAIL_MAX_M, INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/snow.spv"));
@@ -74,6 +75,11 @@ struct SnowFrame {
     weather: [f32; 4],
     track_count: [f32;4],
     steps: [[f32; 4]; 64],
+    lay_rel: [f32; 4],
+    lay_e: [f32; 4],
+    lay_n: [f32; 4],
+    lay_cell: [f32; 4],
+    lay_oct: [f32; 4],
 }
 
 /// Emergent-grid cells (dx, dy) whose tuft can reach a point: its mound (radius 1 m) and its
@@ -147,6 +153,7 @@ struct Shared {
     /// the key changes.
     baked: std::cell::RefCell<Option<(u8, u64, u64)>>,
     bake_now: std::cell::Cell<bool>,
+    lay_view: wgpu::TextureView,
     width: u32,
     height: u32,
 }
@@ -158,6 +165,7 @@ pub struct SnowIce {
     tracks: crate::tracks::Tracks,
     bed: [[f32; 4]; 2],
     weather: [f32; 4],
+    lay: std::cell::RefCell<LayField>,
 }
 
 /// Source texels of texel `i` of `n` in a level below one of `pn`.
@@ -266,7 +274,55 @@ fn upload(gpu: &GpuContext, label: &str, format: wgpu::TextureFormat, ch: usize,
     t.create_view(&Default::default())
 }
 
+type LayKey = ((i32, i32), i32);
+type LayBaked = (LayKey, Vec<Vec<Vec<u8>>>);
+
+/// The terrain rank field (`crate::lay`) for the anchor nearest the camera and the season. The
+/// first bake blocks (a still must not depend on timing); later ones run on a worker.
+struct LayField {
+    ground: Option<std::sync::Arc<lay::Ground>>,
+    texture: wgpu::Texture,
+    held: Option<LayKey>,
+    work: Option<std::thread::JoinHandle<LayBaked>>,
+}
+
+/// Days per season step: the sun's path and the melt share move little within one.
+const LAY_DAYS: i32 = 8;
+
+fn bake_lay(ground: &lay::Ground, key: LayKey, winds: Vec<(f32, f32)>) -> LayBaked {
+    let t0 = std::time::Instant::now();
+    let season = lay::Season::new(f64::from(key.1 * LAY_DAYS), winds);
+    let grids = (0..3).map(|k| lay::encode(&lay::bake_level(ground, key.0, lay::N, lay::CELL_M[k], lay::BAKED_W[k], &season), lay::MIPS)).collect();
+    eprintln!("stw: snow lay field at {:?}, melt {:.2}: {:.1} s", lay::anchor_deg(key.0), season.melt, t0.elapsed().as_secs_f64());
+    (key, grids)
+}
+
+impl LayField {
+    fn upload(&mut self, gpu: &GpuContext, (key, grids): LayBaked) {
+        for (layer, mips) in grids.iter().enumerate() {
+            for (m, d) in mips.iter().enumerate() {
+                let w = lay::N as u32 >> m;
+                gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: m as u32, origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: wgpu::TextureAspect::All },
+                    d,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(w) },
+                    wgpu::Extent3d { width: w, height: w, depth_or_array_layers: 1 },
+                );
+            }
+        }
+        self.held = Some(key);
+    }
+}
+
 impl SnowIce {
+    /// Gives the pass the ground it lies on: from the next frame snow follows wind shelter,
+    /// hollows and sun instead of isotropic noise. `STW_SNOW_LAY=0` keeps the old cover (A/B).
+    pub fn set_ground(&self, ground: std::sync::Arc<lay::Ground>) {
+        if std::env::var("STW_SNOW_LAY").as_deref() != Ok("0") {
+            self.lay.borrow_mut().ground = Some(ground);
+        }
+    }
+
     /// Uploads the field (region RGBA8 and global R8 with area-mean mips, about 18 MB),
     /// imports `snow_ice.surface` and adds the pass.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: SnowField, grass: bool) -> Self {
@@ -349,7 +405,20 @@ impl SnowIce {
         });
         let drift_view = drift.create_view(&Default::default());
         let offsets = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("snow_ice.drift_offsets"), size: (MAX_OFFSETS * 8) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let lay_tex = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("snow_ice.lay"),
+            size: wgpu::Extent3d { width: lay::N as u32, height: lay::N as u32, depth_or_array_layers: 3 },
+            mip_level_count: lay::MIPS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let lay_view = lay_tex.create_view(&Default::default());
         let shared = Rc::new(Shared {
+            lay_view,
             pipeline,
             uniforms,
             region,
@@ -368,7 +437,7 @@ impl SnowIce {
         });
         graph.add_pass(Box::new(BedPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(SnowPass { shared: shared.clone(), bind: None }));
-        SnowIce { shared, field, octaves: Octaves::new(), tracks: Default::default(), bed: [[0.; 4]; 2], weather: [0.; 4] }
+        SnowIce { shared, field, octaves: Octaves::new(), tracks: Default::default(), bed: [[0.; 4]; 2], weather: [0.; 4], lay: LayField { ground: None, texture: lay_tex, held: None, work: None }.into() }
     }
 
     /// Snap the sampling grid to a regional tangent frame. The
@@ -443,6 +512,7 @@ impl SnowIce {
             .as_array()
             .map(|m| m.iter().filter_map(|x| Some((x["toward_deg"].as_f64()? as f32, x["share"].as_f64()? as f32))).collect())
             .unwrap_or_default();
+        self.lay_frame(gpu, c, &modes, &mut u);
         // STW_SNOW_DRIFT=0 turns them off (A/B).
         let drift = std::env::var("STW_SNOW_DRIFT").as_deref() != Ok("0");
         if let (Some(e), true) = (f.emergent, drift && self.shared.grass && !modes.is_empty()) {
@@ -473,6 +543,42 @@ impl SnowIce {
             u.wind2[3] = DRIFT_FADE_M[1];
         }
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+    }
+
+    fn lay_frame(&self, gpu: &GpuContext, cam: DVec3, modes: &[(f32, f32)], u: &mut SnowFrame) {
+        let mut l = self.lay.borrow_mut();
+        let Some(ground) = l.ground.clone() else { return };
+        let (lat, lon) = (cam.z.atan2(0.993_305_620_009_86 * cam.x.hypot(cam.y)), cam.y.atan2(cam.x));
+        let (_, mo, d, ..) = self.field.instant;
+        let day = (275 * mo as i32) / 9 - 2 * i32::from(mo > 2) + d as i32 - 30;
+        let want = (lay::anchor(lat.to_degrees(), lon.to_degrees()), day / LAY_DAYS);
+        if l.held.is_none() {
+            let b = bake_lay(&*ground, want, modes.to_vec());
+            l.upload(gpu, b);
+        } else if l.work.as_ref().is_some_and(|w| w.is_finished()) {
+            if let Ok(b) = l.work.take().unwrap().join() {
+                l.upload(gpu, b);
+            }
+        } else if l.work.is_none() && l.held != Some(want) && cam.length() < 6.45e6 {
+            let winds = modes.to_vec();
+            l.work = Some(std::thread::spawn(move || bake_lay(&*ground, want, winds)));
+        }
+        let Some((a, step)) = l.held else { return };
+        let (la, lo) = lay::anchor_deg(a);
+        let (la, lo) = (la.to_radians(), lo.to_radians());
+        let up = DVec3::new(la.cos() * lo.cos(), la.cos() * lo.sin(), la.sin());
+        let east = DVec3::new(-lo.sin(), lo.cos(), 0.0);
+        // Only the horizontal parts of the offset are read, so any height on the vertical does.
+        let origin = DVec3::from_array(lay::ecef(la.to_degrees(), lo.to_degrees(), 2000.0));
+        let v = |d: DVec3, w: f32| d.as_vec3().extend(w).to_array();
+        let melt = lay::Season::new(f64::from(step * LAY_DAYS), Vec::new()).melt;
+        u.lay_rel = v(cam - origin, 1.0);
+        u.lay_e = v(east, 1.0 / lay::N as f32);
+        u.lay_n = v(up.cross(east), melt);
+        let [x, y, z] = lay::CELL_M.map(|c| c as f32);
+        u.lay_cell = [x, y, z, lay::DUST_WINTER + (lay::DUST_MELT - lay::DUST_WINTER) * melt];
+        let [x, y, z] = lay::BAKED_W.map(|w| w as f32);
+        u.lay_oct = [x, y, z, 0.0];
     }
 }
 
@@ -561,6 +667,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
+                    wgpu::BindGroupEntry { binding: 20, resource: wgpu::BindingResource::TextureView(&sh.lay_view) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
