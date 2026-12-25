@@ -47,3 +47,5 @@
 - `night-07-west-before-after.jpg`: live engine, towards the afterglow at sun -4.6, -8 and -12.8 deg, swarm base against swarm/night.
 - `night-09-moonlit-night-and-dawn.jpg`: live engine, full moon night of October 30 2012 from dusk to sunrise in one run. Open: green haze at moonrise (01:20), clouds wound into hooks after hours of drift.
 - `night-10-dusk-grass-bands.jpg`: dusk grass enlarged 3 times. Red and green bands came from an 8-bit shade normalised by a beam with no blue in it.
+- `night-11-moonrise.jpg`: live engine, moonrise in full darkness on November 1 2012, 01:36 to 02:16 UTC. The Moon now lights the clouds and crests from 3 deg below the horizon on; before, it was switched on at 0 deg.
+- `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
