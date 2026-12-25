@@ -352,26 +352,6 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     return lc.sun_e * ms + amb;
 }
 
-// clouds-0021: extinction at full cover of the layers spanning h (the in-cloud extinction of
-// the coverage part: cl_layer_sigma is sigma_l x coverage x erosion there).
-// tc: the column optical depth at full cover of those layers (the cloud's own thickness).
-float col_full_sigma(CloudCol c, float h, out float tc)
-{
-    float sf = 0.0;
-    tc = 0.0;
-    [ForceUnroll]
-    for (uint l = 0u; l < 3u; l++)
-    {
-        ClLayer L = c.L[l];
-        if (L.sigma_l > 0.0 && h > L.z0 && h < L.z1)
-        {
-            sf += L.sigma_l;
-            tc += L.tau;
-        }
-    }
-    return sf;
-}
-
 // clouds-0021: weight of the independent-column compositing at footprint fp: 0 below a quarter
 // of cf.orbit.x (the near field composites exactly as before), 1 from cf.orbit.x on.
 float ica_weight(float fp)
@@ -441,7 +421,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     uint n = uint(ceil(steps));
     float k = log(1.0 + len / base);
     float ek = len / base;
-    LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
+    // The column's lighting is evaluated at its first lit sample: most steps of most rays are
+    // clear air, and a distant ray refetches its column every step (ADR 0111).
+    LightCol lc = {};
+    bool lc_ok = false;
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
     // sample): its Q and |M p|^2 are quadratics in t (in units of the equatorial radius).
@@ -495,7 +478,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
                 {
                     c = cl_column(p);
-                    lc = light_col(p, c, cos_s, e_sky_cam);
+                    lc_ok = false;
                     c_at = t;
                 }
                 fp = t * pa;
@@ -608,6 +591,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             sig_next = sig;
             step_done = true;
         }
+        if (do_light && !lc_ok)
+        {
+            lc = light_col(dir * c_at, c, cos_s, e_sky_cam);
+            lc_ok = true;
+        }
         float wi = do_light ? ica_weight(fp) : 0.0;
         // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
         // coarse samples (with the thick-cloud term of the Valley View profile).
@@ -625,7 +613,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             float tcn = 0.0;
             if (ws > 0.0)
             {
-                float full = col_full_sigma(c, lh, tcn);
+                float full = col_full_sigma(c, lh, fp, tcn);
                 tcn = local_slab_path(tcn, lsig, full, face);
             }
             float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
@@ -642,7 +630,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             // (the field keeps its mean extinction; this keeps its mean reflectance and the
             // ground seen through the gaps, as satellite pixels do). p from the column.
             float tc;
-            float sf = col_full_sigma(c, lh, tc);
+            float sf = col_full_sigma(c, lh, fp, tc);
             float pp = sf > 0.0 ? clamp(lsig / sf, 0.02, 1.0) : 1.0;
             float pe = lerp(1.0, pp, wi);
             float si = lsig / pe;
