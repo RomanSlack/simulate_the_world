@@ -1,6 +1,6 @@
 # Packed vec4 fields: which component means what
 
-Generated 2026-12-25 from swarm tip 521029e00 (test-layout). Offsets, order, names and types of every
+Generated 2026-12-25 from swarm tip 217f56070 (test-layout). Offsets, order, names and types of every
 struct are checked by `layers/procgen-core/tests/gpu_layout.rs`; **no test knows what a component means**,
 so this table is for people. It goes stale: before you take a component, read the field in the shader.
 
@@ -43,38 +43,38 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `scale` | rgb: radiance per unit of terrain's shade x pre_exposure; w: sun_vis on | `std::array::from_fn(\|c\| e_ref[c] / (std::f64::consts::PI * a * TERRAIN_SUN_TINT[c]))` engine.rs:126<br>`[k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else {` engine.rs:2012 | x 8 y 8 z 8 w 18 |
-| `sun` | xyz: unit direction to the sun terrain shades with | `sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array()` engine.rs:2014 | x 18 y 18 z 18 w 3 |
-| `sun_w` | rgb: terrain's direct weight S (sun_intensity x tint) | `[sw[0], sw[1], sw[2], 0.0]` engine.rs:2015 | x 19 y 19 z 19 ; **free: w** |
-| `sky_w` | rgb: terrain's sky weight K | `[light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32]` engine.rs:2016 | x 12 y 12 z 12 w 1 |
-| `camera` | xyz: camera ECEF (f32) | `v4(cam.pos)` engine.rs:2017<br>`= [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as` engine.rs:2172 | x 18 y 18 z 18 ; **free: w** |
-| `substrate` | local camera ECEF, study strength | `if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() { std::env::var("STW_COLLUVIAL").ok().and_the` engine.rs:1485<br>`(cam.pos - if self.substrate < 0.0 { DVec3::new(-1792705.4163, -4508175.0420, 4130999.5820) } else {` engine.rs:2019<br>`substrate.create_view(&Default::default())` glue.rs:278 | x 5 y 5 z 5 w 12 |
-| `micro` | x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials); z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 | `micro` engine.rs:1422<br>`[(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as` engine.rs:2024<br>`micro` glue.rs:276 | x 7 y 1 z 1 w 1 |
-| `snow` | x: 1 mixes snow_ice.surface over terrain's shade (--snow) | `snow` engine.rs:1422<br>`[self.snow.is_some() as u32 as f32, snow_depth_m, damp, snow_depth_m - base_depth_m]` engine.rs:2025<br>`snow` glue.rs:276 | x 4 y 3 z 2 w 2 |
-| `trees` | x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shr | `trees` engine.rs:1422<br>`[self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u3` engine.rs:2026<br>`trees` glue.rs:276 | x 3 y 5 z 8 w 1 |
-| `rock` | x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure, w: trial reflectance lift | `[self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(\|g` engine.rs:2027<br>`rock` glue.rs:276 | x 2 y 2 z 1 w 2 |
-| `rock_rgb` | per lithology id: rock albedo end member (linear rgb), w 1 where measured | `self.geology.as_ref().map(\|g\| g.end_members).unwrap_or([[0.0; 4]; 9])` engine.rs:2028 | x 4 y 4 z 4 w 2 |
-| `sun_h_info` | atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w \|camera\| (m) | `[glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f` engine.rs:2029 | x 1 y 1 z 1 w 1 |
-| `sun_h` | rgb: direct sun at heights 0, step, ... over the sun at the ground | `self.sun_cache.map(\|c\| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N])` engine.rs:2044 | x 2 y 2 z 2 ; **free: w** |
-| `block_local` |  | `if self.ground_grain { self.blocks.as_ref().map_or([0.0, 0.0, 0.0, 1.0], \|b\| (cam.pos - b.origin).` engine.rs:2032 | x 2 y 2 z 2 w 5 |
-| `sky_lobe` |  | `sky_lobe` engine.rs:2003 | x 9 y 9 z 9 ; **free: w** |
-| `sky_rest` |  | `sky_rest` engine.rs:2003 | x 1 y 1 z 1 w 1 |
-| `roots` |  | `= t.root_contacts()` engine.rs:2070 | x 1 y 1 z 1 w 2 |
+| `scale` | rgb: radiance per unit of terrain's shade x pre_exposure; w: sun_vis on | `std::array::from_fn(\|c\| e_ref[c] / (std::f64::consts::PI * a * TERRAIN_SUN_TINT[c]))` engine.rs:126<br>`[k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else {` engine.rs:2025 | x 8 y 8 z 8 w 18 |
+| `sun` | xyz: unit direction to the sun terrain shades with | `sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array()` engine.rs:2027 | x 20 y 20 z 20 w 3 |
+| `sun_w` | rgb: terrain's direct weight S (sun_intensity x tint) | `[sw[0], sw[1], sw[2], 0.0]` engine.rs:2028 | x 21 y 21 z 21 ; **free: w** |
+| `sky_w` | rgb: terrain's sky weight K | `[light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32]` engine.rs:2029 | x 15 y 15 z 15 w 1 |
+| `camera` | xyz: camera ECEF (f32) | `v4(cam.pos)` engine.rs:2030<br>`= [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as` engine.rs:2203 | x 21 y 21 z 21 ; unread here: w (a field of this name is read elsewhere in the folder) |
+| `substrate` | local camera ECEF, study strength | `if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() { std::env::var("STW_COLLUVIAL").ok().and_the` engine.rs:1497<br>`(cam.pos - if self.substrate < 0.0 { DVec3::new(-1792705.4163, -4508175.0420, 4130999.5820) } else {` engine.rs:2032<br>`substrate.create_view(&Default::default())` glue.rs:282 | x 5 y 5 z 5 w 12 |
+| `micro` | x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials); z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 | `micro` engine.rs:1434<br>`[(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as` engine.rs:2037<br>`micro` glue.rs:280 | x 7 y 1 z 1 w 1 |
+| `snow` | x: 1 mixes snow_ice.surface over terrain's shade (--snow) | `snow` engine.rs:1434<br>`[self.snow.is_some() as u32 as f32, snow_depth_m, damp, snow_depth_m - base_depth_m]` engine.rs:2038<br>`snow` glue.rs:280 | x 5 y 3 z 2 w 2 |
+| `trees` | x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shr | `trees` engine.rs:1434<br>`[self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u3` engine.rs:2039<br>`trees` glue.rs:280 | x 3 y 6 z 8 w 1 |
+| `rock` | x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure, w: trial reflectance lift | `[self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(\|g` engine.rs:2040<br>`rock` glue.rs:280 | x 2 y 2 z 1 w 2 |
+| `rock_rgb` | per lithology id: rock albedo end member (linear rgb), w 1 where measured | `self.geology.as_ref().map(\|g\| g.end_members).unwrap_or([[0.0; 4]; 9])` engine.rs:2041 | x 4 y 4 z 4 w 2 |
+| `sun_h_info` | atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w \|camera\| (m) | `[glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f` engine.rs:2042 | x 1 y 1 z 1 w 1 |
+| `sun_h` | rgb: direct sun at heights 0, step, ... over the sun at the ground | `self.sun_cache.map(\|c\| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N])` engine.rs:2058 | x 2 y 2 z 2 ; **free: w** |
+| `block_local` |  | `if self.ground_grain { self.blocks.as_ref().map_or([0.0, 0.0, 0.0, 1.0], \|b\| (cam.pos - b.origin).` engine.rs:2045 | x 2 y 2 z 2 w 5 |
+| `sky_lobe` |  | `sky_lobe` engine.rs:2016 | x 9 y 9 z 9 ; **free: w** |
+| `sky_rest` |  | `sky_rest` engine.rs:2016 | x 1 y 1 z 1 w 1 |
+| `roots` |  | `= t.root_contacts()` engine.rs:2087 | x 1 y 1 z 1 w 2 |
 | `woodland_offset` |  |  | w 2 ; **free: xyz** |
-| `woodland` |  | `stw_grass::Woodland::default()` engine.rs:2004<br>`= floor.update(cam.pos)` engine.rs:2073 | **free: xyzw** |
-| `duff` | xyz: ECEF camera residual from the whole metre, w: enable | `(cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).t` engine.rs:2005 | x 5 y 5 z 5 w 1 |
-| `runoff` |  | `runoff` engine.rs:1422<br>`[0.; 4]` engine.rs:2009<br>`runoff.unwrap_or(&substrate).create_view(&Default::default())` glue.rs:277 | x 1 y 1 z 1 w 4 |
-| `runoff_e` |  | `[0.; 4]` engine.rs:2010<br>`= self .east .as_vec3() .extend(1.0 / (N as f32 * DX as f32)) .to_array()` runoff.rs:484 | x 1 y 1 z 1 w 1 |
-| `runoff_n` |  | `[0.; 4]` engine.rs:2010<br>`= self.north.as_vec3().extend(t as f32).to_array()` runoff.rs:489 | x 1 y 1 z 1 w 1 |
-| `rain` |  | `[0.; 4]` engine.rs:2010<br>`rate(rain)` runoff.rs:387<br>`= [strength as f32, t as f32, params.runoff_e[3], 0.0]` runoff.rs:493 | x 2 ; **free: yzw** |
-| `shower` | wetness, active rain, local seconds, field soil | `[(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet * (1. - frozen)), rain / R` engine.rs:2006 | x 3 y 3 z 2 w 2 |
+| `woodland` |  | `stw_grass::Woodland::default()` engine.rs:2017<br>`= floor.update(cam.pos)` engine.rs:2091 | **free: xyzw** |
+| `duff` | xyz: ECEF camera residual from the whole metre, w: enable | `(cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).t` engine.rs:2018 | x 6 y 6 z 6 w 1 |
+| `runoff` |  | `runoff` engine.rs:1434<br>`[0.; 4]` engine.rs:2022<br>`runoff.unwrap_or(&substrate).create_view(&Default::default())` glue.rs:281 | x 1 y 1 z 1 w 4 |
+| `runoff_e` |  | `[0.; 4]` engine.rs:2023<br>`= self .east .as_vec3() .extend(1.0 / (N as f32 * DX as f32)) .to_array()` runoff.rs:484 | x 1 y 1 z 1 w 1 |
+| `runoff_n` |  | `[0.; 4]` engine.rs:2023<br>`= self.north.as_vec3().extend(t as f32).to_array()` runoff.rs:489 | x 1 y 1 z 1 w 1 |
+| `rain` |  | `[0.; 4]` engine.rs:2023<br>`rate(rain)` runoff.rs:387<br>`= [strength as f32, t as f32, params.runoff_e[3], 0.0]` runoff.rs:493 | x 2 ; **free: yzw** |
+| `shower` | wetness, active rain, local seconds, field soil | `[(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet * (1. - frozen)), rain / R` engine.rs:2019 | x 3 y 3 z 2 w 2 |
 
 ### `PresentParams` (apps/stw/shaders/app.slang), written as `apps/stw/src/glue.rs::PresentParams`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `dims` | source w, h, target w, h | `[self.src.0, self.src.1, w, h]` glue.rs:670 | x 3 y 3 z 2 w 2 |
-| `text` | columns, rows, pixel scale (0 = no overlay), target encodes sRGB | `[COLS as u32, ROWS as u32, scale, self.srgb as u32]` glue.rs:670 | x 2 y 1 z 1 w 1 |
+| `dims` | source w, h, target w, h | `[self.src.0, self.src.1, w, h]` glue.rs:687 | x 3 y 3 z 2 w 2 |
+| `text` | columns, rows, pixel scale (0 = no overlay), target encodes sRGB | `[COLS as u32, ROWS as u32, scale, self.srgb as u32]` glue.rs:687 | x 2 y 1 z 1 w 1 |
 
 ### `BlockFrame` (apps/stw/shaders/blocks.slang), written as `packed by hand`
 
@@ -94,9 +94,9 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
 | `p` |  | `(b.centre - centre).as_vec3().to_array()` talus_pass.rs:343 | x 2 y 2 z 2 w 4 |
-| `x` |  |  | x 139 y 139 z 139 w 142 |
-| `y` |  |  | x 124 y 124 z 124 w 125 |
-| `z` |  |  | x 72 y 72 z 72 w 74 |
+| `x` |  |  | x 153 y 153 z 153 w 156 |
+| `y` |  |  | x 137 y 137 z 137 w 138 |
+| `z` |  |  | x 76 y 76 z 76 w 78 |
 | `rho` |  |  | x 3 y 3 z 3 w 10 |
 | `water` |  |  | x 1 y 1 z 1 w 1 |
 
@@ -263,6 +263,16 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | `pu` | previous map's u = pu.x u + pu.y v + pu.z; w: weight of the new map |  | x 1 y 1 z 1 w 1 |
 | `pv` | previous map's v, the same way |  | x 1 y 1 z 1 ; **free: w** |
 
+### `Frame` (layers/ecology/shaders/season_surface.slang), written as `layers/ecology/src/season.rs::Frame`
+
+| field | meaning (comment in the shader) | written | read (places per component) |
+|---|---|---|---|
+| `camera` | xyz ECEF, w radians per pixel | `cam.pos` engine.rs:2444<br>`= [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as` engine.rs:2203<br>`v3(f.camera_ecef.as_vec3().to_array(), f.px_angle as f32)` season.rs:138 | x 1 y 1 z 1 w 1 |
+| `sun` | xyz direction to the sun, w day of year | `sun` engine.rs:2443<br>`v3(f.sun_dir.as_vec3().to_array(), doy)` season.rs:139<br>`= [s.x as f32, s.y as f32, s.z as f32, o.bisect_px]` pass.rs:322 | x 1 y 1 z 1 w 3 |
+| `sun_w` |  | `v3(f.sun_w, 0.0)` season.rs:140<br>`= [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX]` pass.rs:543 | x 1 y 1 z 1 ; **free: w** |
+| `sky_w` |  | `v3(f.sky_w, 0.0)` season.rs:141<br>`= [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { ` pass.rs:544 | x 1 y 1 z 1 ; **free: w** |
+| `seed` | xyz seed, w communities | `[0x4155_5455, 0x4d4e_0130, 0x5745_4153, communities().len() as u32]` season.rs:142 | x 1 y 1 z 1 w 2 |
+
 ### `Frame` (layers/flowers/shaders/flowers.slang), written as `layers/flowers/src/pass.rs::FrameGpu`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
@@ -288,7 +298,7 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | `rgbt` |  | `s.rgbt` pass.rs:173 | x 9 y 9 z 9 w 1 |
 | `drift` | plants per m^2 in a drift, noise threshold, edge half width, form | `[s.density, threshold(s.drift_share), EDGE, s.form as u32 as f32]` pass.rs:173 | x 2 y 2 z 2 w 2 |
 | `flower` | projected flower area per plant at 10, 35, 80 deg elevation (m^2), stem height | `flower` pass.rs:173 | x 1 y 2 z 1 w 2 |
-| `green` | same for leaves and stems, salt | `[s.green[0], s.green[1], s.green[2], s.green_t * LIVE_TRANS]` species.rs:147 | x 1 y 2 z 2 w 2 |
+| `green` | same for leaves and stems, salt | `[s.green[0], s.green[1], s.green[2], s.green_t * LIVE_TRANS]` species.rs:148 | x 1 y 2 z 2 w 2 |
 
 ### `Plant` (layers/flowers/shaders/flowers.slang), written as `layers/flowers/src/place.rs::Plant`
 
@@ -330,7 +340,7 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | `up0` | vertical at the anchor (streaks run along it) | `= [up.x as f32, up.y as f32, up.z as f32, 0.0]` lib.rs:602 | x 6 y 6 z 6 ; **free: w** |
 | `anchor_rel` | camera - anchor (m, ECEF axes) | `= [rel.x as f32, rel.y as f32, rel.z as f32, 0.0]` lib.rs:603 | x 1 y 1 z 1 ; **free: w** |
 | `anchor_q` | anchor in 2^-8 m units | `= [aq.x as i32, aq.y as i32, aq.z as i32, 0]` lib.rs:605 | x 2 y 2 z 2 ; **free: w** |
-| `mat_on` | x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*) | `= [self.material as u32, off, kind, 0]` lib.rs:610 | x 1 y 1 z 3 ; **free: w** |
+| `mat_on` | x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*) | `= [self.material as u32, off, kind, 0]` lib.rs:610 | x 1 y 1 z 3 ; unread here: w (a field of this name is read elsewhere in the folder) |
 | `sun` | sun direction (ECEF) | `= [sun[0], sun[1], sun[2], 0.0]` lib.rs:618 | x 1 y 1 z 1 ; **free: w** |
 | `sun_w` | terrain's sun weight, w luminance | `= [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)]` lib.rs:619 | w 1 ; **free: xyz** |
 | `sky_w` | terrain's sky weight, w luminance | `= [sky_w[0], sky_w[1], sky_w[2], lum(sky_w)]` lib.rs:620 | w 1 ; **free: xyz** |
@@ -341,71 +351,71 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `anchor_rel` | xyz: anchor origin minus camera (ECEF, m); w: px per radian | `{ let r = origin - cam.pos; [r.x as f32, r.y as f32, r.z as f32, px_per_rad as f32 * s.ppr_scale] }` lib.rs:601 | x 7 y 7 z 7 w 9 |
-| `basis_e` | anchor ENU basis columns in ECEF (w unused) | `col(basis.x_axis)` lib.rs:605 | x 5 y 5 z 5 ; **free: w** |
-| `basis_n` |  | `col(basis.y_axis)` lib.rs:606 | x 5 y 5 z 5 ; **free: w** |
-| `basis_u` |  | `col(basis.z_axis)` lib.rs:607 | x 17 y 17 z 17 ; **free: w** |
-| `cam_local` | camera in the anchor basis (m); w unused | `[cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, 0.0]` lib.rs:608 | x 3 y 3 z 3 ; **free: w** |
-| `window` | (camera cell i - anchor cell i, same j, half window in cells, cell units log2) | `[cam_cell_i as i32, cam_cell_j as i32, half, 6]` lib.rs:609 | x 3 y 3 z 1 ; **free: w** |
-| `sun` | xyz: unit sun (ECEF); w: 1 if blades get the sun | `col(f.sun)` lib.rs:610 | x 10 y 10 z 10 ; **free: w** |
-| `sun_w` | rgb: terrain's direct weight S (sun_intensity x tint) | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0]` lib.rs:611 | x 9 y 9 z 9 ; **free: w** |
-| `sky_w` | rgb: terrain's sky weight K | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0]` lib.rs:612 | x 8 y 8 z 8 ; **free: w** |
-| `seed` | placement layer seed state (ObjectKey, 5 words) | `ls.state` lib.rs:613 | x 1 y 1 z 1 w 1 |
-| `lod` | (explicit full radius R0, explicit end R1, cell edge m, grid spacing m) | `[s.opts.r0, s.opts.r1, cell_m as f32, (GRID_UNITS as f64 * cell_m / 64.0) as f32]` lib.rs:614 | x 2 y 4 z 2 ; **free: w** |
-| `grid` | (texels per side, finest units per texel, first texel dI, first texel dJ) | `[GRID as i32, GRID_UNITS as i32, grid0, grid0]` lib.rs:615 | x 4 y 5 z 2 w 2 |
-| `eco` | near ecology window: (texels, finest units per texel log2, first dI, first dJ) | `[ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j` lib.rs:616 | x 4 y 3 z 3 w 3 |
-| `eco_far` | far ecology window: same layout | `[ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)]` lib.rs:617 | x 1 y 1 z 1 w 1 |
-| `cell0` | (face, anchor cell i at level 26, anchor cell j, layer id of the class) | `[a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32]` lib.rs:618 | x 2 y 7 z 7 w 1 |
-| `wind` | xy: growth lean; zw unused | `[0.6, -0.8, 0.0, 0.0]` lib.rs:619 | x 2 y 2 ; **free: zw** |
-| `debug` | xy: debug and legacy AA, z: forest floor study, w: anchor altitude | `[if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.fores` lib.rs:620 | x 2 y 4 z 1 w 3 |
-| `norm` | terrain-normal window: (texels, shift, first dI, first dJ) | `[NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - ` lib.rs:621 | x 1 y 1 z 1 w 1 |
-| `l2f` | anchor-local (east, north) metres -> finest units: row-major 2x2 | `{ let st = 1i64 << 16; let bt = basis.transpose(); let di = bt * stw_planet_shape::offset::rel_offse` lib.rs:622 | x 14 y 14 z 10 w 10 |
-| `snow` | x: snow depth (m, ADR 0038); yzw unused | `[f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0]` lib.rs:631 | x 24 ; **free: yzw** |
-| `plant_snow` |  | `f.plant_snow` lib.rs:632 | x 3 y 1 z 1 w 3 |
-| `bed` |  | `f.bed` lib.rs:633 | x 2 y 2 z 2 w 3 |
-| `trail` |  | `trail` lib.rs:598 | x 1 y 1 z 1 w 2 |
-| `roots` |  | `f.roots` lib.rs:635 | x 2 y 2 z 2 w 4 |
+| `anchor_rel` | xyz: anchor origin minus camera (ECEF, m); w: px per radian | `{ let r = origin - cam.pos; [r.x as f32, r.y as f32, r.z as f32, px_per_rad as f32 * s.ppr_scale] }` lib.rs:613 | x 7 y 7 z 7 w 10 |
+| `basis_e` | anchor ENU basis columns in ECEF (w unused) | `col(basis.x_axis)` lib.rs:617 | x 5 y 5 z 5 ; **free: w** |
+| `basis_n` |  | `col(basis.y_axis)` lib.rs:618 | x 5 y 5 z 5 ; **free: w** |
+| `basis_u` |  | `col(basis.z_axis)` lib.rs:619 | x 17 y 17 z 17 ; **free: w** |
+| `cam_local` | camera in the anchor basis (m); w unused | `[cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, 0.0]` lib.rs:620 | x 3 y 3 z 3 ; **free: w** |
+| `window` | (camera cell i - anchor cell i, same j, half window in cells, cell units log2) | `[cam_cell_i as i32, cam_cell_j as i32, half, 6]` lib.rs:621 | x 3 y 3 z 1 ; **free: w** |
+| `sun` | xyz: unit sun (ECEF); w: 1 if blades get the sun | `col(f.sun)` lib.rs:622 | x 10 y 10 z 10 ; **free: w** |
+| `sun_w` | rgb: terrain's direct weight S (sun_intensity x tint) | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0]` lib.rs:623 | x 9 y 9 z 9 ; **free: w** |
+| `sky_w` | rgb: terrain's sky weight K | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0]` lib.rs:624 | x 8 y 8 z 8 ; **free: w** |
+| `seed` | placement layer seed state (ObjectKey, 5 words) | `ls.state` lib.rs:625 | x 1 y 1 z 1 w 1 |
+| `lod` | (explicit full radius R0, explicit end R1, cell edge m, grid spacing m) | `[s.opts.r0, s.opts.r1, cell_m as f32, (GRID_UNITS as f64 * cell_m / 64.0) as f32]` lib.rs:626 | x 2 y 4 z 2 ; **free: w** |
+| `grid` | (texels per side, finest units per texel, first texel dI, first texel dJ) | `[GRID as i32, GRID_UNITS as i32, grid0, grid0]` lib.rs:627 | x 4 y 5 z 2 w 2 |
+| `eco` | near ecology window: (texels, finest units per texel log2, first dI, first dJ) | `[ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j` lib.rs:628 | x 4 y 3 z 3 w 3 |
+| `eco_far` | far ecology window: same layout | `[ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)]` lib.rs:629 | x 1 y 1 z 1 w 1 |
+| `cell0` | (face, anchor cell i at level 26, anchor cell j, layer id of the class) | `[a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32]` lib.rs:630 | x 2 y 7 z 7 w 1 |
+| `wind` | xy: growth lean; zw unused | `[0.6, -0.8, 0.0, 0.0]` lib.rs:631 | x 2 y 2 ; **free: zw** |
+| `debug` | xy: debug and legacy AA, z: forest floor study, w: anchor altitude | `[if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.fores` lib.rs:632 | x 2 y 4 z 1 w 3 |
+| `norm` | terrain-normal window: (texels, shift, first dI, first dJ) | `[NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - ` lib.rs:633 | x 1 y 1 z 1 w 1 |
+| `l2f` | anchor-local (east, north) metres -> finest units: row-major 2x2 | `{ let st = 1i64 << 16; let bt = basis.transpose(); let di = bt * stw_planet_shape::offset::rel_offse` lib.rs:634 | x 14 y 14 z 10 w 10 |
+| `snow` | x: snow depth (m, ADR 0038); yzw unused | `[f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0]` lib.rs:643 | x 26 ; **free: yzw** |
+| `plant_snow` |  | `f.plant_snow` lib.rs:644 | x 3 y 1 z 1 w 3 |
+| `bed` |  | `f.bed` lib.rs:645 | x 2 y 2 z 2 w 3 |
+| `trail` |  | `trail` lib.rs:610 | x 1 y 1 z 1 w 2 |
+| `roots` |  | `f.roots` lib.rs:647 | x 2 y 2 z 2 w 4 |
 | `woodland_offset` |  |  | w 2 ; **free: xyz** |
-| `woodland` |  | `f.woodland` lib.rs:636 | **free: xyzw** |
-| `shelter` |  | `f.shelter` lib.rs:637 | x 1 y 1 z 1 w 1 |
-| `wind_field` | layers/wind | `f.wind_field` lib.rs:638 | x 7 y 7 z 10 w 7 |
+| `woodland` |  | `f.woodland` lib.rs:648 | **free: xyzw** |
+| `shelter` |  | `f.shelter` lib.rs:649 | x 1 y 1 z 1 w 1 |
+| `wind_field` | layers/wind | `f.wind_field` lib.rs:650 | x 7 y 7 z 10 w 7 |
 
 ### `Clump` (layers/grass/shaders/grass.slang), written as `packed by hand`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
 | `pos` | xyz: root, camera-relative ECEF; w: blade widen factor |  | x 36 y 36 z 35 w 15 |
-| `info` | x: species \| (blades drawn << 8) \| (culms drawn << 16); y, z: seeds; w: f32 bits of height scale |  | x 13 y 13 z 10 w 7 |
+| `info` | x: species \| (blades drawn << 8) \| (culms drawn << 16); y, z: seeds; w: f32 bits of height scale |  | x 13 y 15 z 10 w 7 |
 
 ### `Species` (layers/grass/shaders/grass.slang), written as `layers/grass/src/species.rs::SpeciesGpu`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `green` | rgb: green leaf reflectance; w: green leaf transmittance (green channel scale) | `[s.green[0], s.green[1], s.green[2], s.green_t * LIVE_TRANS]` species.rs:147 | x 4 y 4 z 4 w 1 |
-| `cured` | rgb: cured leaf reflectance; w: cured share of leaves (late June) | `[s.cured[0], s.cured[1], s.cured[2], s.cured_share]` species.rs:148 | x 3 y 3 z 3 w 2 |
-| `head` | rgb: seed head / culm reflectance; w: culm share of blades | `[s.head[0], s.head[1], s.head[2], 0.0]` species.rs:149 | x 2 y 2 z 2 ; **free: w** |
-| `shape` | (leaf length m, culm length m, blade width m, basal radius m) | `[s.leaf_m, s.culm_m, s.width_m, s.base_r_m]` species.rs:150 | x 8 y 3 z 5 w 2 |
-| `lean` | (lean min rad, lean max rad, tip droop factor, crown radius m) | `[s.lean[0], s.lean[1], s.droop, s.crown_r_m]` species.rs:151 | x 1 y 1 z 1 w 2 |
-| `count` | (leaves per clump, culms per clump, involute, seed head type) | `[s.leaves, s.culms, s.involute as u32, s.head_type]` species.rs:152 | x 2 y 2 z 1 w 1 |
+| `green` | rgb: green leaf reflectance; w: green leaf transmittance (green channel scale) | `[s.green[0], s.green[1], s.green[2], s.green_t * LIVE_TRANS]` species.rs:148 | x 4 y 4 z 4 w 1 |
+| `cured` | rgb: cured leaf reflectance; w: cured share of leaves (late June) | `[s.cured[0], s.cured[1], s.cured[2], s.cured_share + (1.0 - s.cured_share) * cured]` species.rs:149 | x 3 y 3 z 3 w 2 |
+| `head` | rgb: seed head / culm reflectance; w: share of the late June green dried since | `[s.head[0], s.head[1], s.head[2], cured]` species.rs:150 | x 2 y 2 z 2 w 3 |
+| `shape` | (leaf length m, culm length m, blade width m, basal radius m) | `[s.leaf_m, s.culm_m, s.width_m, s.base_r_m]` species.rs:151 | x 8 y 3 z 5 w 2 |
+| `lean` | (lean min rad, lean max rad, tip droop factor, crown radius m) | `[s.lean[0], s.lean[1], s.droop, s.crown_r_m]` species.rs:152 | x 1 y 1 z 1 w 2 |
+| `count` | (leaves per clump, culms per clump, involute, seed head type) | `[s.leaves, s.culms, s.involute as u32, s.head_type]` species.rs:153 | x 2 y 2 z 1 w 1 |
 
 ### `Profile` (layers/grass/shaders/grass.slang), written as `layers/grass/src/species.rs::ProfileGpu`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `cum` | cumulative species weights in 1/65536 for 4 slots (x..w) | `cum` species.rs:217 | x 1 y 1 z 1 ; **free: w** |
-| `ids` | species ids of the 4 slots | `ids` species.rs:217 | x 2 y 2 z 2 w 2 |
-| `t24` | survival threshold (24-bit) of the profile, 0, 0, 0 | `[p24, (round >= 0.5) as u32, 0, 0]` species.rs:219 | x 1 y 1 ; **free: zw** |
-| `ground` | rgb: interspace ground reflectance; w: clump density per m^2 | `[p.ground[0], p.ground[1], p.ground[2], p.density]` species.rs:220 | x 1 y 1 z 1 w 1 |
-| `canopy` | rgb: mean visible clump reflectance; w: clump fill (porosity factor) | `[refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, p.fill]` species.rs:221 | x 1 y 1 z 1 w 1 |
-| `geom` | (mean crown radius m, mean height m, mean transmittance, 0) | `[r, h / wsum, t, lean]` species.rs:222 | x 1 y 1 z 1 w 1 |
-| `cure` | rgb: d(canopy reflectance) / d(cured share of leaves); w: 0 | `[cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, 0.0]` species.rs:223 | x 2 y 2 z 2 ; **free: w** |
+| `cum` | cumulative species weights in 1/65536 for 4 slots (x..w) | `cum` species.rs:218 | x 1 y 1 z 1 ; **free: w** |
+| `ids` | species ids of the 4 slots | `ids` species.rs:218 | x 2 y 2 z 2 w 2 |
+| `t24` | survival threshold (24-bit) of the profile, 0, 0, 0 | `[p24, (round >= 0.5) as u32, 0, 0]` species.rs:220 | x 1 y 1 ; **free: zw** |
+| `ground` | rgb: interspace ground reflectance; w: clump density per m^2 | `[p.ground[0], p.ground[1], p.ground[2], p.density]` species.rs:221 | x 1 y 1 z 1 w 1 |
+| `canopy` | rgb: mean visible clump reflectance; w: clump fill (porosity factor) | `[refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, p.fill]` species.rs:222 | x 1 y 1 z 1 w 1 |
+| `geom` | (mean crown radius m, mean height m, mean transmittance, 0) | `[r, h / wsum, t, lean]` species.rs:223 | x 1 y 1 z 1 w 1 |
+| `cure` | rgb: d(canopy reflectance) / d(cured share of leaves); w: share of the late June green dried since | `[cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, cured]` species.rs:224 | x 2 y 2 z 2 w 1 |
 
 ### `Clump` (layers/grass/shaders/order.slang), written as `packed by hand`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
 | `pos` | xyz: camera-relative root (m) |  | x 2 y 2 z 2 ; unread here: w (a field of this name is read elsewhere in the folder) |
-| `info` |  |  | unread here: xyzw (a field of this name is read elsewhere in the folder) |
+| `info` |  |  | x 3 ; unread here: yzw (a field of this name is read elsewhere in the folder) |
 
 ### `HzJob` (layers/lighting-gi/shaders/horizon.slang), written as `layers/lighting-gi/src/horizon_gpu.rs::HzJob`
 
@@ -431,11 +441,11 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `sky` | rgb: mean sky radiance in color.hdr units; w: 1 on, 0 off | `ratio.map(\|r\| (a * r) as f32)` engine.rs:125<br>`sky` engine.rs:1422<br>`= [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32]` engine.rs:2171 | x 2 y 2 z 2 w 2 |
-| `camera` | xyz: camera ECEF, for the local up; w: rad per pixel | `= [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as` engine.rs:2172 | x 1 y 1 z 1 w 2 |
-| `radius` | x: radius per metre of distance, y: min m, z: max m, w: max px | `[0] = *x, 2 => lu.thick[1] = *x, 3 => lu.thick[0] = *x, _ => lu.size[3] = *x as u32, } } lu.inv_view` engine.rs:2164<br>`[0.12, 0.25, 6.0, 160.0]` local.rs:33 | x 1 y 1 z 1 w 1 |
-| `thick` | x: ground m, y: plant m, z: per metre of distance, w: strength of the bounce | `[3] = *x, 1 => lu.radius[0] = *x, 2 => lu.thick[1] = *x, 3 => lu.thick[0] = *x, _ => lu.size[3] = *x` engine.rs:2163<br>`[0.25, 0.012, 0.002, 1.0]` local.rs:33 | x 1 y 2 z 1 w 1 |
-| `size` | xy: render size, z: frame, w: steps per side | `[3] = *x as u32, } } lu.inv_view_proj = rp.inv_view_proj` engine.rs:2167<br>`[w, h, frame, 6]` local.rs:33<br>`std::mem::size_of::<LocalUniform>() as u64` local.rs:93 | x 4 y 4 z 1 w 1 |
+| `sky` | rgb: mean sky radiance in color.hdr units; w: 1 on, 0 off | `ratio.map(\|r\| (a * r) as f32)` engine.rs:125<br>`sky` engine.rs:1434<br>`= [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32]` engine.rs:2202 | x 2 y 2 z 2 w 2 |
+| `camera` | xyz: camera ECEF, for the local up; w: rad per pixel | `= [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as` engine.rs:2203 | x 1 y 1 z 1 w 2 |
+| `radius` | x: radius per metre of distance, y: min m, z: max m, w: max px | `[0] = *x, 2 => lu.thick[1] = *x, 3 => lu.thick[0] = *x, _ => lu.size[3] = *x as u32, } } lu.inv_view` engine.rs:2195<br>`[0.12, 0.25, 6.0, 160.0]` local.rs:33 | x 1 y 1 z 1 w 1 |
+| `thick` | x: ground m, y: plant m, z: per metre of distance, w: strength of the bounce | `[3] = *x, 1 => lu.radius[0] = *x, 2 => lu.thick[1] = *x, 3 => lu.thick[0] = *x, _ => lu.size[3] = *x` engine.rs:2194<br>`[0.25, 0.012, 0.002, 1.0]` local.rs:33 | x 1 y 2 z 1 w 1 |
+| `size` | xy: render size, z: frame, w: steps per side | `[3] = *x as u32, } } lu.inv_view_proj = rp.inv_view_proj` engine.rs:2198<br>`[w, h, frame, 6]` local.rs:33<br>`std::mem::size_of::<LocalUniform>() as u64` local.rs:93 | x 4 y 4 z 1 w 1 |
 
 ### `CullUniform` (layers/lighting-gi/shaders/sun_cascade.slang), written as `layers/lighting-gi/src/sun.rs::CullUniform`
 
@@ -534,44 +544,45 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `delta` | xyz: camera position this frame minus last frame (m), w: weight at speed | `[delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]]` engine.rs:2450 | x 1 y 1 z 1 w 1 |
-| `params` | x: blend weight of the current frame, y: 1 resets the history, zw: size | `params` engine.rs:1422<br>`[self.taa_tune[0], reset, self.width as f32, self.height as f32]` engine.rs:2451<br>`= AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) ` engine.rs:898 | x 1 y 1 z 1 w 1 |
-| `tune` | x: clip box half-width in sigma, y: speed (px/frame) of full weight, z: 1 uses vis.motion, w: pre-exposure now / last frame | `[ self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0` engine.rs:2452 | x 1 y 1 z 1 w 2 |
-| `rest` | x: clip half-width near rest, in sigma of the history's own spread (0: off), y: speed (px/frame) where rest ends | `[self.taa_rest[0], self.taa_rest[1], 0.0, 0.0]` engine.rs:2458 | x 2 y 1 ; **free: zw** |
+| `delta` | xyz: camera position this frame minus last frame (m), w: weight at speed | `[delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]]` engine.rs:2486 | x 1 y 1 z 1 w 1 |
+| `params` | x: blend weight of the current frame, y: 1 resets the history, zw: size | `params` engine.rs:1434<br>`[self.taa_tune[0], reset, self.width as f32, self.height as f32]` engine.rs:2487<br>`= AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) ` engine.rs:899 | x 1 y 1 z 1 w 1 |
+| `tune` | x: clip box half-width in sigma, y: speed (px/frame) of full weight, z: 1 uses vis.motion, w: pre-exposure now / last frame | `[ self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0` engine.rs:2488 | x 1 y 1 z 1 w 2 |
+| `rest` | x: clip half-width near rest, in sigma of the history's own spread (0: off), y: speed (px/frame) where rest ends | `[self.taa_rest[0], self.taa_rest[1], 0.0, 0.0]` engine.rs:2494 | x 2 y 1 ; **free: zw** |
 
 ### `Frame` (layers/shrubs/shaders/near.slang), written as `layers/shrubs/src/near.rs::NearFrame`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `sun` | direction (ECEF); w radians per pixel | `v(f.sun_dir, f.px_angle as f32)` near.rs:448 | x 4 y 4 z 4 ; unread here: w (a field of this name is read elsewhere in the folder) |
-| `sun_w` |  | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` near.rs:449 | x 3 y 3 z 3 ; unread here: w (a field of this name is read elsewhere in the folder) |
-| `sky_w` | w 1: drawing the trees' sun depth map | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0]` near.rs:450<br>`[3] = 1.0` near.rs:457 | x 1 y 1 z 1 w 1 |
-| `wind_field` | layers/wind | `f.wind_field` near.rs:451 | x 3 y 3 z 3 w 1 |
+| `sun` | direction (ECEF); w radians per pixel | `v(f.sun_dir, f.px_angle as f32)` near.rs:488 | x 4 y 4 z 4 ; unread here: w (a field of this name is read elsewhere in the folder) |
+| `sun_w` | w day of year + the camera's elevation (m) / 10000 | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], f.doy + (h as f32).clamp(0.0, 9000.0) * 1e-4]` near.rs:489 | x 3 y 3 z 3 w 5 |
+| `sky_w` | w 1: drawing the trees' sun depth map, 2: their fine one | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0]` near.rs:490<br>`[3] = 1.0` near.rs:497<br>`[3] = 2.0` near.rs:500 | x 1 y 1 z 1 w 3 |
+| `wind_field` | layers/wind | `f.wind_field` near.rs:491 | x 3 y 3 z 3 w 1 |
 
 ### `ShrubFrame` (layers/shrubs/shaders/shrubs.slang), written as `layers/shrubs/src/pass.rs::ShrubFrame`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `camera` | xyz camera ECEF (f32), w radians per pixel | `= [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32]` pass.rs:201 | x 1 y 1 z 1 w 1 |
-| `cam_units` | camera ECEF in 2^-8 m units, integer part | `= [fl.x as i32, fl.y as i32, fl.z as i32, 0]` pass.rs:204 | x 2 y 2 z 2 ; **free: w** |
-| `cam_frac` | xyz fractional units; w number of octaves | `= [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32]` pass.rs:206 | x 2 y 2 z 2 w 1 |
-| `sun` | xyz direction to the sun; w 1 applies light.sun_vis | `= [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32]` pass.rs:207 | x 1 y 1 z 1 w 1 |
-| `sun_w` | rgb terrain's direct weight S; w SPAN px | `= [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX]` pass.rs:208 | x 10 y 10 z 10 w 1 |
-| `sky_w` | rgb terrain's sky weight K; w light.sky_vis 0 off, 1 on, 2 with bounce | `= [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { ` pass.rs:209 | x 6 y 6 z 6 w 2 |
-| `grid` | cover grid: face, ci0, cj0, ni | `= self.grid` pass.rs:210 | x 1 y 1 z 1 w 2 |
-| `grid2` | x nj, y debug mode, z 1 canopy directional term | `= [self.grid_nj, self.debug, (std::env::var("STW_SHRUBS_DIR").as_deref() != Ok("0")) as u32, f.near_` pass.rs:212 | x 1 y 2 z 1 w 2 |
-| `crown` | x cell (m), y log2 cell in 2^-8 m units, z, w crown radius (px) fade-in | `= [CROWN_CELL_M, (CROWN_CELL_M * 256.0).log2().floor(), px[0], px[1]]` pass.rs:218 | x 3 y 1 z 1 w 1 |
-| `crown_seed` |  | `= [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0]` pass.rs:219 | x 3 y 3 z 3 ; **free: w** |
-| `clump` | x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z | `= [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)]` pass.rs:221 | x 4 y 2 z 1 ; **free: w** |
-| `topo` | x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B) | `= [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT)` pass.rs:222 | x 1 y 1 z 4 w 1 |
-| `limits` | gap ratio min, max; cured share of the grass; free | `= [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0]` pass.rs:223 | x 1 y 1 z 1 ; **free: w** |
-| `rock` | x 1 reads geology.rock, y snow depth, zw unused | `[1] = f.snow_depth_m` pass.rs:198<br>`[0] = 1.0` pass.rs:226 | x 1 y 4 ; **free: zw** |
-| `plant_snow` |  | `= f.plant_snow` pass.rs:195 | x 1 y 2 z 2 w 1 |
-| `rock_ends` |  | `= e` pass.rs:225 | x 1 y 1 z 1 w 1 |
-| `oct` |  | `[i] = [sd.s[0], sd.s[1], sd.s[2], *w]` pass.rs:229 | x 4 y 4 z 4 w 2 |
-| `off` |  | `[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()]` pass.rs:230 | x 4 y 4 z 4 w 1 |
-| `shelter` |  | `= f.shelter` pass.rs:196 | x 1 y 1 z 1 w 1 |
-| `wind_field` | layers/wind | `= f.wind_field` pass.rs:197 | x 3 y 3 z 3 w 1 |
+| `camera` | xyz camera ECEF (f32), w radians per pixel | `= [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32]` pass.rs:206 | x 1 y 1 z 1 w 1 |
+| `cam_units` | camera ECEF in 2^-8 m units, integer part | `= [fl.x as i32, fl.y as i32, fl.z as i32, 0]` pass.rs:209 | x 2 y 2 z 2 ; **free: w** |
+| `cam_frac` | xyz fractional units; w number of octaves | `= [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32]` pass.rs:211 | x 2 y 2 z 2 w 1 |
+| `sun` | xyz direction to the sun; w 1 applies light.sun_vis | `= [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32]` pass.rs:212 | x 1 y 1 z 1 w 1 |
+| `sun_w` | rgb terrain's direct weight S; w SPAN px | `= [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX]` pass.rs:213 | x 10 y 10 z 10 w 1 |
+| `sky_w` | rgb terrain's sky weight K; w light.sky_vis 0 off, 1 on, 2 with bounce | `= [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { ` pass.rs:214 | x 6 y 6 z 6 w 2 |
+| `grid` | cover grid: face, ci0, cj0, ni | `= self.grid` pass.rs:215 | x 1 y 1 z 1 w 2 |
+| `grid2` | x nj, y debug mode, z 1 canopy directional term | `= [self.grid_nj, self.debug, (std::env::var("STW_SHRUBS_DIR").as_deref() != Ok("0")) as u32, f.near_` pass.rs:217 | x 1 y 2 z 1 w 2 |
+| `crown` | x cell (m), y log2 cell in 2^-8 m units, z, w crown radius (px) fade-in | `= [CROWN_CELL_M, (CROWN_CELL_M * 256.0).log2().floor(), px[0], px[1]]` pass.rs:223 | x 3 y 1 z 1 w 1 |
+| `crown_seed` |  | `= [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0]` pass.rs:224 | x 3 y 3 z 3 ; **free: w** |
+| `clump` | x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z | `= [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)]` pass.rs:226 | x 4 y 2 z 1 ; **free: w** |
+| `topo` | x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B) | `= [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT)` pass.rs:227 | x 1 y 1 z 4 w 1 |
+| `limits` | gap ratio min, max; cured share of the grass; free | `= [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, 0.0]` pass.rs:228 | x 1 y 1 z 1 ; **free: w** |
+| `rock` | x 1 reads geology.rock, y snow depth, zw unused | `[1] = f.snow_depth_m` pass.rs:203<br>`[0] = 1.0` pass.rs:231 | x 1 y 4 ; **free: zw** |
+| `plant_snow` |  | `= f.plant_snow` pass.rs:199 | x 1 y 2 z 2 w 1 |
+| `season` | x day of year | `= [f.doy, 0.0, 0.0, 0.0]` pass.rs:200 | x 2 ; **free: yzw** |
+| `rock_ends` |  | `= e` pass.rs:230 | x 1 y 1 z 1 w 1 |
+| `oct` |  | `[i] = [sd.s[0], sd.s[1], sd.s[2], *w]` pass.rs:234 | x 4 y 4 z 4 w 2 |
+| `off` |  | `[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()]` pass.rs:235 | x 4 y 4 z 4 w 1 |
+| `shelter` |  | `= f.shelter` pass.rs:201 | x 1 y 1 z 1 w 1 |
+| `wind_field` | layers/wind | `= f.wind_field` pass.rs:202 | x 3 y 3 z 3 w 1 |
 
 ### `SnowFrame` (layers/snow-ice/shaders/snow.slang), written as `layers/snow-ice/src/pass.rs::SnowFrame`
 
@@ -620,11 +631,11 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | `res` | w, h, 1 / w, 1 / h | `= [w as f32, h as f32, (1.0 / w) as f32, (1.0 / h) as f32]` pass.rs:317 | x 3 y 3 z 3 w 3 |
 | `jit` | jitter x, y (px), mode (0 off, 1 on), shadows (0 / 1) | `= [o.jitter[0], o.jitter[1], if o.count { 2.0 } else { o.detail as u32 as f32 }, o.shadows as u32 as` pass.rs:318 | x 2 y 2 z 3 w 2 |
 | `lod` | xyz: camera the octave weights are computed from, minus the camera (ENU, m) | `= [lod.x as f32, lod.y as f32, lod.z as f32, o.silhouette]` pass.rs:320 | x 1 y 1 z 1 w 1 |
-| `sun` | xyz: direction to the sun (ENU) | `sun` engine.rs:2240<br>`= [s.x as f32, s.y as f32, s.z as f32, o.bisect_px]` pass.rs:322 | x 6 y 6 z 3 w 1 |
+| `sun` | xyz: direction to the sun (ENU) | `sun` engine.rs:2276<br>`= [s.x as f32, s.y as f32, s.z as f32, o.bisect_px]` pass.rs:322 | x 6 y 6 z 3 w 1 |
 | `iflags` | n octaves, region seed, n lithologies, max march steps | `= [k.oct.len() as u32, seed, k.lith.len() as u32, MAX_STEPS]` pass.rs:221<br>`= [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps]` pass.rs:325 | x 3 y 2 z 2 w 1 |
 | `misc` | log2 GEOM_PX (size in px at which a group starts to become geometry), trace (1: grid traversal, 0: fixed-step march), incidence floor of the LOD footprint, 0 | `= [(GEOM_PX as f32).log2(), 0.0, 1.0, 0.0]` pass.rs:222<br>`= [o.geom_px.log2(), o.trace as u32 as f32, o.inc_floor, 0.0]` pass.rs:323 | x 2 y 1 z 1 ; **free: w** |
 | `shd` | shadow march: step (x grain size), min shadow-casting grain size (px), max steps per octave, mode (0: fixed steps per pixel, 1: exact at quarter resolution, casters >= sh | `= [0.3, 0.0, 8.0, 0.0]` pass.rs:223<br>`= [o.shadow_step, o.shadow_px, o.shadow_steps as f32, o.shadow_quarter as u32 as f32]` pass.rs:324 | x 1 y 3 z 1 w 3 |
-| `cam` | per octave: camera lattice cell xy, offset in the cell xy (f32 bits) | `&cam` engine.rs:2240<br>`[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32]` pass.rs:225<br>`[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32]` pass.rs:328 | x 2 y 2 z 2 w 2 |
+| `cam` | per octave: camera lattice cell xy, offset in the cell xy (f32 bits) | `&cam` engine.rs:2276<br>`[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32]` pass.rs:225<br>`[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32]` pass.rs:328 | x 2 y 2 z 2 w 2 |
 
 ### `Oct` (layers/terrain-micro/shaders/micro.slang), written as `layers/materials/src/lib.rs::GpuOct`
 
@@ -745,30 +756,30 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `enu_e` | xyz anchor ENU axes in ECEF | `v4(p.enu.x_axis, 0.)` pass.rs:1057 | x 5 y 5 z 5 ; **free: w** |
-| `enu_n` |  | `v4(p.enu.y_axis, 0.)` pass.rs:1058 | x 5 y 5 z 5 ; **free: w** |
-| `enu_u` |  | `v4(p.enu.z_axis, 0.)` pass.rs:1059 | x 6 y 6 z 6 ; **free: w** |
-| `sun` | xyz: sun direction (ENU); w: radians per pixel | `[sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32]` pass.rs:1060 | x 13 y 13 z 12 w 1 |
-| `sun_w` | rgb: terrain's direct weight S | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` pass.rs:1061 | x 6 y 6 z 6 ; **free: w** |
-| `sky_w` | rgb: terrain's sky weight K, w: snow-covered ground fraction | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()]` pass.rs:1062 | x 7 y 7 z 7 w 2 |
-| `misc` | x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: 1 = broadleaf species are  | `[if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(\|v\| v.` pass.rs:1069<br>`[0] = -u.misc[0]` pass.rs:1081 | x 3 y 1 z 1 w 1 |
-| `plant_snow` | load, east/north wind in m/s, thaw | `f.plant_snow` pass.rs:1070 | x 6 y 2 z 2 w 2 |
-| `wind_field` | layers/wind | `f.wind_field` pass.rs:1071 | x 3 y 3 z 3 w 3 |
+| `enu_e` | xyz anchor ENU axes in ECEF | `v4(p.enu.x_axis, 0.)` pass.rs:1118 | x 5 y 5 z 5 ; **free: w** |
+| `enu_n` |  | `v4(p.enu.y_axis, 0.)` pass.rs:1119 | x 5 y 5 z 5 ; **free: w** |
+| `enu_u` |  | `v4(p.enu.z_axis, 0.)` pass.rs:1120 | x 6 y 6 z 6 ; **free: w** |
+| `sun` | xyz: sun direction (ENU); w: radians per pixel | `[sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32]` pass.rs:1121 | x 14 y 14 z 13 w 1 |
+| `sun_w` | rgb: terrain's direct weight S | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` pass.rs:1122 | x 6 y 6 z 6 ; **free: w** |
+| `sky_w` | rgb: terrain's sky weight K, w: snow-covered ground fraction | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()]` pass.rs:1123 | x 7 y 7 z 7 w 2 |
+| `misc` | x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: 1 = broadleaf species are  | `[if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(\|v\| v.` pass.rs:1130<br>`[0] = -u.misc[0]` pass.rs:1142 | x 3 y 1 z 1 w 1 |
+| `plant_snow` | load, east/north wind in m/s, thaw | `f.plant_snow` pass.rs:1131 | x 6 y 2 z 2 w 2 |
+| `wind_field` | layers/wind | `f.wind_field` pass.rs:1132 | x 3 y 3 z 3 w 3 |
 
 ### `Arch` (layers/trees-broadleaf/shaders/broadleaf.slang), written as `layers/trees-broadleaf/src/pass.rs::ArchU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `crown_c` | xyz: crown ellipsoid centre (archetype m); w: extinction per m | `[a.crown_c.x, a.crown_c.y, a.crown_c.z, a.k_ext]` pass.rs:623 | x 3 y 3 z 6 w 2 |
-| `crown_r` | xyz: radii; w: species index | `[a.crown_r.x, a.crown_r.y, a.crown_r.z, a.species as f32]` pass.rs:623 | x 5 y 5 z 9 w 4 |
+| `crown_c` | xyz: crown ellipsoid centre (archetype m); w: extinction per m | `[a.crown_c.x, a.crown_c.y, a.crown_c.z, a.k_ext]` pass.rs:637 | x 3 y 3 z 6 w 2 |
+| `crown_r` | xyz: radii; w: species index | `[a.crown_r.x, a.crown_r.y, a.crown_r.z, a.species as f32]` pass.rs:637 | x 5 y 5 z 9 w 4 |
 
 ### `Spec` (layers/trees-broadleaf/shaders/broadleaf.slang), written as `layers/trees-broadleaf/src/pass.rs::SpecU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `refl` | rgb leaf reflectance; w: leaf shape | `[s.leaf_refl[0], s.leaf_refl[1], s.leaf_refl[2], s.leaf as u32 as f32]` pass.rs:629 | x 5 y 5 z 5 w 10 |
-| `trans` | rgb leaf transmittance; w: leaf length over card edge | `[s.leaf_trans[0], s.leaf_trans[1], s.leaf_trans[2], s.leaf_len]` pass.rs:630 | x 5 y 5 z 5 w 9 |
-| `bark` | rgb bark albedo; w: furrow depth | `[s.bark[0], s.bark[1], s.bark[2], s.furrow]` pass.rs:631 | x 2 y 2 z 2 w 2 |
+| `refl` | rgb leaf reflectance; w: leaf shape | `[s.leaf_refl[0], s.leaf_refl[1], s.leaf_refl[2], s.leaf as u32 as f32]` pass.rs:643 | x 6 y 6 z 6 w 12 |
+| `trans` | rgb leaf transmittance; w: leaf length over card edge | `[s.leaf_trans[0], s.leaf_trans[1], s.leaf_trans[2], s.leaf_len]` pass.rs:644 | x 5 y 5 z 5 w 9 |
+| `bark` | rgb bark albedo; w: furrow depth | `[s.bark[0], s.bark[1], s.bark[2], s.furrow]` pass.rs:645 | x 3 y 3 z 3 w 5 |
 
 ### `Frame` (layers/trees-broadleaf/shaders/far_shadow.slang), written as `layers/trees-broadleaf/src/far_shadow.rs::FrameU`
 
@@ -777,7 +788,7 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | `u` | map plane axes in the anchor's ENU frame; w: minus the map centre (m) | `v4(axes[0], -centre[0])` far_shadow.rs:162 | x 1 y 1 z 1 w 1 |
 | `v` |  | `v4(axes[1], -centre[1])` far_shadow.rs:163 | x 1 y 1 z 1 w 1 |
 | `cam` | camera in that frame; w: half extent of this ring (m) | `v4(cam, HALF_M[ring])` far_shadow.rs:164 | x 1 y 1 z 1 w 1 |
-| `leaf` | leaves per tree, smallest splat radius (m), foliage share, trunk width over height | `[SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK]` far_shadow.rs:165<br>`[LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy]` pass.rs:1072<br>`[1] = CASTER_LEAF_M` pass.rs:1082 | x 4 y 2 z 1 w 1 |
+| `leaf` | leaves per tree, smallest splat radius (m), foliage share, trunk width over height | `[SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK]` far_shadow.rs:165<br>`[LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, season]` pass.rs:1133<br>`[1] = CASTER_LEAF_M` pass.rs:1143 | x 4 y 2 z 1 w 1 |
 | `rise` | height over that plane (m) = dot(xyz, position) + w | `rise.as_vec4().to_array()` far_shadow.rs:161 | x 1 y 1 z 1 w 1 |
 | `fade` | outer and inner distance of the own trees' hand-over to the stand (m) | `[fade_m[0] as f32, fade_m[1] as f32, 0.0, 0.0]` far_shadow.rs:166 | x 2 y 1 ; **free: zw** |
 
@@ -786,63 +797,63 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
 | `box` |  |  | x 1 y 1 z 1 w 1 |
-| `crown_c` |  | `a.crown_c.extend(a.height_m).to_array()` pass.rs:543 | z 1 w 2 ; unread here: xy (a field of this name is read elsewhere in the folder) |
-| `crown_r` |  | `a.crown_r.extend(a.species as f32).to_array()` pass.rs:544 | x 1 y 1 z 1 ; unread here: w (a field of this name is read elsewhere in the folder) |
-| `range` | x first leaf, y leaves, z twig length, w extinction per m (float bits) | `[range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()]` pass.rs:545 | x 1 y 1 w 1 ; unread here: z (a field of this name is read elsewhere in the folder) |
+| `crown_c` |  | `a.crown_c.extend(a.height_m).to_array()` pass.rs:557 | z 1 w 2 ; unread here: xy (a field of this name is read elsewhere in the folder) |
+| `crown_r` |  | `a.crown_r.extend(a.species as f32).to_array()` pass.rs:558 | x 1 y 1 z 1 ; unread here: w (a field of this name is read elsewhere in the folder) |
+| `range` | x first leaf, y leaves, z twig length, w extinction per m (float bits) | `[range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()]` pass.rs:559 | x 1 y 1 w 1 ; unread here: z (a field of this name is read elsewhere in the folder) |
 
 ### `Frame` (layers/trees-broadleaf/shaders/leaves.slang), written as `layers/trees-broadleaf/src/pass.rs::FrameU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `enu_e` |  | `v4(p.enu.x_axis, 0.)` pass.rs:1057 | x 4 y 4 z 4 ; **free: w** |
-| `enu_n` |  | `v4(p.enu.y_axis, 0.)` pass.rs:1058 | x 4 y 4 z 4 ; **free: w** |
-| `enu_u` |  | `v4(p.enu.z_axis, 0.)` pass.rs:1059 | x 4 y 4 z 4 ; **free: w** |
-| `sun` | xyz sun direction (ENU); w radians per pixel | `[sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32]` pass.rs:1060 | x 3 y 3 z 5 w 3 |
-| `sun_w` | direct weight S | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` pass.rs:1061 | x 3 y 3 z 3 ; **free: w** |
-| `sky_w` | sky weight K; w snow-covered ground | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()]` pass.rs:1062 | x 2 y 2 z 2 w 1 |
-| `misc` |  | `[if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(\|v\| v.` pass.rs:1069<br>`[0] = -u.misc[0]` pass.rs:1081 | unread here: xyzw (a field of this name is read elsewhere in the folder) |
-| `plant_snow` |  | `f.plant_snow` pass.rs:1070 | unread here: xyzw (a field of this name is read elsewhere in the folder) |
-| `wind_field` | layers/wind | `f.wind_field` pass.rs:1071 | x 5 y 5 z 5 w 5 |
-| `leaf` | x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound | `[SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK]` far_shadow.rs:165<br>`[LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, f.doy]` pass.rs:1072<br>`[1] = CASTER_LEAF_M` pass.rs:1082 | x 1 y 6 z 1 w 1 |
+| `enu_e` |  | `v4(p.enu.x_axis, 0.)` pass.rs:1118 | x 4 y 4 z 4 ; **free: w** |
+| `enu_n` |  | `v4(p.enu.y_axis, 0.)` pass.rs:1119 | x 4 y 4 z 4 ; **free: w** |
+| `enu_u` |  | `v4(p.enu.z_axis, 0.)` pass.rs:1120 | x 4 y 4 z 4 ; **free: w** |
+| `sun` | xyz sun direction (ENU); w radians per pixel | `[sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32]` pass.rs:1121 | x 3 y 3 z 5 w 3 |
+| `sun_w` | direct weight S | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` pass.rs:1122 | x 3 y 3 z 3 ; **free: w** |
+| `sky_w` | sky weight K; w snow-covered ground | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()]` pass.rs:1123 | x 2 y 2 z 2 w 1 |
+| `misc` |  | `[if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(\|v\| v.` pass.rs:1130<br>`[0] = -u.misc[0]` pass.rs:1142 | unread here: xyzw (a field of this name is read elsewhere in the folder) |
+| `plant_snow` |  | `f.plant_snow` pass.rs:1131 | unread here: xyzw (a field of this name is read elsewhere in the folder) |
+| `wind_field` | layers/wind | `f.wind_field` pass.rs:1132 | x 5 y 5 z 5 w 5 |
+| `leaf` | x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound; w day of year + the camera's elevation (m) / 10000 | `[SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK]` far_shadow.rs:165<br>`[LEAVES_PER_PX2, 0.0, self.shared.shadow.is_some() as u32 as f32, season]` pass.rs:1133<br>`[1] = CASTER_LEAF_M` pass.rs:1143 | x 1 y 6 z 1 w 3 |
 
 ### `LeafArch` (layers/trees-broadleaf/shaders/leaves.slang), written as `layers/trees-broadleaf/src/pass.rs::LeafArchU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
 | `box` | xyz corner of the leaf box, w edge (archetype m) |  | x 1 y 1 z 1 w 1 |
-| `crown_c` | xyz crown centre, w archetype height (m) | `a.crown_c.extend(a.height_m).to_array()` pass.rs:543 | x 2 y 2 z 3 w 3 |
-| `crown_r` | xyz crown radii, w species | `a.crown_r.extend(a.species as f32).to_array()` pass.rs:544 | x 4 y 3 z 5 w 3 |
-| `range` | x first leaf, y leaves, z length of a twig piece (m), w extinction per m (float bits) | `[range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()]` pass.rs:545 | x 1 y 1 z 1 w 1 |
+| `crown_c` | xyz crown centre, w archetype height (m) | `a.crown_c.extend(a.height_m).to_array()` pass.rs:557 | x 2 y 2 z 3 w 3 |
+| `crown_r` | xyz crown radii, w species | `a.crown_r.extend(a.species as f32).to_array()` pass.rs:558 | x 4 y 3 z 5 w 3 |
+| `range` | x first leaf, y leaves, z length of a twig piece (m), w extinction per m (float bits) | `[range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()]` pass.rs:559 | x 1 y 1 z 1 w 1 |
 
 ### `Spec` (layers/trees-broadleaf/shaders/leaves.slang), written as `layers/trees-broadleaf/src/pass.rs::LeafSpecU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `refl` | upper side diffuse reflectance; w blade length (m) | `v(s.leaf_refl, s.blade_m)` pass.rs:639 | x 7 y 7 z 7 w 8 |
-| `under` | lower side; w blade width over length | `v(s.leaf_under, s.blade_w)` pass.rs:639 | x 1 y 1 z 1 w 1 |
-| `trans` | transmittance; w widest point along the blade | `v(s.leaf_trans, s.blade_at)` pass.rs:639 | x 7 y 7 z 7 w 7 |
-| `bark` | w stalk below the blade, over its length | `v(s.bark, s.leaf.petiole())` pass.rs:639 | x 1 y 1 z 1 w 1 |
+| `refl` | upper side diffuse reflectance; w blade length (m) | `v(s.leaf_refl, s.blade_m)` pass.rs:653 | x 18 y 18 z 18 w 19 |
+| `under` | lower side; w blade width over length | `v(s.leaf_under, s.blade_w)` pass.rs:653 | x 1 y 1 z 1 w 1 |
+| `trans` | transmittance; w widest point along the blade | `v(s.leaf_trans, s.blade_at)` pass.rs:653 | x 11 y 11 z 11 w 11 |
+| `bark` | w stalk below the blade, over its length | `v(s.bark, s.leaf.petiole())` pass.rs:653 | x 1 y 1 z 1 w 1 |
 
 ### `Frame` (layers/trees-conifer/stand/shaders/shoots.slang), written as `layers/trees-conifer/stand/src/shoots.rs::FrameU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `enu_e` |  | `v4(enu.x_axis, 0.0)` shoots.rs:891 | x 2 y 2 z 2 ; **free: w** |
-| `enu_n` |  | `v4(enu.y_axis, 0.0)` shoots.rs:892 | x 2 y 2 z 2 ; **free: w** |
-| `enu_u` |  | `v4(enu.z_axis, 0.0)` shoots.rs:893 | x 2 y 2 z 2 ; **free: w** |
-| `sun` | xyz: direction (ENU); w: radians per pixel | `v4(sun, f.px_angle as f32)` shoots.rs:894 | x 6 y 6 z 9 w 1 |
-| `sun_w` |  | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` shoots.rs:895 | x 7 y 7 z 7 ; unread here: w (a field of this name is read elsewhere in the folder) |
-| `sky_w` | w: snow-covered ground fraction | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()]` shoots.rs:896 | x 5 y 5 z 5 w 1 |
-| `plant_snow` |  | `f.plant_snow` shoots.rs:897 | x 4 y 1 z 1 w 1 |
-| `wind_field` | layers/wind | `f.wind_field` shoots.rs:898 | x 3 y 3 z 3 w 3 |
-| `misc` | x: 1 in the sun map; y: 1 the sun map exists; z: debug | `[0.0, self.shared.sun_pipe.is_some() as u32 as f32, std::env::var("STW_NEEDLES_DEBUG").ok().and_then` shoots.rs:899<br>`[1.0, 1.0, 0.0, 0.0]` shoots.rs:904 | x 1 y 1 ; **free: zw** |
+| `enu_e` |  | `v4(enu.x_axis, 0.0)` shoots.rs:900 | x 2 y 2 z 2 ; **free: w** |
+| `enu_n` |  | `v4(enu.y_axis, 0.0)` shoots.rs:901 | x 2 y 2 z 2 ; **free: w** |
+| `enu_u` |  | `v4(enu.z_axis, 0.0)` shoots.rs:902 | x 2 y 2 z 2 ; **free: w** |
+| `sun` | xyz: direction (ENU); w: radians per pixel | `v4(sun, f.px_angle as f32)` shoots.rs:903 | x 6 y 6 z 9 w 1 |
+| `sun_w` |  | `[f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0]` shoots.rs:904 | x 7 y 7 z 7 ; unread here: w (a field of this name is read elsewhere in the folder) |
+| `sky_w` | w: snow-covered ground fraction | `[f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()]` shoots.rs:905 | x 5 y 5 z 5 w 1 |
+| `plant_snow` |  | `f.plant_snow` shoots.rs:906 | x 4 y 1 z 1 w 1 |
+| `wind_field` | layers/wind | `f.wind_field` shoots.rs:907 | x 3 y 3 z 3 w 3 |
+| `misc` | x: 1 in the sun map; y: 1 the sun map exists; z: debug | `[0.0, self.shared.sun_pipe.is_some() as u32 as f32, std::env::var("STW_NEEDLES_DEBUG").ok().and_then` shoots.rs:908<br>`[1.0, 1.0, 0.0, 0.0]` shoots.rs:913 | x 1 y 1 ; **free: zw** |
 
 ### `Arch` (layers/trees-conifer/stand/shaders/shoots.slang), written as `layers/trees-conifer/stand/src/shoots.rs::ArchU`
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `corner` | xyz corner of the shoots' box, w its edge | `t.corner.extend(t.edge).to_array()` shoots.rs:792 | x 1 y 1 z 1 w 1 |
-| `crown` | height, crown centre height, crown radius, species | `[t.arch.height_m, t.arch.crown_c.z, t.arch.crown_r.x, t.arch.species as f32]` shoots.rs:792 | x 3 y 2 w 2 ; **free: z** |
+| `corner` | xyz corner of the shoots' box, w its edge | `t.corner.extend(t.edge).to_array()` shoots.rs:797 | x 1 y 1 z 1 w 1 |
+| `crown` | height, crown centre height, crown radius, species | `[t.arch.height_m, t.arch.crown_c.z, t.arch.crown_r.x, t.arch.species as f32]` shoots.rs:797 | x 3 y 2 w 2 ; **free: z** |
 
 ### `Spec` (layers/trees-conifer/stand/shaders/shoots.slang), written as `layers/trees-conifer/stand/src/shoots.rs::SpecU`
 
@@ -859,29 +870,29 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 
 | field | meaning (comment in the shader) | written | read (places per component) |
 |---|---|---|---|
-| `camera` | xyz: camera ECEF (f32), w: radians per pixel | `= [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32]` pass.rs:535 | x 1 y 1 z 1 w 1 |
-| `cam_units` | camera ECEF in 2^-8 m units, integer part | `= [fl.x as i32, fl.y as i32, fl.z as i32, 0]` pass.rs:538 | x 2 y 2 z 2 ; **free: w** |
-| `cam_frac` | xyz: fractional units of the camera; w: number of octaves | `= [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32]` pass.rs:540 | x 2 y 2 z 2 w 1 |
-| `sun` | xyz: unit direction to the sun; w: 1 applies light.sun_vis | `= [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32]` pass.rs:541 | x 1 y 1 z 1 w 2 |
-| `sun_w` | rgb: terrain's direct weight S; w: SPAN px | `= [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX]` pass.rs:542 | x 22 y 22 z 22 w 1 |
-| `sky_w` | rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce | `= [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { ` pass.rs:543 | x 5 y 5 z 5 w 2 |
-| `refl` | x: solar declination at the albedo set's window centre (rad), y: 1 deciduous communities leaf-off, z: diffuse share, w: 1 / RMS of gnoise3 | `= [solar_declination(self.albedo_centre_doy), f.leaf_off as u32 as f32, REF_DIFFUSE, 1.0 / GNOISE3_R` pass.rs:544 | x 3 y 2 z 2 w 1 |
-| `ramp` | x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer | `= [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]]` pass.rs:545 | x 1 y 1 z 1 w 1 |
-| `shape` | x: edge half width (normalized z), y: max clump cover, z: distance (m) within which the near placement's table decides crown existence, w: crown sky visibility | `= [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY]` pass.rs:546 | x 1 y 4 ; **free: zw** |
-| `limits` | x, y: ground reflectance min, max; z, w: view-mean factor bounds | `= [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]]` pass.rs:547 | x 4 y 4 z 3 w 3 |
-| `topo` | x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees) | `= [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]]` pass.rs:548 | x 2 y 3 z 1 w 1 |
-| `crowns` | x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1 | `= [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]]` pass.rs:555 | x 9 y 1 z 1 w 1 |
-| `crown_seed` | xyz: crown lattice seed | `= [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0]` pass.rs:560 | x 2 y 2 z 2 ; **free: w** |
-| `dbg` | x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only | `= [self.debug[0], self.debug[1], self.debug[2], self.debug[3]]` pass.rs:561 | x 4 y 1 z 1 w 1 |
-| `unmix` | x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018) | `= [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32]` pass.rs:562 | x 4 y 4 z 4 w 1 |
-| `rock_ends` | geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025) | `= e` pass.rs:578 | x 1 y 1 z 1 w 1 |
-| `oct` | per octave: (seed s.xyz, w) | `[i] = [sd.s[0], sd.s[1], sd.s[2], *w]` pass.rs:594 | x 1 y 1 z 1 w 3 |
-| `off` | per octave: (offset xyz, amplitude as float bits) | `[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()]` pass.rs:595 | x 1 y 1 z 1 w 1 |
-| `hand` | x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on | `= [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0]` pass.rs:564 | x 2 y 1 z 2 ; **free: w** |
-| `rock` | x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHA | `[0] = 1.0` pass.rs:579<br>`[1] = std::env::var("STW_ROCK1_SPLIT").is_ok_and(\|v\| v == "1") as u32 as f32` pass.rs:582<br>`[2] = (std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 as f32` pass.rs:584 | x 1 y 5 z 1 w 2 |
-| `plant_snow` |  | `= f.plant_snow.unwrap_or([-1.0, 0.0, 0.0, 0.0])` pass.rs:586 | x 5 y 2 z 2 w 2 |
-| `crowns_v` | trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z day of year The tree map (ADR 0090, spires.slang) | `= std::array::from_fn(\|i\| vol.get(i).copied().unwrap_or(CROWN_VOLUME[i]))` pass.rs:558<br>`[2] = f.doy` pass.rs:559 | x 1 y 2 z 1 ; **free: w** |
-| `map_o` | xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up | `= q.as_vec3().extend(1.0).to_array()` pass.rs:568 | x 1 y 1 z 1 w 1 |
+| `camera` | xyz: camera ECEF (f32), w: radians per pixel | `= [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32]` pass.rs:536 | x 1 y 1 z 1 w 1 |
+| `cam_units` | camera ECEF in 2^-8 m units, integer part | `= [fl.x as i32, fl.y as i32, fl.z as i32, 0]` pass.rs:539 | x 2 y 2 z 2 ; **free: w** |
+| `cam_frac` | xyz: fractional units of the camera; w: number of octaves | `= [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32]` pass.rs:541 | x 2 y 2 z 2 w 1 |
+| `sun` | xyz: unit direction to the sun; w: 1 applies light.sun_vis | `= [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32]` pass.rs:542 | x 1 y 1 z 1 w 2 |
+| `sun_w` | rgb: terrain's direct weight S; w: SPAN px | `= [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX]` pass.rs:543 | x 25 y 25 z 25 w 1 |
+| `sky_w` | rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce | `= [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { ` pass.rs:544 | x 5 y 5 z 5 w 2 |
+| `refl` | x: solar declination at the albedo set's window centre (rad), y: 1 deciduous communities leaf-off, z: diffuse share, w: 1 / RMS of gnoise3 | `= [solar_declination(self.albedo_centre_doy), f.leaf_off as u32 as f32, REF_DIFFUSE, 1.0 / GNOISE3_R` pass.rs:545 | x 3 y 3 z 2 w 1 |
+| `ramp` | x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer | `= [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]]` pass.rs:546 | x 1 y 1 z 1 w 1 |
+| `shape` | x: edge half width (normalized z), y: max clump cover, z: distance (m) within which the near placement's table decides crown existence, w: crown sky visibility | `= [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY]` pass.rs:547 | x 1 y 4 ; **free: zw** |
+| `limits` | x, y: ground reflectance min, max; z, w: view-mean factor bounds | `= [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]]` pass.rs:548 | x 4 y 4 z 3 w 3 |
+| `topo` | x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees) | `= [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]]` pass.rs:549 | x 2 y 3 z 1 w 1 |
+| `crowns` | x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1 | `= [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]]` pass.rs:556 | x 9 y 1 z 1 w 1 |
+| `crown_seed` | xyz: crown lattice seed | `= [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0]` pass.rs:561 | x 2 y 2 z 2 ; **free: w** |
+| `dbg` | x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only | `= [self.debug[0], self.debug[1], self.debug[2], self.debug[3]]` pass.rs:562 | x 4 y 1 z 1 w 1 |
+| `unmix` | x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018) | `= [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32]` pass.rs:563 | x 4 y 4 z 4 w 1 |
+| `rock_ends` | geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025) | `= e` pass.rs:579 | x 1 y 1 z 1 w 1 |
+| `oct` | per octave: (seed s.xyz, w) | `[i] = [sd.s[0], sd.s[1], sd.s[2], *w]` pass.rs:595 | x 1 y 1 z 1 w 3 |
+| `off` | per octave: (offset xyz, amplitude as float bits) | `[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()]` pass.rs:596 | x 1 y 1 z 1 w 1 |
+| `hand` | x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on | `= [h[0] as f32, h[1] as f32, self.instances as u32 as f32, 0.0]` pass.rs:565 | x 2 y 1 z 2 ; **free: w** |
+| `rock` | x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHA | `[0] = 1.0` pass.rs:580<br>`[1] = std::env::var("STW_ROCK1_SPLIT").is_ok_and(\|v\| v == "1") as u32 as f32` pass.rs:583<br>`[2] = (std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 as f32` pass.rs:585 | x 1 y 5 z 1 w 2 |
+| `plant_snow` |  | `= f.plant_snow.unwrap_or([-1.0, 0.0, 0.0, 0.0])` pass.rs:587 | x 5 y 2 z 2 w 2 |
+| `crowns_v` | trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z day of year The tree map (ADR 0090, spires.slang) | `= std::array::from_fn(\|i\| vol.get(i).copied().unwrap_or(CROWN_VOLUME[i]))` pass.rs:559<br>`[2] = f.doy` pass.rs:560 | x 1 y 2 z 2 ; **free: w** |
+| `map_o` | xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up | `= q.as_vec3().extend(1.0).to_array()` pass.rs:569 | x 1 y 1 z 1 w 1 |
 | `map_e` | east axis; w: the anchor's height |  | x 2 y 2 z 2 w 1 |
 | `map_n` |  |  | x 2 y 2 z 2 ; **free: w** |
 | `map_u` |  |  | x 2 y 2 z 2 ; **free: w** |
@@ -889,9 +900,9 @@ frame (both kept); `crown_sway` is gone, the conifers' day of year is `F.crowns_
 | `map_i1` | en, nn |  | x 1 y 1 ; **free: zw** |
 | `map_j0` |  |  | x 1 y 1 z 1 w 1 |
 | `map_j1` |  |  | x 1 y 1 ; **free: zw** |
-| `map_rho` | needle crowns' reflectance | `= [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEED` pass.rs:573 | x 1 y 1 z 1 ; **free: w** |
-| `map_tau` | and transmittance | `= [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0]` pass.rs:575 | x 1 y 1 z 1 ; **free: w** |
-| `wind_field` | layers/wind; all zero holds the crowns still | `= f.wind_field` pass.rs:590 | x 1 y 1 z 1 w 1 |
+| `map_rho` | needle crowns' reflectance | `= [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEED` pass.rs:574 | x 1 y 1 z 1 ; **free: w** |
+| `map_tau` | and transmittance | `= [tau[0] * NEEDLE_LIT[0], tau[1] * NEEDLE_LIT[1], tau[2] * NEEDLE_LIT[2], 0.0]` pass.rs:576 | x 1 y 1 z 1 ; **free: w** |
+| `wind_field` | layers/wind; all zero holds the crowns still | `= f.wind_field` pass.rs:591 | x 1 y 1 z 1 w 1 |
 
 ### `LakeFrame` (layers/water-lakes/shaders/lakes.slang), written as `layers/water-lakes/src/pass.rs::LakeFrame`
 
