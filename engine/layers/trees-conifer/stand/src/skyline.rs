@@ -10,7 +10,7 @@ use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, Pa
 
 use crate::pass::{GEOLOGY_ROCK, LIGHT_SKY_VIS, LIGHT_SUN_VIS, SNOW_GROUND, SURFACE_LDR, Shared, Stand, tv};
 
-const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skyline.spv"));
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skyline.spv"));
 pub const PASSES: [&str; 3] = ["trees_conifer.crests", "trees_conifer.skyline", "trees_conifer.skyline_over"];
 
 const CRESTS: ResourceId = ResourceId::Shared("trees_conifer.crests");

@@ -149,11 +149,13 @@ void skyline_main(uint3 id : SV_DispatchThreadID)
     {
         float z = vis_depth.Load(int3(px, 0));
         float behind = z > 0.0 ? length(rel_at(px, size)) : 1e9;
-        uint a = rows & 0xffffu, b = rows >> 16u;
-        if (a != 0xffffu)
-            o = crest_trees(px, size, int(a), behind);
-        if (b != 0xffffu && o.a < 0.99)
-            o += crest_trees(px, size, int(b), behind) * (1.0 - o.a);
+        [loop]
+        for (uint k = 0u; k < 2u; k++)
+        {
+            uint row = (rows >> (16u * k)) & 0xffffu;
+            if (row != 0xffffu && o.a < 0.99)
+                o += crest_trees(px, size, int(row), behind) * (1.0 - o.a);
+        }
     }
     out_stand.Store(id.xy, o);
 }

@@ -1118,12 +1118,11 @@ float4 stand_pixel(int2 px, uint2 size, Rim rim)
                         }
                         seen += 0.25 * cq.hit;
                     }
-                    if (seen <= 0.0)
-                        return rim_o;
+                    c.hit = seen;
                 }
                 else
                     c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
-                if (c.hit > 0.5)
+                if (c.hit > (rim.on ? 0.0 : 0.5))
                 {
                     float2 e = ve.xy / max(length(ve.xy), 1e-4);
                     MapPoint at = mp;
@@ -1164,8 +1163,7 @@ float4 stand_pixel(int2 px, uint2 size, Rim rim)
                     float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
                               + rho * sqrt(depth) * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
-                    if (rim.on)
-                        return float4(lc, 1.0) * seen + rim_o * (1.0 - seen);
+                    rim_o = float4(lc, 1.0) * seen + rim_o * (1.0 - seen);
                     outv = float4(lc, -4.0);
                 }
                 else
