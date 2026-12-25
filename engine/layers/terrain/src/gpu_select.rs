@@ -193,6 +193,13 @@ pub struct Prefetch {
     r: Option<i64>,
 }
 
+/// The finest-lattice cell under ECEF point `p`. Cells are addressed by the ellipsoid's normal:
+/// the direction from the Earth's centre is up to 0.19 deg off it, 21 km on the ground.
+fn key_under(p: DVec3) -> stw_planet_shape::CellKey {
+    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+    stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32).0
+}
+
 impl Prefetch {
     pub(crate) fn update(&mut self, loader: &mut PageLoader, store: &PageStore, pos: DVec3) {
         let r = *self.r.get_or_insert_with(prefetch_r);
@@ -211,7 +218,7 @@ impl Prefetch {
         }
         let ahead = pos + vel * PREDICT_S;
         for (pt, p) in [(0u8, pos), (1u8, ahead)] {
-            let (k, _) = stw_planet_shape::normal_to_key(p.normalize(), 32);
+            let k = key_under(p);
             for &level in store.levels.keys() {
                 let sh = 32 - level as u32 + 6;
                 let n = 1i64 << (level - 6);
@@ -1666,6 +1673,18 @@ impl Pass for ReadbackPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page prefetch is centred on the ground below the eye, not on the point the Earth's
+    /// centre lines up with it (21 km south at Olympus).
+    #[test]
+    fn key_under_is_the_cell_below_the_eye() {
+        let (lat, lon) = (40.656f64.to_radians(), (-111.79f64).to_radians());
+        let k = key_under(stw_planet_shape::geodetic_to_ecef(lat, lon, 3000.0));
+        let (t, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
+        assert_eq!(k.face, t.face);
+        let off = (k.i as i64 - t.i as i64).abs().max((k.j as i64 - t.j as i64).abs());
+        assert!(off < 1 << 9, "{off} finest units off"); // a level-23 cell
+    }
 
     /// terrain-0029: the resident table agrees with a hash map through a churn of inserts
     /// and removals in a small table (long runs, wrap-around), keys at every level.
