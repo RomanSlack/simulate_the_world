@@ -6,7 +6,7 @@
 //! spires use, so a tree keeps its shape when it is approached. Twigs in the shaded core lose
 //! their needles, boughs below the crown are dead.
 //!
-//! `shaders/shoots.slang` pulls the shoots and makes estd::env::var("STW_GROWN").map_or(true, |v| v != "0")ery needle in the vertex stage. A shoot
+//! `shaders/shoots.slang` pulls the shoots and makes every needle in the vertex stage. A shoot
 //! gets as many needles as the pixel can hold and their width grows to keep the leaf area;
 //! farther away a shoot is one quad and the number of shoots falls (stochastic simplification,
 //! Cook et al. 2007), so there is no level switch to see.
@@ -587,7 +587,7 @@ pub(crate) fn shuffle(v: &mut [Shoot], rng: &mut Rng) {
 /// ADR 0174: boughs that grew for light, drawn as volumes of needles; `STW_GROWN=0` brings back
 /// those of [`grow`].
 pub fn grown() -> bool {
-    std::env::var("STW_GROWN").is_ok_and(|v| v != "0")
+    std::env::var("STW_GROWN").map_or(true, |v| v != "0")
 }
 
 /// Every archetype, species-major, [`PER_SPECIES`] each. Grown once per process.
