@@ -3,8 +3,10 @@
 //! direction of ambient light must count once: not twice, not half.
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::OnceLock;
 
-fn lines(kind: &str) -> Option<Vec<Vec<f32>>> {
+/// What the driver prints, built and run once for all tests.
+fn output() -> Option<String> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("STW_DATA").unwrap_or_else(|| "/data/stw".into())).join("tools/slang/2026.23.1/bin/slangc")
@@ -13,7 +15,7 @@ fn lines(kind: &str) -> Option<Vec<Vec<f32>>> {
         eprintln!("skipped: no slangc or c++");
         return None;
     }
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(kind);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("light_shares");
     std::fs::create_dir_all(&dir).unwrap();
     let (cpp, all, bin) = (dir.join("gen.cpp"), dir.join("all.cpp"), dir.join("light_shares"));
     let run = |c: &mut Command| {
@@ -25,7 +27,12 @@ fn lines(kind: &str) -> Option<Vec<Vec<f32>>> {
     let text = std::fs::read_to_string(&cpp).unwrap() + &std::fs::read_to_string(root.join("tests/cpu/light_shares.cpp")).unwrap();
     std::fs::write(&all, text).unwrap();
     run(Command::new("c++").args(["-O1", "-w"]).arg(&all).arg("-o").arg(&bin));
-    let out = run(&mut Command::new(&bin));
+    Some(run(&mut Command::new(&bin)))
+}
+
+fn lines(kind: &str) -> Option<Vec<Vec<f32>>> {
+    static OUT: OnceLock<Option<String>> = OnceLock::new();
+    let out = OUT.get_or_init(output).as_ref()?;
     Some(out.lines().filter_map(|l| l.strip_prefix(kind)).map(|l| l.split_whitespace().map(|t| t.parse().unwrap()).collect()).collect())
 }
 
@@ -76,7 +83,7 @@ fn leaves_and_resolve_agree_where_the_sun_map_is() {
         assert!(map.contains(line), "sun_matrix changed, and sun_map_place did not: {line}");
     }
     let Some(rows) = lines("place") else { return };
-    assert_eq!(rows.len(), 128);
+    assert_eq!(rows.len(), 400);
     let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let (mut inside, mut corner) = (0, 0);
@@ -90,5 +97,5 @@ fn leaves_and_resolve_agree_where_the_sun_map_is() {
         corner += (r[8] == 1.0 && x.hypot(y) * 256.0 > 250.0) as u32;
     }
     // In the corners the map holds the crown whole, and the old round fade at 205 to 250 m gave it twice.
-    assert!(inside > 10 && corner > 0, "{inside} {corner}");
+    assert!(inside > 50 && corner > 5, "{inside} {corner}");
 }

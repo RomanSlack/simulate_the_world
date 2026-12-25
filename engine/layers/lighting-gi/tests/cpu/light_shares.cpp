@@ -1,5 +1,7 @@
 // Driver of light_shares.slang on the CPU: prints lines tests/light_shares.rs reads.
 #include <cstdio>
+typedef Vector<float, 3> V3;
+static V3 cross3(V3 a, V3 b) { V3 c(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); return c * (1.f / sqrtf(c.x * c.x + c.y * c.y + c.z * c.z)); }
 static float step_(float a, float b, float x) { float t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 int main()
 {
@@ -20,10 +22,13 @@ int main()
         printf("sun %g %g %g %g %g %g %g %g %g\n", along, h, d, w, broad, traced, back, product, conifer);
     }
     // Where a leaf stands in the map, all round the sun, at both choices of the map's axes.
-    const Vector<float, 3> suns[2] = { Vector<float, 3>(-0.48f, -0.64f, 0.6f), Vector<float, 3>(0.08f, 0.18f, 0.980408f) };
-    for (const auto& s : suns) for (int i = 0; i < 64; i++)
+    const V3 suns[2] = { V3(-0.48f, -0.64f, 0.6f), V3(0.08f, 0.18f, 0.980408f) };
+    for (const auto& s : suns) for (int i = 0; i < 200; i++)
     {
-        Vector<float, 3> p(400.f * cosf(i * 0.7f), 400.f * sinf(i * 1.1f), 300.f * cosf(i * 1.9f));
+        // rings of 160 to 340 m round the sun's axis, at any depth along it
+        V3 a = cross3(s, V3(0.6f, 0.f, 0.8f)), b = cross3(s, a);
+        float u = i * 0.41f, m = 160.f + 20.f * (i % 10), k = 300.f * cosf(i * 1.9f);
+        V3 p = a * (m * cosf(u)) + b * (m * sinf(u)) + s * k;
         Vector<float, 2> q = place(p, s);
         printf("place %g %g %g %g %g %g %.7g %.7g %g\n", s.x, s.y, s.z, p.x, p.y, p.z, q.x, q.y, share_at(q.x, q.y));
     }
