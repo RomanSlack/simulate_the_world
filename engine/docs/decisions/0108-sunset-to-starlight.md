@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-24
-**Affects:** celestial, atmosphere, lighting-gi, camera-optics (exposure sign), apps/stw (light set-up, exposure, surface resolve)
+**Affects:** atmosphere, lighting-gi, camera-optics (exposure sign), apps/stw (light set-up, exposure, surface resolve)
 **Implements:** the sunset part of [ADR 0040](0040-sun-by-height.md)
 
 ## Context
@@ -31,6 +31,6 @@ The sun set for the whole frame at the camera's nadir, so grass stayed orange af
 
 ## Consequences
 
-- Decision 4 is a correction, not a model. Clean-air model against measurement after it (`examples/twilight_table`): zenith within 20% of Patat from -5 to -12 deg. The horizontal illuminance, which the fit did not use, is within 1.35x of the USNO curve (Janiczek and DeYoung 1987) from -6 to -12 deg; before, it was up to 3.7x too dark. From -2 to -5 deg the model is still 1.5x brighter than USNO, because of single scattering in air cleaner than average.
+- Decision 4 is a correction, not a model. Clean-air model against measurement after it (`examples/twilight_table`): zenith within 25% of Patat from -5 to -12 deg. The horizontal illuminance, which the fit did not use, is within 1.35x of the USNO curve (Janiczek and DeYoung 1987) from -6 to -12 deg; before, it was up to 3.7x too dark. From -2 to -5 deg the model is still 1.5x brighter than USNO, because of single scattering in air cleaner than average.
 - The 1.5 EV of decision 6 is a choice. The auto-key fit of Krawczyk et al. 2005 falls by 2 stops from 1000 to 1 cd/m^2.
 - A 15 s shutter does not smear moving things: the engine does not simulate long-exposure motion.

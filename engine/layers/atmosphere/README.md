@@ -255,3 +255,11 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-24, twilight against measurements (time-slider-0006, ADR 0108, swarm night)
+
+- `TWILIGHT_GAIN` corrects the multiple-scattering factor from sun -2 deg down, per channel, fitted to the zenith measured in U B V R I (Patat et al. 2006). In clean air the zenith is then within 25% from -5 to -12 deg. Illuminance on a level surface, not used in the fit, is within 1.35x of the USNO curve from -6 to -12 deg (it was 3.7x too dark at -12). `examples/twilight_table` prints both.
+- `atmosphere.multiscatter_lut` holds the factor times `MULTISCATTER_SCALE` (8192). Read it with `multiscatter_h` or `read_multiscatter`. Unscaled, half-float steps made the sky violet at -11 deg.
+- Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
+- `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
+- Still open: from -2 to -5 deg the clean model is 1.5x brighter than USNO. Sky towards the horizon opposite the Sun is redder than the zenith fit suggests below -5 deg (r/g 1.1 to 1.2 at 3 deg), unmeasured.
