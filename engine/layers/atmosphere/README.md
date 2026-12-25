@@ -255,3 +255,21 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-24, scout-skylight, spectral reference and the multiple-scattering LUT
+
+- **Reference** `tools/reference/sky_mc.py`: backward Monte Carlo in spherical shells, 41 wavelengths, all orders, any sun elevation, sky rays and paths of finite length. Scalar, no refraction. Checked against libRadtran MYSTIC (sun 5 and 2 deg: 13 to 20 rays each within 1.5%), Kider et al. 2014 (224 directions, sun 41 to 68 deg: mean 0.95 with Bruneton's aerosol, 1.09 with a cleaner one) and Patat et al. 2006 (zenith, sun -6 deg, V: 1.05 to 1.12 with Paranal's altitude and an assumed AOD of 0.02; his scatter is 0.18 mag). 284 cases: `skylight_ref.py`, compared by `ray-bench` and `skylight_compare.py`.
+- **Error found**: `atmosphere.multiscatter_lut` used 8 x 8 uniform directions and 20 uniform steps. That is 6% off a converged LUT by day and 40% at sun -5 to -9 deg (the bright band at the horizon falls between two directions). Now 16 x 16 directions over half the sphere, crowded at the texel's own horizon, and 40 steps crowded in the dense air: 0.7% and 5%.
+- **Two missing terms added**: orders above the second read the previous psi along the ray (2 refinement passes; a third changes no group by 0.2%), and the ground reflects skylight, not only sunlight.
+- Engine / reference luminance at AOD 0.05 (mean, rms error), before to after: haze at 1.3 km, sun 60 to 5 deg: 0.917, 8.4% to 0.955, 4.8%. Haze at sun 0: 0.824 to 0.867. Sky at sun -6 deg: 0.666, 34% to 1.001, 10%. Horizon by day: 5.3% to 3.8%. **Worse**: day sky above the horizon 1.007, 2.1% to 1.035, 4.1%. Without aerosol that group improves (2.3% to 0.9%), so what is left is probably the isotropic treatment of the aerosol's higher orders.
+- **Still open**: twilight overhead is 30% too red (r/g) at sun -6 deg, because three wavelengths stand in for the spectrum: with exact transport 630/550/445 nm alone read 60% too red there. Held-out fits (`band_matrix.py`), worst group error of r/g or b/g: shipping band factors 30%, 610/550/450 with a 3 x 3 matrix 14%, 620/560/460/440 with a 3 x 4 matrix 3.3%. Also open: horizon blue low at sun 0; at 1.7 km above the ground the 1 km profile nodes give half the reference's aerosol (OPAC ends in a step at 2 km), so horizontal paths at 3,000 m are 23 to 28% dark.
+- The LUT recompute goes from 2 to 4 dispatches and 24 times the multiple-scattering samples. It runs only when the atmosphere's parameters change. Not timed yet.
+- In the app (A/B builds that differ only in this layer): the 10 review views change by 1 to 2 codes on average. At sun -6.3 deg the sky opposite the sun is 2.1 times brighter in the picture; there the old LUT read 0.34 cd/m2 at 15 deg up, the new one 0.83, the reference 1.01. Auto exposure stayed at EV 1.9 in both.
+
+### 2026-12-25, air-smoke, wildfire smoke by date (ADR 0304 Proposed)
+
+- **Slot** `AtmosphereParams::extra` (`ExtraAerosol`, shared with dust, ADR 0302): one more aerosol, folded on the CPU into one effective aerosol by `aerosol()`. `mie_*` fields are the clear air alone; read sums through `aerosol()`. No shader sample added; none, or an optical depth of 0, gives the clear air's bits.
+- **Smoke** (`src/smoke.rs`): AERONET NEON_ONAQ 2015 to 2025, optics, phase function and days. Table: `docs/research/air/air-smoke.md`. `--smoke auto|A` in the app.
+- **Checked**: libRadtran with these optics gives Salt Lake City's measured beam and sky light (SOLRAD) within the spread of the hours; the engine's CPU tables give libRadtran's beam within 1.4% and its sky light within the limits of `tests/extra_aerosol.rs`.
+- **Error found**: with the 10 degree forward cut, sky light under smoke of 0.95 was 17 to 34% low. `HAZE_PEAK_DEG` = 35, by the extra aerosol's share of the scattering. Clear air keeps 10.
+- **Open**: smoke aloft over clean air, plume edges, smoke seen from orbit. Each step of 0.002 in optical depth rebuilds the lookup tables: rare at normal speed, every frame while descending through 200 to 20 km on a smoky date. Not timed.
