@@ -1348,7 +1348,14 @@ impl Engine {
         if std::env::var_os("STW_NEURAL_CAPTURE").is_some() {
             crate::neural::Tap::register(&mut graph, gpu, w, h);
         }
-        let taa = if d.taa {
+        let taa = if let (true, Some(weights)) = (d.taa, std::env::var_os("STW_NEURAL")) {
+            // ADR 0164 (proposed): the reconstruction network in render.taau's slot
+            let t = crate::neural::Recon::new(gpu, &module, std::path::Path::new(&weights), w, h)?;
+            let params = t.params();
+            graph.add_pass(Box::new(t));
+            graph.set_timing_group("neural.recon", "taa");
+            Some(params)
+        } else if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
             graph.add_pass(Box::new(t));

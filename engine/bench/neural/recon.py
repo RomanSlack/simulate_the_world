@@ -140,7 +140,7 @@ def gather(b):
     ok = ((pp[..., 3] > 1e-12) & (pn.abs() <= 1).all(-1))
     hp = torch.stack([(pn[..., 0] * .5 + .5) * full[..., 0], (.5 - pn[..., 1] * .5) * full[..., 1]], -1) - b["org"].view(B, 1, 1, 2)
     ok &= (hp[..., 0] >= 0) & (hp[..., 1] >= 0) & (hp[..., 0] <= W) & (hp[..., 1] <= H)
-    speed = (mot * full * .5).norm(dim=-1).float()
+    speed = torch.where(ok, (mot * full * .5).norm(dim=-1).clamp(max=1e3), 0.0).float()  # after ok
     dist = (wp[..., :3].norm(dim=-1) / wp[..., 3].clamp(min=1e-9)).float()
     return {"s": s, "d2": d2, "off": off.permute(0, 3, 1, 2), "zspread": (zmax - z.min(1)[0]) / zmax.clamp(min=1e-9),
             "hp": hp.float().clamp(-4, 4e3), "ok": ok.unsqueeze(1), "speed": speed.unsqueeze(1), "dist": dist, "gain": b["gain"]}
@@ -200,6 +200,16 @@ class Net(nn.Module):
         u = F.interpolate(d, scale_factor=2, mode="nearest")
         u = F.relu(self.c2(F.relu(self.u1(torch.cat([e, u], 1)))))
         return F.pixel_shuffle(self.out(u), 2)[..., :H, :W]
+
+    def blob(self):
+        """Weights in the order of apps/stw/shaders/neural.slang: per layer the biases, then for every
+        tap and group of 4 inputs, one float4 per output channel."""
+        out = []
+        for m in (self.c1, self.d1, self.d2, self.d3, self.u1, self.c2, self.out):
+            w = m.weight.detach().cpu().float().numpy()  # O I ky kx
+            O, I, ky, kx = w.shape
+            out += [m.bias.detach().cpu().float().numpy().ravel(), w.transpose(2, 3, 1, 0).reshape(ky * kx, I // 4, 4, O).transpose(0, 1, 3, 2).ravel()]
+        return np.concatenate(out).astype("<f4")
 
     def macs(self):
         """Multiply-adds per output pixel."""
@@ -391,6 +401,8 @@ def train(a):
             save()
             last = time.time()
     save()
+    if a.size == "s":
+        net.blob().tofile(out / "weights.bin")
     pool.shutdown(wait=False, cancel_futures=True)
 
 
