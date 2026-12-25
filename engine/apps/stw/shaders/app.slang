@@ -592,10 +592,20 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
-            // Its pockets are ground, not canopy: the measured colour, until slopes' cover (ADR 0104)
-            // brings its own soil and brush here.
-            if (on_rock1)
-                mix.a_rest = rho;
+            // The rest of a rock cell is ground, not the canopy end member, both where the stand hands
+            // over to real trees and in the pockets of tree-on-rock cells: the slope's own cover (ADR
+            // 0104, with its texture) runs on between the rocks. The texel's brightness and tan are
+            // partly the rock's own: plants between the ledges come darker and greener with the
+            // bilinear rock share, and only the foot of real cliffs is bare scree. The rest class is
+            // per 38 m cell and showed as squares.
+            {
+                float y = dot(rho, float3(.2126, .7152, .0722));
+                float near_rock = smoothstep(.05, .50, rk.y);
+                float3 olive = float3(.80, 1.06, .37) * y;
+                float3 rest = lerp(rho, olive, .60 * near_rock) * lerp(1.0, .58, near_rock * smoothstep(.04, .12, y));
+                float3 scree = float3(1.17, .97, .61) * clamp(y, .05, .17);
+                mix.a_rest = lerp(rest, scree, .75 * smoothstep(.45, .95, rk.y));
+            }
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
