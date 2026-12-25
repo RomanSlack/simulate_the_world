@@ -22,3 +22,27 @@ fn table(what: &str, seeds: u32, lights: &str) -> Vec<Row> {
     let rows = text.lines().map(|l| l.split(',').collect::<Vec<_>>()).filter(|c| c[0] != "form");
     rows.map(|c| Row { form: c[0].into(), cell: c[1].into(), sun: format!("{} {}", c[2], c[3]), dist: c[4].parse().unwrap(), y: c[8].parse().unwrap(), cover: c[11].parse().unwrap() }).collect()
 }
+
+/// Sun at 45 degrees. Before the fix the leaves were 2.8 times as bright as the crowns against the
+/// sun (the crowns had no light through the leaves, the leaves too much), and the walk drew 0.73
+/// cover on an open slope where the leaves drew 0.34 (patch noise extrapolated from the pixel).
+#[test]
+fn forms_of_the_brush_agree() {
+    if Command::new("g++").arg("--version").output().is_err() {
+        eprintln!("skipped: no g++");
+        return;
+    }
+    let rows = table("all", 1, "2 3 8 9");
+    let mut bad = Vec::new();
+    for (fine, coarse, dist, light, cover) in [("near", "walk", 120.0, 1.35, 0.20), ("walk", "mean", 1290.0, 1.35, 0.25)] {
+        for a in rows.iter().filter(|r| r.form == fine && r.dist == dist) {
+            let b = rows.iter().find(|r| r.form == coarse && r.dist == dist && r.cell == a.cell && r.sun == a.sun).unwrap();
+            let (ratio, step) = (a.y / b.y, b.cover - a.cover);
+            eprintln!("{fine} to {coarse} at {dist} m, {} cell, sun {}: light x{ratio:.2}, cover {:.2} to {:.2}", a.cell, a.sun, a.cover, b.cover);
+            if ratio.max(1.0 / ratio) > light || step.abs() > cover {
+                bad.push(format!("{fine} to {coarse}, {} {}", a.cell, a.sun));
+            }
+        }
+    }
+    assert!(!rows.is_empty() && bad.is_empty(), "steps between forms: {bad:?}");
+}
