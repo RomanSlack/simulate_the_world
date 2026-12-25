@@ -19,6 +19,8 @@ At vv009 (17 km) and from 300 m, the oak slopes read as green camouflage on whit
 3. More light inside the canopy: extinction 0.65 per metre (was 1.0), shade floor 0.82 (was 0.62). Clone mounds past the crowns are 1.5 times steeper.
 4. Patch noise has equal amplitude from 2 to 64 m (exponent 0, was 0.35).
 
+5. The near leaf crowns (`shrubs.near`) go over to the canopy's level between 35 and 130 m: leaves times 0.66 / 0.62 / 0.66 at the far end. Just before the handover they were 1.86 times as bright in green as the crowns behind them, now 1.10 (one view, July noon). A fitted factor, not a model: fewer, larger leaves shade each other too little.
+
 ## Evidence for the patch spectrum
 
 Six NEON REDB canopy height tiles were read (1 m, provisional, CC0), four used in the fit. Canopy over 0.5 m, cell mean over 38 m removed, variance per octave from 2 to 64 m. Squared log error of the noise model alone: exponent 0.35 gives 1.0, 0 gives 1.7, -0.35 gives 7.4, and a peak at the 8 to 16 m clone size gives 5.2. So the first idea (a clone-size peak) is wrong, and 0.35 is right for noise alone. The pass also shifts the threshold by concavity and aspect, which clumps the pattern at 50 to 200 m a second time. Exponent 0 is a judgement by eye for that sum.
