@@ -432,6 +432,13 @@ impl FrameGraph {
         Ok(self.order.iter().map(|&i| self.entries[i].desc.name).collect())
     }
 
+    /// Passes that run after `pass` and declare `id`, in execution order (compiles if needed).
+    pub fn users_after(&mut self, gpu: &GpuContext, pass: &str, id: ResourceId) -> Result<Vec<&'static str>, String> {
+        self.compile(gpu)?;
+        let after = self.order.iter().skip_while(|&&i| self.entries[i].desc.name != pass).skip(1);
+        Ok(after.map(|&i| &self.entries[i].desc).filter(|d| declares(d, id)).map(|d| d.name).collect())
+    }
+
     /// Timings delivered since the last call, oldest first.
     pub fn drain_timings(&mut self) -> Vec<FrameTimings> {
         self.timer.collect();

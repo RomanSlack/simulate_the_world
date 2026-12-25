@@ -7,10 +7,13 @@
 //! cycle). The pass reads the jittered colour and `vis.depth`, reprojects its history by camera
 //! motion, clips it to the current 3 x 3 neighbourhood (YCoCg variance box) and blends. It
 //! draws into its own ping-pong history and copies the result back over the colour target, so
-//! the colour resource keeps its name and the passes after it are unchanged. The caller writes
-//! [`TaauParams`] into [`Taau::params`] every frame. Shader: `shaders/taau.slang`.
+//! the colour resource keeps its name and the passes after it are unchanged. When every later
+//! reader binds [`Taau::output`] instead, the caller turns the copy off for the frame
+//! ([`TaauOutput::set_copy_back`]). The caller writes [`TaauParams`] into [`Taau::params`] every
+//! frame. Shader: `shaders/taau.slang`.
 
-use std::cell::Cell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::vis::VIS_DEPTH;
 use crate::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
@@ -83,6 +86,34 @@ pub fn taa_jitter(frame: u64) -> (f64, f64) {
     halton_jitter(frame % 8 + 1)
 }
 
+/// The resolved frame where the pass drew it: read this and the copy back (16 bytes moved per
+/// pixel) is not needed. A pass that draws over the colour target after the TAA needs the copy.
+#[derive(Clone)]
+pub struct TaauOutput {
+    views: [wgpu::TextureView; 2],
+    /// Frame parity: history[cur] is written next, history[1 - cur] is the newest.
+    cur: Arc<AtomicUsize>,
+    copy_back: Arc<AtomicBool>,
+}
+
+impl TaauOutput {
+    /// Whether this frame's result also goes to the colour target (the default).
+    pub fn set_copy_back(&self, on: bool) {
+        self.copy_back.store(on, Ordering::Relaxed);
+    }
+    pub fn copies_back(&self) -> bool {
+        self.copy_back.load(Ordering::Relaxed)
+    }
+    /// The two history views; [`TaauOutput::newest`] says which one the pass drew last.
+    pub fn views(&self) -> &[wgpu::TextureView; 2] {
+        &self.views
+    }
+    /// Index of the newest result. Valid for passes recorded after `render.taau`.
+    pub fn newest(&self) -> usize {
+        1 - self.cur.load(Ordering::Relaxed)
+    }
+}
+
 /// The `render.taau` pass over the colour resource `color` (read, then overwritten).
 pub struct Taau {
     color: ResourceId,
@@ -94,9 +125,8 @@ pub struct Taau {
     pub params: wgpu::Buffer,
     sampler: wgpu::Sampler,
     history: [wgpu::Texture; 2],
-    views: [wgpu::TextureView; 2],
-    /// Frame parity: history[cur] is written this frame, history[1 - cur] read.
-    cur: Cell<usize>,
+    /// Views of `history` and the frame parity, shared with later passes.
+    pub output: TaauOutput,
     bind: Option<(u64, [wgpu::BindGroup; 2])>,
 }
 
@@ -151,13 +181,14 @@ impl Taau {
         });
         let reads: &'static [ResourceId] = Box::leak(Box::new([color, VIS_DEPTH, MOTION]));
         let writes: &'static [ResourceId] = Box::leak(Box::new([color]));
-        Self { color, reads, writes, pipeline, params, sampler, history, views, cur: Cell::new(0), bind: None }
+        let output = TaauOutput { views, cur: Arc::new(AtomicUsize::new(0)), copy_back: Arc::new(AtomicBool::new(true)) };
+        Self { color, reads, writes, pipeline, params, sampler, history, output, bind: None }
     }
 }
 
 impl Pass for Taau {
     fn desc(&self) -> PassDesc {
-        // Copy kind: it opens its own render pass into the history, then copies back.
+        // Copy kind: it opens its own render pass into the history, then may copy back.
         PassDesc { name: TAAU_PASS, kind: PassKind::Copy, reads: self.reads, writes: self.writes, max_dispatches: 1 }
     }
 
@@ -173,7 +204,7 @@ impl Pass for Taau {
                         wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(r.view(self.color)) },
                         wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
-                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.views[prev]) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.output.views[prev]) },
                         wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                         wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(MOTION)) },
                     ],
@@ -182,7 +213,7 @@ impl Pass for Taau {
             // bind group k reads history[k] (written last frame when cur = 1 - k)
             self.bind = Some((ctx.generation, [bg(0), bg(1)]));
         }
-        let cur = self.cur.get();
+        let cur = self.output.cur.load(Ordering::Relaxed);
         let bg = &self.bind.as_ref().unwrap().1[1 - cur];
         let dst = ctx.resources.texture(self.color);
         let enc = ctx.encoder();
@@ -190,7 +221,7 @@ impl Pass for Taau {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(TAAU_PASS),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.views[cur],
+                    view: &self.output.views[cur],
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
@@ -204,8 +235,10 @@ impl Pass for Taau {
             pass.set_bind_group(0, bg, &[]);
             pass.draw(0..3, 0..1);
         }
-        enc.copy_texture_to_texture(self.history[cur].as_image_copy(), dst.as_image_copy(), dst.size());
-        self.cur.set(1 - cur);
+        if self.output.copies_back() {
+            enc.copy_texture_to_texture(self.history[cur].as_image_copy(), dst.as_image_copy(), dst.size());
+        }
+        self.output.cur.store(1 - cur, Ordering::Relaxed);
     }
 }
 

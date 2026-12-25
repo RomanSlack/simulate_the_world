@@ -5,7 +5,9 @@ use stw_camera_optics::exposure::{CameraSettings, LENS_Q, METER_K, ISO_SATURATIO
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::pass::{COLOR_DISPLAY, COLOR_HDR};
 use stw_camera_optics::pass::agx_display;
-use stw_camera_optics::{CameraObserver, CameraOptics, EyeObserver, Look, Observer, ViewParams, demo};
+use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Look, Observer, ViewParams, demo};
+use stw_render_core::taau::{MOTION, Taau, TaauParams, import_motion};
+use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{ContextDesc, FrameGraph, GpuContext};
 
 const W: u32 = 128;
@@ -177,4 +179,125 @@ fn lunar_veil_tracks_visible_flux() {
         i32::from(visible[i]) - i32::from(direct[i])
     };
     assert!(uplift(3) > uplift(8) && uplift(8) > 0);
+}
+
+/// Speckled gradient over ten stops with a few glints: every bin, curve knot and channel moves.
+fn write_scene(gpu: &GpuContext, tex: &wgpu::Texture, scale: f64, frame: u32) {
+    let data: Vec<u16> = (0..W * H)
+        .flat_map(|i| {
+            let (x, y) = (i % W, i / W);
+            let h = (x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77) ^ frame.wrapping_mul(0xc2b2_ae3d)).wrapping_mul(0x2c1b_3c6d);
+            let stops = f64::from(x) / f64::from(W) * 10.0 - 6.0 + f64::from(h >> 24) / 256.0 + if h & 0x3ff == 0 { 6.0 } else { 0.0 };
+            let l = scale * stops.exp2();
+            [l * 1.2, l, l * f64::from(y + 20) / f64::from(H), 1.0].map(|v| f16_bits(v as f32))
+        })
+        .collect();
+    let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 8), rows_per_image: Some(H) };
+    gpu.queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&data), layout, tex.size());
+}
+
+/// `direct` (one pass) against meter, observe, blur_h and finish: the same histogram, and the same
+/// bytes up to the rounding of the two half-float copies it leaves out.
+#[test]
+fn direct_pass_equals_the_separate_passes() {
+    let l = 2000.0;
+    let settings = CameraSettings { f_number: 8.0, shutter_s: 8.0 * 8.0 * METER_K / (l * 100.0), iso: 100.0 };
+    let cam = CameraObserver::new(settings);
+    let moon = Some((view().forward, 0.27_f64.to_radians()));
+    let mut cases = vec![("camera with the moon", Observer::Camera(cam), moon), ("eye by day", Observer::Eye(EyeObserver::new(EyeState::steady(l))), None)];
+    for response in [CameraResponse::StandIn, CameraResponse::DorfDigitalMedian, CameraResponse::PhoneHdrPlus, CameraResponse::CameraMedian] {
+        cases.push(("camera", Observer::Camera(CameraObserver { response, ..cam }), None));
+    }
+    cases.push(("cinematic", Observer::Camera(CameraObserver { look: Some(Look::CINEMATIC), lens_vignetting: Some([-0.25, 0.0, 0.0]), ..cam }), None));
+    for (name, obs, moon) in cases {
+        let pre = obs.pre_exposure();
+        let (gpu, mut graph, mut optics) = uniform_scene(l, pre);
+        write_scene(&gpu, graph.resources().texture(COLOR_HDR), l / 683.0 * pre, 0);
+        optics.moon = moon;
+        let mut shot = |direct| {
+            optics.direct = direct;
+            let px = render(&gpu, &mut graph, &mut optics, &obs, pre, 5);
+            (px, optics.read_histogram_blocking(&gpu).expect("histogram").1)
+        };
+        let ((a, ha), (b, hb)) = (shot(false), shot(true));
+        assert_eq!(ha, hb, "{name}: histogram");
+        assert_eq!(ha.iter().sum::<u32>(), W * H);
+        let worst = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
+        let share = a.iter().zip(&b).filter(|(x, y)| x != y).count() as f64 / a.len() as f64;
+        println!("{name}: largest difference {worst}, {:.2}% of bytes differ", share * 100.0);
+        assert!(worst <= 1 && share < 0.05, "{name}: {worst} levels, {share} of bytes");
+    }
+}
+
+/// Reading the TAA's own result gives the bytes of the copy back into `color.hdr`, frame by frame
+/// in motion, also when the copy comes and goes (snowfall starts and ends).
+#[test]
+fn resolved_frame_equals_the_copy_back() {
+    let cam = CameraObserver::new(CameraSettings { f_number: 8.0, shutter_s: 0.004, iso: 100.0 });
+    let run = |copy: fn(u32) -> bool| -> Vec<Vec<u8>> {
+        let (gpu, mut graph, mut optics) = uniform_scene(2000.0, 1e-3);
+        graph.import_texture(
+            VIS_DEPTH,
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("test.depth"),
+                size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        );
+        import_motion(&mut graph, &gpu, W, H);
+        let taau = Taau::new(&gpu, COLOR_HDR, W, H);
+        let (params, output) = (taau.params.clone(), taau.output.clone());
+        graph.add_pass(Box::new(taau));
+        optics.read_resolved(output.clone());
+        (0..10u32)
+            .map(|f| {
+                write_scene(&gpu, graph.resources().texture(COLOR_HDR), 0.06, f / 3);
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: graph.resources().view(MOTION),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: graph.resources().view(VIS_DEPTH),
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.02), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                gpu.queue.submit([enc.finish()]);
+                // identity view, infinite reversed depth with near 0.1: a wall 5 m away that slides 1.7 px a frame
+                let vp = [[1.0f32, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, -1.0], [0.0, 0.0, 0.1, 0.0]];
+                let inv = [[1.0f32, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 10.0], [0.0, 0.0, -1.0, 0.0]];
+                let p = TaauParams {
+                    inv_vp: inv,
+                    vp,
+                    vp_jit: vp,
+                    inv_vp_jit: inv,
+                    vp_prev: vp,
+                    delta: [1.7 * 2.0 * 5.0 / W as f32, 0.0, 0.0, 0.4],
+                    params: [0.1, if f == 0 { 1.0 } else { 0.0 }, W as f32, H as f32],
+                    tune: [1.0, 24.0, 1.0, 0.0],
+                };
+                gpu.queue.write_buffer(&params, 0, bytemuck::bytes_of(&p));
+                output.set_copy_back(copy(f));
+                render(&gpu, &mut graph, &mut optics, &Observer::Camera(cam), 1e-3, u64::from(f))
+            })
+            .collect()
+    };
+    let copied = run(|_| true);
+    assert_ne!(copied[1], copied[4], "the wall moves");
+    assert!(copied == run(|_| false), "never copied");
+    assert!(copied == run(|f| f % 4 > 1), "copied on some frames");
 }
