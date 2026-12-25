@@ -29,9 +29,13 @@ for f in "$OUT"/batch.*; do
     done' _ "$f" &
   LP=$!; wait $LP
 done
+# At most one exclusive hold per 10 minutes (swarm rule), counted from the start of the last one.
+LAST=/dev/shm/stw-perf-excl
+[ -n "$L" ] || while [ $(($(date +%s) - $(cat $LAST 2>/dev/null || echo 0))) -lt 600 ]; do sleep 2; done
+[ -n "$L" ] || export STAMP=$LAST
 SMI="nvidia-smi --query-gpu=pstate,clocks.gr,utilization.gpu --format=csv,noheader,nounits -lms 100"
 tools/gpu-lock $L timeout "${CAP:-55}" bash -c '
-  date +%s > $OUT/t0; '"$SMI"' > $OUT/smi.csv & S=$!
+  date +%s | tee $OUT/t0 > ${STAMP:-/dev/null}; '"$SMI"' > $OUT/smi.csv & S=$!
   i=0; mapfile -t P < $OUT/pids
   while read -r c; do g=${c#*STW_GATE=}; g=${g%% *}; touch $g.go
     for k in $(seq 100); do kill -0 ${P[$i]} 2>/dev/null || break; sleep 0.1; done; i=$((i+1))
