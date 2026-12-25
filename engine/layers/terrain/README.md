@@ -483,5 +483,14 @@ test in f64; every tile resident; 1920x1080):
   buffer is equal to the last bit in all four views.
 - The forward shader skips its haze when the haze is off (it is, in the app).
 - `STW_TERRAIN_NEAR_FIRST=0` draws as before. The CPU-driven path (`prepare`) is unchanged.
-- Left: 51 to 68% of the drawn tiles are hidden over their whole screen box. The sorted list makes
-  a one-frame test possible: draw the near half, reduce its depth, test the far half against it.
+- GPU time of `terrain.draw_forward` (p50 of 120 frames, RTX 3090, shared, indicative): owner 0.60 to
+  0.26 ms, olympus-air 1.04 to 0.56 ms, vv014 1.20 to 1.24 before and 0.64 after. `terrain.select`
+  grew by about 0.03 ms with a serial `cs_order`; the parallel one replaced it after that run.
+- `terrain-crack-bench` (S1 path cold, landing and descent, the Dive's last part): the same cracks
+  with skirts, on and off (0; 6,803 px on the cold path, both). With skirts switched off, a
+  diagnostic only, more crack pixels show (mean 4.2 before, 12.7 after, S1 converged), probably
+  because back faces used to cover some of them. Pops and tile counts are equal when converged.
+- **Left:** 51 to 68% of the drawn tiles are hidden over their whole screen box, but a one-frame
+  occlusion test gets only part of that. In the CPU count, drawing the nearest half and testing
+  the rest against its depth pyramid (2 x 2 texels) drops 13% (owner), 19% (valley-trees), 41%
+  (vv014) and 27% (olympus-air) of all tiles; with the nearest quarter first, 3, 4, 36 and 10%.
