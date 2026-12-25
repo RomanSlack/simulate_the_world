@@ -1275,3 +1275,4 @@ float4 present_fs(VsOut i) : SV_Target0
 
 #include "blocks.slang"
 #include "snowfall.slang"
+#include "motes.slang"

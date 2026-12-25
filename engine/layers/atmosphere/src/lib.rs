@@ -14,8 +14,12 @@
 //!
 //! Spec and contract: `layers/atmosphere/README.md`.
 
+pub mod dust;
+#[rustfmt::skip]
+pub mod dust_table;
 pub mod lut_pass;
 pub mod model;
+pub mod motes;
 pub mod nadir;
 pub mod params;
 #[allow(clippy::excessive_precision)] // generated: 7 significant digits, as printed by opac_phase.py

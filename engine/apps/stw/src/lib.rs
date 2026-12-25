@@ -11,6 +11,7 @@ pub mod engine;
 pub mod glue;
 pub mod horizon;
 pub mod overlay;
+mod motes;
 mod plant_snow;
 pub mod record;
 mod runoff;
