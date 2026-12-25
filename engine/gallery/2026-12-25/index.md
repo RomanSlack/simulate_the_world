@@ -25,3 +25,6 @@
 - `wetland-10-salt-lake-shore.jpg`: live engine, Great Salt Lake margin from 60 m at 40.8202, -112.0513, with and without the wetland layer.
 - `wetland-11-cut-bank.jpg`: live engine, cut bank seen from a bar at 40.6392, -111.9225, with and without the wetland layer.
 - `wetland-12-jordan-bank.jpg`: live engine, standing on a bar of the Jordan at 40.7453, -111.9209, June 25 21 UTC. The before image comes from an earlier merge of the swarm branch.
+- `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
+- `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
+- `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
