@@ -15,7 +15,8 @@ Only added files and added lines count, so old cases on main never fail a new br
   interface  rule 6  a shader file or Rust item that another layer uses now, that no other
                      layer used on BASE, and that the owner's README does not name
                      (naming it there publishes it)
-  adr        rule 8  number used twice, no status, or a new or changed one not Proposed
+  adr        rule 8  number used twice, no status, a new or changed one not Proposed, or an
+                     added line in engine/layers or engine/apps citing one that has no file
   em-dash    style   the character in an added line
 
 Text search, not a compiler: an image path built at run time or iteration over a HashMap
@@ -178,6 +179,15 @@ for f in adrs:
 for num, fs in by_number.items():
     if len(fs) > 1:
         bad["adr"].append((fs[0], f"number {num} also used by " + ", ".join(x[len(ADR):] for x in fs[1:])))
+
+cited = {}
+for f, n, l in lines:
+    if re.match(r"engine/(layers|apps)/", f):
+        for num in re.findall(r"\bADR (\d{4})\b", l):
+            if num not in by_number:
+                cited.setdefault(num, []).append(f"{f}:{n}")
+for num, at in sorted(cited.items()):
+    bad["adr"].append((at[0], f"cites ADR {num}, which has no file ({len(at)} places)"))
 
 for check in ("asset", "size", "binary", "photo", "random", "interface", "adr", "em-dash"):
     for where, what in bad[check]:
