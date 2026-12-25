@@ -661,8 +661,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
                     // Clumps (step 3).
-                    // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).
-                    float occ_mean = on_rock && F.rock.y < 0.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
+                    // trees root in the hollows and draws, not evenly over the slabs.
+                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -773,9 +774,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             occ = lerp(occ, fine, keep);
                         }
                     }
-                    // On rock the lidar mask already places rock and trees; the crowns spread
-                    // evenly over the rest as specks (no clumps or terrain shift on top).
-                    if (on_rock) occ = occ_mean;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
@@ -821,7 +819,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // The ground is the rock; the crowns' colour carries the rest of the
                         // canopy member per channel (the cover matched its luminance).
                         rg = gap_rock;
-                        float3 kc = clamp((alb * rt0 - rg * mden) / max(occ_mean * qct, float3(1e-9, 1e-9, 1e-9)), float3(0.5, 0.5, 0.5), float3(2.0, 2.0, 2.0));
+                        float3 kc = clamp((alb * rt0 - rg * mden) / max(occ_mean * qct, float3(1e-9, 1e-9, 1e-9)), float3(0.85, 0.85, 0.85), float3(2.0, 2.0, 2.0));
                         rho_c *= kc;
                         tau_c *= kc;
                         qct *= kc;
@@ -1031,7 +1029,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // (alpha 1) or rock, shadowed (alpha ds, black) or lit (alpha 0).
                         float3 sa_stat = lin_stat - rg * tg;
                         float a_stat = 1.0 - (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds));
-                        sa_stat += fr.gv * fill_g;
+                        sa_stat = occ * (sa_stat + fr.gv * fill_g);
+                        a_stat *= occ;
                         float wce = (wc > 0.0 && occ > 0.0) ? wc : 0.0;
                         float a = lerp(a_stat, a_exp, wce);
                         float3 sa = lerp(sa_stat, lp_rock, wce);
