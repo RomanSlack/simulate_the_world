@@ -237,6 +237,32 @@ LitterOut litter_floor(LitterIn i)
     s.mv = mat * base;
     s.tilt = -(n1.yz * k1 * 0.16 + n2.yz * k2 * 0.22 + n3.yz * k3 * 0.20);
 
+    // Scraps in the mat: cone scales and bark flakes of 1 to 3 cm, wads of needles of 5 cm. They
+    // carry the floor's grain on past the distance where single needles are too thin to see. They
+    // only recolour the mat, so its cover stays, and their own mean is the mat's.
+    [unroll] for (uint k = 0u; k < 5u; k++)
+    {
+        LitterCell c = lf_cell(i.u, i.sub, k, 4u + k / 2u, 0x736372u);
+        uint4 h = c.h;
+        float L = 0.34 * c.size, W = (0.10 + 0.12 * lf_byte(h.y, 0u)) * c.size;
+        float keep = lf_keep(0.34 * c.size, i.foot);
+        float a = lf_byte(h.x, 0u) * 6.2831853;
+        float2 d = float2(cos(a), sin(a));
+        float2 q = c.q - (float2(lf_byte(h.x, 1u), lf_byte(h.x, 2u)) - 0.5) * 0.28 * c.size;
+        float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
+        float there = step(lf_byte(h.x, 3u), 0.6);
+        float drawn = lf_band(e.y, W * (1.0 - 0.5 * e.x / L), i.foot) * lf_band(e.x, L, i.foot) * there;
+        float dark = lf_band(e.y + 0.35 * W, 1.35 * W, i.foot) * lf_band(e.x, 1.1 * L, i.foot) * there;
+        float m = 0.6 * 4.0 * 0.34 * 0.16;
+        a = lerp(m, drawn, keep);
+        float gap = lerp(0.35 * m, max(dark - drawn, 0.0), keep);
+        float age = lf_byte(h.y, 1u);
+        float3 rho = mat * (0.35 + 1.30 * age) * lerp(float3(1.12, 0.98, 0.84), float3(0.88, 1.02, 1.16), lf_byte(h.y, 2u));
+        s.v = s.v * (1.0 - a - 0.5 * gap) + lerp(mat, rho, keep) * B * a;
+        s.mv = s.mv * (1.0 - m - 0.5 * 0.35 * m) + mat * base * m;
+        s.tilt = lerp(s.tilt, (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.7, a * keep);
+    }
+
     // a strand is cut off at its slot; what it loses, and its shadow, from tools/needle_area.py
     float nk = lf_keep(2.6, i.foot), narrow = 1.0 - 0.055 * min(i.foot * i.foot, 5.0);
     if (nm > 1e-4)
@@ -248,7 +274,7 @@ LitterOut litter_floor(LitterIn i)
             float a = lf_byte(h.x, 0u) * 6.2831853;
             float2 d = float2(cos(a), sin(a));
             float2 e = float2(dot(q, d), dot(q, float2(-d.y, d.x)));
-            e.y += (lf_byte(h.x, 1u) - 0.5) * 1.92 / ncell * e.x * e.x;
+            e.y += (lf_byte(h.x, 1u) - 0.5) * 0.70 / ncell * e.x * e.x;
             float sp = 0.70 * c.size / strands;
             float at = e.y / sp + 0.5 * strands;
             uint id = uint(clamp(floor(at), 0.0, strands - 1.0));

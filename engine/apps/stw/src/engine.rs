@@ -1060,9 +1060,9 @@ impl Engine {
             None
         };
         let micro_plant = d.micro_plant.filter(|_| grass.is_some()).map(|p| stw_micro_plant::MicroPlant::new(gpu, &mut graph, stw_micro_plant::Blade::at(&terrain, p)));
-        // ground-litter (STW_LITTER=1): logs, twigs, seedlings after grass, on its surface; the
+        // ground-litter (STW_LITTER=0 turns it off): logs, twigs, seedlings after grass, on its surface; the
         // field they come from feeds the resolve.
-        let litter = (trees.is_some() && grass.is_some() && std::env::var("STW_LITTER").as_deref() == Ok("1"))
+        let litter = (trees.is_some() && grass.is_some() && std::env::var("STW_LITTER").as_deref() != Ok("0"))
             .then(|| crate::litter::GroundLitter::new(gpu, &mut graph, terrain.clone()));
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");

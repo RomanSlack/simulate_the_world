@@ -193,7 +193,9 @@ fn log(m: &mut Mesh, g: &mut Rng, lod: usize, w: Wood) {
 fn branch(m: &mut Mesh, g: &mut Rng, lod: usize) {
     let (rings, sides) = [(8, 6), (4, 4), (2, 3)][lod];
     let ph: [f32; 4] = std::array::from_fn(|_| g.range(0.0, TAU));
-    let mid = |t: f32| vec3(0.0, 1.9 * (4.0 * t + ph[0]).sin() + 0.8 * (9.0 * t + ph[1]).sin(), 0.5 * (5.0 * t + ph[2]).sin());
+    // straight pieces between one or two kinks, where side twigs sat
+    let (k0, k1) = (0.2 + 0.05 * ph[2], 0.6 + 0.05 * ph[3]);
+    let mid = |t: f32| vec3(0.0, 3.2 * ph[0].sin() * (t - k0).max(0.0) + 4.0 * ph[1].sin() * (t - k1).max(0.0), 0.3 * (4.0 * t + ph[2]).sin());
     let mut prev = None;
     for k in 0..=rings {
         let t = k as f32 / rings as f32;
@@ -227,8 +229,9 @@ fn stump(m: &mut Mesh, g: &mut Rng, lod: usize) {
             let q = j % sides;
             let a = q as f32 / sides as f32 * TAU;
             let flare = (1.0 - t / 0.4).max(0.0).powi(2);
-            let r = 1.0 + flare * (0.45 + 0.5 * (5.0 * a + ph[0]).sin().max(0.0)) + 0.06 * (3.0 * a + ph[1]).sin();
-            let off = if k == rings { spikes[q as usize] - 0.35 } else { 0.0 };
+            let r = 1.0 + flare * (0.22 + 0.35 * (5.0 * a + ph[0]).sin().max(0.0)) + 0.06 * (3.0 * a + ph[1]).sin();
+            // the foot runs on into the ground, also on the low side of a slope
+            let off = if k == rings { spikes[q as usize] - 0.35 } else if k == 0 { -1.2 } else { 0.0 };
             m.v([t, a.cos() * r, a.sin() * r, off], vec3(0.6 * flare, a.cos(), a.sin()), [j as f32 / sides as f32 * TAU, t], BARK);
         }
         if let Some(p) = prev {
