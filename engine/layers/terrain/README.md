@@ -395,7 +395,8 @@ parent delta error. No budget claim.
 rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
 L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
 olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
-agree within 12.1 mm and parents within 5.7 mm. The page set had no measurable pass cost at
+agree within 12.1 mm and parents within 5.7 mm. A second build added ledges and limits
+cliffs to measured bare rock. Against the first it won by a hair at Twin Peaks (fewer cracks on soil). The page set had no measurable pass cost at
 olympus-air (L40S, shared runs, indicative).
 
 Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
@@ -412,5 +413,5 @@ The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it re
 instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
 indicative). On survey terrain alone a blind reviewer called that change a tie.
 
-Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
-cracks land on steep soil, and there is no talus at the foot of the walls.
+Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
+cracks still land on steep soil, and there is no talus at the foot of the walls.
