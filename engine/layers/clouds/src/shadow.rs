@@ -25,8 +25,10 @@ use glam::DVec3;
 use stw_planet_shape::ellipsoid::WGS84;
 use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
+use crate::density::{CloudParams, east_north, layer_tau};
 use crate::field::CloudField;
 use crate::pass::SharedCloudState;
+use crate::snapshot::CloudColumn;
 
 pub const SHADOW_PASS: &str = "clouds.shadow";
 /// Contract output (ADR 0037).
@@ -78,12 +80,72 @@ fn accelerated(dt: f64, was_fast: bool) -> bool {
 
 /// Placement of the published map (ADR 0037): u along `axis_u`, v along `axis_v`, square of
 /// half-width `half_m` centred on `centre` (ECEF; only its projection on the axes matters).
+/// Built for the clouds of `time_s` (seconds since the snapshot).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SunMapping {
     pub centre: DVec3,
     pub axis_u: DVec3,
     pub axis_v: DVec3,
     pub half_m: f64,
+    pub time_s: f64,
+}
+
+/// The clouds over the camera as one sheet: a point at their mean height and their wind there
+/// (m/s, ECEF), weighted by optical depth, so that cumulus with dark, sharp shadows count and
+/// thin cirrus in twice the wind hardly does. A finished map is some seconds old; this says where
+/// its clouds are now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Deck {
+    pub point: DVec3,
+    pub up: DVec3,
+    pub wind: DVec3,
+}
+
+/// Longest time a map is carried by the wind (s): beyond it the clock was set, not run.
+const MAX_DRIFT_S: f64 = 600.0;
+
+impl Deck {
+    pub fn over(camera: DVec3, col: &CloudColumn, p: &CloudParams) -> Deck {
+        let (lat, lon, h) = WGS84.ecef_to_geodetic(camera);
+        let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
+        let (e, n) = east_north(lat, lon);
+        let (mut weight, mut height, mut wind) = (0.0, 0.0, DVec3::ZERO);
+        for l in &col.layers {
+            let water = l.cover * layer_tau(l, col.land, p);
+            weight += water;
+            height += water * 0.5 * (l.top_m + l.base_m);
+            wind += (e * l.wind_u + n * l.wind_v) * water;
+        }
+        if weight < 1e-6 {
+            return Deck { point: camera + up * (FOCUS_M - h), up, wind: DVec3::ZERO };
+        }
+        Deck { point: camera + up * (height / weight - h), up, wind: wind / weight }
+    }
+}
+
+impl SunMapping {
+    /// The same map once the wind has carried its clouds on to `time_s`.
+    pub fn drifted(mut self, wind: DVec3, time_s: f64) -> SunMapping {
+        let dt = time_s - self.time_s;
+        if dt.abs() <= MAX_DRIFT_S {
+            self.centre += wind * dt;
+        }
+        self.time_s = time_s;
+        self
+    }
+
+    /// The same map read along a sun that has turned: lines parallel to `sun` meet the old ones
+    /// on the level plane through `anchor`, the clouds' height.
+    pub fn turned(mut self, up: DVec3, sun: DVec3, anchor: DVec3) -> SunMapping {
+        let old_sun = self.axis_u.cross(self.axis_v);
+        let (mu, old_mu) = (sun.dot(up), old_sun.dot(up));
+        if mu.min(old_mu) >= 0.05 {
+            self.centre += old_sun * ((anchor - self.centre).dot(up) / old_mu);
+            self.axis_u -= up * (sun.dot(self.axis_u) / mu);
+            self.axis_v -= up * (sun.dot(self.axis_v) / mu);
+        }
+        self
+    }
 }
 
 /// GPU layout of `ShadowFrame` (shaders/shadow.slang).
@@ -115,11 +177,13 @@ struct Fade {
     frames: u32,
 }
 
-/// Rows of the affine map from (u, v, 1) on `next` to u and v on `prev`, for the line parallel
-/// to the sun through each texel, matched at the height of `pivot` (the camera).
-fn remap(prev: &SunMapping, next: &SunMapping, pivot: DVec3) -> [[f64; 3]; 2] {
+/// Rows of the affine map from (u, v, 1) on `next` to u and v on `prev`: the same clouds, carried
+/// by the wind from one map's time to the other's and matched at their own height, so that
+/// publishing a map moves no shadow.
+fn remap(prev: &SunMapping, next: &SunMapping, deck: &Deck) -> [[f64; 3]; 2] {
     let s = next.axis_u.cross(next.axis_v);
-    let origin = next.centre + s * (pivot - next.centre).dot(s) - (next.axis_u + next.axis_v) * next.half_m;
+    let prev = prev.drifted(deck.wind, next.time_s).turned(deck.up, s, deck.point);
+    let origin = next.centre + s * (deck.point - next.centre).dot(s) - (next.axis_u + next.axis_v) * next.half_m;
     let k = 0.5 / prev.half_m;
     [prev.axis_u, prev.axis_v].map(|a| {
         let step = |b: DVec3| b.dot(a) * 2.0 * next.half_m * k;
@@ -251,7 +315,7 @@ fn lattice(camera: DVec3, half_m: f64, sun: DVec3) -> SunMapping {
     let snap = |axis| anchor.dot(axis) + ((camera - anchor).dot(axis) / texel).round() * texel;
     let cu = snap(axis_u);
     let cv = snap(axis_v);
-    SunMapping { centre: axis_u * cu + axis_v * cv, axis_u, axis_v, half_m }
+    SunMapping { centre: axis_u * cu + axis_v * cv, axis_u, axis_v, half_m, time_s: 0.0 }
 }
 
 impl ShadowPass {
@@ -463,7 +527,8 @@ impl Pass for ShadowPass {
         }
         if let (Some(fade), Some(p)) = (self.fade.as_mut(), self.published.as_ref()) {
             fade.frame += 1;
-            let [pu, pv] = remap(&fade.prev, &p.map, placement(f.camera_ecef, None).0);
+            let deck = st.deck.unwrap_or_else(|| Deck::over(f.camera_ecef, &CloudColumn::default(), &st.params));
+            let [pu, pv] = remap(&fade.prev, &p.map, &deck);
             let w = f64::from(fade.frame) / f64::from(fade.frames);
             let u: [[f32; 4]; 2] = [[pu[0], pu[1], pu[2], w].map(|x| x as f32), [pv[0], pv[1], pv[2], 0.0].map(|x| x as f32)];
             ctx.gpu.queue.write_buffer(&self.fade_uniform, 0, bytemuck::bytes_of(&u));
@@ -507,7 +572,7 @@ impl Pass for ShadowPass {
             let rows = if fast { SIZE } else { rows };
             let current = self.pending.as_ref().or(self.published.as_ref()).map(|p| p.map.half_m);
             let (focus, half_m, strength) = placement(f.camera_ecef, current);
-            self.build = Some(Build { map: lattice(focus, half_m, sun), strength, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
+            self.build = Some(Build { map: SunMapping { time_s: f.seconds_since_snapshot, ..lattice(focus, half_m, sun) }, strength, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
         }
         if self.build.is_none() {
             return;
@@ -641,18 +706,97 @@ mod mapping_tests {
         let cam = DVec3::new(-1_800_000.0, -4_470_000.0, 4_140_000.0);
         let sun = DVec3::new(-0.5, -0.6, 0.62).normalize();
         let (a, b) = (mapping(cam, sun), mapping(cam + DVec3::new(900.0, -700.0, 300.0), sun));
-        let [u, v] = remap(&a, &b, cam);
+        let still = Deck { point: cam, up: cam.normalize(), wind: DVec3::ZERO };
+        let [u, v] = remap(&a, &b, &still);
         for (row, unit) in [(u, [1.0, 0.0]), (v, [0.0, 1.0])] {
             assert!((row[0] - unit[0]).abs() < 1e-12 && (row[1] - unit[1]).abs() < 1e-12);
             let shift = row[2] * f64::from(SIZE);
             assert!((shift - shift.round()).abs() < 1e-5, "{shift}");
         }
         let c = mapping(cam, (sun + DVec3::new(0.0, 0.0, 0.002)).normalize());
-        let [u, v] = remap(&a, &c, cam);
+        let [u, v] = remap(&a, &c, &still);
         let at = |m: &SunMapping, k: DVec3| [m.axis_u, m.axis_v].map(|x| (cam - m.centre).dot(x) / (2.0 * m.half_m) + 0.5 + k.dot(x) / (2.0 * m.half_m));
         let (q, want) = (at(&c, DVec3::ZERO), at(&a, DVec3::ZERO));
         for (row, w) in [(u, want[0]), (v, want[1])] {
             assert!((row[0] * q[0] + row[1] * q[1] + row[2] - w).abs() * f64::from(SIZE) < 1e-3);
+        }
+    }
+
+    /// Texel coordinates of a point on a map.
+    fn uv(m: &SunMapping, p: DVec3) -> [f64; 2] {
+        [m.axis_u, m.axis_v].map(|a| ((p - m.centre).dot(a) / (2.0 * m.half_m) + 0.5) * f64::from(SIZE))
+    }
+
+    fn sun_at(up: DVec3, east: DVec3, el: f64, az: f64) -> DVec3 {
+        (up * el.to_radians().sin() + (east * az.to_radians().cos() + up.cross(east) * az.to_radians().sin()) * el.to_radians().cos()).normalize()
+    }
+
+    /// A camera on the valley floor, up, east, and clouds 4 km up in a 12 m/s wind.
+    fn scene() -> (DVec3, DVec3, DVec3, Deck) {
+        let (lat, lon) = (40.7f64.to_radians(), -111.86f64.to_radians());
+        let cam = WGS84.geodetic_to_ecef(lat, lon, 1_300.0);
+        let col = CloudColumn {
+            layers: [crate::snapshot::LayerColumn { base_m: 3_500.0, top_m: 4_500.0, cover: 0.4, cover_lod0: 0.4, water_path_g_m2: 80.0, wind_u: 12.0, wind_v: -3.0, ..Default::default() }, Default::default(), Default::default()],
+            ..Default::default()
+        };
+        let deck = Deck::over(cam, &col, &CloudParams::default());
+        let (e, n) = east_north(lat, lon);
+        assert!((deck.wind - (e * 12.0 - n * 3.0)).length() < 1e-9);
+        assert!(((deck.point - cam).dot(deck.up) - 2_700.0).abs() < 1e-3);
+        (cam, deck.up, e, deck)
+    }
+
+    /// Shadows lie on the line from the cloud along the sun, on a crest at 3,000 m and in the
+    /// valley at 1,300 m alike, and travel with the wind of the clouds, however old the map is.
+    #[test]
+    fn shadows_follow_cloud_sun_height_and_wind() {
+        let (cam, up, east, deck) = scene();
+        for el in [6.0, 30.0, 64.0] {
+            let old = sun_at(up, east, el, 200.0);
+            let map = SunMapping { time_s: 100.0, ..mapping(cam, old) };
+            for (age, turn) in [(0.0, 0.0), (8.5, 0.035), (40.0, 0.17)] {
+                let sun = sun_at(up, east, el + turn, 200.0);
+                let live = map.drifted(deck.wind, 100.0 + age).turned(up, sun, deck.point);
+                for off in [[0.0, 0.0], [7_000.0, -4_000.0]] {
+                    let cloud = deck.point + east * off[0] + up.cross(east) * off[1];
+                    let now = cloud + deck.wind * age;
+                    // Where its shadow falls at height z.
+                    let ground = |z: f64| now - sun * ((now - cam).dot(up) + 1_300.0 - z) / sun.dot(up);
+                    for z in [1_300.0, 3_000.0] {
+                        let (a, b) = (uv(&live, ground(z)), uv(&map, cloud));
+                        assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 0.02, "el {el} age {age} z {z}: {a:?} {b:?}");
+                    }
+                    // Parallax: 1,700 m of height move the shadow 1,700 m / tan(elevation) sideways.
+                    let side = (ground(3_000.0) - ground(1_300.0)).reject_from(up).length();
+                    assert!((side - 1_700.0 / (el + turn).to_radians().tan()).abs() < 0.1);
+                }
+            }
+        }
+    }
+
+    /// Publishing a map moves no shadow: every receiver reads the same place of the old map
+    /// through the new one as it did the frame before.
+    #[test]
+    fn publishing_a_map_moves_no_shadow() {
+        let (cam, up, east, deck) = scene();
+        for (el, frames) in [(8.0, 256.0), (60.0, 64.0)] {
+            for fps in [24.0, 60.0] {
+                let build = frames / fps;
+                let sun = |t: f64| sun_at(up, east, el + t * 0.003, 200.0 + t * 0.004);
+                let a = SunMapping { time_s: 0.0, ..mapping(cam, sun(0.0)) };
+                let b = SunMapping { time_s: build, ..mapping(cam + east * 90.0, sun(build)) };
+                let now = 2.0 * build;
+                let live = |m: &SunMapping| m.drifted(deck.wind, now).turned(up, sun(now), deck.point);
+                let [pu, pv] = remap(&a, &b, &deck);
+                let n = f64::from(SIZE);
+                for p in [cam, cam + east * 9_000.0 + up * 1_700.0, cam + up.cross(east) * 20_000.0] {
+                    let before = uv(&live(&a), p);
+                    let q = uv(&live(&b), p).map(|x| x / n);
+                    let after = [pu, pv].map(|r| (r[0] * q[0] + r[1] * q[1] + r[2]) * n);
+                    let jump = (before[0] - after[0]).hypot(before[1] - after[1]) * 2.0 * HALF_M / n;
+                    assert!(jump < 1.0, "el {el} fps {fps}: {jump} m");
+                }
+            }
         }
     }
 

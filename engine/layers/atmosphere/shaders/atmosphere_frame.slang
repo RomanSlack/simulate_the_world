@@ -33,7 +33,7 @@ struct SkyFrame
     float4 twilightEast;
     float4 twilightNorth;
     float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
-    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere
+    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere; w: strength of the air shadow (0: none this frame)
     uint4 size;             // xy: render size; z: sky-view ray samples; w: 1 = compute the SH9 sums
 };
 
@@ -57,8 +57,13 @@ struct SkyFrame
 [[vk::binding(12, ATMOSPHERE_SET)]] Texture3D<float4> atmo_ap_inscatter;
 [[vk::binding(13, ATMOSPHERE_SET)]] Texture3D<float4> atmo_ap_transmittance;
 
+// `atmosphere.air_deficit` (ADR 0305): sunlight missing from the in-scatter where clouds or
+// mountains shade the air; two blocks of AIR_SLICES slices (shaders/air_shadow.slang).
+[[vk::binding(17, ATMOSPHERE_SET)]] Texture3D<float4> atmo_air_deficit;
+
 static const float AP_RANGE_KM = 128.0;
 static const float AP_SLICES = 32.0;
+static const float AIR_SLICES = 20.0; // to 50 km: the reach of the shadow maps
 
 // ---- Shared integrands (sky view, froxels, the march beyond them) ----
 
@@ -275,6 +280,19 @@ float3 aerial_transmittance(float3 dir, float d_km)
 static const float AP_MARCH_FROM_KM = 10.0;
 static const float AP_MARCH_TO_KM = 15.0;
 
+// Light missing between the camera and distance d_km (km; any large number for the sky)
+// because the air there is in shadow, in the unit of `aerial_inscatter_scaled`.
+float3 air_deficit_scaled(float2 uv, float3 dir, float d_km)
+{
+    if (atmo_frame.cam.w <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+    float s = min(AP_SLICES * sqrt(max(d_km, 0.0) / AP_RANGE_KM), AIR_SLICES);
+    float z = (max(s, 1.0) - 0.5) / (2.0 * AIR_SLICES);
+    float3 l = atmo_air_deficit.SampleLevel(atmo_sampler, float3(uv, z), 0.0).rgb
+        + mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz)) * atmo_air_deficit.SampleLevel(atmo_sampler, float3(uv, z + 0.5), 0.0).rgb;
+    return l * (atmo_frame.cam.w * min(s * s, 1.0));
+}
+
 // In-scatter (x lut_scale, color.hdr's unit) between the camera and the point at distance
 // d_km along `dir`, seen at screen `uv`. Low cameras: froxels, then beyond them a march
 // that continues from the last slice, so the two agree at the seam by construction. High
@@ -305,7 +323,7 @@ float3 aerial_inscatter_scaled(float2 uv, float3 dir, float d_km)
         ap_integrate(dir, 0.0, d_km, n, true, lm, thr, thr_dm);
         l = lerp(l, lm * atmo_frame.solar.rgb, w_march);
     }
-    return l;
+    return max(l - air_deficit_scaled(uv, dir, d_km), float3(0.0, 0.0, 0.0));
 }
 
 // Aerial perspective for a surface (or cloud) at `pos_rel_camera` (metres) seen at screen

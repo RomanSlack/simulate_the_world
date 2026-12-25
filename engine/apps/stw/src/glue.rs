@@ -185,6 +185,8 @@ pub struct ResolveParams {
     pub runoff_n: [f32; 4],
     pub rain: [f32; 4],
     pub shower: [f32; 4],
+    pub rained: [f32; 4],
+    pub dried: [f32; 4],
     pub alpine: crate::alpine::Frame,
 }
 

@@ -87,7 +87,7 @@ const NEAR_LATERAL: u32 = 1;
 const NEAR_RAY_LEVEL: u8 = 16;
 
 /// terrain's pyramid as lighting's [`HeightPages`].
-struct Pages<'a>(&'a PageStore);
+pub(crate) struct Pages<'a>(pub(crate) &'a PageStore);
 impl HeightPages for Pages<'_> {
     fn page(&self, id: PageId) -> Option<PageData<'_>> {
         let p = self.0.get(PageKey { level: id.level, face: id.face, pi: id.pi, pj: id.pj })?;

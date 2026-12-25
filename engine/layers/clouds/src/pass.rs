@@ -311,6 +311,8 @@ pub struct CloudState {
     /// Mapping of the published `clouds.sun_transmittance` (ADR 0037; None until the first
     /// build completes). Pass it to lighting-gi's `SunFrame::cloud`.
     pub sun_map: Option<crate::shadow::SunMapping>,
+    /// Height and wind of the clouds that cast the shadows (`sun_map_at`).
+    pub(crate) deck: Option<crate::shadow::Deck>,
     /// Cloudy over clear sky irradiance at the camera, per channel, smoothed over
     /// `sky::SMOOTH_S` (clouds.sky, clouds-0016; None until the first readback). Multiply the
     /// clear-sky irradiance by it.
@@ -406,6 +408,7 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         d_near_m: 0.0,
         region_m: [None; 2],
         sun_map: None,
+        deck: None,
         sky_ratio: None,
         sky_directions: None,
         field_gen: 0,
@@ -420,6 +423,15 @@ pub(crate) fn bind_key(generation: u64, field_gen: u64) -> u64 {
 }
 
 impl CloudState {
+    /// The published sun map as it lies at `time_s` (seconds since the snapshot): the wind over
+    /// the camera has carried its clouds on since it was marched. Call once a frame, before the
+    /// passes run; `col`: the cloud column over the camera.
+    pub fn sun_map_at(&mut self, camera: DVec3, col: &crate::snapshot::CloudColumn, time_s: f64) -> Option<crate::shadow::SunMapping> {
+        let deck = crate::shadow::Deck::over(camera, col, &self.params);
+        self.deck = Some(deck);
+        Some(self.sun_map?.drifted(deck.wind, time_s))
+    }
+
     /// Replaces the cloud field (a new snapshot, for example a date change) without
     /// rebuilding the passes. The next frame drops everything derived from the old field,
     /// as a history reset does: the temporal history, the clipmap's planner (everything is
@@ -691,6 +703,7 @@ const RECONSTRUCT_READS: &[ResourceId] = &[
     stw_atmosphere::sky_pass::SKY_SH9,
     stw_atmosphere::sky_pass::AP_INSCATTER,
     stw_atmosphere::sky_pass::AP_TRANSMITTANCE,
+    stw_atmosphere::sky_pass::AIR_DEFICIT,
 ];
 const RECONSTRUCT_WRITES: &[ResourceId] = &[RADIANCE, DEPTH];
 

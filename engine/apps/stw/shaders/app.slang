@@ -53,6 +53,8 @@ struct ResolveParams
     float4 runoff_n;
     float4 rain;
     float4 shower; // wetness, active rain, local seconds, field soil
+    float4 rained; // water on rock and on soil when the last rain ended (mm), and their stores (mm); ADR 0307
+    float4 dried;  // drying since: ECEF vector of the sun's share (mm), w: in the shade (mm)
     AlpineFrame alpine;
 };
 
@@ -69,6 +71,21 @@ float3 sun_height_k(float3 p)
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+
+// Share of its water a surface facing n still holds after rain: x rock, y soil.
+// The CPU twin is stw_weather::after_rain::AfterRain::water.
+float2 water_left(float3 n)
+{
+    return saturate((rp.rained.xy - rp.dried.w - max(0.0, dot(n, rp.dried.xyz))) / max(rp.rained.zw, 1e-3));
+}
+// Ground stays dark until most of its water is gone (after_rain::darkness).
+float2 wet_look(float2 water)
+{
+    float2 x = saturate(water / .16);
+    return x * (2.0 - x);
+}
+// Light a wet rock loses, from after_rain::wet_reflectance at 0.36, 0.27, 0.18.
+static const float3 WET_ROCK_LOSS = float3(.52, .56, .59);
 #define DUFF_FRAME rp
 #include "../../../layers/ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
@@ -160,6 +177,16 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, boo
 float stand_hides(float a, bool on_rock)
 {
     return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
+}
+
+// Share of the grass canopy's pixel that is plants, as the blades it replaces covered it (their
+// drawn cover at 10, 30 and 90 degrees of view elevation, tools/handover-audit.py --only=grass).
+// Rain darkens the soil between them; without this the field went dark where the blades end.
+float canopy_plants(float3 p, float3 n)
+{
+    float d = length(p);
+    float mu = max(dot(n, -p / d), .05);
+    return smoothstep(22.0, 54.0, d) * (1.0 - exp(-(.36 + .24 * sqrt(max(1.0 - mu * mu, 0.0)) / mu)));
 }
 
 float4 slope_material(float3 pos, float footprint)
@@ -496,6 +523,8 @@ float4 resolve_surface(VsOut i)
             float3 ns = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
             if (dot(ns,p) > 0.0) ns = -ns;
             float3 up = normalize(rp.camera.xyz + p);
+            if (rp.rained.x > 0.0)
+                stone.rgb *= 1.0 - WET_ROCK_LOSS * (wet_look(water_left(ns)).x * root_access);
             float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
             if (rp.sun.w > .5)
                 direct += mineral_sun(ns, normalize(-p), stone.w, stone.rgb);
@@ -1092,14 +1121,16 @@ float4 resolve_surface(VsOut i)
     }
     // Rain collects in shallow, level hollows. Split ECEF into integer
     // metres and a local residual so the centimetre field stays put.
-    if (rp.shower.x > 0.0 && rp.scale.w < 1.5 && bare > 0.0 && rp.runoff.w <= 0.0)
+    if (max(rp.shower.x, rp.rained.y) > 0.0 && rp.scale.w < 1.5 && bare > 0.0 && rp.runoff.w <= 0.0)
     {
         float3 up = normalize(rp.camera.xyz + p);
         float3 ns = shading_normal(px, up);
-        float wet = rp.shower.x * bare * root_access;
+        float2 water = water_left(ns);
+        float2 look = wet_look(water);
+        float wet = max(rp.shower.x, lerp(look.y, look.x, saturate(rock_m))) * bare * root_access;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
-        exposed *= 1.0 - shrubCover;
+        exposed *= (1.0 - shrubCover) * (1.0 - grass_cov * canopy_plants(p, ns));
         float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
         float basin = 0.0;
@@ -1124,13 +1155,15 @@ float4 resolve_surface(VsOut i)
         // inherit the moisture pattern of whichever patch is behind it.
         // Moist over dry reflectance of the valley and mountain soil series
         // (docs/research/measured-optics.md): 0.36 to 0.50 red, 0.28 to 0.42 blue.
-        outc -= substrate * saturation * lerp(float3(.60,.64,.69), float3(.38), saturate(rock_m)) * exposed;
+        outc -= substrate * saturation * lerp(float3(.60,.64,.69), WET_ROCK_LOSS, saturate(rock_m)) * exposed;
         // Keep grass clumps and proud grains above the reflective film.
         float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
         float relief = micro.w * saturate(dot(ns,normalize(-p)));
         float pool = smoothstep(.18,.50,-basin - .28 * grit + .6 * (wet-1.0) + clamp(44.0 * relief,-.38,.22));
         float film = (.24 + .76 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
                    * (1.0 - .86 * grass_cov) * (1.0 - smoothstep(.035,.16,footprint));
+        // Puddles shrink with the water, long before the ground pales.
+        film *= max(rp.shower.x, water.y);
         if (film > .001)
         {
             float3 eye = normalize(-p);
@@ -1169,7 +1202,8 @@ float4 resolve_surface(VsOut i)
     if (rp.snow.z > 0.0)
     {
         float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
-        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        exposed *= 1.0 - grass_cov * canopy_plants(p, shading_normal(px, normalize(rp.camera.xyz + p)));
         outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
     }
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
@@ -1323,3 +1357,4 @@ float4 present_fs(VsOut i) : SV_Target0
 
 #include "blocks.slang"
 #include "snowfall.slang"
+#include "motes.slang"

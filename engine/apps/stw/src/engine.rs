@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{DVec3, UVec2};
-use stw_atmosphere::{AtmosphereParams, smoke};
+use stw_atmosphere::{AtmosphereParams, dust, smoke};
 use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
@@ -176,15 +176,8 @@ fn below_eye_cloud(column: &stw_clouds::CloudColumn, params: &stw_clouds::CloudP
 /// plane. At the representative cloud height this leaves the sample fixed.
 /// On the ground the shadow travels with the sun between atlas refreshes.
 fn project_cloud_map(m: stw_clouds::shadow::SunMapping, up: DVec3, sun: DVec3, anchor: DVec3) -> CloudMapping {
-    let old_sun = m.axis_u.cross(m.axis_v);
-    let mu = sun.dot(up);
-    let old_mu = old_sun.dot(up);
-    if mu.min(old_mu) < 0.05 {
-        return CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m };
-    }
-    let project = |axis: DVec3| axis - up * (sun.dot(axis) / mu);
-    let centre = m.centre + old_sun * ((anchor - m.centre).dot(up) / old_mu);
-    CloudMapping { centre, axis_u: project(m.axis_u), axis_v: project(m.axis_v), half_m: m.half_m }
+    let m = m.turned(up, sun, anchor);
+    CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }
 }
 
 #[derive(Clone, Debug)]
@@ -697,6 +690,8 @@ pub struct Engine {
     frame_params: AtmosphereParams,
     /// Wildfire smoke at 550 nm (`--smoke`, ADR 0304); `None` follows the date.
     pub smoke: Option<f32>,
+    /// `STW_DUST=<visibility km>|off` (ADR 0302); `None` follows the wind.
+    dust: Option<String>,
     lut: SharedLutState,
     optics: CameraOptics,
     pub exposure: Exposure,
@@ -710,6 +705,8 @@ pub struct Engine {
     celestial_pass: SharedCelestialState,
     lighting: lighting_gi::Lighting,
     horizon: SharedHorizon,
+    /// Terrain shade of the haze (ADR 0305).
+    air_shade: crate::air_shade::AirShadeFeed,
     /// Apply `light.sun_vis` to terrain's direct sun (`--no-sun-vis` turns it off).
     pub sun_vis: bool,
     /// Plan and upload data pages for `lighting.sun`'s near-terrain march (lighting-gi-0010;
@@ -729,6 +726,7 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
+    motes: Option<crate::motes::Motes>,
     /// Fog, mist and rain shafts (stw-weather), and the `--weather` value.
     local_air: Option<stw_weather::air::LocalAir>,
     weather_spec: String,
@@ -895,10 +893,13 @@ fn placement_pages(active: Option<&AlbedoStore>, reference: Option<&std::path::P
 
 impl Engine {
     /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). Keeps the
-    /// current scattering band factors (atmosphere-0014). The LUTs rebuild on the next frame.
+    /// current scattering band factors (atmosphere-0014) and depth of the haze (ADR 0301). The
+    /// LUTs rebuild on the next frame.
     pub fn set_aod550(&mut self, aod550: f32) {
-        let scattering_band = self.params.scattering_band;
-        self.params = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) };
+        let base = AtmosphereParams::natural_present_slc();
+        let stirred = self.params.density_profile != base.density_profile;
+        let p = AtmosphereParams { scattering_band: self.params.scattering_band, ..base.with_aod550(aod550) };
+        self.params = if stirred { p.with_stirred_haze() } else { p };
     }
 
     /// The clean-summer Natural Present aerosol (AOD 0.050; ADR 0021 Proposed), the
@@ -1338,12 +1339,13 @@ impl Engine {
         let sky = sky_pass::shared_sky_state(lut.clone());
         let (sv, comp) = sky_pass::sky_passes(gpu, sky.clone());
         graph.add_pass(Box::new(sv));
+        graph.add_pass(Box::new(sky_pass::AirShadowPass::new(gpu, sky.clone())));
         // Between the sky pass and the composite: after the composite's raster pass the
         // copy's timestamps absorbed the wait for it (p99 0.33 ms for 144 bytes).
         let sh9 = Sh9Ring::new(gpu);
         graph.add_pass(Box::new(Sh9Readback(sh9.clone())));
         graph.add_pass(Box::new(comp));
-        for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::COMPOSITE_PASS] {
+        for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::AIR_SHADOW_PASS, sky_pass::COMPOSITE_PASS] {
             graph.set_timing_group(p, "atmosphere");
         }
 
@@ -1383,6 +1385,7 @@ impl Engine {
         };
 
         let snowfall = crate::snowfall::Snowfall::register(gpu, &mut graph, &module)?;
+        let motes = crate::motes::Motes::register(gpu, &mut graph, &module)?;
 
         // Camera optics: meter, observe, blur, finish -> color.display.
         let optics = if std::env::var("STW_FOCUS").as_deref() == Ok("1") {
@@ -1436,6 +1439,7 @@ impl Engine {
             params,
             frame_params: params,
             smoke: None,
+            dust: std::env::var("STW_DUST").ok(),
             lut,
             optics,
             exposure: Exposure::new(3_000.0),
@@ -1449,6 +1453,7 @@ impl Engine {
             celestial_pass,
             lighting,
             horizon,
+            air_shade: Default::default(),
             sun_vis: true,
             near_terrain: false,
             near_pool_set: false,
@@ -1458,6 +1463,7 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
+            motes,
             local_air,
             weather_spec: std::env::args().skip_while(|a| a != "--weather").nth(1).unwrap_or_else(|| "auto".into()),
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(stw_wind::parse).transpose()?,
@@ -1658,6 +1664,9 @@ impl Engine {
         self.wind_before = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
+        if let Some(f) = &mut self.forest {
+            f.restart_map();
+        }
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
@@ -1728,11 +1737,25 @@ impl Engine {
         // rebuilds only when the km-quantised radius changes; `up` is the same geodetic
         // normal, `ns.height_m` the height above the atmosphere's ground.
         let ns = nadir_sphere(cam.pos, self.params.ground_altitude_m as f64);
-        self.params.extra = match self.smoke {
+        // The aerosol of the day beside the clear air's: smoke (ADR 0304) or dust (ADR 0302), the thicker one.
+        let (lat_deg, lon_deg) = (lat.to_degrees(), lon.to_degrees());
+        let smoke = match self.smoke {
             Some(aod550) => Some(smoke::smoke(aod550)),
-            None => smoke::at(self.world_t, lat.to_degrees(), lon.to_degrees(), h),
+            None => smoke::at(self.world_t, lat_deg, lon_deg, h),
         };
-        self.frame_params = ns.apply(self.params);
+        let dust = dust::here(self.dust.as_deref(), self.world_t, [lat_deg, lon_deg, ns.height_m], self.wind_override.unwrap_or([0.; 2]), 0., 0.);
+        self.params.extra = [smoke, dust].into_iter().flatten().max_by(|a, b| a.aod550.total_cmp(&b.aod550));
+        // Rain so far (ADR 0307): one state for the haze here and the wet ground below.
+        // Haze moves in steps of 1/64, so the sky tables rebuild every hour or so.
+        let showers = stw_weather::day::showers(self.world_t, lon.to_degrees(), &self.weather_spec);
+        let after = stw_weather::after_rain::at(&showers, self.world_t, up.to_array());
+        let haze = ((after.aerosol * 64.).round() / 64.) as f32;
+        let air = if haze == 1. {
+            self.params
+        } else {
+            AtmosphereParams { mie_scattering: self.params.mie_scattering.map(|x| x * haze), mie_extinction: self.params.mie_extinction.map(|x| x * haze), ..self.params }
+        };
+        self.frame_params = ns.apply(air);
         {
             let mut l = self.lut.lock().unwrap();
             l.params = self.frame_params;
@@ -1809,6 +1832,13 @@ impl Engine {
             let path = (900. / sun.dot(up).max(0.15)).min(4000.);
             fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
         } else { fade };
+        // Under the low cloud of a winter cold-air pool (ADR 0303) the beam is spread into sky light.
+        let open = (fade, e_sky);
+        let roof = self.local_air.as_ref().map_or(0., |a| a.roof(&local.pool, h));
+        let mu_beam = sun.dot(up).max(0.1);
+        let through = (-roof / mu_beam).exp();
+        let e_sky: [f64; 3] = std::array::from_fn(|c| (e_sky[c] + e_ref[c] * fade * mu_beam * (1. - through)) / (1. + 0.11 * roof));
+        let fade = fade * through;
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -1947,6 +1977,35 @@ impl Engine {
             });
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
+        // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for
+        // A/B), and mean base and top of the clouds.
+        let cloud_shade = self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
+            let mut st = clouds.lock().unwrap();
+            let map = st.sun_map_at(cam.pos, col, cloud_time)?;
+            let mut sums = [0.0; 3];
+            for l in &col.layers {
+                let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
+                for (s, x) in sums.iter_mut().zip([1.0, l.base_m, l.top_m]) {
+                    *s += opacity * x;
+                }
+            }
+            let [base, top] = [sums[1], sums[2]].map(|x| x / sums[0].max(1e-6));
+            let plane = cam.pos + up * (0.5 * (base + top) - h);
+            Some((project_cloud_map(map, up, sun, plane), [base, top]))
+        });
+        // ADR 0305: what shades the haze (`STW_AIR_SHADOW=0`: nothing).
+        {
+            let mut air = sky_pass::AirShade::default();
+            if std::env::var("STW_AIR_SHADOW").as_deref() != Ok("0") {
+                // A column without cloud (base and top 0) costs nothing.
+                air.cloud = cloud_shade.filter(|(_, z)| z[1] > z[0]).map(|(m, z)| (sky_pass::MapPlace { centre: m.centre - cam.pos, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }, z.map(|z| z - h + ns.height_m)));
+                if let Some((place, upload)) = self.air_shade.update(&self.terrain.store, cam.pos, sun, h, ns.height_m) {
+                    air.terrain = Some(place);
+                    air.upload = upload;
+                }
+            }
+            self.sky.lock().unwrap().air = air;
+        }
         self.lighting.write_sun(
             gpu,
             &SunFrame {
@@ -1957,20 +2016,7 @@ impl Engine {
                 height_above_ground: cs.d_raw_m.max(0.0),
                 caster_count: 0,
                 horizon_pages: &descs,
-                // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
-                cloud: self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
-                    let st = clouds.lock().unwrap();
-                    let map = st.sun_map?;
-                    let mut depth = 0.0;
-                    let mut weight = 0.0;
-                    for l in &col.layers {
-                        let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
-                        depth += opacity * 0.5 * (l.top_m + l.base_m);
-                        weight += opacity;
-                    }
-                    let plane = cam.pos + up * (depth / weight.max(1e-6) - h);
-                    Some(project_cloud_map(map, up, sun, plane))
-                }),
+                cloud: cloud_shade.map(|c| c.0),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
@@ -2009,6 +2055,11 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [(self.weather.wet_ground(dt_s, rain) * region * rain_edge).max(local.wet * (1. - frozen)), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
+            rained: {
+                let g = after.ground();
+                [g[0] * f64::from(1. - frozen), g[1] * f64::from(1. - frozen), g[2], g[3]].map(|x| x as f32)
+            },
+            dried: [after.sun_mm[0], after.sun_mm[1], after.sun_mm[2], after.shade_mm].map(|x| x as f32),
             alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2)) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
@@ -2151,6 +2202,16 @@ impl Engine {
                 bed: self.tg.bed,
             };
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
+        }
+        if let Some(m) = &self.motes {
+            m.set_frame(gpu, &cam, vp_unjit, &crate::motes::Air {
+                wind,
+                travel_m: self.wind_before.map_or([0.; 2], |w| w.travel_m),
+                time_s: self.world_t,
+                sun,
+                beam: std::array::from_fn(|i| k[i] * sw[i]),
+                sky: std::array::from_fn(|i| k[i] * light.sky[i]),
+            });
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
@@ -2412,8 +2473,8 @@ impl Engine {
                 camera: cam.pos,
                 view_proj: vp,
                 sun,
-                beam: to(e_ref, fade),
-                sky: to(e_sky, 1.),
+                beam: to(e_ref, open.0),
+                sky: to(open.1, 1.),
                 wind: low,
                 world_s: self.world_t,
                 cloud_tau: self.cloud_columns.as_ref().zip(self.clouds.as_ref()).map_or(0., |(s, c)| stw_weather::air::cloud_tau_near(cam.pos, s, &c.lock().unwrap().params)),
