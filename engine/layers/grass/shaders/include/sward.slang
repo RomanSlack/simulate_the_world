@@ -51,12 +51,14 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
     float3 rel = to_local(p - fr.anchor_rel.xyz) - eye;
     float d = length(rel);
     float3 D = rel / d;
-    if (d < fr.lod.x || D.z > .10)
+    // Looking down there are no rows to see, and straight down no direction to follow.
+    float level = 1.0 - smoothstep(.45, .75, -D.z);
+    if (d < fr.lod.x || D.z > .10 || level <= 0.0)
         return;
     float reach = min(d, FAR_R1);
     float2 qO = to_units(eye.xy), qD = to_units(D.xy);
     // the drawn terrain is finer than this grid: take the difference at the hit along
-    float off = d < FAR_R1 ? eye.z + rel.z - far_height(qO + qD * d) : 0.0;
+    float off = d < FAR_R1 ? (eye.z + rel.z - far_height(qO + qD * d)) * (1.0 - smoothstep(200.0, FAR_R1, d)) : 0.0;
 
     // Where the ray first comes under the tallest culms, and where it is lowest: over a rise the
     // ground behind can be far away.
@@ -116,12 +118,13 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
         int row = row0 + dir * int(n);
         float tm = ((float(row) + .5) * S - oa) / da;
         float2 qm = qO - frac0 + qD * tm;
-        float under = eye.z + D.z * tm - far_height(qm) - off;
+        float under = clear > .02 ? eye.z + D.z * tm - far_height(qm) - off : 0.0;
         // taller and shorter ground over about two metres, as the blades have it
         float2 qf = floor(qm);
         float growth = (fnoise(int2(origin) + int2(qf), qm - qf, 10u, 0x713bu) - 127.5) * (.72 / 128.0);
         float edge = 1.0 - smoothstep(float(SWARD_ROWS) - 6.0, float(SWARD_ROWS), float(n) + .5);
         int mid = int(floor((ob + db * tm) / S));
+        if (clear > .02) // covered: the rows behind add nothing
         [unroll] for (int j = -1; j <= 1; ++j)
         {
             int2 c = ax ? int2(row, mid + j) : int2(mid + j, row);
@@ -159,7 +162,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             float body = (1.0 - smoothstep(tip - .22, tip + .06 + soft, u)) * (.42 + .80 * strand.y);
             float culm = .55 * strand.y * strand.y * (1.0 - smoothstep(1.0, 1.25 + .75 * strand.x, u));
             float a = max(body, culm) * saturate((1.0 - s * s) * 1.8);
-            a *= edge * keep * sward_weight(tc) * smoothstep(-.15, .15, occupied - r.w * .9) * saturate((d - tc) * 4.0 + 1.0);
+            a *= level * edge * keep * sward_weight(tc) * smoothstep(-.15, .15, occupied - r.w * .9) * saturate((d - tc) * 4.0 + 1.0);
             a = saturate(a) * (tc > fr.lod.x ? 1.0 : 0.0);
             // light: from the top down along the sun ray, the sunward flank first, tips against the sun glow
             float up1 = min(u, 1.15);
