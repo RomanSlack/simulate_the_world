@@ -5,14 +5,16 @@
 //! so a still frame pays for the lookup alone.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DMat3, DMat4, DVec3, DVec4};
+use glam::{DMat3, DMat4, DVec2, DVec3, DVec4};
 use stw_render_core::{FrameGraph, GpuContext, ResourceId};
 
 use crate::pass::Inst;
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/far_shadow.spv"));
 
-/// Array of the two rings: leaf optical depth, and that times the leaves' height (km).
+/// Array of the two rings: leaf optical depth, and that times the leaves' height
+/// (km) over a plane through the trees' feet. Half floats sum with a relative error near
+/// 0.1%, so heights must stay small: 500 m from zero the error reached 1.9 m (p99).
 pub const FAR_SHADOW: ResourceId = ResourceId::Shared("trees_broadleaf.far_shadow");
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const N: u32 = 2048;
@@ -20,6 +22,8 @@ const N: u32 = 2048;
 const HALF_M: [f64; 2] = [921.6, 2764.8];
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
+/// Trunk width over tree height, a middle value of the species.
+const TRUNK: f32 = 0.05;
 /// Redraw after the camera moved this far (m) or the sun turned this much (radians).
 const MOVE_M: f64 = 40.0;
 const TURN: f64 = 0.002;
@@ -31,6 +35,7 @@ struct FrameU {
     v: [f32; 4],
     cam: [f32; 4],
     leaf: [f32; 4],
+    rise: [f32; 4],
     fade: [f32; 4],
 }
 
@@ -41,6 +46,7 @@ struct Drawn {
     cam: DVec3,
     centre: [f64; 2],
     axes: [DVec3; 2],
+    rise: DVec4,
     leaf_off: bool,
 }
 
@@ -51,6 +57,8 @@ pub struct FarShadow {
     rings: [wgpu::TextureView; 2],
     inst: Option<wgpu::Buffer>,
     count: u32,
+    /// Mean foot of the trees, and slope of the plane through the feet.
+    feet: (DVec3, DVec2),
     drawn: Option<Drawn>,
     on: bool,
 }
@@ -118,13 +126,14 @@ impl FarShadow {
             })
         });
         graph.import_texture(FAR_SHADOW, tex);
-        Self { splat, frames, binds, rings, inst: None, count: 0, drawn: None, on: std::env::var("STW_TREE_FAR").as_deref() != Ok("0") }
+        Self { splat, frames, binds, rings, inst: None, count: 0, feet: Default::default(), drawn: None, on: std::env::var("STW_TREE_FAR").as_deref() != Ok("0") }
     }
 
     /// The trees changed. `trees` stand relative to their anchor; `seed` holds the bits of the
     /// hand-over rank (below 0: never fades).
     pub(crate) fn set_trees(&mut self, gpu: &GpuContext, trees: &[Inst]) {
         self.count = trees.len() as u32;
+        self.feet = fit(trees);
         self.drawn = None;
         self.inst = (!trees.is_empty()).then(|| {
             use wgpu::util::DeviceExt;
@@ -146,13 +155,15 @@ impl FarShadow {
         // Whole texels of the outer ring are whole texels of the inner one.
         let texel = 2.0 * HALF_M[1] / N as f64;
         let centre = axes.map(|a| (cam.dot(a) / texel).round() * texel);
+        let rise = rise(self.feet, sun);
         let v4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
         for ring in 0..2 {
             let f = FrameU {
+                rise: rise.as_vec4().to_array(),
                 u: v4(axes[0], -centre[0]),
                 v: v4(axes[1], -centre[1]),
                 cam: v4(cam, HALF_M[ring]),
-                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), 0.0],
+                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK],
                 fade: [fade_m[0] as f32, fade_m[1] as f32, 0.0, 0.0],
             };
             gpu.queue.write_buffer(&self.frames[ring], 0, bytemuck::bytes_of(&f));
@@ -173,23 +184,48 @@ impl FarShadow {
                 p.set_pipeline(&self.splat);
                 p.set_bind_group(0, &self.binds[ring], &[]);
                 p.set_vertex_buffer(0, inst.slice(..));
-                p.draw(0..6 * SPLATS[ring], 0..self.count);
+                p.draw(0..6 * (SPLATS[ring] + 3), 0..self.count);
             }
         }
         gpu.queue.submit([enc.finish()]);
-        self.drawn = Some(Drawn { sun, cam, centre, axes, leaf_off });
+        self.drawn = Some(Drawn { sun, cam, centre, axes, rise, leaf_off });
     }
 
-    /// Camera-relative ECEF to map metres (x, y) and height in the anchor's frame (km). All
+    /// Camera-relative ECEF to map metres (x, y) and height over the trees' plane (km). All
     /// zero before the first draw. `enu`: the anchor's axes; `cam`: the camera in its frame.
     pub fn matrix(&self, enu: DMat3, cam: DVec3) -> DMat4 {
-        self.drawn.filter(|_| self.on).map_or(DMat4::ZERO, |d| plane(d.axes, d.centre, enu, cam))
+        self.drawn.filter(|_| self.on).map_or(DMat4::ZERO, |d| plane(d.axes, d.centre, d.rise, enu, cam))
     }
 }
 
-fn plane(axes: [DVec3; 2], centre: [f64; 2], enu: DMat3, cam: DVec3) -> DMat4 {
+/// Least squares plane through the trees' feet: mean foot, and slope in x and y.
+fn fit(trees: &[Inst]) -> (DVec3, DVec2) {
+    let foot = |t: &Inst| DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
+    let mean = trees.iter().map(foot).sum::<DVec3>() / trees.len().max(1) as f64;
+    let (mut xx, mut xy, mut yy, mut xz, mut yz) = (1.0, 0.0, 1.0, 0.0, 0.0);
+    for d in trees.iter().map(|t| foot(t) - mean) {
+        xx += d.x * d.x;
+        xy += d.x * d.y;
+        yy += d.y * d.y;
+        xz += d.x * d.z;
+        yz += d.y * d.z;
+    }
+    let det = xx * yy - xy * xy;
+    (mean, if det > 1e-6 * xx * yy { DVec2::new(xz * yy - yz * xy, yz * xx - xz * xy) / det } else { DVec2::ZERO })
+}
+
+/// Height over the plane as dot(xyz, position) + w. The plane is flattened where needed so
+/// that the way to the sun always climbs away from it, at half its true rate or more.
+fn rise((mean, slope): (DVec3, DVec2), sun: DVec3) -> DVec4 {
+    let along = slope.dot(sun.truncate());
+    let k = if along > 0.0 { (0.5 * sun.z.max(0.0) / along).min(1.0) } else { 1.0 };
+    let n = DVec3::new(-k * slope.x, -k * slope.y, 1.0);
+    n.extend(-n.dot(mean))
+}
+
+fn plane(axes: [DVec3; 2], centre: [f64; 2], rise: DVec4, enu: DMat3, cam: DVec3) -> DMat4 {
     let row = |a: DVec3, c: f64| (enu * a).extend(cam.dot(a) - c);
-    DMat4::from_cols(row(axes[0], centre[0]), row(axes[1], centre[1]), (enu * DVec3::Z / 1000.0).extend(cam.z / 1000.0), DVec4::W).transpose()
+    DMat4::from_cols(row(axes[0], centre[0]), row(axes[1], centre[1]), (enu * rise.truncate() / 1000.0).extend((cam.dot(rise.truncate()) + rise.w) / 1000.0), DVec4::W).transpose()
 }
 
 /// Share of the summer optical depth left: bare twigs in winter.
@@ -213,14 +249,31 @@ mod tests {
         let centre = axes.map(|a| cam.dot(a).round());
         let tree = DVec3::new(900.0, 300.0, 1290.0);
         let p = enu * (tree - cam);
-        let m = plane(axes, centre, enu, cam);
+        let up = rise((DVec3::new(100.0, 50.0, 1200.0), DVec2::new(0.3, -0.5)), sun);
+        let m = plane(axes, centre, up, enu, cam);
         let q = m * p.extend(1.0);
         assert!((q.x - (tree.dot(axes[0]) - centre[0])).abs() < 1e-6);
         assert!((q.y - (tree.dot(axes[1]) - centre[1])).abs() < 1e-6);
-        assert!((q.z - tree.z / 1000.0).abs() < 1e-9);
-        // A point down the sun ray lands on the same map position, lower.
+        assert!((q.z - (tree.dot(up.truncate()) + up.w) / 1000.0).abs() < 1e-9);
+        // A point down the sun ray lands on the same map position, lower, also where the
+        // slope is steeper than the sun is high.
         let ground = m * (p - enu * sun * 30.0).extend(1.0);
         assert!((ground.x - q.x).abs() < 1e-6 && (ground.y - q.y).abs() < 1e-6 && ground.z < q.z);
+    }
+
+    #[test]
+    fn heights_stay_small_on_a_slope() {
+        let trees: Vec<Inst> = (0..400)
+            .map(|i| {
+                let (x, y) = ((i % 20) as f32 * 200.0 - 1900.0, (i / 20) as f32 * 200.0 - 1900.0);
+                Inst { pos: [x, y, 1500.0 + 0.4 * x - 0.2 * y, 1.0], rot: [1.0, 0.0], seed: 0, arch: 0 }
+            })
+            .collect();
+        let up = rise(fit(&trees), DVec3::new(-0.6, 0.0, 0.8));
+        for t in &trees {
+            let foot = DVec3::new(t.pos[0] as f64, t.pos[1] as f64, t.pos[2] as f64);
+            assert!((foot.dot(up.truncate()) + up.w).abs() < 1.0);
+        }
     }
 
     #[test]

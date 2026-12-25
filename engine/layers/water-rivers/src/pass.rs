@@ -19,6 +19,8 @@ use crate::Rivers;
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rivers.spv"));
 pub const PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/river_probe.spv"));
+/// Ground and creek stones as drawn, before any plant.
+const GROUND_DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 pub const PASS_NAME: &str = "water.rivers";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
@@ -400,6 +402,7 @@ impl RiversGpu {
                     count: None,
                 },
                 tex(5), // optional dry bank radiance
+                tex(8), // terrain.depth: ground and stones without the plants
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: vis,
@@ -521,6 +524,7 @@ impl RiversGpu {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend(origin.map(|_| crate::surface::MAP));
         reads.extend(stones);
+        reads.extend(stones.map(|_| GROUND_DEPTH));
         reads.extend(scene);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(RiversPass {
@@ -587,7 +591,7 @@ impl RiversGpu {
                 f.px_angle as f32,
                 f.time_s.rem_euclid(2048.0) as f32,
                 debug,
-                aniso,
+                if aniso == 1.0 && !self.rivers.natural.course.is_empty() { 2.0 } else { aniso },
             ],
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
@@ -663,6 +667,14 @@ impl Pass for RiversPass {
                     aspect: wgpu::TextureAspect::DepthOnly,
                     ..Default::default()
                 });
+            // The stones are drawn into the terrain's depth, so the two come together. Without
+            // them every pixel counts as ground.
+            let ground = res
+                .texture(if sh.stones.is_some() { GROUND_DEPTH } else { VIS_DEPTH })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    aspect: wgpu::TextureAspect::DepthOnly,
+                    ..Default::default()
+                });
             let wake = sh.wake.create_view(&Default::default());
             let own = ctx
                 .gpu
@@ -702,6 +714,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: tv(&wake),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: tv(&ground),
                         },
                     ],
                 });

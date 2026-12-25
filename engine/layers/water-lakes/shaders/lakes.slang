@@ -19,6 +19,7 @@ import water_surface;
 #include "atmosphere_frame.slang"
 
 #include "rain_impacts.slang"
+#include "../../wind/shaders/wind.slang"
 
 struct LakeFrame
 {
@@ -55,7 +56,8 @@ struct LakeFrame
     float4 rain_origin;
     float4 mirror_rel; // off-screen mirror: camera minus its anchor (m, ECEF axes); w: 1 when built
     float4 mirror_e;   // w: 1 / shore map width (1/m)
-    float4 mirror_n;
+    float4 mirror_n;   // w: share of snow on the land around
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 struct LakeGpu
@@ -142,6 +144,48 @@ float3 mirror_land(float3 pos, float3 ray, float3 sky, float3 e_sun, float3 e_sk
     return lerp(sky, rad, cover);
 }
 
+// Skyline elevation (rad) of the mirrored terrain from water point `pos` along the azimuth of
+// `ray`, 0 where the horizon is open. Cover is 1 below the skyline in every column.
+float mirror_skyline(float3 pos, float3 ray)
+{
+    if (lf.mirror_rel.w == 0.0) return 0.0;
+    float3 q = lf.mirror_rel.xyz + pos;
+    float2 o = float2(dot(q, lf.mirror_e.xyz), dot(q, lf.mirror_n.xyz));
+    float2 r = normalize(float2(dot(ray, lf.mirror_e.xyz), dot(ray, lf.mirror_n.xyz)));
+    float2 at = r;
+    float es = 0.0;
+    [unroll] for (int k = 0; k < 2; ++k)
+    {
+        float u = mirror_uv(float3(at, 0.0)).x, v = 0.0;
+        [unroll] for (int i = 1; i <= 9; ++i)
+        {
+            float up = v + exp2(-float(i));
+            v = lake_mirror.SampleLevel(lin, float3(u, up, 1), 0).w > .5 ? up : v;
+        }
+        float inv = lake_mirror.SampleLevel(lin, float3(u, v, 0), 0).a / max(lake_mirror.SampleLevel(lin, float3(u, v, 1), 0).w, .004);
+        float2 hit = float2(sin(6.2831853 * u), cos(6.2831853 * u)) / max(inv, 1e-6);
+        float ahead = max(dot(hit - o, r), 2.0);
+        es = v > 0.0 ? atan2(tan(1.25 * v * v) * length(hit), ahead) : 0.0;
+        at = o + r * ahead;
+    }
+    return es;
+}
+
+float normal_cdf(float x) { return 1.0 / (1.0 + exp(-1.5976 * x - .07056 * x * x * x)); }
+
+// Share of a rough surface's mirrored light that comes from below elevation `es`: facets seen
+// at grazing angle g send it to e = 2 g - alpha, weighted by visible area (g), Fresnel
+// (exp(-6 g)) and a normal slope spread; only e > 0 leaves the water. alpha: depression of the
+// view, e0: elevation of the mean facet's ray, s: twice the slope deviation. Twin in src/pass.rs.
+float land_share(float alpha, float e0, float s, float es)
+{
+    float m = max(e0, -.5 * s) - 3.0 * s * s;
+    float a0 = -m / s, a1 = (es - m) / s;
+    float p0 = .39894228 * exp(-.5 * a0 * a0), p1 = .39894228 * exp(-.5 * a1 * a1);
+    float c0 = normal_cdf(a0);
+    return saturate((s * (p0 - p1) + (m + alpha) * (normal_cdf(a1) - c0)) / max(s * p0 + (m + alpha) * (1.0 - c0), 1e-6));
+}
+
 // 1 where the surface is smooth enough to mirror single clouds, 0 where waves blur them.
 static float cloud_detail = 1.0;
 
@@ -217,20 +261,21 @@ static const float DEG = 0.0174532925199433;
 struct VsOut
 {
     float4 pos : SV_Position;
-    nointerpolation float4 gain : GAIN;
+    nointerpolation float3 gain : GAIN;
 };
 
 // Ratio of drawn to mirrored radiance over the land on screen that the mirror also holds.
-float4 fit_mirror_gain()
+float3 fit_mirror_gain()
 {
-    if (lf.mirror_rel.w == 0.0 || lf.fine.w < .5) return float4(1.0, 1.0, 1.0, 0.0);
+    if (lf.mirror_rel.w == 0.0 || lf.fine.w < .5) return float3(1.0);
     uint w, h;
     depth_tex.GetDimensions(w, h);
     float3 me = lf.mirror_e.xyz, mn = lf.mirror_n.xyz, mu = cross(me, mn);
     float3 up = lf.up_c.xyz;
     float3 e_sun = sun_radiance(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb;
     // A weak prior: forest and small shadows hold about 0.7 of the open surface's light.
-    float3 seen = .07 * e_sky, held = .1 * e_sky, white = held;
+    mirror_snow = lf.mirror_n.w;
+    float3 seen = .07 * e_sky, held = .1 * e_sky;
     [ForceUnroll] for (int y = 0; y < 8; ++y)
         [ForceUnroll] for (int x = 0; x < 12; ++x)
         {
@@ -246,13 +291,8 @@ float4 fit_mirror_gain()
             float3 v = lake_scene.SampleLevel(lin, uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
             seen += same ? v : float3(0.0);
             held += same ? m : float3(0.0);
-            mirror_snow = 1.0;
-            m = mirror_shade(mirror_uv(d), e_sun, e_sky, cover, inv);
-            mirror_snow = 0.0;
-            white += same ? m : float3(0.0);
         }
-    float snow = saturate((seen.b - 1.6 * held.b) / max(white.b - 1.6 * held.b, 1e-6));
-    return float4(clamp(seen / max(lerp(held, white, snow), 1e-6), .15, 1.6), snow);
+    return clamp(seen / max(held, 1e-6), .15, 1.6);
 }
 
 [shader("vertex")]
@@ -385,8 +425,8 @@ float vis_mean(float3 v, float3 s)
 float4 fs_lakes(VsOut i) : SV_Target0
 {
     int2 px = int2(i.pos.xy);
-    mirror_gain = i.gain.rgb;
-    mirror_snow = i.gain.a;
+    mirror_gain = i.gain;
+    mirror_snow = lf.mirror_n.w;
     float d = depth_tex.Load(int3(px, 0));
     if (d <= 0.0)
         discard; // sky (reversed Z)
@@ -434,6 +474,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // Water fraction: per-pixel shoreline near data resolution, coverage pyramid beyond.
     float still_depth = level - bed_h;
     float edge = min(.02, max(.002, .6 * fwidth(still_depth))) + .002 * foot;
+    // A tarn's lidar surface is the water of the survey day. Ground below it is not lake bed
+    // but the slope under the outlet, in any month. Twin of LakeBody::is_spill: tarns have a
+    // steep synthesized bed, Utah Lake's flat one may lie deeper. The drawn ground is right to
+    // about a pixel: without that allowance the coarse mesh loses every tarn seen from afar.
+    if (b.level.z < .5 && b.bed.x > .05 && still_depth > max(b.level.y, 0.0) + .35 + foot && t_fine < 1.0)
+        discard;
     float wet_px = smoothstep(-edge, edge, still_depth);
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
     float a = lerp(wet_px, cs.x, t_fine);
@@ -527,6 +573,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // square root: the cascades are built for the median fetch).
     float fr = 2.0 * fetch_ratio.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, max(lod - 1.0, 0.0));
     float m = max(1.0 + lf.wind.w * g, 0.2) * fr;
+    // The gusts that bend the plants on the shore (layers/wind, ADR 0100) roughen the water
+    // they cross. Slope variance is linear in the wind, so the ratio to the local mean scales
+    // it; gone where the 27 m eddies fall below 2 px.
+    float blow = lf.wind_field[8].z * wind_exposure(lf.wind_field, rel);
+    if (blow > 0.01)
+        m *= lerp(1.0, clamp(length(wind_velocity(lf.wind_field, rel, 0u, 0.0)) / blow, 0.3, 2.2), saturate((27.0 / max(foot, 1e-3) - 2.0) * 0.5));
 
     // Explicit waves (water-lakes-0005 step B): slopes of the three cascades, each faded out
     // by footprint before its shortest waves reach 2 px (cascades 0 and 1 keep waves of 4
@@ -757,17 +809,26 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float su = sqrt(s2.x * dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z))) + s2.y * (1.0 - dot(dv, float2(cos(s2.z), sin(s2.z))) * dot(dv, float2(cos(s2.z), sin(s2.z)))));
         float3 reflected = float3(0.0);
         float3 sun_full = sun_radiance(rel);
-        [ForceUnroll] for (int j = -1; j <= 1; ++j)
+        float3 ray = reflect(-vw, facet);
+        // Near: drawn strokes carry the slope spread, one ray is enough. Far: the share of facets
+        // that see land, by its skyline. Three fixed rays drew a low island as a tall box.
+        // A facet that would mirror below the horizon sees other water, so it takes the mean too.
+        float own = drawn * smoothstep(0.0, .03, dot(ray, n));
+        if (own > 0.0)
+            reflected += own * lake_reflection(water_rel, normalize(ray + max(.01 - dot(ray, n), 0.0) * n), n, l_sky, sun_full, e_sky, float2(w, h));
+        if (own < 1.0)
         {
-            // Drawn strokes already carry the spread: one ray is enough there.
-            float share = j == 0 ? lerp(1.0 / 3.0, 1.0, drawn) : (1.0 - drawn) / 3.0;
-            if (share > 0.0)
+            float es = mirror_skyline(water_rel, ray);
+            float3 far = l_sky;
+            if (es > 0.0)
             {
-            float3 nf = normalize(facet - (float(j) * 1.2 * su) * along);
-            float3 ray = reflect(-vw, nf);
-            ray = normalize(ray + max(.01 - dot(ray, n), 0.0) * n);
-            reflected += share * lake_reflection(water_rel, ray, n, l_sky, sun_full, e_sky, float2(w, h));
+                float e0 = asin(clamp(dot(ray, n), -1.0, 1.0)), sp = 2.0 * max(su, .004);
+                float share = land_share(asin(saturate(v.z)), e0, sp, es);
+                // Colour from the middle of the land the slopes reach, not from the peaks above it.
+                float3 low = normalize(ray - dot(ray, n) * n) + tan(min(.6 * es, max(e0, 0.0) + .7 * sp)) * n;
+                far = lerp(l_sky, lake_reflection(water_rel, normalize(low), n, l_sky, sun_full, e_sky, float2(w, h)), share);
             }
+            reflected += (1.0 - own) * far;
         }
         l_sky = lerp(reflected, l_sky, smoothstep(6000.0, 9000.0, dist));
     }

@@ -303,7 +303,7 @@ Three parts tie plants, stones and ground together at the scale of a tuft:
 
 The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 before leaves ignored their own plane).
 
-**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. A/B switch: `STW_LOCAL_LIGHT=0` turns off part 1 only.
+**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. Part 1 is off by default until thin blades stop casting as walls (owner foreground 1.6 times too dark); `STW_LOCAL_LIGHT=1` turns it on.
 
 **Cost.** Indicative only: p50 over 150 frames at 1920x1080 on an RTX 4090 shared with other jobs, not the reference machine and not an exclusive run.
 

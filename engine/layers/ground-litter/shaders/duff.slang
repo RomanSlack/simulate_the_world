@@ -35,7 +35,7 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
                     float access, float sunlight, float rock, float3 terrain, float bare, float3 snow)
 {
     float3 up = normalize(rp.camera.xyz + p);
-    float level = smoothstep(.54, .87, dot(ns, up));
+    float level = smoothstep(.42, .66, dot(ns, up));
     float reach = rp.woodland_offset.w > .0 ? smoothstep(62.0,96.0,length(p)) : smoothstep(13.0,35.0,length(p));
     float weight = level * litter * (1.0 - reach);
     if (weight < .001) return terrain;
@@ -45,7 +45,7 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
     float4 humus = chip_plane(q * 11.0, origin * 11);
     float4 crumbs = chip_plane(q * 38.0, origin * 38) * (1.0 - smoothstep(.008,.024,fp));
     float4 grit = chip_plane(q * 171.0, origin * 171) * (1.0 - smoothstep(.0018,.006,fp));
-    float moss = smoothstep(.20,.67,patch + .53 * humus.w + .26 * crumbs.w);
+    float moss = .15 * smoothstep(.20,.67,patch + .53 * humus.w + .26 * crumbs.w);
     weight *= smoothstep(-1.08, -.18, patch + .42 * humus.w + .16 * crumbs.w - .30 * rock);
     float3 rho = lerp(float3(.061,.031,.016), float3(.034,.046,.015), moss);
     rho *= max(.12, .91 + .31 * humus.w + .60 * crumbs.w + .67 * grit.w);
