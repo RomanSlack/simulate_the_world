@@ -706,6 +706,7 @@ impl Run {
             lakes: (!std::env::args().any(|a| a == "--no-lakes")).then_some(world.1),
             // water-rivers-0004: off unless --rivers until it is measured on the Dive.
             rivers: std::env::args().any(|a| a == "--rivers"),
+            stand: args.stand.map(|s| (s.0, s.1)),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).map_err(|e| format!("engine: {e}"))?;
         if let Some(t) = &engine.trees {

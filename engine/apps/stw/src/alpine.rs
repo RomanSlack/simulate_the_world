@@ -59,6 +59,19 @@ pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a)
 }
 
+/// Bakes the first view's field on a worker while the rest of the engine loads: `Field::shared`
+/// hands it to whoever asks for it next, and lets them wait for the remainder only.
+/// `STW_ALPINE_EARLY=0`: bake when first asked for, as before.
+pub fn start_early(t: Arc<Terrain>, lakes: Option<LakeLevelFn>, (lat, lon): (f64, f64)) {
+    if std::env::var("STW_ALPINE_EARLY").as_deref() != Ok("0") {
+        std::thread::spawn(move || {
+            let t0 = std::time::Instant::now();
+            let f = field(&t, lakes.as_ref(), alpine::anchor(lat, lon));
+            eprintln!("stw: alpine field ({}) baked in {:.0} ms while loading", if f.data.is_some() { "in the zone" } else { "none" }, t0.elapsed().as_secs_f64() * 1e3);
+        });
+    }
+}
+
 impl Alpine {
     /// The field and today's snow threshold for the plant layers.
     pub fn ground_fn(&self) -> stw_grass::AlpineFn {
@@ -110,7 +123,9 @@ impl Alpine {
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
         let want = alpine::anchor(lat.to_degrees(), lon.to_degrees());
         if self.held.is_none() {
+            let t0 = std::time::Instant::now();
             let b = field(&self.terrain, self.lakes.as_ref(), want);
+            eprintln!("stw: the first frame waited {:.0} ms for its alpine field", t0.elapsed().as_secs_f64() * 1e3);
             self.upload(gpu, b);
         } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
             if let Ok(b) = self.work.take().unwrap().join() {

@@ -245,6 +245,8 @@ pub struct EngineDesc {
     /// Rivers (water-rivers-0004, `--rivers`): the baked creeks and the Jordan from
     /// `$STW_DATA/derived/water-rivers/bake/v2`, drawn by `water.rivers` after the lakes.
     pub rivers: bool,
+    /// Where the first frame stands (lat, lon degrees), if known: its slow fields start baking first.
+    pub stand: Option<(f64, f64)>,
 }
 
 /// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
@@ -1003,6 +1005,9 @@ impl Engine {
             _ => None,
         };
         let level = d.lakes.and_then(lake_level);
+        if let (Some(at), true) = (d.stand, crate::alpine::enabled()) {
+            crate::alpine::start_early(terrain.clone(), level.clone(), at);
+        }
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;
