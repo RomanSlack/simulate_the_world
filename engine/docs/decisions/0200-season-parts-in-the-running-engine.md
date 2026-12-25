@@ -6,7 +6,7 @@
 
 ## Context
 
-A clock step that selects other built data (cloud hour, snow half-day, albedo window, lake month) read that data on a worker and then built a whole new engine on the thread that draws. Reloads in the swarm's logs of tonight: 4.6 to 7.9 s with a frozen picture (nine reloads by lane `winter`, shared RTX PRO 4500 or RTX 4090). ADR 0043 measured 2.2 s on December 12; the layers added since cost the rest. After the build the terrain pages, tree placement, ground grids and light history also start from nothing.
+A clock step that selects other built data (cloud hour, snow half-day, albedo window, lake month) read that data on a worker and then built a whole new engine on the thread that draws. Reloads in the logs of tonight: 4.6 to 7.9 s (nine, lane `winter`, shared pod GPUs) and 9.1 s with one frame of 11.8 s (mine, RTX 4090 pod under heavy load). ADR 0043 measured 2.2 s on December 12; I think the layers added since cost most of the rest, but nobody has profiled that. After the build the terrain pages, tree placement, ground grids and light history also start from nothing.
 
 What runs on the main thread in a rebuild. **M** measured (source), **R** read in code, no time known.
 
@@ -16,14 +16,14 @@ What runs on the main thread in a rebuild. **M** measured (source), **R** read i
 | Terrain pools, coarse pages pinned to level 9 | R: 16,384 page slots, 131,072 vertex slots | no | terrain |
 | `upload_albedo` | R: 3,583 pages of 68 x 68, three `powf` per texel, 66 MB (v6 sets: 12,189 pages) | albedo | terrain |
 | Placement reference albedo opened | R: 132 MB read, only when the active set is not June | no | terrain, conifer stand |
-| Tree leaves and archetypes | M: 453, 704, 825 ms (winter's logs) | no | trees-broadleaf |
+| Conifer shoots, tree leaves, archetypes | M: conifers 421 ms at the start (kept for the process), leaves 453 to 825 ms (winter), 506 and 741 ms (mine) | no | trees-conifer, trees-broadleaf |
 | Snow field and its mips | R: 18 MB | snow | snow-ice |
-| Lake raster, mips, fetch map | R: 2816 x 2560, three maps | raster month | water-lakes |
-| Cloud field | R: noise volume and columns uploaded; reading was already on a worker | cloud hour | clouds |
+| Lake raster, mips, fetch map | R: 2816 x 2560, three maps; M: at most 0.9 to 1.2 s between its two log lines | raster month | water-lakes |
+| Cloud field | M: 0.2 s upload; reading was already on a worker | cloud hour | clouds |
 | Stars, Milky Way, rock field, ecology fields | R | no | celestial, geology, ecology |
-| First frame: conifer map | M: 838, 847 ms (winter) | no | conifer stand |
-| First frame: trees, near shrubs | M: 42 to 199 ms, 52 to 75 ms (winter) | no | trees-broadleaf, shrubs |
-| First frame: ground grids | M: 420 to 500 ms (valley-floor) | no | materials (cost-steppe has it) |
+| First frame: conifer map | M: 838, 847 ms (winter), 1,208, 1,226 ms (mine) | no | conifer stand |
+| First frame: trees, near shrubs | M: 42 to 77 ms, 52 to 75 ms; the wide tree placement (199 to 364 ms) follows a few frames later | no | trees-broadleaf, shrubs |
+| First frame: ground grids | M: 420 to 500 ms (valley-floor), 541, 711 ms (mine) | no | materials (cost-steppe moves it to a worker) |
 | First frame: alpine ground, grass anchor | R | snow line only, per frame | ecology, grass |
 
 Almost all of it does not depend on the date.
@@ -45,6 +45,22 @@ Almost all of it does not depend on the date.
 | 4 | Delete the rebuild from `tick_clock` | after 2 and 3 |
 
 Until step 4 an albedo border (3 a year) or a lake raster border (3 a year) still builds a new engine.
+
+
+## Measured
+
+`season_border.sh`, one build (2f6ef4326), one run per line, live replay offscreen at 1280x720, RTX 4090, shared, load 150 to 190 on the pod. The albedo step takes the path that every step took before, so it is the "before" of the same run. Longest wall time of a frame in the 3 s before the key and the 4 s after it; most of the 100 ms frames before and after waited for a core on the full pod.
+
+| Step | On the drawing thread | Longest frame before the key | after |
+|---|---|---|---|
+| 17:50 to 18:20, new cloud field | 0.28 ms | 100 ms | 131 ms |
+| Jan 31 to Feb 1 with `--snow`: new snow field and month | 0.23 ms | 100 ms | 117 ms |
+| Jun 25 to Jul 25, new albedo: engine built (old path) | 9.09 s | 83 ms | 11,767 ms |
+| Mar 1 with `--snow`, no field: engine built, then thrown away (now skipped) | 7.82 s | 100 ms | run ended |
+
+At the cloud swap all 4,503 resident terrain pages stayed, and exposure moved by at most 0.069 EV per frame (0.3 EV in 1.4 s, to the light of the new clouds). At the rebuild residency fell to 384 pages and exposure went 14.85, 14.43, 14.95 EV.
+
+Not measured: an idle machine, the RTX 4070 SUPER, and the picture itself at the swap (no frames were saved; the cloud history restarts there).
 
 ## Alternatives considered
 
