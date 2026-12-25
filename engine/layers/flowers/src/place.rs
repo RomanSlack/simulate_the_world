@@ -182,7 +182,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 let (ui, uj) = (ci * CELL + CELL / 2, cj * CELL + CELL / 2);
                 // bloom and cell area of the 8 x 8 cells around: by their address, never the anchor's
                 if x == -half || ci.rem_euclid(8) == 0 {
-                    let mid = |c: i64| (c.div_euclid(8) * 8 + 4) * CELL;
+                    let mid = |c: i64| (c.div_euclid(8) * 8 + 4).max(0) * CELL; // a face edge can lie within reach
                     let at = OffsetAnchor::enu(face, mid(ci) as u64, mid(cj) as u64, 0.0);
                     block = (win.at(mid(ci), mid(cj)), (unit_to_local(&at).determinant().abs() * (CELL * CELL) as f64) as f32);
                 }
