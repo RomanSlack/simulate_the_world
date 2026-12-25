@@ -290,6 +290,7 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
     graph.import_buffer(LIGHTING_BLUE_NOISE, bn);
 
     let mut sun_state = None;
+    let keep_stubs = std::env::var("STW_LIGHT_STUBS").as_deref() == Ok("1");
     for pass in stub_passes() {
         if pass.0.name == "lighting.sun"
             && let Some(sd) = &desc.sun
@@ -304,6 +305,11 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
         // lighting-gi-0010: `lighting.sun` writes `light.sky_vis` (far-field sky from the
         // horizons); the stub would overwrite it.
         if pass.0.name == "lighting.sky" && desc.sun.is_some_and(|s| s.params.sky_from_horizon) {
+            continue;
+        }
+        // The live frame has no reader for the other stubs' outputs: `light.reflection` alone is
+        // a full-frame Rgba16Float clear and 16.6 MB at 1080p. `STW_LIGHT_STUBS=1` keeps them.
+        if pass.0.name != "lighting.sky" && desc.sun.is_some() && desc.mode == LightingMode::Live && !keep_stubs {
             continue;
         }
         graph.add_pass(Box::new(pass));
