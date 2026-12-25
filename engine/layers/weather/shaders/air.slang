@@ -101,10 +101,12 @@ float still_air(float3 l, float4 g)
 // the sampling distance `gap` fade out.
 float threads(float2 q, float gap)
 {
-    float2 a = field(1u, float3(q, 0.0), 0.0);
-    float2 b = field(2u, float3(q, 0.0), 0.0);
-    float2 c = field(2u, float3(q * 4.7, 0.0), 0.0);
-    return exp(1.5 * a.x * saturate(1.6 - gap / 400.0) + 1.7 * b.y * saturate(1.6 - gap / 120.0) + 1.4 * c.x * saturate(1.6 - gap / 30.0));
+    float3 w = saturate(1.6 - gap / float3(400.0, 120.0, 30.0));
+    float e = 0.0;
+    if (w.x > 0.0) e += 1.5 * w.x * field(1u, float3(q, 0.0), 0.0).x;
+    if (w.y > 0.0) e += 1.7 * w.y * field(2u, float3(q, 0.0), 0.0).y;
+    if (w.z > 0.0) e += 1.4 * w.z * field(2u, float3(q * 4.7, 0.0), 0.0).x;
+    return exp(e);
 }
 
 // Rain extinction averaged over one march step. `along` is the step on the map,
@@ -128,8 +130,9 @@ float rain_at(float3 l, float4 g, float4 here, float2 along, float sink, float n
     [unroll] for (int i = 0; i < 4; i++)
         t += threads(q + lean * ((float(i) + n) / 4.0 - n), gap) / 4.0;
     float core = src * src * t;
-    // Light rain evaporates before it lands. Heavy cores reach the ground.
-    float reach = lerp(0.45, 2.2, smoothstep(0.02, 0.5, src * src * lerp(1.0, t, 0.5)));
+    // Light rain evaporates before it lands. Heavy cores reach the ground, at
+    // about half their strength in this deep dry air.
+    float reach = lerp(0.45, 1.6, smoothstep(0.02, 0.5, src * src * lerp(1.0, t, 0.5)));
     float drop = max(fallen, 0.0) / (max(here.y - g.x, 200.0) * reach);
     float left = exp(-2.0 * drop * drop);
     // Melting snow makes the shaft densest where it hangs from the cloud. It
