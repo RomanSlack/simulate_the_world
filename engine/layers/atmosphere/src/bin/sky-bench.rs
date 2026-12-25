@@ -26,8 +26,8 @@
 //! sky-bench spectral <params.json> <phase.json> <out.json>
 //!                                    CPU only: the same model run at 81 wavelengths
 //!                                    (parameters from derive_params.py, phase tables from
-//!                                    opac_phase.py) and at the engine's 3, to separate the
-//!                                    RGB error from the model error (spec open question 2).
+//!                                    opac_phase.py) and in the engine's four bands, to separate the
+//!                                    colour error from the model error (spec open question 2).
 //!
 //! Output: one JSON object per line on stdout; files in <dir>.
 

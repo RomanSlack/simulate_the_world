@@ -139,10 +139,10 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
             t0 = t1;
             float rp = length(p);
             Medium m = sample_medium(atmo, rp - atmo.radii.x);
-            float4 sca = m.sca_ray + (1.0 - fwd) * m.sca_mie;
             float4 ext = max(m.extinction - fwd * m.sca_mie, float4(1e-9));
             float4 step_t = exp(-ext * dt);
             float mu_sp = dot(p, sun) / rp;
+            float4 sca = m.sca_ray + (1.0 - fwd) * diffuse_aerosol(dot(p, dir) / rp, mu_sp) * m.sca_mie;
             float4 S = sun_transmittance(rp, mu_sp) * (s1_ray * m.sca_ray + s1_mie * m.sca_mie) * iso;
             float4 a = throughput * (1.0 - step_t) / ext;
             if (!seed)

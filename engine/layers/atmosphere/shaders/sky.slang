@@ -74,7 +74,7 @@ void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float4 rest, out
         float4 ext_dm = max(m.extinction - fwd * m.sca_mie, float4(1e-9));
         float4 st_dm = exp(-ext_dm * dt);
         float4 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
-        rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
+        rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * diffuse_aerosol((r_mu + t) / rs, mu_s) * m.sca_mie));
         mie += wgt * ts * m.sca_mie;
         thr *= exp(-m.extinction * dt);
         thr_dm *= st_dm;

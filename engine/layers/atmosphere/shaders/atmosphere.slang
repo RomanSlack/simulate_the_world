@@ -189,6 +189,14 @@ void transmittance_ray(AtmosphereGpu a, float2 uv, float2 size, out float h, out
     r_mu = d == 0.0 ? r : (H * H - rho * rho - d * d) / (2.0 * d);
 }
 
+// How much more (or less) of the scattered light around a point aerosol sends along a view ray
+// than an even phase function would (diffuse_aerosol in src/model.rs, which derives it).
+float diffuse_aerosol(float mu_view, float mu_sun)
+{
+    float a = (0.48 - 0.38 * max(mu_sun, 0.0)) * saturate(1.0 + mu_sun / 0.1);
+    return 1.0 - a * (1.5 * mu_view * mu_view - 0.5);
+}
+
 // The transmittance LUT stores ln of the three columns to the top (km x relative density:
 // Rayleigh, aerosol, ozone) in Rgba32Float: no wavelength in it, so any number of bands reads
 // one table, and linear interpolation of the logarithm is near exact for the exponential

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Engine (ray-bench) against the spectral reference (skylight_ref.py).
 
-    python3 skylight_compare.py ENGINE_RAYS.json [OTHER.json ...] [--all] [--aod 0.05]
+    python3 skylight_compare.py ENGINE_RAYS.json [OTHER.json ...] [--all] [--aod 0.05] [--alt 1300]
 
 Per group (sun elevation x high sky, horizon, haze path): the mean of engine / reference for
 luminance, r/g and b/g and, in brackets, their rms error in percent. Suns 73, 2 and -3 are held
@@ -40,8 +40,9 @@ def errors(rows):
 def main():
     a = sys.argv[1:]
     aod = float(a[a.index("--aod") + 1]) if "--aod" in a else None
+    alt = float(a[a.index("--alt") + 1]) if "--alt" in a else None
     files = [x for x in a if x.endswith(".json")]
-    sets = {f: [x for x in load(f) if aod is None or x[0]["aod"] == aod] for f in files}
+    sets = {f: [x for x in load(f) if aod in (None, x[0]["aod"]) and alt in (None, x[0]["alt"])] for f in files}
     if "--all" in a:
         for (r, _), q in zip(sets[files[0]], errors(sets[files[0]])):
             print(f"{r['id']:36s} Y {q[0]:.3f}  r/g {q[1]:.3f}  b/g {q[2]:.3f}")

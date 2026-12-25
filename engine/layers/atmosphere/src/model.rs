@@ -606,12 +606,13 @@ fn multiscatter_pass(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dir
                 let rp = dot(pp, pp).sqrt();
                 let mu_p = dot(pp, sun) / rp;
                 let med = m.medium(rp - m.bottom);
+                let aniso = diffuse_aerosol(dot(pp, dir) / rp, mu_p);
                 // Delta-M (atmosphere-0009): the aerosol forward peak stays in the beam.
                 let ts = luts.sun_transmittance_dm(&m, rp, mu_p);
                 let (u, v) = m.multiscatter_uv(rp, mu_p, w as f64, h as f64);
                 let (psi, psi_a) = prev.map_or(([0.0; 4], [0.0; 4]), |q| (q[0].sample(u, v), q[1].sample(u, v)));
                 for c in 0..4 {
-                    let sca = med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c];
+                    let sca = med.sca_ray[c] + (1.0 - m.fwd[c]) * aniso * med.sca_mie[c];
                     let ext = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
                     let st = (-ext * dt).exp();
                     // First scattering of sunlight with the real (truncated) phase,
@@ -648,6 +649,19 @@ fn multiscatter_pass(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dir
 }
 
 // ---------------------------------------------------------------- sky ray march
+
+/// How much more (or less) of the scattered light around a point aerosol sends along a view ray
+/// than an even phase function would: 1 - a P2(`mu_view`). The sky is brightest near the horizon
+/// and aerosol scatters forward, so level rays gain and steep ones lose; the mean over all
+/// directions stays 1. a = -5 x (second Legendre moment of the light) x (that of the aerosol phase
+/// outside FORWARD_PEAK_DEG, 0.40). The light's moment at the ground, from the multiple
+/// scattering LUT's own rays, is -0.07 at sun 61 deg, -0.16 at 28 and -0.23 at 5 and 2, which
+/// 0.48 - 0.38 `mu_sun` follows. It fades out from sun 0 to -6 deg: twilight comes from one side,
+/// and an expansion in elevation alone no longer describes it (ADR 0144).
+pub fn diffuse_aerosol(mu_view: f64, mu_sun: f64) -> f64 {
+    let a = (0.48 - 0.38 * mu_sun.max(0.0)) * (1.0 + mu_sun / 0.1).clamp(0.0, 1.0);
+    1.0 - a * (1.5 * mu_view * mu_view - 0.5)
+}
 
 pub fn rayleigh_phase(c: f64) -> f64 {
     3.0 / (16.0 * PI) * (1.0 + c * c)
@@ -716,6 +730,7 @@ pub fn aerial_perspective(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         let rp = dot(p, p).sqrt().max(m.bottom);
         let med = m.medium(rp - m.bottom);
         let mu_s = dot(p, sun) / dot(p, p).sqrt();
+        let aniso = diffuse_aerosol(dot(p, view) / dot(p, p).sqrt(), mu_s);
         let ts = luts.sun_transmittance_dm(m, rp, mu_s);
         let ms = luts.multiscatter(m, rp, mu_s, albedo);
         for c in 0..4 {
@@ -724,7 +739,7 @@ pub fn aerial_perspective(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
             let w = thr_dm[c] * (1.0 - st_dm) / ext_dm;
             lum[c] += w
                 * (ts[c] * (med.sca_ray[c] * ph_r + med.sca_mie[c] * ph_m[c])
-                    + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c]));
+                    + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * aniso * med.sca_mie[c]));
             thr[c] *= (-med.extinction[c] * dt).exp();
             thr_dm[c] *= st_dm;
         }
@@ -766,6 +781,7 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         let rp = dot(p, p).sqrt();
         let med = m.medium(rp - m.bottom);
         let mu_s = dot(p, sun) / rp;
+        let aniso = diffuse_aerosol(dot(p, view) / rp, mu_s);
         let ts = luts.sun_transmittance_dm(m, rp, mu_s);
         let ms = luts.multiscatter(m, rp, mu_s, albedo);
         for c in 0..4 {
@@ -778,7 +794,7 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
             let st = (-med.extinction[c] * dt).exp();
             let st_dm = (-ext_dm * dt).exp();
             let w = thr_dm[c] * (1.0 - st_dm) / ext_dm;
-            lum[c] += w * (ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c]));
+            lum[c] += w * (ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * aniso * med.sca_mie[c]));
             mie[c] += w * ts[c] * med.sca_mie[c];
             thr[c] *= st;
             thr_dm[c] *= st_dm;

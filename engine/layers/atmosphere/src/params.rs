@@ -155,7 +155,7 @@ impl AtmosphereParams {
             mie_scale_height_m: 1_200.0,
             mie_g: 0.8,
             mie_phase_table: None,
-            ozone_absorption: channels([0.650e-6, 1.881e-6, 0.085e-6]),
+            ozone_absorption: channels([0.65e-6, 1.881e-6, 0.085e-6]),
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: None,
@@ -181,8 +181,8 @@ impl AtmosphereParams {
             top_altitude_m: 100_000.0,
             rayleigh_scattering: [6.905627e-6, 10.451083e-6, 23.402284e-6, 28.113425e-6],
             rayleigh_scale_height_m: 8_268.5,
-            mie_scattering: [26.119740e-6, 29.852029e-6, 37.999524e-6, 39.967773e-6],
-            mie_extinction: [27.689783e-6, 31.525354e-6, 39.858993e-6, 41.894001e-6],
+            mie_scattering: [26.11974e-6, 29.852029e-6, 37.999524e-6, 39.967773e-6],
+            mie_extinction: [27.689783e-6, 31.525354e-6, 39.858993e-6, 41.894e-6],
             mie_scale_height_m: 2_837.3,
             mie_g: 0.685, // 560 nm column value; 0.677 at 620, 0.698 at 440
             // The OPAC mixture's phase function itself (11x a single HG lobe at 0 deg, 2.3x
@@ -224,10 +224,10 @@ impl AtmosphereParams {
     pub fn natural_present_slc_exponential() -> Self {
         Self {
             version: 2,
-            rayleigh_scattering: [7.2640e-6, 10.9935e-6, 24.6168e-6, 29.5725e-6],
+            rayleigh_scattering: [7.264e-6, 10.9935e-6, 24.6168e-6, 29.5725e-6],
             mie_scattering: [23.265e-6, 26.633e-6, 34.061e-6, 35.852e-6],
             mie_extinction: [24.768e-6, 28.238e-6, 35.843e-6, 37.699e-6],
-            ozone_absorption: [2.43672e-6, 2.32797e-6, 0.37990e-6, 0.29259e-6],
+            ozone_absorption: [2.43672e-6, 2.32797e-6, 0.3799e-6, 0.29259e-6],
             density_profile: None,
             ..Self::natural_present_slc()
         }
