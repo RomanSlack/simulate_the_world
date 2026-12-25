@@ -387,3 +387,12 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
 - Open: the shade is too blue and too dark on soil (ambient light, lane gi).
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-25, the walk over the trees by blocks (swarm aspen-cull)
+
+- Every frame `set_frame` walks the placed trees on the main thread. With the aspen groves on that is 320,000 to 374,000 trees and 11 to 14 ms (aspen's numbers, pod 1, shared).
+- `src/pass/walk.rs`: when a placement is made (on its thread, no longer on the main thread) the trees are sorted into blocks of 64 m with bounds: crown centres, largest crown, tallest tree, 3 m for sway and the sun map's filter. A frame skips blocks outside the picture and outside the sun maps, or with every tree under a pixel. In a block wholly in the picture, away from the sun maps and beyond 850 m, the trees ask only for their leaf level. What never changes (dead stem, crown width, deep far crown) is worked out once.
+- The lists keep their memory between frames, and a seen tree outside the sun map is stored once for wood and leaves instead of twice.
+- Found on the way: the wood of every aspen whose trunk is gone (beyond 550 to 850 m) also went to the sun map, though it stands outside it. The new lists leave it out; by the rule of ADR 0111 no shadow changes.
+- Not done: keeping a block's lists from the last frame. Instances hold camera-relative positions, so a moving camera changes all of them; it would need the block's origin in the shader.
+- Test `blocks_draw_what_every_tree_drew`: the old loop, kept word for word in `walk_tests.rs`, and the blocks give the same draws, instance for instance, in 200 frames with a flight, a turn of 12 degrees a frame and a jump. Bench and the same check on the real groves: `STW_ASPEN=1 cargo test --release -p stw-trees-broadleaf --lib -- --ignored --nocapture grove_walk`.
