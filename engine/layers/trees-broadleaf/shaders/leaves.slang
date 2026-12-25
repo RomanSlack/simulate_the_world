@@ -318,7 +318,7 @@ FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
     trans *= 1.0 - 0.45 * rib;
 
     float nv = max(dot(n, v), 0.05);
-    float rough = (top ? 0.38 : 0.62) + 0.22 * (1.0 - resolved);
+    float rough = (top ? 0.32 : 0.62) + 0.22 * (1.0 - resolved);
     // Reflected sky: Karis 2014 fit of the rough environment term.
     float4 r4 = sqrt(rough) * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float a004 = min(r4.x * r4.x, exp2(-9.28 * nv)) * r4.x + r4.y;

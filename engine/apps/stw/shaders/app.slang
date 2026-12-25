@@ -450,7 +450,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 float2 share = fol_shares_of(tr.a);
                 float around = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
                 float lost = dot(share, 1.0 - float2(v, around)) / max(share.x + share.y, 1e-3);
-                return float4(tr.rgb * (1.0 - lost * sun_share(share.x + share.y)) * rp.scale.rgb, 1.0);
+                // sun_share gives sun and sky the same hue. A glint is white, so all of it would leave a
+                // shaded leaf navy, and none of it leaves shade as brown as sunlight. Half, by eye.
+                float g = share.x + share.y;
+                return float4(tr.rgb * (1.0 - lost * lerp(float3(saturate(g)), sun_share(g), 0.5)) * rp.scale.rgb, 1.0);
             }
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
