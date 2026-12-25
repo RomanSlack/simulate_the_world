@@ -38,6 +38,16 @@ pub const CU_BILLOW_AMP: f64 = 0.2;
 pub fn cu_billow_amp_m(lambda_m: f64) -> f64 {
     CU_BILLOW_AMP * lambda_m * (1600.0 / lambda_m).powf(0.3)
 }
+/// clouds-0098 (ADR 0098) cumulus puffs: a cellular volume, bulges `1 - d^2 / R^2` around one jittered
+/// feature point per cell (round lobes meeting in sharp creases). Channels hold 8, 16 and 32
+/// cells per period, so one fetch returns three octaves a factor two apart.
+pub const PUFF_CELLS: [u32; 3] = [8, 16, 32];
+/// Largest wavelength (m) of each of the three puff fetches: 1600, 800, 400, then 200, 100, 50, then 25, 12.5 (6.25 unused).
+pub const PUFF_LAMBDA_M: [f64; 3] = [1600.0, 200.0, 25.0];
+/// Displacement (m) of each puff octave: 0.2 to 0.5 of its wavelength, more for the small ones.
+pub const PUFF_AMP_M: [[f64; 3]; 3] = [[420.0, 330.0, 170.0], [80.0, 42.0, 22.0], [12.0, 6.5, 0.0]];
+/// Bound on the outward puff displacement (m).
+pub const PUFF_MAX_M: f64 = 720.0;
 /// Half-width of the never-realized uniform sub-pixel term nu that softens cloud edges.
 pub const NU_HALF_WIDTH: f64 = 0.05;
 /// Entries per CDF table.
@@ -48,6 +58,7 @@ pub const CDF_SAMPLES: usize = 1 << 20;
 const TAG_COVER: u32 = 0xC100_0000;
 const TAG_EROSION: u32 = 0xC200_0000;
 const TAG_CDF: u32 = 0xC300_0000;
+const TAG_PUFF: u32 = 0xC400_0000;
 
 /// Rotation, inverse period and offset of one octave: y = R x / P + o (periods).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,6 +125,11 @@ pub struct CloudNoise {
     pub cover: [[OctaveXf; 4]; 3],
     /// Per layer, erosion octaves (3D).
     pub erosion: [[OctaveXf; 3]; 3],
+    /// Cellular volume, same indexing as `texels` (channel 3 is 0), and its channel means (0 to 1).
+    pub puffs: Vec<u8>,
+    pub puff_mean: [f64; 3],
+    /// Per low and middle layer, the three puff fetches.
+    pub puff: [[OctaveXf; 3]; 2],
     /// cdf[s]: CDF of D_s = sum over coverage octaves k >= s of a_k n_k, plus nu (s = 0..=4).
     pub cdf: Vec<Cdf>,
     /// Inverse CDF of D_0 at u = j / (CDF_N - 1); end points are exactly -r0 and +r0.
@@ -195,6 +211,31 @@ fn periodic_gnoise(c: [f64; 3], s: &stw_procgen_core::noise3::OctaveSeed3) -> f6
     lerp(lerp(x00, x10, u[1]), lerp(x01, x11, u[1]), u[2]) * NORM3 as f64
 }
 
+/// Trilinear values (0 to 255) of channels `chs` of a 128^3 RGBA8 volume at `y` (periods; wraps).
+fn sample_volume<const C: usize>(texels: &[u8], y: [f64; 3], chs: [usize; C]) -> [f64; C] {
+    let n = VOL_N as i64;
+    let mut i0 = [0usize; 3];
+    let mut i1 = [0usize; 3];
+    let mut f = [0f64; 3];
+    for k in 0..3 {
+        let s = y[k] * VOL_N as f64 - 0.5;
+        let fl = s.floor();
+        f[k] = s - fl;
+        let i = (fl as i64).rem_euclid(n);
+        i0[k] = i as usize;
+        i1[k] = ((i + 1) % n) as usize;
+    }
+    chs.map(|ch| {
+        let t = |x: usize, y: usize, z: usize| texels[((z * VOL_N + y) * VOL_N + x) * N_CHANNELS + ch] as f64;
+        let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
+        let c00 = lerp(t(i0[0], i0[1], i0[2]), t(i1[0], i0[1], i0[2]), f[0]);
+        let c10 = lerp(t(i0[0], i1[1], i0[2]), t(i1[0], i1[1], i0[2]), f[0]);
+        let c01 = lerp(t(i0[0], i0[1], i1[2]), t(i1[0], i0[1], i1[2]), f[0]);
+        let c11 = lerp(t(i0[0], i1[1], i1[2]), t(i1[0], i1[1], i1[2]), f[0]);
+        lerp(lerp(c00, c10, f[1]), lerp(c01, c11, f[1]), f[2])
+    })
+}
+
 impl CloudNoise {
     pub fn new(ls: &LayerSeed) -> CloudNoise {
         let texels = Self::volume(ls);
@@ -214,7 +255,25 @@ impl CloudNoise {
                 octave_xf(ls, TAG_EROSION, l as u32, k as u32, EROSION_LAMBDA_M[k], EROSION_AMP[k], k)
             })
         });
+        let puffs = Self::puff_volume(ls);
+        let mut sums = [0u64; 3];
+        for t in puffs.chunks_exact(4) {
+            for (s, &q) in sums.iter_mut().zip(t) {
+                *s += q as u64;
+            }
+        }
+        let puff_mean = sums.map(|s| s as f64 / (255.0 * nt));
+        let puff = std::array::from_fn(|l| {
+            std::array::from_fn(|k| {
+                let mut o = octave_xf(ls, TAG_PUFF, l as u32, k as u32, PUFF_LAMBDA_M[k], 1.0, 0);
+                o.inv_period_m = 1.0 / (PUFF_CELLS[0] as f64 * PUFF_LAMBDA_M[k]);
+                o
+            })
+        });
         let mut me = CloudNoise {
+            puffs,
+            puff_mean,
+            puff,
             texels,
             channel_mean,
             cover,
@@ -248,30 +307,54 @@ impl CloudNoise {
         out
     }
 
+    /// The cellular volume (ADR 0098): integer-hashed feature points, f64 basic ops, so the
+    /// texels are bit-identical everywhere whatever the thread count.
+    pub fn puff_volume(ls: &LayerSeed) -> Vec<u8> {
+        let mut out = vec![0u8; VOL_N * VOL_N * VOL_N * 4];
+        for (ch, &cells) in PUFF_CELLS.iter().enumerate() {
+            let n = cells as usize;
+            let unit = 1.0 / 4_294_967_296.0;
+            let base = ls.seed4_cell([TAG_PUFF, ch as u32, 1], 0);
+            // feature point (cells) and 1 / R^2
+            let points: Vec<[f64; 4]> = (0..n * n * n)
+                .map(|i| {
+                    let h = pcg4d([i as u32, ch as u32, base[0], base[1]]).map(|v| f64::from(v) * unit);
+                    let r = 0.6 + 0.4 * h[3]; // at most one cell: the 27 neighbours hold every bulge
+                    [h[0], h[1], h[2], 1.0 / (r * r)]
+                })
+                .collect();
+            let scale = f64::from(cells) / VOL_N as f64;
+            let points = &points;
+            std::thread::scope(|sc| {
+                for (z, slab) in out.chunks_exact_mut(VOL_N * VOL_N * 4 * 16).enumerate() {
+                    sc.spawn(move || {
+                        for (i, t) in slab.chunks_exact_mut(4).enumerate() {
+                            let c = [i % VOL_N, i / VOL_N % VOL_N, z * 16 + i / (VOL_N * VOL_N)].map(|v| (v as f64 + 0.5) * scale);
+                            let i0 = c.map(|v| v.floor());
+                            let mut best = 0.0f64;
+                            for k in 0..27 {
+                                let d = [k % 3, k / 3 % 3, k / 9].map(|v| v as f64 - 1.0);
+                                let q: [usize; 3] = std::array::from_fn(|a| (i0[a] + d[a]).rem_euclid(n as f64) as usize);
+                                let f = &points[(q[2] * n + q[1]) * n + q[0]];
+                                let mut d2 = 0.0;
+                                for a in 0..3 {
+                                    let x = i0[a] + d[a] + f[a] - c[a];
+                                    d2 += x * x;
+                                }
+                                best = best.max(1.0 - d2 * f[3]);
+                            }
+                            t[ch] = (255.0 * best).round() as u8;
+                        }
+                    });
+                }
+            });
+        }
+        out
+    }
+
     /// Trilinear sample of channel `ch` at `y` (periods; wraps), decoded to zero-mean noise.
     pub fn sample(&self, ch: usize, y: [f64; 3]) -> f64 {
-        let n = VOL_N as i64;
-        let mut i0 = [0usize; 3];
-        let mut i1 = [0usize; 3];
-        let mut f = [0f64; 3];
-        for k in 0..3 {
-            let s = y[k] * VOL_N as f64 - 0.5;
-            let fl = s.floor();
-            f[k] = s - fl;
-            let i = (fl as i64).rem_euclid(n);
-            i0[k] = i as usize;
-            i1[k] = ((i + 1) % n) as usize;
-        }
-        let t = |x: usize, y: usize, z: usize| {
-            self.texels[((z * VOL_N + y) * VOL_N + x) * N_CHANNELS + ch] as f64
-        };
-        let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
-        let c00 = lerp(t(i0[0], i0[1], i0[2]), t(i1[0], i0[1], i0[2]), f[0]);
-        let c10 = lerp(t(i0[0], i1[1], i0[2]), t(i1[0], i1[1], i0[2]), f[0]);
-        let c01 = lerp(t(i0[0], i0[1], i1[2]), t(i1[0], i0[1], i1[2]), f[0]);
-        let c11 = lerp(t(i0[0], i1[1], i1[2]), t(i1[0], i1[1], i1[2]), f[0]);
-        let q = lerp(lerp(c00, c10, f[1]), lerp(c01, c11, f[1]), f[2]);
-        (q - self.channel_mean[ch]) / Q_SCALE
+        (sample_volume(&self.texels, y, [ch])[0] - self.channel_mean[ch]) / Q_SCALE
     }
 
     fn build_tables(&mut self, ls: &LayerSeed) {
@@ -508,6 +591,26 @@ impl CloudNoise {
             d += v;
             if lam >= 200.0 {
                 coarse += v;
+            }
+        }
+        (d, coarse)
+    }
+
+    /// Puff displacement (m) of the cumulus surface at x and its 1600 to 400 m part (ADR 0098):
+    /// three fetches of three cellular octaves, each faded by footprint, zero mean.
+    pub fn puff(&self, l: usize, x: [f64; 3], footprint_m: f64) -> (f64, f64) {
+        let mut d = 0.0;
+        let mut coarse = 0.0;
+        for (k, o) in self.puff[l].iter().enumerate() {
+            let p = sample_volume(&self.puffs, o.apply(x), [0, 1, 2]);
+            for c in 0..3 {
+                if PUFF_AMP_M[k][c] > 0.0 {
+                    let w = octave_weight(o.lambda_m / f64::from(1u32 << c), footprint_m);
+                    d += w * PUFF_AMP_M[k][c] * (p[c] / 255.0 - self.puff_mean[c]);
+                }
+            }
+            if k == 0 {
+                coarse = d;
             }
         }
         (d, coarse)
