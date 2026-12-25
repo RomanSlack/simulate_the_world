@@ -82,3 +82,5 @@
 - `night-07-west-before-after.jpg`: live engine, towards the afterglow at sun -4.6, -8 and -12.8 deg, swarm base against swarm/night.
 - `night-09-moonlit-night-and-dawn.jpg`: live engine, full moon night of October 30 2012 from dusk to sunrise in one run. Open: green haze at moonrise (01:20), clouds wound into hooks after hours of drift.
 - `night-10-dusk-grass-bands.jpg`: dusk grass enlarged 3 times. Red and green bands came from an 8-bit shade normalised by a beam with no blue in it.
+- `light-03-shadow-fill-in.jpg`: vv014, mountain shadows after 120 frames, before and after, with the photo. Shadows arrive sooner; settled pictures are the same. Live engine, L40S.
+- `light-07-navy-shade-cause.jpg`: Lake Blanche scene, sun 5 degrees up: shaded air off and on, with and without automatic white balance. Shows that white balance makes the navy shade. A test, not the default picture. Live engine with an unmerged goldenhour build, RTX PRO 4500.
