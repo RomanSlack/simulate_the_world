@@ -5,6 +5,7 @@
 // broadleaf.slang does. No `continue` or `break` in loops (they hung the L40S).
 
 #include "../../../weather/shaders/crown.slang"
+#include "../../../materials/shaders/include/foliage.slang"
 
 struct Frame
 {
@@ -316,7 +317,10 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     // The sun map holds the blockers more than half a metre away within its range.
     float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float mapped = fr.misc.y * (1.0 - smoothstep(205.0, 250.0, away));
-    float clear = exp(-depth * lerp(1.0, 0.30, mapped));
+    // Gaps the eye looks through let the sun in too (hot spot, foliage.slang).
+    float3 se = yaw(eye, float2(irot.x, -irot.y));
+    float3 to_eye = float3(se.x >= 0.0 ? dp.x : dn.x, se.y >= 0.0 ? dp.y : dn.y, se.z >= 0.0 ? dp.z : dn.z);
+    float clear = fol_sun_seen(depth * lerp(1.0, 0.30, mapped), dot(to_eye, se * se), fol_hot(0.7, 0.7, dot(se, l), 0.3));
     // Flecks: whole twigs are lit or shaded.
     float fleck = 0.6 * cell_hash(lp * scale * 6.0, iseed) + 0.4 * h01(id + 3u);
     float crisp = saturate(1.5 - px * 60.0);
@@ -325,8 +329,7 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float sky = 0.42 * exp(-0.8 * dp.z)
               + 0.125 * (exp(-0.8 * dp.x) + exp(-0.8 * dn.x) + exp(-0.8 * dp.y) + exp(-0.8 * dn.y))
               + 0.08 * exp(-0.8 * dn.z);
-    float soft = exp(-0.4 * depth) * (1.0 - 0.7 * sun);
-    o.light = float4(sun, sky, soft, t > 0.5 ? inner.y : inner.x);
+    o.light = float4(sun, sky, depth, t > 0.5 ? inner.y : inner.x);
 
     // Colour of the tree, the bough, the shoot. The newest shoots are paler and yellower.
     float ht = h01(iseed ^ 0x51f3u) - 0.5, vt = h01(iseed ^ 0x9a21u);
@@ -349,11 +352,12 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     return o;
 }
 
+// Needle litter and shade plants under a stand.
+float3 ground_albedo() { return lerp(float3(.075, .060, .035), float3(.81, .84, .86), fr.sky_w.w); }
+
 float3 ground_bounce(float3 n)
 {
-    // Needle litter and shade plants under a stand.
-    float3 rho = lerp(float3(.075, .060, .035), float3(.81, .84, .86), fr.sky_w.w);
-    return rho * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
+    return ground_albedo() * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
 }
 
 float schlick(float c) { float m = saturate(1.0 - c); float m2 = m * m; return 0.04 + 0.96 * m2 * m2 * m; }
@@ -441,9 +445,25 @@ float4 shoots_fs(VOut i) : SV_Target0
     float sheen = gloss * 0.016 * (1.0 + 2.0 * pow(1.0 - saturate(dot(n, v)), 3.0));
     float3 sky = fr.sky_w.rgb * open * (around + sheen * (0.6 + 0.4 * n.z));
     sky += ground_bounce(n) * rho * (0.2 + 0.8 * i.light.y);
-    // Light that already met needles: greener, reaches further in.
-    float3 w = s.refl.rgb + s.trans.rgb;
-    direct += fr.sun_w.rgb * saturate(fr.sun.z + 0.25) * i.light.z * w * rho * 0.35 * (0.4 + 0.6 * own);
+    float3 bounced = 0.0;
+    if (element == NEEDLE || element == SPRAY)
+    {
+        // Every order of scattering, in the shoot and between shoots (foliage.slang).
+        float p = s.cone.w > 0.5 ? 0.46 : 0.35; // round needles stand denser than flat ones
+        float deep = -0.5 * log(max(i.light.y, 1e-3));
+        float3 body = max(rho - FOL_GLOSS, 0.0);
+        float3 w = body + tau;
+        float3 k = fol_clump(w, p);
+        float3 one;
+        if (element == NEEDLE)
+            one = own * (body * nls + tau * saturate(-nl) + min(spec, 0.10) * saturate(nl)) + w * fol_clump_fill(w, p);
+        else
+            one = fol_phase(body, tau, dot(l, v)) * fol_clump_one(w, p, dot(l, v)) + (1.0 - p) * fol_phase_gloss(dot(l, v));
+        direct = fr.sun_w.rgb * i.light.x * one;
+        float3 below = ground_albedo() * body * k * ((0.5 - 0.5 * n.z) * (0.2 + 0.8 * i.light.y));
+        bounced = fr.sun_w.rgb * (w * k * fol_fill_sun(w * k, deep, i.light.z) + below * max(l.z, 0.0));
+        sky = fr.sky_w.rgb * (fol_sky(body * k, tau * k, element == NEEDLE ? n.z : 0.0, deep, p) + i.light.y * (1.0 - p) * sheen * (0.6 + 0.4 * n.z) + below);
+    }
     if (fr.plant_snow.x > 0.0 && element != SCALE)
     {
         // Snow held on the upper sides, blown off the windward ones.
@@ -453,10 +473,9 @@ float4 shoots_fs(VOut i) : SV_Target0
         float3 white = float3(.83, .89, .95);
         direct = lerp(direct, fr.sun_w.rgb * i.light.x * white * saturate(0.35 * l.z + 0.65 * abs(nl)), cap);
         sky = lerp(sky, fr.sky_w.rgb * white * (0.25 + 0.75 * i.light.y) * 0.85, cap);
+        bounced *= 1.0 - cap;
     }
-    float3 sum = direct + sky;
-    float3 y = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    return float4(direct + bounced + sky, fol_shares(direct, bounced, sky));
 }
 
 // ---- wood: stem, roots and boughs ----
