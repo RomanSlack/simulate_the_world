@@ -380,6 +380,19 @@ def change(src, w, o, levels, say=print):
     return i // (4 * P), j // (4 * P), [a.astype(np.float32) for a in out]
 
 
+def heldout(src, w, o, say=print):
+    """Hide the lidar under 9.6 m, erode three octaves back, and compare with what was hidden."""
+    h, i, j = window(src, w)
+    c = 160
+    coarse = oj.reduce2(oj.reduce2(oj.reduce2(h)))
+    plain = oj.expand(coarse)
+    o.steps = (20, 40, 40, 20)
+    new, cubic, _ = grow(plain, 21, i // 4, j // 4, o, 2)
+    say("window", w)
+    for name, a in (("lidar", h), ("cubic", cubic), ("eroded", new)):
+        say(f"{name:7s}", json.dumps(stats(a, 23, c)))
+
+
 def preview(src, out, w, o, levels, views):
     import height_preview as hp
     out.mkdir(parents=True, exist_ok=True)
@@ -418,8 +431,11 @@ if __name__ == "__main__":
     p.add_argument("--levels", type=int, default=1, help="levels past L23")
     p.add_argument("--set", type=json.loads, default={}, help='options as JSON, such as {"water": 0.01}')
     p.add_argument("--preview", nargs="+", metavar="VIEW", help="grey CPU stills only: air close vv014")
+    p.add_argument("--heldout", action="store_true", help="statistics against hidden lidar only")
     a = p.parse_args()
-    if a.preview:
+    if a.heldout:
+        heldout(a.source, a.window, Options(**a.set))
+    elif a.preview:
         preview(a.source, a.out, a.window, Options(**a.set), a.levels, a.preview)
     else:
         lf.build(a.source, a.out, a.window, Options(**a.set), a.levels, change, "erosion")
