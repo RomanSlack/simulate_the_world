@@ -226,6 +226,10 @@ pub struct EngineDesc {
     /// Shrub thickets and sagebrush (shrubs-0002, `--shrubs`): `shrubs.surface` from the lidar
     /// cover grid (`$STW_SHRUBS_COVER`) and ecology's field (as `--forest`'s).
     pub shrubs: bool,
+    /// Wildflowers (flowers-0002), on with `--grass` (`--no-flowers` for A/B).
+    pub flowers: bool,
+    /// Ground point (ECEF) of the close-up blade (micro-plant-0002), with `--blade-zoom`.
+    pub micro_plant: Option<DVec3>,
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
@@ -263,18 +267,28 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
-fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
     let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::prepare(gpu, graph, r)) {
+    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+}
+
+/// Lake level by place for the layers that only ask where the water stands.
+fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
+    let r = open_region(month)?;
+    Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
+}
+
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
-            eprintln!("stw: lakes from {} (month {m})", root.display());
+            eprintln!("stw: lakes from {}", stw_water_lakes::default_dir().display());
             Some(l)
         }
         Err(e) => {
@@ -307,6 +321,8 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
         "shrubs" => (3.13, "shrubs README: ADR 0017 shrubs T 0.75 ms at B2 x 4.17 (Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
+        "flowers" => (1.0, "flowers README (proposed: Valley View profile, ADR 0019)"),
+        "micro_plant" => (1.0, "micro-plant README (proposed; grass and flowers draw little at this range)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
@@ -735,10 +751,15 @@ pub struct Engine {
     pub rock_debug: u32,
     rock_lift: f32,
     substrate: f32,
+    /// Alpine ground above the closed forest (ADR 0107); `STW_ALPINE=0` turns it off.
+    alpine: crate::alpine::Alpine,
+    alpine_on: bool,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
+    /// Twigs and needles of the near conifers (ADR 0106).
+    shoots: Option<stw_trees_conifer_stand::shoots::Shoots>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
@@ -746,10 +767,18 @@ pub struct Engine {
     lakes: Option<stw_water_lakes::pass::Lakes>,
     /// water-rivers-0004 rivers when `--rivers`, using the same clock as waves.
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
+    /// wetland-0001: marsh and carved banks, with `--rivers` (`STW_WETLAND=0` turns it off).
+    wetland: Option<stw_wetland::Wetland>,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
     pub shrubs: Option<stw_shrubs::Shrubs>,
+    /// Their crowns near the camera as leaves (ADR 0095), with `--trees`.
+    near_shrubs: Option<stw_shrubs::near::NearShrubs>,
+    /// flowers-0002, after grass in the near-vegetation surface (ADR 0101).
+    pub flowers: Option<stw_flowers::Flowers>,
+    /// micro-plant-0002: the blade the camera zooms into (B5, B6).
+    pub micro_plant: Option<stw_micro_plant::MicroPlant>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -879,7 +908,26 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
-        let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        let mut river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        // wetland-0001: the valley river takes a natural course before anything reads it.
+        let wet_field = match (&mut river_data, std::env::var("STW_WETLAND").as_deref()) {
+            (Some(Ok(r)), v) if v != Ok("0") => {
+                let t0 = Instant::now();
+                let plane = r.plane_axes();
+                let ground = |e: f64, n: f64| {
+                    let (lat, lon) = plane.geodetic(e, n);
+                    terrain.height_at(lat, lon, 20).0
+                };
+                r.naturalize(&ground);
+                let f = stw_wetland::field::WetField::build(r, &ground);
+                eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
+                let f = Arc::new(f);
+                let map = f.clone();
+                r.natural.marsh = Some(stw_water_rivers::planform::MarshMap(Arc::new(move |e, n| map.at(e, n).map(|w| (w.still, w.cover())))));
+                Some((f, plane))
+            }
+            _ => None,
+        };
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
@@ -896,6 +944,7 @@ impl Engine {
             if talus.is_some() { graph.set_timing_group(p, "talus"); }
         }
         graph.add_pass(Box::new(TerrainBridge));
+        let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
         let add_slot = |graph: &mut FrameGraph, name: &str| {
@@ -941,6 +990,9 @@ impl Engine {
                     octaves,
                     crown_seed,
                     height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
+                    // ADR 0095: no conifers inside the foothill thickets `shrubs` draws, near or far.
+                    taken: d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten()
+                        .map(|cover| Arc::new(move |p| cover.owns(p)) as stw_trees_conifer_stand::near::TakenFn),
                     rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
@@ -950,23 +1002,65 @@ impl Engine {
             }
             _ => None,
         };
+        let level = d.lakes.and_then(lake_level);
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
+        let mut shoots = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
-            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            // The mountains east of the valley crop (aspen groves, ADR 0113).
+            if stw_ecology::clones::groves_on() {
+                match stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
+                    Ok(east) => field.merge(east),
+                    Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
+                }
+            }
             let t = terrain.clone();
-            let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+            let ground: stw_trees_broadleaf::pass::GroundFn = {
+                let wet = wet_field.clone();
+                Arc::new(move |lat, lon| {
+                    let h = t.height_at(lat, lon, 22).0;
+                    // No tree stands in the river or in a marsh pool.
+                    let water = wet.as_ref().is_some_and(|(f, plane)| {
+                        let (e, n) = plane.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h));
+                        f.at(e, n).is_some_and(|w| w.sd < 1.5 || w.still < 0.5)
+                    });
+                    if water { f64::NAN } else { h }
+                })
+            };
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                if crate::alpine::enabled() {
+                    crate::alpine::add_islands(&mut x, terrain.clone(), level.clone());
+                }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
+            if let Some(l) = &level {
+                tb.set_lakes(l.clone());
+            }
+            if d.shrubs {
+                tb.leave(stw_trees_broadleaf::species::GAMBEL_OAK);
+            }
+            shoots = near_conifers.is_some().then(|| stw_trees_conifer_stand::shoots::Shoots::new(gpu, &mut graph));
             Some(tb)
         } else {
             None
+        };
+        // Shrub crowns near the camera as leaves, into the trees' surface (ADR 0095).
+        let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
+            (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
+                let t = terrain.clone();
+                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
+                n
+            }),
+            _ => None,
         };
         // Grass (grass-0002, `--grass`): after the bridge, on `app.surface_ldr` and `vis.depth`,
         // in place of the vegetation.envelope placeholder.
@@ -976,6 +1070,15 @@ impl Engine {
         } else {
             None
         };
+        // Wildflowers (flowers-0002): after grass, whose surface contract they share (ADR 0101).
+        let flowers = if d.flowers && grass.is_some() {
+            forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new))
+                .map_err(|e| eprintln!("stw: WARNING flowers disabled: ecology field {}: {e}", forest_dir.display())).ok()
+                .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field, trees.is_some()))
+        } else {
+            None
+        };
+        let micro_plant = d.micro_plant.filter(|_| grass.is_some()).map(|p| stw_micro_plant::MicroPlant::new(gpu, &mut graph, stw_micro_plant::Blade::at(&terrain, p)));
         if trees.is_none() && grass.is_none() {
             add_slot(&mut graph, "vegetation.envelope");
         }
@@ -1037,9 +1140,9 @@ impl Engine {
                     params: lighting_gi::sun::SunParams {
                         sky_from_horizon: d.sky_horizon,
                         sky_near_steps: std::env::var("STW_SKY_NEAR_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
-                        near_steps: crate::horizon::hzk(3, 24.0) as u32,
+                        near_steps: crate::horizon::hzk(3, 40.0) as u32,
                         near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
-                        near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
+                        near_max_levels: crate::horizon::hzk(5, 7.0) as u32,
                         near_footprint: crate::horizon::hzk(9, 1.0) as f32,
                         near_start_footprints: crate::horizon::hzk(11, 1.0) as f32,
                         ..Default::default()
@@ -1078,6 +1181,11 @@ impl Engine {
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
             let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            if grass.is_some() {
+                m.steppe_near.set((30.0, 60.0));
+            }
+            let t = terrain.clone();
+            m.set_ground(Box::new(move |f, i, j, v| t.height_at_key(f, i, j, glam::DVec2::ZERO, v)));
             graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
             if mode == stw_materials::Mode::Pvt {
                 graph.set_timing_group(stw_materials::FEEDBACK_PASS, "materials");
@@ -1111,7 +1219,7 @@ impl Engine {
             let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
             match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
                 (Ok(field), Ok(cover)) => {
-                    let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members));
+                    let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some());
                     graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
                     Some(s)
                 }
@@ -1137,9 +1245,13 @@ impl Engine {
             None
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
+        if let Some(x) = &wetland {
+            x.add_ground(&mut graph);
+        }
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
@@ -1161,6 +1273,12 @@ impl Engine {
         } else {
             add_slot(&mut graph, "water.surface");
         }
+        if let Some(x) = &wetland {
+            x.add_plants(&mut graph);
+            for p in [stw_wetland::pass::GEOMETRY, stw_wetland::pass::GROUND, stw_wetland::pass::PLANTS] {
+                graph.set_timing_group(p, "wetland");
+            }
+        }
         let entrances = match (&lakes, &rivers) {
             (Some(l), Some(r)) if std::env::var("STW_INLETS").as_deref() == Ok("1") =>
                 crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
@@ -1173,6 +1291,12 @@ impl Engine {
         }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
+        }
+        if let (Some(g), true) = (&grass, crate::alpine::enabled()) {
+            g.set_alpine(alpine.ground_fn());
+        }
+        if let (Some(f), Some(l)) = (&flowers, &lakes) {
+            f.set_lakes(l.region.clone());
         }
         // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
         // wetted channel, only with --rivers
@@ -1329,6 +1453,8 @@ impl Engine {
             geology,
             talus,
             rock_debug: 0,
+            alpine,
+            alpine_on: crate::alpine::enabled(),
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
             } else if std::env::var_os("STW_SUNDIAL").is_some() {
@@ -1338,12 +1464,17 @@ impl Engine {
                 .and_then(|s| s.parse::<f32>().ok()).filter(|x| (0.0..=1.0).contains(x)).unwrap_or(0.0),
             materials_lod: None,
             trees,
+            shoots,
             grass,
             grass_time_s: 0.0,
             lakes,
             rivers,
+            wetland,
             forest,
             shrubs,
+            near_shrubs,
+            flowers,
+            micro_plant,
             star_profile,
             utc,
             world_t: crate::clock::to_seconds(utc),
@@ -1802,6 +1933,7 @@ impl Engine {
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
+            alpine: if self.alpine_on { self.alpine.frame(gpu, cam.pos, day_of_year(self.utc.0, self.utc.1, self.utc.2)) } else { Default::default() },
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,
@@ -1845,26 +1977,40 @@ impl Engine {
         let tt = Instant::now();
         let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
         if let Some(t) = &self.trees {
-            t.set_frame(
-                gpu,
-                &TreeFrameInput {
-                    camera_ecef: cam.pos,
-                    view_proj: vp,
-                    px_angle: cam.fov_y / self.height as f64,
-                    sun_dir: sun,
-                    sun_w: sw,
-                    sky_w: light.sky,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    plant_snow,
-                    wind_field,
-                    snow_depth_m,
-                },
-            );
+            let frame = TreeFrameInput {
+                camera_ecef: cam.pos,
+                view_proj: vp,
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
+                plant_snow,
+                wind_field,
+                snow_depth_m,
+            };
+            t.set_frame(gpu, &frame);
+            if let Some(s) = &self.shoots {
+                s.set_frame(gpu, &frame, t);
+            }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }
+        }
+        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+            n.set_frame(gpu, &stw_shrubs::near::NearInput {
+                camera_ecef: cam.pos,
+                view_proj: vp,
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
+                wind_field,
+            });
         }
         if let Some(snowfall) = &mut self.snowfall {
             let mut weather = match event {
@@ -1948,6 +2094,7 @@ impl Engine {
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_field,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 },
             );
         }
@@ -1956,6 +2103,8 @@ impl Engine {
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
+                    grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_field,
                     shelter,
                     camera_ecef: cam.pos,
@@ -1973,7 +2122,7 @@ impl Engine {
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
-            info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
+            info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
@@ -1989,6 +2138,13 @@ impl Engine {
                 wind_field, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
+        }
+        if let Some(f) = &self.flowers {
+            f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
+                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, snow_depth_m });
+        }
+        if let Some(m) = &self.micro_plant {
+            m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
@@ -2032,6 +2188,28 @@ impl Engine {
             );
         }
 
+        if let Some(x) = &self.wetland {
+            x.set_frame(
+                gpu,
+                &stw_wetland::WetlandFrame {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_vis: self.sun_vis,
+                    pre_exposure: pre,
+                    time_s: self.world_t,
+                    wind: velocity,
+                    lake: self.lakes.as_ref().and_then(|l| {
+                        let b = l.region.bodies.iter().find(|b| b.name.starts_with("Great Salt Lake"))?;
+                        let (lat, lon, _) = ecef_to_geodetic(cam.pos);
+                        let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+                        let at = |e: f64, n: f64| b.surface_h(lat + n / 111.05, lon + e / (111.32 * lat.to_radians().cos()), self.utc.1);
+                        Some([at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0)])
+                    }),
+                },
+            );
+        }
         if let Some(r) = &self.rivers {
             r.set_frame(
                 gpu,
