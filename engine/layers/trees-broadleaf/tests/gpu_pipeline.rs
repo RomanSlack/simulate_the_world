@@ -44,6 +44,7 @@ fn far_shadow_redraw_time() {
                 wind_response: [0.0; 2],
                 crown_gust: [[0.0; 4]; 2],
                 snow_depth_m: 0.0,
+                doy: 177.0,
             });
             gpu.queue.submit([]);
             let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());

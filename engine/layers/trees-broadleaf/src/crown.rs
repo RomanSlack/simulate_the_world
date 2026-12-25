@@ -63,6 +63,8 @@ struct Habit {
     /// Leafy masses, and their radius over the crown radius.
     masses: (u32, u32),
     mass_r: (f32, f32),
+    /// One closed shell of single lobes instead of separate masses.
+    shell: bool,
     /// Height of a mass over its width.
     flat: f32,
     /// Shoots hang (1) or stand (-1).
@@ -72,16 +74,16 @@ struct Habit {
 
 fn habit(sp: &Species) -> Habit {
     match sp.symbol {
-        "POFR2" => Habit { masses: (6, 10), mass_r: (0.34, 0.60), flat: 0.85, hang: 0.3, points: 5600 },
-        "POAN3" => Habit { masses: (6, 9), mass_r: (0.42, 0.68), flat: 1.15, hang: -0.1, points: 3800 },
-        "ACNE2" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), flat: 0.75, hang: 0.4, points: 4200 },
-        "SAAM2" => Habit { masses: (5, 8), mass_r: (0.40, 0.66), flat: 0.9, hang: 0.55, points: 3700 },
-        "SAEX" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), flat: 1.25, hang: -0.6, points: 1200 },
-        "POTR5" => Habit { masses: (6, 9), mass_r: (0.46, 0.72), flat: 0.85, hang: 0.15, points: 1500 },
-        "ACGR3" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), flat: 0.75, hang: 0.1, points: 2600 },
-        "BEOC2" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), flat: 1.0, hang: 0.5, points: 2400 },
-        "PRVI" => Habit { masses: (5, 8), mass_r: (0.38, 0.60), flat: 0.9, hang: 0.0, points: 1300 },
-        _ => Habit { masses: (6, 9), mass_r: (0.38, 0.60), flat: 0.8, hang: 0.0, points: 1900 },
+        "POFR2" => Habit { masses: (6, 10), mass_r: (0.34, 0.60), shell: false, flat: 0.85, hang: 0.3, points: 5600 },
+        "POAN3" => Habit { masses: (6, 9), mass_r: (0.42, 0.68), shell: false, flat: 1.15, hang: -0.1, points: 3800 },
+        "ACNE2" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), shell: false, flat: 0.75, hang: 0.4, points: 4200 },
+        "SAAM2" => Habit { masses: (5, 8), mass_r: (0.40, 0.66), shell: false, flat: 0.9, hang: 0.55, points: 3700 },
+        "SAEX" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), shell: false, flat: 1.25, hang: -0.6, points: 1200 },
+        "POTR5" => Habit { masses: (9, 14), mass_r: (0.42, 0.72), shell: true, flat: 0.8, hang: 0.15, points: 1500 },
+        "ACGR3" => Habit { masses: (10, 16), mass_r: (0.34, 0.6), shell: true, flat: 0.75, hang: 0.1, points: 2600 },
+        "BEOC2" => Habit { masses: (9, 14), mass_r: (0.3, 0.55), shell: true, flat: 1.0, hang: 0.5, points: 2400 },
+        "PRVI" => Habit { masses: (8, 13), mass_r: (0.34, 0.58), shell: true, flat: 0.9, hang: 0.0, points: 1300 },
+        _ => Habit { masses: (6, 9), mass_r: (0.38, 0.60), shell: false, flat: 0.8, hang: 0.0, points: 1900 },
     }
 }
 
@@ -103,17 +105,19 @@ pub fn frame(n: Vec3) -> (Vec3, Vec3) {
     (t, n.cross(t))
 }
 
-pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
-    let sp = &SPECIES[species as usize];
-    let hb = habit(sp);
-    let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
-    let tau = std::f32::consts::TAU;
-    let base = sp.crown_base * h * rng.range(0.75, 1.35);
-    let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
-    let rz = 0.5 * (h - base);
-    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
-    let c = Vec3::new(off.x, off.y, base + rz);
+/// Crown envelope: centre, radii, height of the lowest foliage and of the tree (m).
+struct Envelope {
+    c: Vec3,
+    rxy: f32,
+    rz: f32,
+    base: f32,
+    h: f32,
+}
 
+/// Lobes of the open crowns.
+fn masses(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
+    let &Envelope { c, rxy, rz, base, h } = env;
+    let tau = std::f32::consts::TAU;
     // A few separate leafy masses of different heights, each a cluster of lobes: one or
     // two leaders at the top, the rest around them. The gaps between them stay open.
     let mut lobes = Vec::new();
@@ -146,6 +150,49 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             lobes.push(Lobe { c: q, r: Vec3::new(r, r, rz_m) * s });
         }
     }
+    lobes
+}
+
+/// Lobes of the closed crowns of aspen and its companions. Separate masses starve a single
+/// leader of side limbs: the leaves then sit on the bare stem.
+fn shell(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
+    let &Envelope { c, rxy, rz, h, .. } = env;
+    let tau = std::f32::consts::TAU;
+    // Lobes around the envelope: golden-angle azimuths, heights over the whole crown.
+    let n_lobes = hb.masses.0 + rng.u32() % (hb.masses.1 - hb.masses.0 + 1);
+    let mut lobes = Vec::new();
+    let az0 = rng.range(0.0, tau);
+    // Shade or an old break thins one side.
+    let weak = rng.range(0.0, tau);
+    let loss = rng.range(0.1, 0.5);
+    for i in 0..n_lobes {
+        let u = ((i as f32 + rng.range(-0.8, 1.8)) / n_lobes as f32).clamp(0.0, 1.0);
+        let z = -0.8 + 1.72 * u;
+        let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
+        let side = (1.0 - z.abs().min(1.0).powf(e)).max(0.02).sqrt();
+        let az = az0 + i as f32 * 2.399_963 + rng.range(-0.5, 0.5);
+        let r = rxy * rng.range(hb.mass_r.0, hb.mass_r.1) * (0.75 + 0.35 * side);
+        let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
+        let rzz = (r * hb.flat).min(0.6 * rz);
+        let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
+        lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
+    }
+    lobes
+}
+
+pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
+    let sp = &SPECIES[species as usize];
+    let hb = habit(sp);
+    let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
+    let tau = std::f32::consts::TAU;
+    let base = sp.crown_base * h * rng.range(0.75, 1.35);
+    let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
+    let rz = 0.5 * (h - base);
+    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
+    let c = Vec3::new(off.x, off.y, base + rz);
+
+    let e = Envelope { c, rxy, rz, base, h };
+    let lobes = if hb.shell { shell(sp, &hb, &e, &mut rng) } else { masses(sp, &hb, &e, &mut rng) };
     let lobe_vol: Vec<f32> = lobes.iter().map(|l| l.r.x * l.r.y).collect();
     let vol: f32 = lobe_vol.iter().sum();
     let mut points = Vec::with_capacity(hb.points);
