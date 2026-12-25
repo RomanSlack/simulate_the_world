@@ -40,3 +40,23 @@ Old scarps on the plain (fit, 62 profiles fitted with an error function): 0.25 t
 | Depth of a filled channel 0.3 to 0.8 m when young, levee 35% of it | estimate, checked only through the octaves | |
 
 ## Tried
+Each line is one version, looked at as a hillshade beside the lidar (pictures `form-rivers-v3` to `v15.jpg` in the lane's scratch folder, the last one also as `form-rivers-01.jpg`).
+1. Reverted. 3 isolated bends per 256 m cell, circles sharing a root. All numbers passed within 1.5 at the first run, the picture did not: ring craters on an empty plain.
+2. Kept. Bank lines as contours of a smooth field, three ages laid over each other. Connected loops, scrolls parallel to the bend and wider apart at the apex, 0.7 to 1.2 us per call instead of 1.7.
+3. Kept. Creep of the oldest belt from 5 to 2.2 m2 (5 was the upper quartile, not the middle).
+4. Kept. Warp of the ridges at 16 m from 3 m to 0.9 m: they looked like jagged map contours.
+5. **Blind check.** The six test windows picked by eye turned out to be the scroll-rich ones, and I had tuned after seeing them. 41 windows picked by rule in two unseen test squares said 1.4 to 1.6 times too rough at 2 to 8 m. Kept: flood silt that buries whole tracts. The test now compares with those 41. I adjusted again after seeing them, so they are no longer blind either.
+6. Reverted. A height of its own for each belt (+-0.14 m): the per-cell mean removal turned it into an egg-crate. Kept instead: a bank whose height fades within 7 m on both sides.
+7. Kept. Lattice of 128 m to about 175 m, turned per age: bend radius from 1.2 to 1.7 widths.
+8. Reverted. More and deeper open channels passed every number, but read as a second river. Reverted: silt swells from the 16 m noise, they add at 8 m and not at 16 m.
+
+## Result against the 41 riverside windows (median window, ratio ours to lidar)
+Slope q10 to q99: 1.21, 1.18, 1.09, 1.02, 0.92, 0.69. Octaves 1, 2, 4, 8 m: 0.80, 0.90, 0.98, 1.10. **Miss: 16 m, 0.60** (test kept, marked `ignore`). Over a whole 512 m patch that octave is 5.3 cm against the lidar's median of 4.9 cm: the relief is there, but more concentrated in belts than in the real plain. Mean removal is not the cause (5.3 cm before and after); it does raise the 8 m octave from 5.9 to 6.8 cm.
+Scroll spacing, same script as the lidar: 13 m (quartiles 6 to 17), crest to swale 0.12 m. Lidar test windows: 5 to 16 m, 0.03 to 0.15 m.
+Bend radius: 1.7 widths on the sharp part of the bends, inside the published range, under its mode of 2 to 3.
+Mean of `raw` over a level-18 cell: 5 cm RMS, 25 cm at most. Along open channels the mean removal shows as faint beads.
+
+## Not measured, not done
+- Terrace risers: angle follows Hanks 1984 and is tested against the formula only, not against a lidar riser. Heights and ages are estimates.
+- `raw_by_river` is tested for silence in the water and in oxbows only; nobody calls it yet and it has no picture.
+- The Bear River is a stand-in: no natural reach of the Jordan is left to compare with. It is higher and its plain is grazed.
