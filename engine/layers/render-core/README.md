@@ -85,6 +85,11 @@ pub fn register_pass(graph: &mut FrameGraph, pass: Box<dyn Pass>);
 // resources (buffer / binding / view by id), and compute() / raster() / encoder().
 ```
 
+`TransientDesc` is the argument of `declare_transient`, for any layer that needs a texture or buffer within one frame (today `water-lakes`, `water-rivers`, `lighting-gi`, `camera-optics`): `TransientDesc::Buffer { size, usage }` (bytes) or `TransientDesc::Texture { size, format, usage }` (always 2D, one mip, one sample).
+- `usage` must name every use by every pass, readers in other layers included: the graph adds nothing except the flags of transients that share the allocation.
+- The contents are undefined at the first use in a frame, because the memory may have served another transient. Write before reading; what must survive a frame is an imported `Shared` resource.
+- Declaring the same id again replaces the earlier description, and the size does not follow the render size by itself.
+
 Frame graph guarantees (implemented, `src/graph.rs`):
 - **Order.** For each resource, passes that write it without reading it run first, then passes that read and write it, then passes that only read it. Raster attachments count as writes, and a loaded (not cleared) attachment also counts as a read. Ties, including passes in the same phase, keep registration order. A cycle is an error.
 - **One wgpu pass per registered pass**, with timestamps at its begin and end (copy passes get encoder timestamps). The whole command buffer is bracketed by two encoder timestamps, so `gpu_ms_total` includes work outside passes and `render.timer_coverage` exposes it.
@@ -104,13 +109,15 @@ Frame graph guarantees (implemented, `src/graph.rs`):
 | `vis.depth` | `Depth32Float` | reversed-Z, for hardware raster and volumes; equals `vis.buffer` depth after resolve |
 | `vis.material_id` | `R16Uint` | per pixel material id from the cluster header, for `materials` to bin its resolve passes; `0xffff` where nothing was drawn |
 | `color.hdr` | `Rgba16Float` | linear scene radiance multiplied by `pre_exposure` (avoids f16 overflow: Lagarde and de Rousiers, "Moving Frostbite to PBR", 2014). Alpha reserved for scotopic radiance and never blend coverage ([ADR 0013](../../docs/decisions/0013-observer-contract-and-rod-channel.md), Proposed) |
-| `vis.motion` | `Rg16Float` | screen-space motion vectors for upscaling and temporal filters |
+| `vis.motion` (`taau::MOTION`, `taau::MOTION_FORMAT`) | `Rg16Float`, render size | How far the drawn surface moved by itself since the last frame, in NDC: last position minus this one, both projected with this frame's matrix (`object_motion` in plant-motion's `sway.slang`, at most 0.2). The camera's own motion is not in it: `render.taau`, the only reader, adds that from depth. `app.terrain_bridge` clears it to 0 before anything moves. Written by grass, flowers, shrubs (near), trees-broadleaf and trees-conifer (shoots); ADR 0100, Proposed |
 | `cull.candidates` | storage buffer of `u32` | input: cluster pool indices to consider this frame (selection's output). Uploaded by `cull::Culling::set_candidates` until GPU selection (render-core-0006) writes it |
 | `cull.visible_clusters`, `cull.draw_args` | storage buffer of `u32` + `[384, count, 0, 0]` | clusters drawn by the main raster pass (instance i draws `cull.visible_clusters[i]`), GPU-written by `render.cull_main`. Without culling (`vis::add_visibility`) only `cull.draw_args` exists, written by `vis::upload_clusters` with the cluster count |
 | `cull.visible_clusters_post`, `cull.draw_args_post` | same | clusters hidden in the previous frame's pyramid but visible in this frame's, drawn by the post raster pass |
 | `cull.hzb` | storage buffer of `u32` | Hi-Z pyramid of `vis.buffer` after the main raster pass: levels 1 to 6 (2 to 64 px blocks), minimum (farthest) reversed-Z depth per block as float bits, levels packed one after another. Read by the next frame's main cull |
 | `cull.status` | storage buffer of `u32` per candidate | 1 outside frustum, 2 drawn main, 3 drawn post, 4 occluded, 5 list overflow (must stay 0). For statistics and the debug view |
 | `select.requests` | readback ring, at most 4,096 node keys per frame | missing nodes in priority order (largest screen-space error first) for `streaming` **(S1b)** |
+
+Rules for `vis.motion`. A pass that draws into `vis.depth` after the plants also writes the motion of the same fragment, 0 when it stands still: TAA takes the vector from the nearest depth of 3 x 3 pixels, so a pass that leaves it out keeps the motion of whatever it covered. Declare it as a colour target with `clear: None` and no blending. Known gaps: `wetland.geometry` sways without writing it ([wetland-0001](../../tasks/wetland/0001-motion-vectors.md)), `micro_plant.blade` draws over the grass without it ([micro-plant-0003](../../tasks/micro-plant/0003-write-motion.md)), shrub crowns are traced in compute and write neither (ADR 0100). Changing sign, unit or format needs plant-motion and those five layers in the same change.
 
 ### Cluster format (what generator layers write into `streaming`'s pools)
 
@@ -164,6 +171,8 @@ Lines from ARCHITECTURE.md section 6, at the worst point of The Dive:
 | Culling + visibility buffer (selection, frustum and occlusion culling, HW and compute raster) | **2.0** | render-core |
 | Upscaling (TAAU) | 0.3 of the 0.7 post line | render-core; `camera-optics` keeps 0.4 |
 | Frame graph overhead (timestamps, transient clears) | 0.05 | render-core, taken from headroom (0.3) |
+
+Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `render.taau`: 0.09 / 0.09 in the review views; off on the Dive. The RTX 4070 SUPER has not been timed on this build.
 
 - CPU (main thread): <= 1.0 ms per frame to record and submit all passes. At S2's 0.5 to 2.9 us per dispatch that allows about 300 dispatches and draws in the worst case; the target is under 64 per frame.
 - VRAM: about 75 MB of fixed frame resources at 1080p (visibility buffer 16.6 MB, depth 8.3, HDR 16.6, motion 8.3, TAA history 16.6, material id 4.1, Hi-Z pyramid 5.5) plus a 256 MB transient pool. Cluster pools are `streaming`'s budget.
@@ -247,3 +256,4 @@ Culling numbers: `rc-bench cull --tag cull-full-1`, `tools/gpu-lock`, P0 2,775 t
 - 2026-12-24 (scout-streaming): `memory::MemoryReport` groups the allocator's live allocations by layer (the label up to the first dot). The app writes `gpu_mem_mb` into its summary, warns above the 10 GB budget, and `STW_GPU_MEM=40` prints the table with the 40 largest. Measured on an RTX 4090 pod at 1920x1080 with clouds, trees, grass, shrubs, rock, forest and rivers: 1,569 MB allocated, 1,888 MB reserved on the swarm branch at 9aa6c7e2. Largest layers: terrain 483, trees-broadleaf 187, clouds 154, geology 116, trees-conifer 106, shrubs 103 MB.
 - 2026-12-24, swarm scout-antialias: `render.taau` history follows pre-exposure (`tune.w`; 17% too bright before while exposure fell 8% a frame, 1% now). Below 0.5 px/frame the clip box is at least 3 sigma of the history's own spread (`rest`; off by default since the sky train of 2026-12-24, because it kept sparks on far skylines as white dots; `STW_TAA_REST=3,0.5` turns it on): settled still meadow, error to a 16-sample reference 1.85 to 1.61 levels, flicker unchanged (1.17 to 1.15). Price: the first 8 frames after a change of light settle more slowly. `tests/taau.rs`; every attempt is in experiments.jsonl.
 - 2026-12-25, swarm scout-antialias: the rest rule stays off. The skyline dots were not made by TAA: they were in the raw frames (all 8 jitter phases, history off), from `shrubs.surface`, and are gone since 424b9f93; the two known dots now measure the same with the rule on and off. Without them the rule is no clear win: settled error 1.94 to 1.68 levels, but a pan of 0.2 px/frame is unchanged (3.09 to 3.08), frames 10 to 27 are 5% worse, and three blind reviews gave one new, one tie, one old, all slight (more single stray pixels). `render.taau` costs 0.089 ms without it and 0.096 with it (perf, L40S exclusive).
+- 2026-12-25 (doc-core, docs only): published `taau::MOTION` and `taau::MOTION_FORMAT` under Outputs, with the rules their users already rely on (hard rule 6). `vis.motion` was described as full screen-space motion; it holds only the motion of the object itself. Two passes that draw into `vis.depth` without it became tasks wetland-0001 and micro-plant-0003.

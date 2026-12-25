@@ -53,6 +53,8 @@ Fills the `vegetation.envelope` slot for herbaceous cover when `--grass` is on: 
 
 ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View profile). Measured: see Metrics.
 
+Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at e08097b9; (a) at 1e2b7bcb, (b) at 40c8a450), place, canopy and draw together: owner 2.54 / 2.59, vv001 2.58 / 2.65, owner-lowsun 2.58 / 2.64 (a), vv009 2.36 / 2.41 (a), valley-trees 1.97 / 2.02 (a); Dive at 31 km 1.45 / 1.47 (a), 88 m 0.99 / 1.01, summit 1.60 / 1.63 (b). The RTX 4070 SUPER has not been timed on this build.
+
 ## Metrics
 
 | Metric | Scene | Target | Current |
