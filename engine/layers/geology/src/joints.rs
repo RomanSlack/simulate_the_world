@@ -17,8 +17,13 @@ const UNIT: f32 = 1.0 / 4096.0;
 const W_RATIO: f32 = 64.0;
 /// (1 / W_RATIO)^0.8
 const W_EPS: f32 = 0.035_897;
-/// Mean share of activity a block passes on: P(quiet) 0.4 at 0.2, else 1.
-pub const ACT_MEAN: f32 = 0.68;
+/// What a quiet slab (two blocks in five) keeps of its activity.
+const QUIET: f32 = 1.0;
+/// Mean share of activity a block passes on.
+pub const ACT_MEAN: f32 = 0.6 + 0.4 * QUIET;
+const ACT_MIN: f32 = 0.6 * QUIET;
+/// Steps are highest across the joints that run down the slab.
+const STEP: [f32; 3] = [1.0, 0.55, 0.8];
 pub const LEVELS: usize = 6;
 
 /// One level: nominal joint spacing per set (m), widest opening per set (m), height jump
@@ -32,15 +37,17 @@ pub struct Level {
     pub tilt: f32,
     pub snap: f32,
     pub tone: f32,
+    /// How far its joints stray with the 8 m and the 2 m noise, in spacings.
+    pub stray: [f32; 2],
 }
 
 pub const TABLE: [Level; LEVELS] = [
-    Level { s: [64.0, 128.0, 32.0], w: [8.0, 4.0, 1.6], jump: 1.2, tilt: 0.0, snap: 0.0, tone: 0.10 },
-    Level { s: [20.0, 40.0, 8.0], w: [4.0, 2.0, 0.8], jump: 0.8, tilt: 0.05, snap: 0.25, tone: 0.14 },
-    Level { s: [6.0, 9.0, 2.5], w: [0.50, 0.32, 0.14], jump: 0.14, tilt: 0.05, snap: 0.35, tone: 0.20 },
-    Level { s: [1.6, 2.4, 0.7], w: [0.06, 0.045, 0.025], jump: 0.04, tilt: 0.10, snap: 0.45, tone: 0.20 },
-    Level { s: [0.42, 0.6, 0.2], w: [0.014, 0.010, 0.006], jump: 0.012, tilt: 0.14, snap: 0.40, tone: 0.18 },
-    Level { s: [0.11, 0.15, 0.06], w: [0.0035, 0.0025, 0.0015], jump: 0.003, tilt: 0.16, snap: 0.30, tone: 0.14 },
+    Level { s: [64.0, 128.0, 32.0], w: [4.0, 2.0, 0.8], jump: 1.2, tilt: 0.0, snap: 0.0, tone: 0.10, stray: [0.0, 0.0] },
+    Level { s: [20.0, 40.0, 8.0], w: [2.4, 1.2, 0.5], jump: 1.5, tilt: 0.05, snap: 0.25, tone: 0.14, stray: [0.05, 0.0] },
+    Level { s: [6.0, 9.0, 2.5], w: [0.90, 0.576, 0.252], jump: 2.2, tilt: 0.20, snap: 0.35, tone: 0.20, stray: [0.07, 0.02] },
+    Level { s: [1.6, 2.4, 0.7], w: [0.108, 0.081, 0.045], jump: 0.5, tilt: 0.20, snap: 0.45, tone: 0.20, stray: [0.0, 0.05] },
+    Level { s: [0.42, 0.6, 0.2], w: [0.014, 0.010, 0.006], jump: 0.012, tilt: 0.14, snap: 0.40, tone: 0.18, stray: [0.0, 0.0] },
+    Level { s: [0.11, 0.15, 0.06], w: [0.0035, 0.0025, 0.0015], jump: 0.003, tilt: 0.16, snap: 0.30, tone: 0.14, stray: [0.0, 0.0] },
 ];
 
 /// Area share of open joints per level and set, at
@@ -80,13 +87,16 @@ pub struct JointIn {
     pub fall: Vec3,
     /// Unit direction to the sun.
     pub sun: Vec3,
-    /// Pixel footprint (m).
+    /// Pixel footprint (m), its short axis.
     pub fp: f32,
+    /// Along the surface, away from the eye: seen at a slant the footprint reaches
+    /// sqrt(1 + dot(d, skew)^2) times further along `d`.
+    pub skew: Vec3,
     /// 32 m and 2 m gradient noise: value, gradient per metre. They bend the planes.
     pub bend: (f32, Vec3),
     pub wiggle: (f32, Vec3),
-    /// 8 m noise value: the great joints pinch and swell along their length.
-    pub pinch: f32,
+    /// 8 m gradient noise, likewise: joints wander, and the great ones pinch and swell.
+    pub pinch: (f32, Vec3),
     pub seed: u32,
     /// How many levels to walk: 3 stops at the 6 m blocks and leaves the rest to the caller.
     pub levels: usize,
@@ -163,6 +173,12 @@ fn jump(word: u32) -> f32 {
     (word & 0xfff) as f32 / 2048.0 - 1.0
 }
 
+/// A step drawn by shading alone has no parallax: where its block is hundreds of pixels wide it
+/// would read as black paint, and the cliffs' geometry takes over. A fifth of it stays.
+fn far(fp: f32, sp: f32) -> f32 {
+    0.2 + 0.8 * smooth(0.004, 0.025, fp / sp)
+}
+
 /// What the split along one axis found: the distance x to the nearest joint (signed, along
 /// the axis), that joint's word, the block's mean open share, and its offset.
 struct Near {
@@ -180,7 +196,7 @@ struct Near {
 }
 
 fn width(l: usize, a: usize, word: u32, i: &JointIn, act: f32, wet: f32) -> f32 {
-    let pinch = if l < 2 { i.pinch } else { i.wiggle.0 };
+    let pinch = if l < 2 { i.pinch.0 } else { i.wiggle.0 };
     TABLE[l].w[a] * opening(word, pinch) * act * wet
 }
 
@@ -189,8 +205,10 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let lv = &TABLE[l];
     let g = st.g[a];
     let gt = g - i.n * g.dot(i.n);
-    let fp = i.fp * gt.length().clamp(0.1, 1.5);
-    let wa = smooth(2.0, 4.0, r.sp / fp);
+    let along = (gt / gt.length().max(0.1)).dot(i.skew);
+    let seen = i.fp * (1.0 + along * along).sqrt();
+    let fp = seen * gt.length().clamp(0.1, 1.5);
+    let wa = smooth(1.25, 2.75, r.sp / fp);
     let k = st.act * wet;
     let far_gap = GAP_MEAN[l][a] * k;
     let mean_gap = r.mean.unwrap_or(far_gap);
@@ -200,7 +218,8 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let sn = i.sun.dot(i.n).max(0.05);
     let run = gt.dot(i.sun) / gl;
     let cut = cut(i.frame[a].dot(i.n));
-    let cast = lv.jump * cut * st.act * run.abs() / sn;
+    let step = lv.jump * far(i.fp, lv.s[a]) * STEP[a];
+    let cast = step * cut * st.act * run.abs() / sn;
     let groove = GROOVE * st.act * cut;
     let w = if r.joint { width(l, a, r.word, i, st.act, wet) } else { 0.0 };
     let d = r.x.abs();
@@ -211,13 +230,13 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
         occ = (1.0 - cov) * 0.45 * (lam / le) * (-(d - 0.5 * w).max(0.0) / le).exp();
         let up = jump(r.word) * if run < 0.0 { -1.0 } else { 1.0 };
         let len = if r.x * run < 0.0 { (up.max(0.0) * cast).min(0.45 * r.sp / gl) } else { 0.0 };
-        sh = ((len - d / gl) / i.fp + 0.5).clamp(0.0, 1.0) * (len / i.fp).clamp(0.0, 1.0);
+        sh = ((len - d / gl) / seen + 0.5).clamp(0.0, 1.0) * (len / seen).clamp(0.0, 1.0);
     }
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
     st.clear *= 1.0 - lerp(far_gap, lerp(mean_gap, cov, wa), st.w);
     st.ao *= 1.0 - lerp(AO_PER_GAP * far_gap + 0.9 * groove * RATE[l][a] * lv.s[a], lerp(AO_PER_GAP * mean_gap + 0.9 * groove * r.joints, occ, wa), st.w).min(1.0);
-    let far = (0.25 * RATE[l][a] * cast * gl).min(0.45);
-    st.o.sun *= 1.0 - lerp(far, lerp((r.rise * cast * gl).min(0.45), sh, wa), st.w);
+    let mean_sh = (0.25 * RATE[l][a] * cast * gl).min(0.45);
+    st.o.sun *= 1.0 - lerp(mean_sh, lerp((r.rise * cast * gl).min(0.45), sh, wa), st.w);
     st.w *= wa;
     if !r.joint || st.w <= 0.0 {
         return;
@@ -226,7 +245,7 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let s = if r.x < 0.0 { -1.0 } else { 1.0 };
     let rho = (0.5 * w).max(0.012 * r.sp).max(0.75 * fp).min(0.2 * r.sp);
     let q = (0.5 * r.x / rho + 0.5).clamp(0.0, 1.0);
-    let amp = lv.jump * cut * st.act * st.w;
+    let amp = step * cut * st.act * st.w;
     let h = amp * (r.below + jump(r.word) * q * q * (3.0 - 2.0 * q));
     let dh = amp * jump(r.word) * 6.0 * q * (1.0 - q) / (2.0 * rho);
     // the open joint: walls to a floor three openings down
@@ -303,8 +322,11 @@ fn split(st: &mut State, l: usize, a: usize, b: usize, h: [u32; 3], rnd: u32, wh
     let y = 2.0 * st.f[b] / db - 1.0;
     let t = st.f[a] / d;
     let bow = 4.0 * t * (1.0 - t);
-    let f = st.f[a] + lean * y * bow;
-    st.g[a] = st.g[a] * (1.0 + lean * y * 4.0 * (1.0 - 2.0 * t) / d) + st.g[b] * (lean * bow * 2.0 / db);
+    // and stray with the noise, so that no edge is a ruled line
+    let [s8, s2] = TABLE[l].stray.map(|k| k * sp);
+    let off = lean * y + s8 * i.pinch.0 + s2 * i.wiggle.0;
+    let f = st.f[a] + off * bow;
+    st.g[a] = st.g[a] * (1.0 + off * 4.0 * (1.0 - 2.0 * t) / d) + st.g[b] * (lean * bow * 2.0 / db) + (i.pinch.1 * s8 + i.wiggle.1 * s2) * bow;
     let at = |k: u32| (di * (256 * k as i32 + jitter(h[k as usize - 1])) as u32) / (256 * m);
     let mut idx = 0;
     let (mut gap, mut mean, mut rise) = (0.0, 0.0, 0.0);
@@ -373,9 +395,9 @@ fn block(st: &mut State, l: usize, h: [u32; 3], i: &JointIn) {
         st.o.grad += g0 * (st.e * st.w);
     }
     st.o.sigma2 += (1.0 - st.w) * facet_variance(lv);
-    let quiet = if (h[2] >> 24) < 102 { 0.2 } else { 1.0 };
-    st.calm += (quiet < 1.0) as u32;
-    st.act = (st.act * (ACT_MEAN + (quiet - ACT_MEAN) * st.w)).max(0.12);
+    let quiet = (h[2] >> 24) < 102;
+    st.calm += quiet as u32;
+    st.act = (st.act * (ACT_MEAN + (if quiet { QUIET } else { 1.0 } - ACT_MEAN) * st.w)).max(ACT_MIN);
 }
 
 pub fn joints(i: &JointIn) -> JointOut {
@@ -425,10 +447,10 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
                 let c = i.frame[a].dot(i.n);
                 st.ao *= 1.0 - AO_PER_GAP * GAP_MEAN[l][a] * st.act * wet - 0.9 * GROOVE * st.act * cut(c) * RATE[l][a] * TABLE[l].s[a];
                 let run = (i.frame[a].dot(i.sun) - c * i.n.dot(i.sun)).abs();
-                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * cut(c) * st.act * run / i.sun.dot(i.n).max(0.05)).min(0.45);
+                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * far(i.fp, TABLE[l].s[a]) * STEP[a] * cut(c) * st.act * run / i.sun.dot(i.n).max(0.05)).min(0.45);
             }
             st.o.sigma2 += facet_variance(&TABLE[l]);
-            st.act = (st.act * ACT_MEAN).max(0.12);
+            st.act = (st.act * ACT_MEAN).max(ACT_MIN);
             continue;
         }
         let salt = (l as u32) << 8;
@@ -498,9 +520,10 @@ mod tests {
             fall: fall.as_vec3(),
             sun: dir(285.0, 68.8).as_vec3(),
             fp,
+            skew: Vec3::ZERO,
             bend: noise(13),
             wiggle: noise(9),
-            pinch: noise(11).0,
+            pinch: noise(11),
             seed: 1,
             levels: LEVELS,
         }
@@ -523,7 +546,7 @@ mod tests {
         for at in spread(150_000, 6000.0, dir(334.0, 49.0)) {
             let i = input(at, dir(334.0, 49.0), 1e-4);
             walk(&i, &mut |l, a, v| (0..4).for_each(|k| sum[l][a][k] += v[k] as f64));
-            open += opening(pcg3d([count, 3, 9])[0], i.pinch) as f64;
+            open += opening(pcg3d([count, 3, 9])[0], i.pinch.0) as f64;
             count += 1;
         }
         for l in 0..LEVELS {
@@ -573,6 +596,7 @@ mod tests {
             // the noises as linear fields; the opening is taken as constant along the joint
             let mut i = input(at, n, 0.002);
             i.wiggle = (0.0, Vec3::ZERO);
+            i.pinch.1 = Vec3::ZERO;
             let o = joints(&i);
             let g = o.grad - i.n * o.grad.dot(i.n);
             steep += (g.length() > 0.3) as u32;

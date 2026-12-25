@@ -52,7 +52,8 @@ fn main() {
             levels: stw_geology::joints::LEVELS,
             bend: b,
             wiggle: (w.0 * fade(2.0), w.1 * fade(2.0)),
-            pinch: p8.0 * fade(8.0),
+            pinch: (p8.0 * fade(8.0), p8.1 * fade(8.0)),
+            skew: Vec3::ZERO,
             seed: 1,
         };
         (joints(&i), noise(at, 15).1)
