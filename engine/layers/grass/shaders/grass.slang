@@ -19,7 +19,7 @@
 import planet_shape;
 
 static const uint BUCKETS = 4u;
-static const uint NUM_PROFILES = 5u;
+static const uint NUM_PROFILES = 6u;
 static const uint MAX_SPECIES = 16u;
 static const float PI = 3.14159265;
 
@@ -89,7 +89,7 @@ struct Clump
 #include "../../ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
 [[vk::binding(1, 0)]] Texture2D<float> heights;   // h_ell - h_ref, grid texels
-[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // stacked RGBA8 planes, profiles 0..3 above montane share
+[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // stacked RGBA8 planes, profiles 0..3 above montane and creek bank shares
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
 [[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
 [[vk::binding(12, 0)]] Texture2D<float4> wet_tex;    // root exclusion on the height grid (grass-0003), RG8Unorm
@@ -188,7 +188,7 @@ static const float3 CANOPY_CAL = float3(1.10, 1.02, 1.03);
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
 // crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
-static const float SHRUB_COVER[5] = { 0.15, 0.03, 0.10, 0.20, 0.03 };
+static const float SHRUB_COVER[6] = { 0.15, 0.03, 0.10, 0.20, 0.03, 0.0 };
 static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
@@ -343,8 +343,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             if (prof == 99u && pr < acc)
                 prof = q;
         }
-        float mountain = eco_near.Load(int3(t + int2(0, esz), 0)).x;
-        if (prof == 99u && pr < acc + uint(round(mountain * 255.))) prof = 4u;
+        uint2 wet_sh = uint2(round(eco_near.Load(int3(t + int2(0, esz), 0)).xy * 255.0));
+        if (prof == 99u && pr < acc + wet_sh.x) prof = 4u;
+        if (prof == 99u && pr < acc + wet_sh.x + wet_sh.y) prof = 5u;
         // not grass here: no early `continue` (loops with continue hang the L40S, docs/STATUS.md)
         bool alive = prof != 99u;
         Profile P = profiles[alive ? prof : 3u];
@@ -1810,7 +1811,7 @@ float4 canopy_main(FsIn i, out float share)
     float dh = length(rel_l.xy);
 
     // ecology shares: near window if inside, else far window (bilinear, continuous)
-    float montane = 0.;
+    float2 montane = 0.; // aspen and montane riparian, creek bank
     float4 sh = float4(0.0, 0.0, 0.0, 0.0);
     {
         // local metres -> finest units (the lattice axes are not east and north)
@@ -1823,15 +1824,15 @@ float4 canopy_main(FsIn i, out float share)
         float2 uvf = tf / fsz * float2(1., .5);
         float4 sn = eco_near.SampleLevel(lin, uvn, 0.);
         float4 sf = eco_far.SampleLevel(lin, uvf, 0.);
-        float mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
-        float mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
+        float2 mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).xy;
+        float2 mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).xy;
         bool in_near = all(tn > 1.0) && all(tn < nsz - 1.0);
         bool in_far = all(tf > 1.0) && all(tf < fsz - 1.0);
         float nb = in_near ? saturate(min(min(tn.x, tn.y), min(nsz - tn.x, nsz - tn.y)) / 16.0) : 0.0;
         montane = in_far ? lerp(mf, mn, nb) : mn * nb;
         sh = in_far ? lerp(sf, sn, nb) : sn * nb;
     }
-    float grass_share = sh.x + sh.y + sh.z + sh.w + montane;
+    float grass_share = sh.x + sh.y + sh.z + sh.w + montane.x + montane.y;
     if (grass_share < 1.0 / 255.0)
         return float4(0.0, 0.0, 0.0, 0.0);
 
@@ -1962,7 +1963,7 @@ float4 canopy_main(FsIn i, out float share)
     float3 canopy_sun = float3(0.0, 0.0, 0.0); // the direct part of canopy_lit
     for (uint q = 0u; q < NUM_PROFILES; q++)
     {
-        float wq = (q == 4u ? montane : sh[min(q,3u)]) / grass_share;
+        float wq = (q >= 4u ? montane[min(q - 4u, 1u)] : sh[min(q,3u)]) / grass_share;
         if (wq > 0.)
         {
             Profile P = profiles[q];
@@ -2047,7 +2048,7 @@ float4 canopy_main(FsIn i, out float share)
     {
         float sc = 0.0;
         for (uint q2 = 0u; q2 < NUM_PROFILES; q2++)
-            sc += (q2 == 4u ? montane : sh[min(q2,3u)]) / grass_share * SHRUB_COVER[q2];
+            sc += (q2 >= 4u ? montane[min(q2 - 4u, 1u)] : sh[min(q2,3u)]) / grass_share * SHRUB_COVER[q2];
         // Sparse twig crowns give way to the same steppe mix at distance.
         float far = smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
         float near = .20 * (sh.x * SHRUB_COVER[0] + sh.w * SHRUB_COVER[3]) / grass_share;
@@ -2092,7 +2093,7 @@ float4 canopy_main(FsIn i, out float share)
         return float4(o, 1.0);
     }
     if (fr.debug.x > 0.5)
-        c = (montane * float3(.12,.5,.42) + sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
+        c = (montane.x * float3(.12,.5,.42) + montane.y * float3(.1,.2,.8) + sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
     // No plants root in a creek, but its bed is still ground: gravel, not the far colour of the
     // community around it (ADR 0129). The water, its film and its stones are drawn over it.
     if (bed > 0.0)

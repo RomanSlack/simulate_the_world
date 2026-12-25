@@ -6,7 +6,7 @@
 #   bench/canyon_set.sh "OUT[=BINARY] ..." "POSES" [stw flags]
 # BINARY: name in the pod's target/release, default stw. POSES: any of creek (in the channel,
 # looking upstream) bank (beside the water) slope (100 m up the oak side, looking down on the
-# creek and the fir side) floor (the ground of the bank) or name:lat,lon,heading,pitch,eye,fov.
+# creek and the fir side) floor (on the flat of the north bank, towards the water) or name:lat,lon,heading,pitch,eye,fov.
 # UTC, WARM: overrides. ENVS: environment for the engine (STW_GRASS_DEBUG=1).
 set -uo pipefail
 OUTS=$1 POSES=${2:-creek bank slope floor}; shift; [ $# -gt 0 ] && shift
@@ -15,7 +15,7 @@ for p in $POSES; do case $p in
   creek) p=creek:40.629371,-111.739258,75,3,1.5,50 ;;
   bank) p=bank:40.629290,-111.739350,50,-4,1.7,50 ;;
   slope) p=slope:40.630270,-111.739258,175,-14,2.5,50 ;;
-  floor) p=floor:40.629250,-111.739100,110,-28,1.6,50 ;;
+  floor) p=floor:40.629500,-111.739150,215,-20,1.6,50 ;;
 esac; stops+=("$p"); done
 mkdir -p out; P=canyon-$$.path.toml
 names=$(python3 layers/trees-broadleaf/tools/tour.py out/$P "${stops[@]}") || exit 1

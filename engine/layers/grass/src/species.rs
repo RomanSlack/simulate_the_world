@@ -89,6 +89,9 @@ pub const SPECIES: &[Species] = &[
     Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false, head_type: 1 },
     // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
     Species { code: "BRMA4", name: "mountain brome", green: [0.062, 0.118, 0.042], green_t: 0.11, cured: [0.30, 0.235, 0.095], cured_share: 0.06, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.80, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 7, involute: false, head_type: 2 },
+    // Creek banks above 1450 m (Padgett, Youngblood and Winward 1989, USDA FS R4-Ecol-89-01).
+    Species { code: "CACA4", name: "bluejoint", green: [0.066, 0.122, 0.040], green_t: 0.11, cured: [0.30, 0.235, 0.095], cured_share: 0.05, head: [0.17, 0.15, 0.095], leaf_m: 0.38, culm_m: 0.75, width_m: 0.007, base_r_m: 0.10, lean: [0.15, 0.65], droop: 1.2, crown_r_m: 0.24, leaves: 62, culms: 4, involute: false, head_type: 2 },
+    Species { code: "CAMI7", name: "small-winged sedge", green: [0.060, 0.112, 0.037], green_t: 0.10, cured: [0.26, 0.19, 0.081], cured_share: 0.06, head: [0.13, 0.105, 0.05], leaf_m: 0.36, culm_m: 0.45, width_m: 0.0045, base_r_m: 0.08, lean: [0.20, 0.75], droop: 1.2, crown_r_m: 0.22, leaves: 80, culms: 6, involute: false, head_type: 1 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -102,9 +105,9 @@ pub struct Profile {
     pub ground: [f32; 3],
 }
 
-pub const NUM_PROFILES: usize = 5;
-/// The profile of montane banks and aspen floors.
-pub const MONTANE: usize = 4;
+pub const NUM_PROFILES: usize = 6;
+/// The profile of the moist banks of canyon creeks (ADR 0129).
+pub const CREEK_BANK: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 23.0, ground: [0.22, 0.18, 0.125] },
@@ -113,6 +116,9 @@ pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105] },
     // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
     Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 17.0, ground: [0.12, 0.092, 0.057] },
+    // Leaf area about 3.5 per unit ground: wet meadow and bank herbage reaches 2 to 5. Soil dark
+    // with moisture and humus. Estimates, no plot data.
+    Profile { name: "canyon creek bank", slots: [("CACA4", 0.55), ("CAMI7", 0.45), ("POSE", 0.0), ("POSE", 0.0)], density: 34.0, ground: [0.066, 0.051, 0.033] },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer

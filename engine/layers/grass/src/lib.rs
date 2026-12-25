@@ -46,7 +46,7 @@ use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
 
-pub use species::{MONTANE, NUM_PROFILES, PROFILES, SPECIES};
+pub use species::{CREEK_BANK, NUM_PROFILES, PROFILES, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/grass.spv"));
 
@@ -682,16 +682,16 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                         out[*p] += w * *s as f32 / 255.0;
                     }
                 }
-                // The banks of canyon creeks grow sedge, brome and forbs whatever the 30 m
+                // The banks of canyon creeks grow bluejoint and sedge whatever the 30 m
                 // community cell says (ADR 0129).
                 if shift == ECO_NEAR_SHIFT && let Some(r) = rivers {
                     let bank = creek_bank(r, t, face, i as u64, j as u64);
                     out = out.map(|v| v * (1.0 - bank));
-                    out[MONTANE] += bank;
+                    out[CREEK_BANK] += bank;
                 }
                 let bytes = out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
                 lo.copy_from_slice(&bytes[..4]);
-                hi[0] = bytes[4];
+                hi[..2].copy_from_slice(&bytes[4..]);
             });
         planes
     });
