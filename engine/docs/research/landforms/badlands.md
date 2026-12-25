@@ -30,18 +30,18 @@ Slopes stand at the threshold angle, so height is distance to the nearest channe
 ## Results (ran, on tilted planes)
 | Slope of the ground | Channels, km/km2 | Howard | Mean slope | Walls in 36 to 46 degrees |
 |---|---|---|---|---|
-| 0.17 | 95 | 110 | | |
+| 0.17 | 94 | 110 | | |
 | 0.30 | 89 | 77 | | |
-| 0.35 | | | 34.9 | 60% |
-| 0.45 | 74 | 60 | 35.7 | 53% |
-| 0.60 | | | 36.7 | 51% (30% flatter, 18% steeper) |
+| 0.35 | | | 34.8 | 61% |
+| 0.45 | 74 | 60 | 35.6 | 54% |
+| 0.60 | | | 36.7 | 52% (31% flatter, 17% steeper) |
 
-Margins, set before the results: a third for density (scatter of Howard's points), half of the wall ground inside 36 to 46 degrees, mean slope 33 +- 4. Howard says virtually all slopes are inside, so half is a weak pass: walls that face up or down the fall are too flat or too steep. The first version had 49% at slope 0.60 and missed; a softer change of outlets, made to remove steps, brought it to 51%.
+Margins, set before the results: a third for density (scatter of Howard's points), half of the wall ground inside 36 to 46 degrees, mean slope 33 +- 4. Howard says virtually all slopes are inside, so half is a weak pass: walls that face up or down the fall are too flat or too steep. The first version had 49% at slope 0.60 and missed; a softer change of outlets, made to remove steps, brought it to 52%.
 
 ## Not proven here
-- Octave relief: no published numbers found, so ours (0.30, 0.53, 0.87, 1.02, 0.45 m at 1, 2, 4, 8, 16 m blocks) are unchecked.
+- Octave relief: no published numbers found, so ours (0.30, 0.53, 0.85, 1.00, 0.45 m at 1, 2, 4, 8, 16 m blocks) are unchecked.
 - Junction angles, hollow share 0.6, main net against hollows: estimates that only their sum (density) checks.
-- Laid on the 32 m surface of three grassy lidar hillsides (picture `form-badlands-01.jpg`: coarse, ours, lidar) it reads as badlands to me; the lidar there is no badland, so that is a look, not a proof. Short scars stay where the fall turns within a few metres.
+- Laid on the 32 m surface of three grassy lidar hillsides (picture `form-badlands-02.jpg`: coarse, ours, lidar) it reads as badlands to me; the lidar there is no badland, so that is a look, not a proof. Short scars stay where the fall turns within a few metres.
 - Rills under 2 m (Draix plots) and the popcorn crust are below the page cells and not drawn.
 
 ## Tried

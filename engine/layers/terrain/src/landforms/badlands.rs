@@ -87,7 +87,7 @@ impl Net {
                 let lost = ((best - q[k]) / FADE).min(1.0);
                 if lost < 1.0 {
                     let b = node[to[k]];
-                    net.runs[net.n] = [a[0], a[1], b[0] - a[0], b[1] - a[1], lost * size];
+                    net.runs[net.n] = [a[0], a[1], b[0] - a[0], b[1] - a[1], 0.75 * lost * size];
                     net.n += 1;
                 }
             }
@@ -142,7 +142,7 @@ fn channels(s: &Site, net: &Net, seed: [u32; 4], bed: f32) -> (f32, f32) {
         let (m, sure) = net.outlet([p[0], p[1]]);
         let (x, y) = (m[1] - p[0], m[2] - p[1]);
         let t = (-(p[0] * x + p[1] * y) / (x * x + y * y).max(1e-6)).clamp(0.0, 1.0);
-        let h = side * length(p[0] + t * x, p[1] + t * y) + bed * m[0] * (1.0 - t) + 8.0 * (1.0 - sure + smooth(0.85, 1.2, far));
+        let h = side * length(p[0] + t * x, p[1] + t * y) + bed * m[0] * (1.0 - t) + 5.0 * (1.0 - sure + smooth(0.8, 1.2, far));
         if h < h1 { h2 = h1; h1 = h; } else if h < h2 { h2 = h; }
     }
     (main, lower(h1, h2, round))
