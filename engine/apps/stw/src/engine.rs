@@ -700,7 +700,7 @@ pub struct Engine {
     pub sky_vis: bool,
     pub sky_bounce: bool,
     pub sky_vis_debug: bool,
-    shafts: stw_atmosphere::shafts::Shafts,
+    pub shafts: stw_atmosphere::shafts::Shafts,
     /// Show one `lighting.sun` term as grey instead of the shaded terrain
     /// (`--sun-vis-debug combined|contact|horizon`).
     pub sun_vis_debug: Option<SunDebugTerm>,

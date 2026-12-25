@@ -702,6 +702,7 @@ impl Run {
         if let Some(f) = &mut engine.forest {
             f.deterministic = !args.live(); // same rule as trees
         }
+        engine.shafts.set_deterministic(!args.live());
         if let Some(f) = &engine.flowers {
             f.set_deterministic(!args.live());
         }
