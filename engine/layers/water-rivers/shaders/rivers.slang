@@ -273,67 +273,48 @@ float3 cobble_light(float2 p, float3 sun, float3 sky, float3 lw, float cl, float
     return albedo * (sun * diffuse + sky * (0.56 + 0.44 * height)) / 3.14159265;
 }
 
-// Project the mirror ray against visible bank relief. Reject hits under
-// the projected water plane, poorly converged depths and missing pixels.
-// The lake pass supplies the pre-water copy. No second scene render.
-float3 bank_light(float3 surface, float3 ray, float3 up, float3 sky, float2 size)
+// What the water mirrors: the ray meets the first thing it passes behind on the screen (stones,
+// trunks, bushes, banks), in nine steps from 12 cm to 250 m and five halvings of the last one.
+// Past the picture's edge its last pixels stand in, except for rays that point up into the sky.
+// The lake pass supplies the picture before any water. No second scene render.
+bool behind_scene(float4 clip, float2 size, out int2 q, out float out_by)
 {
-    float4 start = mul(pf.view_proj, float4(surface,1.0));
-    float4 step = mul(pf.view_proj, float4(ray,0.0));
-    if (step.w <= .05) return sky;
-    float t = 500.0;
-    float error = 1.0;
-    float height = 0.0;
-    float2 uv = 0.0;
-    [ForceUnroll]
-    for (int k = 0; k < 4; k++)
-    {
-        float4 clip = start + step * t;
-        float2 ndc = clip.xy / clip.w;
-        uv = ndc * float2(.5,-.5) + .5;
-        if (any(uv <= 0.0) || any(uv >= 1.0)) return sky;
-        float z = depth_tex.Load(int3(int2(uv * size),0));
-        if (z <= 0.0) return sky;
-        float4 hit = mul(pf.inv_view_proj,float4(ndc,z,1.0));
-        float3 point = hit.xyz / hit.w - surface;
-        height = dot(point,up);
-        float next = dot(point,ray);
-        if (next <= .2) return sky;
-        error = abs(next - t) / next;
-        t = next;
-    }
-    float2 edge = min(uv,1.0-uv);
-    float confidence = smoothstep(0.0,.04,min(edge.x,edge.y))
-        * (1.0-smoothstep(.05,.35,error)) * smoothstep(.03,.28,height);
-    float3 bank = bank_scene.Load(int3(int2(uv * size),0)).rgb / max(1e-8,pf.cam.w);
-    return lerp(sky,bank,confidence);
+    float2 ndc = clip.xy / max(clip.w, 1e-3);
+    float2 inside = clamp(ndc, -0.995, 0.995);
+    out_by = max(abs(ndc.x - inside.x), abs(ndc.y - inside.y));
+    q = int2((inside * float2(.5, -.5) + .5) * size);
+    return clip.w > 0.05 && depth_tex.Load(int3(q, 0)) > clip.z / clip.w;
 }
 
-// What rough water mirrors: the ray meets the first thing it passes behind on the screen (stones,
-// trunks, bushes, banks). Six coarse steps: the ripples scatter the rays more than the steps miss.
-// Past the picture's edge its last pixels stand in, except for rays that point up into the sky.
 float3 scene_light(float3 surface, float3 ray, float up, float3 sky, float2 size)
 {
     float4 start = mul(pf.view_proj, float4(surface, 1.0));
     float4 step = mul(pf.view_proj, float4(ray, 0.0));
-    float3 light = sky;
+    float t0 = 0.0, t1 = 0.12;
     bool found = false;
-    float t = 0.12;
-    [unroll] for (int k = 0; k < 6; k++)
+    int2 q;
+    float out_by;
+    [unroll] for (int k = 0; k < 9; k++)
     {
-        float4 clip = start + step * t;
-        t *= 3.0;
-        float2 ndc = clip.xy / max(clip.w, 1e-3);
-        float2 inside = clamp(ndc, -0.995, 0.995);
-        int2 q = int2((inside * float2(.5, -.5) + .5) * size);
-        if (!found && clip.w > 0.05 && depth_tex.Load(int3(q, 0)) > clip.z / clip.w)
+        if (!found)
         {
-            float out_by = saturate(4.0 * max(abs(ndc.x - inside.x), abs(ndc.y - inside.y)));
-            light = lerp(bank_scene.Load(int3(q, 0)).rgb / max(1e-8, pf.cam.w), sky, out_by * smoothstep(0.35, 0.8, up));
-            found = true;
+            found = behind_scene(start + step * t1, size, q, out_by);
+            if (!found)
+            {
+                t0 = t1;
+                t1 *= 2.6;
+            }
         }
     }
-    return light;
+    if (!found)
+        return sky;
+    [unroll] for (int j = 0; j < 5; j++)
+    {
+        float t = 0.5 * (t0 + t1);
+        if (behind_scene(start + step * t, size, q, out_by)) t1 = t; else t0 = t;
+    }
+    behind_scene(start + step * t1, size, q, out_by);
+    return lerp(bank_scene.Load(int3(q, 0)).rgb / max(1e-8, pf.cam.w), sky, saturate(4.0 * out_by) * smoothstep(0.35, 0.8, up));
 }
 
 #include "sheet.slang"
@@ -415,6 +396,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     clearance += (stone ? 0.25 : 1.0) * wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
     if (pf.misc.z == 4.0)
         return float4(float3(hit,geom.w-hit,1.0-geom.w)*pf.cam.w*800.0,1.0);
+    // Its bed is cut too, so the depth is the real one and has no steps between segments.
+    if (!stone)
+        s.depth_m = lerp(s.depth_m, max(clearance, 0.0), exact);
     float originalCoverage = s.coverage;
     if (stone && clearance < 0.0)
     {
@@ -710,14 +694,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float f = mean_fresnel(v.z, sv);
     float3 l_sky = lerp(roof, water_sky_light(rw, sky_radiance(rw)), open);
     if (pf.cam_h.z > .5)
-        l_sky = scene_light(rel + vw * min(ds, dist * .9), rw, dot(rw, n), l_sky, float2(w, h));
-    float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
-    if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
-    {
-        float3 surface = rel + vw * min(ds,dist * .9);
-        float3 reflected = bank_light(surface, rw, n, l_sky, float2(w,h));
-        l_sky = lerp(l_sky,reflected,reflectivity * (1.0 - smoothstep(.35,.55,dot(rw,n))));
-    }
+        // From where the view ray meets the water, not from the bed below it.
+        l_sky = scene_light(rel + vw * min(max(clearance, 0.0) / max(0.02, incidence), dist * .98), rw, dot(rw, n), l_sky, float2(w, h));
     float cl = max(dot(lw, n), 0.0);
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
