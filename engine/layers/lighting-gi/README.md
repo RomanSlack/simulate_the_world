@@ -326,7 +326,7 @@ The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 b
 
 Near shrubs and conifer shoots write `trees_broadleaf.surface`, so `ambient_share` knows their split; far conifers carry their own shade and take none from the pass; snow uses the ground's split.
 
-**Known gaps.** Soil under blades that contact rays do not resolve keeps the mean.
+**Known gaps.** Shaded rock in gullies and at cliff feet is too blue: the light from sunlit land beyond 6 m is not this pass (ADR 0300, 0171). Soil under blades that contact rays do not resolve keeps the mean.
 
 ## Spike S11 (the riskiest choice)
 
@@ -423,3 +423,7 @@ seconds from a single observer. Reset and long flight tests remain.
 ### 2026-12-24. Local light (swarm lane gi, ADR 0115)
 
 See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
+
+### 2026-12-25. Shade in a stand counted once (swarm lane gi)
+
+The dark meadow came from `lighting.local` itself: blade edges stood in the depth as walls. See "Who shades what in a stand" and `experiments.jsonl` (task gi-02). Corrected, the pass adds 0 to 5 % and is off by default; the refitted grass, soil and duff shade stays on without it. A gully view with clouds on is no A/B: the cloud shadow moves between two poses of one run.
