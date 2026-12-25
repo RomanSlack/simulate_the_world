@@ -853,7 +853,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
                         if (sagey)
                             hmax = 1.45 * SAGE_H_M;
-                        float3 shear = wind_shear(p, n);
+                        float3 shear = wind_shear(p, n) + up / max(dot(up, n), 0.3) - n; // crowns grow upright, as their leaves do (near.slang), not square to the slope
                         // where every crown on the ray is drawn as leaves, only the shadow is left to find
                         Hit hv;
                         hv.hit = 0.0;
