@@ -823,10 +823,11 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.hk = hbar;
                         if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
                         {
-                            // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
+                            // foliage has no clean outline: bend the ray's foot by the leaf relief (sagebrush to
+                            // about 0.1 m, oak 0.15 m: at twice that the crowns tore into flat flakes)
                             float3 rag = leaf_relief(lp, foot).xyz;
                             rag -= n * dot(rag, n);
-                            float3 foot_p = p + rag * (sagey ? 0.05 : 0.14);
+                            float3 foot_p = p + rag * (sagey ? 0.05 : 0.07);
                             hv = crowns_along(lp.p, lp.sub, p, foot_p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
                         }
                         float3 dsun = -l + shear * ndl;
@@ -846,8 +847,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
                             float3 gt = lr.xyz - hv.nrm * dot(lr.xyz, hv.nrm);
-                            float3 nc = normalize(hv.nrm - 0.55 * gt);
-                            float cav = clamp(1.0 + 0.75 * lr.w, 0.4, 1.55);
+                            float3 nc = normalize(hv.nrm - (sagey ? 0.55 : 0.3) * gt);
+                            float cav = clamp(1.0 + (sagey ? 0.75 : 0.45) * lr.w, 0.4, 1.55);
                             float up_h = saturate(hh / max(hv.hk, 0.3));
                             float ao = lerp(1.0, lerp(0.82, 1.0, up_h), c_in) * min(cav, 1.15);
                             float2 shp;

@@ -19,6 +19,7 @@ At vv009 (17 km) and from 300 m, the oak slopes read as green camouflage on whit
 3. More light inside the canopy: extinction 0.65 per metre (was 1.0), shade floor 0.82 (was 0.62). Clone mounds past the crowns are 1.5 times steeper.
 4. Patch noise grows with wavelength to the power 0.2 (was 0.35).
 5. The near leaf crowns (`shrubs.near`) go over to the canopy's level between 35 and 130 m: leaves times 0.66 / 0.62 / 0.66 at the far end. Just before the handover they were 1.86 times as bright in green as the crowns behind them, now 1.10 (one view, July noon). A fitted factor, not a model: fewer, larger leaves shade each other too little.
+6. Leaf relief on the ray-traced oak crowns is about half as strong (ray bend 0.07, normals 0.3, cavities 0.45; were 0.14, 0.55, 0.75). At the old strength crowns read as torn, flat flakes at 60 to 300 m (blind review).
 
 ## Evidence for the patch spectrum
 
