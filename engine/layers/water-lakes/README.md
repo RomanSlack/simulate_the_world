@@ -119,7 +119,7 @@ pub fn fetch_m(pos: WorldPos, wind_dir_rad: f32) -> f32;
 pub fn runup_band_m(pos: WorldPos, t: SimTime) -> f32;              // vertical extent of the wet swash band
 ```
 
-GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`.
+GPU: rows of `water.body_table`; resident `water_body`, `water_coverage` and `water_fetch` pages, readable in the `water.surface` pass; shader functions `lake_water_at(pos_rel_camera)` and `lake_fetch(pos_rel_camera, wind_dir)`. `shaders/rain_impacts.slang` (rings of raindrops) is shared with the runoff shader of `apps/stw`.
 
 Shader include `shaders/rain_impacts.slang`, used by this layer's `lakes.slang` and by `apps/stw` (`runoff.slang` for the runoff film, `app.slang` for puddles): `rain_impacts(q, t, foot, intensity) -> float2`, the surface slope (rise over run, along the two axes of `q`) of the ring waves of single drops.
 - `q`: metres in the caller's tangent plane from an origin that stays fixed while it rains; keep it within about 1 km, or f32 loses the millimetre waves. `t`: seconds. `foot`: pixel footprint in metres. `intensity`: 0 to 1, the caller's scale, not mm/h.
