@@ -58,7 +58,11 @@ fn read(path: &str) -> String {
 
 fn run(c: &mut Command) {
     let out = c.output().unwrap_or_else(|e| panic!("{c:?}: {e}"));
-    assert!(out.status.success(), "{c:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{c:?}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 struct Shader(PathBuf);
@@ -73,35 +77,69 @@ impl Shader {
              [shader(\"compute\")] [numthreads(1, 1, 1)] void cpu_main(uint3 id : SV_DispatchThreadID) {{ probe(id.x); }}\n"
         );
         std::fs::write(&src, text).unwrap();
-        let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {
-            let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-            data.join("tools/slang/2026.23.1/bin/slangc") // as in build.rs
-        });
+        let slangc = std::env::var_os("SLANGC")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                let data = std::env::var_os("STW_DATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| "/data/stw".into());
+                data.join("tools/slang/2026.23.1/bin/slangc") // as in build.rs
+            });
         let mut c = Command::new(slangc);
-        c.arg(&src).args(["-target", "cpp", "-entry", "cpu_main", "-stage", "compute", "-o"]).arg(&cpp);
-        for i in ["procgen-core/shaders", "materials/shaders", "materials/shaders/include", "terrain/shaders", "terrain-micro/shaders/include"] {
+        c.arg(&src)
+            .args([
+                "-target", "cpp", "-entry", "cpu_main", "-stage", "compute", "-o",
+            ])
+            .arg(&cpp);
+        for i in [
+            "procgen-core/shaders",
+            "materials/shaders",
+            "materials/shaders/include",
+            "terrain/shaders",
+            "terrain-micro/shaders/include",
+        ] {
             c.arg("-I").arg(layers().join(i));
         }
         run(&mut c);
         let code = std::fs::read_to_string(&cpp).unwrap();
         std::fs::write(&cpp, code + MAIN).unwrap();
-        run(Command::new("c++").args(["-O2", "-w", "-pthread", "-o"]).arg(&base).arg(&cpp));
+        run(Command::new("c++")
+            .args(["-O2", "-w", "-pthread", "-o"])
+            .arg(&base)
+            .arg(&cpp));
         Shader(base)
     }
 
     /// Calls `probe(0..n)`, which writes `per` rows each.
     fn run(&self, n: usize, per: usize, a: &[Row]) -> Vec<Row> {
         let (from, to) = (self.0.with_extension("in"), self.0.with_extension("out"));
-        std::fs::write(&from, a.iter().flatten().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
-        run(Command::new(&self.0).arg(&from).arg(&to).arg(n.to_string()).arg((n * per).to_string()));
+        std::fs::write(
+            &from,
+            a.iter()
+                .flatten()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        )
+        .unwrap();
+        run(Command::new(&self.0)
+            .arg(&from)
+            .arg(&to)
+            .arg(n.to_string())
+            .arg((n * per).to_string()));
         let out = std::fs::read(&to).unwrap();
-        out.chunks_exact(16).map(|r| std::array::from_fn(|k| f32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap()))).collect()
+        out.chunks_exact(16)
+            .map(|r| {
+                std::array::from_fn(|k| f32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap()))
+            })
+            .collect()
     }
 }
 
 /// The text from `head` to the brace that closes it.
 fn item(src: &str, head: &str) -> String {
-    let start = src.find(head).unwrap_or_else(|| panic!("no `{head}` in the shader"));
+    let start = src
+        .find(head)
+        .unwrap_or_else(|| panic!("no `{head}` in the shader"));
     let mut depth = 0;
     for (k, c) in src[start..].char_indices() {
         match c {
@@ -109,7 +147,11 @@ fn item(src: &str, head: &str) -> String {
             '}' => {
                 depth -= 1;
                 if depth == 0 {
-                    return format!("{}{}\n", &src[start..start + k + 1], if head.starts_with("struct") { ";" } else { "" });
+                    return format!(
+                        "{}{}\n",
+                        &src[start..start + k + 1],
+                        if head.starts_with("struct") { ";" } else { "" }
+                    );
                 }
             }
             _ => {}
@@ -120,15 +162,22 @@ fn item(src: &str, head: &str) -> String {
 
 /// The text from `from` up to `to`.
 fn between(src: &str, from: &str, to: &str) -> String {
-    let s = src.find(from).unwrap_or_else(|| panic!("no `{from}` in the shader"));
-    let e = s + src[s..].find(to).unwrap_or_else(|| panic!("no `{to}` after `{from}`"));
+    let s = src
+        .find(from)
+        .unwrap_or_else(|| panic!("no `{from}` in the shader"));
+    let e = s + src[s..]
+        .find(to)
+        .unwrap_or_else(|| panic!("no `{to}` after `{from}`"));
     src[s..e].to_string()
 }
 
 struct Rng(u64);
 impl Rng {
     fn bits(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 32) as u32
     }
     fn unit(&mut self) -> f64 {
@@ -158,13 +207,23 @@ fn mean(o: &[Row], per: usize, k: usize) -> [f64; 4] {
 /// The blocks of `resolve_fs` that vary the ground's colour, by the switch `a[2 i + 1].w`.
 fn resolve_shader(name: &str) -> Shader {
     let app = read("../apps/stw/shaders/app.slang");
-    let f: String = ["float chip_corner(", "float4 chip_plane(float3 x, int3 origin)", "float4 chip_plane(float3 x)\n", "float bed_joints(", "float wall_fracture(", "float3 broken_face("]
-        .iter()
-        .map(|h| item(&app, h))
-        .collect();
+    let f: String = [
+        "float chip_corner(",
+        "float4 chip_plane(float3 x, int3 origin)",
+        "float4 chip_plane(float3 x)\n",
+        "float bed_joints(",
+        "float wall_fracture(",
+        "float3 broken_face(",
+    ]
+    .iter()
+    .map(|h| item(&app, h))
+    .collect();
     let gaps = item(&app, "if (gaps && footprint < .009");
     let grit = item(&app, "if (rp.block_local.w > 1.5 && footprint < .04");
-    let bank = item(&app, "if (bank_face > .001)\n        {\n            // Resolve");
+    let bank = item(
+        &app,
+        "if (bank_face > .001)\n        {\n            // Resolve",
+    );
     let outcrop = item(&app, "if (outcrop > .001)\n        {\n            float3 q");
     let rain = between(&app, "float basin = 0.0;", "float3 substrate = max(outc");
     Shader::new(
@@ -221,11 +280,18 @@ fn resolve_shader(name: &str) -> Shader {
 /// Means of the colour ratio (rgb) of one term at footprint `f` (m).
 fn term(s: &Shader, kind: f32, f: f64) -> [f64; 4] {
     let mut r = Rng(kind as u64 + 1);
-    let reach = if [1.0, 4.0, 5.0].contains(&kind) { 400.0 } else { 2000.0 };
+    let reach = if [1.0, 4.0, 5.0].contains(&kind) {
+        400.0
+    } else {
+        2000.0
+    };
     let a: Vec<Row> = (0..N)
         .flat_map(|_| {
             let (c, q) = point(&mut r, reach);
-            [[q[0] as f32, q[1] as f32, q[2] as f32, f as f32], [c[0] as f32, c[1] as f32, c[2] as f32, kind]]
+            [
+                [q[0] as f32, q[1] as f32, q[2] as f32, f as f32],
+                [c[0] as f32, c[1] as f32, c[2] as f32, kind],
+            ]
         })
         .collect();
     mean(&s.run(N, 2, &a), 2, 0)
@@ -235,14 +301,21 @@ fn term(s: &Shader, kind: f32, f: f64) -> [f64; 4] {
 fn the_resolves_ground_terms_have_mean_one() {
     let s = resolve_shader("mean");
     for (kind, name, feet) in [
-        (0.0, "grain between blades", [0.0003, 0.0015, 0.0025, 0.005, 0.0089]),
+        (
+            0.0,
+            "grain between blades",
+            [0.0003, 0.0015, 0.0025, 0.005, 0.0089],
+        ),
         (1.0, "broken grains", [0.0005, 0.006, 0.012, 0.025, 0.039]),
         (2.0, "bank face", [0.002, 0.035, 0.08, 0.3, 0.8]),
         (5.0, "bed joints", [0.003, 0.05, 0.6, 1.5, 2.7]),
     ] {
         for f in feet {
             let m = term(&s, kind, f);
-            assert!(m[..3].iter().all(|v| (v - 1.0).abs() < 0.03), "{name} at {f} m a pixel: {m:.4?}");
+            assert!(
+                m[..3].iter().all(|v| (v - 1.0).abs() < 0.03),
+                "{name} at {f} m a pixel: {m:.4?}"
+            );
         }
     }
 }
@@ -256,7 +329,10 @@ fn wet_ground_is_as_dark_near_as_far() {
         let far = term(&s, 10.0 + 10.0 * wet, 0.7)[0];
         for f in [0.002, 0.02, 0.1, 0.3] {
             let m = term(&s, 10.0 + 10.0 * wet, f)[0];
-            assert!((m / far - 1.0).abs() < 0.025, "wet {wet}, {f} m a pixel: {m:.4} of the dry colour, far {far:.4}");
+            assert!(
+                (m / far - 1.0).abs() < 0.025,
+                "wet {wet}, {f} m a pixel: {m:.4} of the dry colour, far {far:.4}"
+            );
         }
     }
 }
@@ -268,7 +344,10 @@ fn wet_ground_is_as_dark_near_as_far() {
 fn opt_in_rock_terms_have_mean_one() {
     let s = resolve_shader("rock");
     let mut bad = Vec::new();
-    for (kind, tint, feet) in [(4.0, [1.04, 0.96, 0.90], [0.003, 0.2, 1.5, 3.0]), (3.0, [1.0; 3], [0.002, 0.08, 0.3, 0.8])] {
+    for (kind, tint, feet) in [
+        (4.0, [1.04, 0.96, 0.90], [0.003, 0.2, 1.5, 3.0]),
+        (3.0, [1.0; 3], [0.002, 0.08, 0.3, 0.8]),
+    ] {
         for f in feet {
             let m = term(&s, kind, f);
             if (0..3).any(|c| (m[c] / tint[c] - 1.0).abs() > 0.03) {
@@ -284,7 +363,16 @@ fn opt_in_rock_terms_have_mean_one() {
 fn steppe_shader() -> Shader {
     let m = read("materials/shaders/materials.slang");
     let steppe = read("materials/shaders/include/steppe.slang");
-    let parts: String = ["struct MatFrame", "struct Oct\n", "float smooth01(", "OctaveSeed3 oseed(", "LatticePoint3 lattice_at("].iter().map(|h| item(&m, h)).collect();
+    let parts: String = [
+        "struct MatFrame",
+        "struct Oct\n",
+        "float smooth01(",
+        "OctaveSeed3 oseed(",
+        "LatticePoint3 lattice_at(",
+    ]
+    .iter()
+    .map(|h| item(&m, h))
+    .collect();
     // valley-floor's third density byte is the plants' size
     let sized = steppe.contains("float(node.z)");
     let body = format!(
@@ -347,7 +435,16 @@ fn steppe_light(s: &Shader, cover: Row, foot: f64, el: f64, sun_az: f64) -> f64 
             // each point has its own camera, anywhere within 20 km on the valley's face
             let at = [122_885_000u32, 1_105_929_000].map(|v| f32::from_bits(v + (r.bits() >> 8)));
             let az = r.unit() * std::f64::consts::TAU;
-            [[at[0], at[1], PIX as f32, (az + sun_az.to_radians()) as f32], [(foot / PIX) as f32, el.to_radians() as f32, az as f32, std::f32::consts::FRAC_PI_4], cover]
+            [
+                [at[0], at[1], PIX as f32, (az + sun_az.to_radians()) as f32],
+                [
+                    (foot / PIX) as f32,
+                    el.to_radians() as f32,
+                    az as f32,
+                    std::f32::consts::FRAC_PI_4,
+                ],
+                cover,
+            ]
         })
         .collect();
     let l = mean(&s.run(N, 2, &a), 2, 1);
@@ -361,13 +458,20 @@ fn steppe_light(s: &Shader, cover: Row, foot: f64, el: f64, sun_az: f64) -> f64 
 fn no_bright_ring_where_tussocks_become_a_mean() {
     let s = steppe_shader();
     let mut bad = Vec::new();
-    for (name, c) in [("steppe", [0.45, 0.16, 0.05, 1.0]), ("salt", [0.26, 0.05, 0.75, 1.0])] {
+    for (name, c) in [
+        ("steppe", [0.45, 0.16, 0.05, 1.0]),
+        ("salt", [0.26, 0.05, 0.75, 1.0]),
+    ] {
         for el in [3.0, 10.0] {
             for (side, az) in [("sun ahead", 0.0), ("beside", 90.0), ("behind", 180.0)] {
                 let [near, mid, far] = [0.10, 0.25, 0.65].map(|f| steppe_light(&s, c, f, el, az));
-                println!("{name}, {el} deg down, {side}: near {near:.3}, middle {mid:.3}, far {far:.3}");
+                println!(
+                    "{name}, {el} deg down, {side}: near {near:.3}, middle {mid:.3}, far {far:.3}"
+                );
                 if mid < 0.93 * near.min(far) || mid > 1.07 * near.max(far) {
-                    bad.push(format!("{name}, {el} deg, {side}: {near:.3} {mid:.3} {far:.3}"));
+                    bad.push(format!(
+                        "{name}, {el} deg, {side}: {near:.3} {mid:.3} {far:.3}"
+                    ));
                 }
             }
         }
@@ -379,9 +483,12 @@ fn no_bright_ring_where_tussocks_become_a_mean() {
 
 /// One mean colour from 2 mm to 62 mm texels: the relief is seen at 2 mm from 2 m and at 60 mm from 56 m.
 #[test]
-#[ignore = "soil 52cb6fc1: gravelly loam 9% paler, gravel 11% paler far than near. Fix sent to soil"]
+#[ignore = "soil 00b1cd6f: loam 8 to 13% paler, gravel 11 to 19% paler far than near. Fix sent to soil"]
 fn soil_levels_agree_in_colour() {
-    if !layers().join("terrain-micro/shaders/include/soil_gen.slang").exists() {
+    if !layers()
+        .join("terrain-micro/shaders/include/soil_gen.slang")
+        .exists()
+    {
         return; // swarm/soil is not merged
     }
     let s = Shader::new(
@@ -398,19 +505,45 @@ fn soil_levels_agree_in_colour() {
     );
     let dry = [0.209, 0.153, 0.102, 0.12];
     for (name, p) in [
-        ("gravelly loam", [dry, [0.21, 0.38, 0.32, 0.48], [0.10, 0.0, 0.27, 0.39], [0.233, 0.188, 0.148, 0.0]]),
-        ("gravel", [dry, [0.10, 0.60, 0.85, 0.7], [0.0, 0.0, 0.05, 0.10], [0.233, 0.188, 0.148, 0.05]]),
+        (
+            "gravelly loam",
+            [
+                dry,
+                [0.21, 0.38, 0.32, 0.48],
+                [0.10, 0.0, 0.27, 0.39],
+                [0.233, 0.188, 0.148, 0.0],
+            ],
+        ),
+        (
+            "gravel",
+            [
+                dry,
+                [0.10, 0.60, 0.85, 0.7],
+                [0.0, 0.0, 0.05, 0.10],
+                [0.233, 0.188, 0.148, 0.05],
+            ],
+        ),
     ] {
         let at = |l: u32| {
             let mut r = Rng(3);
             let mut a = p.to_vec();
-            a.extend((0..N).map(|_| [f32::from_bits(r.bits() >> 7), f32::from_bits(r.bits() >> 7), l as f32, 0.0]));
+            a.extend((0..N).map(|_| {
+                [
+                    f32::from_bits(r.bits() >> 7),
+                    f32::from_bits(r.bits() >> 7),
+                    l as f32,
+                    0.0,
+                ]
+            }));
             mean(&s.run(N, 1, &a), 1, 0)
         };
         let fine = at(2);
         for l in 3..8 {
             let m = at(l);
-            assert!((0..3).all(|c| (m[c] / fine[c] - 1.0).abs() < 0.07), "{name}, level {l}: {m:.4?}, level 2: {fine:.4?}");
+            assert!(
+                (0..3).all(|c| (m[c] / fine[c] - 1.0).abs() < 0.07),
+                "{name}, level {l}: {m:.4?}, level 2: {fine:.4?}"
+            );
         }
     }
 }
@@ -443,11 +576,19 @@ fn slope_cover_keeps_the_measured_colour() {
                 let mut a = vec![[f, 0.0, 0.0, 0.0]];
                 a.extend((0..N).flat_map(|_| {
                     let (c, q) = point(&mut r, 40_000.0);
-                    let u: [f32; 3] = std::array::from_fn(|k| f32::from_bits(((c[k] + q[k]) * 256.0).floor() as i32 as u32));
-                    [[u[0], u[1], u[2], (r.unit() * std::f64::consts::TAU) as f32], [rho[0], rho[1], rho[2], sn]]
+                    let u: [f32; 3] = std::array::from_fn(|k| {
+                        f32::from_bits(((c[k] + q[k]) * 256.0).floor() as i32 as u32)
+                    });
+                    [
+                        [u[0], u[1], u[2], (r.unit() * std::f64::consts::TAU) as f32],
+                        [rho[0], rho[1], rho[2], sn],
+                    ]
                 }));
                 let m = mean(&s.run(N, 1, &a), 1, 0);
-                assert!(m[..3].iter().all(|v| (v - 1.0).abs() < 0.04), "{rho:?}, sin slope {sn}, {f} m a pixel: {m:.4?}");
+                assert!(
+                    m[..3].iter().all(|v| (v - 1.0).abs() < 0.04),
+                    "{rho:?}, sin slope {sn}, {f} m a pixel: {m:.4?}"
+                );
             }
         }
     }
