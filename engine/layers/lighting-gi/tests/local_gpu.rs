@@ -79,7 +79,7 @@ fn truth(scene: Scene, p: Vec3, n: Vec3, seed: u32) -> (f32, Vec3) {
 }
 
 /// Mean and mean absolute error of the pass's factor against the truth, over a pixel grid.
-fn compare(gpu: &GpuContext, scene: Scene, alpha: f32, eye: Vec3, look: Vec3, thick: f32, want: fn(Vec3, Vec3) -> bool) -> (Vec3, Vec3, f32) {
+fn compare(gpu: &GpuContext, half_res: bool, scene: Scene, alpha: f32, eye: Vec3, look: Vec3, thick: f32, want: fn(Vec3, Vec3) -> bool) -> (Vec3, Vec3, f32) {
     use wgpu::TextureUsages as U;
     let vp = Mat4::perspective_infinite_reverse_rh(1.0, W as f32 / H as f32, 0.05) * Mat4::look_at_rh(Vec3::ZERO, look - eye, Vec3::Y);
     let inv = vp.inverse();
@@ -131,7 +131,7 @@ fn compare(gpu: &GpuContext, scene: Scene, alpha: f32, eye: Vec3, look: Vec3, th
     g.import_texture(VIS_DEPTH, zt);
     g.import_texture(NORMAL, nt);
     g.import_texture(COLOR_HDR, ct.clone());
-    let pass = LocalLight::new(gpu, NORMAL, W, H);
+    let pass = LocalLight::with_half(gpu, NORMAL, W, H, half_res);
     let params = pass.params.clone();
     g.add_pass(Box::new(pass));
     g.compile(gpu).unwrap();
@@ -214,15 +214,17 @@ fn matches_monte_carlo_where_the_scene_is_visible() {
         return;
     }
     let gpu = GpuContext::headless().expect("reference device");
-    // Down the gully: the walls (z range where both are on screen).
-    let (a, b, e) = compare(&gpu, gully, 1.0, Vec3::new(0.0, 6.0, 4.0), Vec3::new(0.0, -2.0, -4.0), 50.0, |p, _| p.y < -0.3 && p.z.abs() < 5.0);
-    eprintln!("gully: pass {a:.3} truth {b:.3} mean abs error {e:.3}");
-    let (c, d, f) = compare(&gpu, ball, 1.0, Vec3::ZERO, Vec3::new(0.0, -0.8, -4.0), 0.8, |p, n| {
-        n.y > 0.999 && (p - Vec3::new(0.0, -1.0, -4.0)).length() < 1.2 && p.y < -0.99
-    });
-    eprintln!("ball:  pass {c:.3} truth {d:.3} mean abs error {f:.3}");
-    assert!(e < 0.05, "gully error {e}");
-    assert!(f < 0.08, "ball error {f}");
+    for half in [false, true] {
+        // Down the gully: the walls (z range where both are on screen).
+        let (a, b, e) = compare(&gpu, half, gully, 1.0, Vec3::new(0.0, 6.0, 4.0), Vec3::new(0.0, -2.0, -4.0), 50.0, |p, _| p.y < -0.3 && p.z.abs() < 5.0);
+        eprintln!("half {half} gully: pass {a:.3} truth {b:.3} mean abs error {e:.3}");
+        let (c, d, f) = compare(&gpu, half, ball, 1.0, Vec3::ZERO, Vec3::new(0.0, -0.8, -4.0), 0.8, |p, n| {
+            n.y > 0.999 && (p - Vec3::new(0.0, -1.0, -4.0)).length() < 1.2 && p.y < -0.99
+        });
+        eprintln!("half {half} ball:  pass {c:.3} truth {d:.3} mean abs error {f:.3}");
+        assert!(e < 0.05, "gully error {e}");
+        assert!(f < 0.08, "ball error {f}");
+    }
 }
 
 /// A leaf is lit from both sides: with nothing else around, it must not shade itself.
@@ -232,7 +234,9 @@ fn a_leaf_does_not_shade_itself() {
         return;
     }
     let gpu = GpuContext::headless().expect("reference device");
-    let (a, _, _) = compare(&gpu, leaf, 3.0, Vec3::ZERO, Vec3::NEG_Z, 0.25, |p, _| (p - Vec3::new(0.0, 0.0, -0.6)).length() < 0.12);
-    eprintln!("leaf:  pass {a:.3}, open sky is 1");
-    assert!((a - 1.0).abs().max_element() < 0.05, "leaf factor {a}");
+    for half in [false, true] {
+        let (a, _, _) = compare(&gpu, half, leaf, 3.0, Vec3::ZERO, Vec3::NEG_Z, 0.25, |p, _| (p - Vec3::new(0.0, 0.0, -0.6)).length() < 0.12);
+        eprintln!("leaf:  pass {a:.3}, open sky is 1");
+        assert!((a - 1.0).abs().max_element() < 0.05, "leaf factor {a}");
+    }
 }
