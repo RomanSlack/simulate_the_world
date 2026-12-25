@@ -7,12 +7,24 @@
 # blocks NEW shared runs (writer preference via a gate lock), so timing runs are
 # not starved by a stream of shared users. Any program that touches the GPU should
 # use one of the two modes; an unlocked GPU run corrupts someone else's timings.
+# Inside a run that already holds the lock, a second gpu-lock runs its command under the same
+# hold (waiting would be for itself); asking for exclusive inside shared is an error.
 set -euo pipefail
+if [[ "${1:-}" == "--shared" ]]; then MODE=shared; else MODE=exclusive; fi
+if [ -n "${STW_GPU_LOCK_HELD:-}" ]; then
+  if [ "$STW_GPU_LOCK_HELD" = shared ] && [ $MODE = exclusive ]; then
+    echo "gpu-lock: an exclusive run inside a shared one would wait for itself; drop the outer lock" >&2
+    exit 2
+  fi
+  [ $MODE = exclusive ] || shift
+  exec "$@"
+fi
+export STW_GPU_LOCK_HELD=$MODE
 LOCK=/tmp/stw-gpu.lock
 GATE=/tmp/stw-gpu.gate
 exec 8>>"$GATE"
 exec 9>>"$LOCK"
-if [[ "${1:-}" == "--shared" ]]; then
+if [ $MODE = shared ]; then
   shift
   # At most STW_GPU_SLOTS shared runs at once (default 8): more only slows every run down
   # and fills the VRAM. Taken before the shared lock, so waiting never delays a timing run.
