@@ -221,7 +221,8 @@ impl Grower {
             let ld = (d + bend * t) * out.cos() + rad * out.sin() + self.g.sph() * 0.16;
             let up = (d * out.sin() - rad * out.cos()).lerp(Vec3::Z, f.flat) + self.g.sph() * 0.38;
             let l = self.g.r(f.len[0], f.len[1]) * (1.12 - 0.35 * t);
-            self.leaf(p + (d + bend * t) * (len * t), ld, up, l, l * f.wid * self.g.r(0.8, 1.2), f.kind);
+            let w = l * f.wid * self.g.r(0.8, 1.2);
+            self.leaf(p + (d + bend * t) * (len * t), ld, up, l, w, f.kind);
         }
         q
     }
@@ -236,11 +237,9 @@ impl Grower {
             let s = self.g.sph();
             let off = s * 0.022 * (1.15 - t);
             let l = self.g.r(0.0035, 0.0065);
-            self.leaf(p + d * (len * t) + off, s + Vec3::Z * 0.4, self.g_sph(), l, l * 0.7, if dry { leaf::SAGE_DRY } else { leaf::SAGE_SPIKE });
+            let n = self.g.sph();
+            self.leaf(p + d * (len * t) + off, s + Vec3::Z * 0.4, n, l, l * 0.7, if dry { leaf::SAGE_DRY } else { leaf::SAGE_SPIKE });
         }
-    }
-    fn g_sph(&mut self) -> Vec3 {
-        self.g.sph()
     }
 
     /// Flat-topped or round cluster of florets at a tip.
@@ -307,7 +306,8 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
         let root = flat.normalize_or(Vec3::X) * f.trunk_r * g.g.r(0.5, 1.6) + Vec3::Z * -0.03;
         let fork = Vec3::new(mean.x * 0.5, mean.y * 0.5, mean.z * g.g.r(0.34, 0.50));
         let tr = f.trunk_r * (0.55 + 0.45 * (list.len() as f32 / 3.0).min(1.3)) * g.g.r(0.8, 1.15);
-        let n0 = g.stem(root, flat.normalize_or(Vec3::Z) * 0.45 + Vec3::Z + g_jit(&mut g.g, 0.35), fork, tr, tr * 0.72, 8, f.wander, wood::BARK);
+        let d0 = flat.normalize_or(Vec3::Z) * 0.45 + Vec3::Z + g.g.sph() * 0.35;
+        let n0 = g.stem(root, d0, fork, tr, tr * 0.72, 8, f.wander, wood::BARK);
         g.shred(&n0, tr, tr * 0.72, f.shred);
         let out_dir = fork - n0[n0.len() - 2];
         for &i in list {
@@ -318,7 +318,8 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
             let at = n0[n0.len() - 1 - (g.g.f() * 3.0) as usize];
             let br = tr * g.g.r(0.42, 0.62);
             let tip = br * 0.42;
-            let nb = g.stem(at, out_dir + (foot - at) * 1.2 + g_jit(&mut g.g, 0.1), foot, br, tip, 6, f.wander * 0.9, if dead { wood::DEAD } else { wood::BARK });
+            let db = out_dir + (foot - at) * 1.2 + g.g.sph() * 0.1;
+            let nb = g.stem(at, db, foot, br, tip, 6, f.wander * 0.9, if dead { wood::DEAD } else { wood::BARK });
             g.shred(&nb, br, tip, f.shred * 0.55);
             let count = ((f.branchlets as f32) * (hr / (f.head_r * f.r)).powi(2) * g.g.r(0.85, 1.15)) as u32;
             for b in 0..count {
@@ -326,7 +327,7 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
                 let v = 1.0 - 1.45 * (b as f32 + 0.5) / count as f32;
                 let a = 2.399_963 * b as f32 + az0;
                 let w = (1.0 - v * v).max(0.0).sqrt();
-                let u = Vec3::new(w * a.cos(), w * a.sin(), v) + g_jit(&mut g.g, 0.22);
+                let u = Vec3::new(w * a.cos(), w * a.sin(), v) + g.g.sph() * 0.22;
                 let mut e = c + u * hr * g.g.r(0.55, 0.80);
                 e.z = e.z.max(0.05);
                 let from = nb[nb.len() - 1 - (g.g.f() * 2.2) as usize];
@@ -345,7 +346,7 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
                         let q = p + d.normalize() * l * 1.1;
                         g.stem(p, d, q, r0 * 0.45, 0.0006, 3, 0.09, wood::DEAD);
                         let m = p.lerp(q, 0.45);
-                        let d2 = d + g_jit(&mut g.g, 1.1);
+                        let d2 = d + g.g.sph() * 1.1;
                         g.stem(m, d2, m + d2.normalize() * l * 0.55, r0 * 0.3, 0.0005, 2, 0.08, wood::DEAD);
                         continue;
                     }
@@ -382,10 +383,6 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
             }
         }
     }
-}
-
-fn g_jit(g: &mut Rng, k: f32) -> Vec3 {
-    g.sph() * k
 }
 
 /// Brooms: many slender stems from one root crown.
@@ -522,14 +519,14 @@ impl Plant {
         self.grid = vec![0.0; GRID * GRID * GRID];
         let cell = Vec3::new(2.0 * self.r, 2.0 * self.r, self.h) * BOX / GRID as f32;
         let vol = cell.x * cell.y * cell.z;
-        for l in self.leaves.iter().filter(|l| (l.info & 15) < 5) {
-            let area = (l.size & 0xffff) as f32 * (l.size >> 16) as f32 / 6.4e7 * 0.62;
-            self.splat(Vec3::from(l.p), area / vol);
-        }
-        for s in &self.segs {
-            // projected area of the wood, twice, as a two-sided leaf counts half
+        let leaves = self.leaves.iter().filter(|l| (l.info & 15) < 5).map(|l| (Vec3::from(l.p), (l.size & 0xffff) as f32 * (l.size >> 16) as f32 / 6.4e7 * 0.62));
+        // projected area of the wood, twice, as a two-sided leaf counts half
+        let wood = self.segs.iter().map(|s| {
             let (a, b) = (Vec3::from(s.a), Vec3::from(s.b));
-            self.grid_add((a + b) * 0.5, 2.0 * (b - a).length() * (s.ra + s.rb) / vol);
+            ((a + b) * 0.5, 2.0 * (b - a).length() * (s.ra + s.rb))
+        });
+        for (p, area) in leaves.chain(wood).collect::<Vec<_>>() {
+            self.grid_add(p, area / vol);
         }
         let dirs: Vec<Vec3> = (0..14)
             .map(|i| {
@@ -556,10 +553,6 @@ impl Plant {
     fn grid_add(&mut self, p: Vec3, v: f32) {
         let c = self.cell_of(p).round().clamp(Vec3::ZERO, Vec3::splat(GRID as f32 - 1.0));
         self.grid[(c.z as usize * GRID + c.y as usize) * GRID + c.x as usize] += v;
-    }
-
-    fn splat(&mut self, p: Vec3, v: f32) {
-        self.grid_add(p, v);
     }
 
     fn density(&self, p: Vec3) -> f32 {

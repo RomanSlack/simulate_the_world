@@ -44,6 +44,8 @@ struct Seg
 static const float TAU = 6.2831853;
 static const float GRID = 20.0;      // src/grow.rs GRID
 static const float BOX = 1.15;       // src/grow.rs BOX
+// The sun map has 0.25 m texels and trees read it too: a 1 m plant must not shade its own top.
+static const float3 CASTER_SQUASH = float3(0.85, 0.85, 0.5);
 static const uint SHRED = 14u;       // src/grow.rs leaf::SHRED
 
 // Leaf reflectance and transmittance (linear Rec.709), optics lane's measured table
@@ -131,6 +133,13 @@ float path_depth(uint arch, float3 p, float3 l, float3 scale, float thick)
     return 0.5 * sum * a.size.z * thick;
 }
 
+// As near.slang: length factor of one leaf (x) and area factor of all (y) at k of full leaves.
+float2 leaf_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
 float3 sway(float3 w, float z)
 {
     float hz = max(z, 0.0);
@@ -162,8 +171,8 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     float len = float(l.size & 0xffffu) / 8000.0, wid = float(l.size >> 16u) / 8000.0;
     // a thinned plant keeps its leaf area; survivors grow wider first, so thread leaves
     // become tufts, not spears
-    float s2 = drawn >= full ? 1.0 : full / (0.867 * drawn);
-    float grow = drawn >= full ? 1.0 : saturate((drawn - e) / (0.2 * drawn));
+    float2 lod = leaf_lod(e, min(drawn, full), full);
+    float s2 = lod.y, grow = lod.x;
     float aspect = max(wid / len, 1e-3);
     float even = saturate(0.5 * log2(max(s2, 1.0)) / 3.0); // 1 when each stands for 64
     float L = len * sqrt(s2) * pow(aspect / 0.55, 0.5 * even * step(aspect, 0.55));
@@ -202,6 +211,8 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     if (kind < 5u && h.z < 0.025)
         o.refl = float3(0.27, 0.19, 0.11) * tone; // a few dead leaves hang on
     o.more = float4(UNDER[kind], h.y, W, single);
+    if (caster)
+        p *= CASTER_SQUASH;
     float3 w = sway(pos.xyz + to_world(q, p), p.z);
     gone = gone || (!caster && dot(w, w) < 0.0225); // no leaf against the lens
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
@@ -325,7 +336,7 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     bool end = corner >= 2u;
     float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
     float3 lp = end ? s.b : s.a;
-    float3 w = sway(pos.xyz + to_world(q, lp * q.scale), lp.z * q.scale.z);
+    float3 w = sway(pos.xyz + to_world(q, lp * q.scale * (caster ? CASTER_SQUASH : float3(1.0, 1.0, 1.0))), lp.z * q.scale.z);
     float3 tg = normalize(to_world(q, snorm(end ? s.tb : s.ta) * q.scale));
     float3 toeye = caster ? F.sun.xyz : -normalize(w);
     float3 across = cross(tg, toeye);

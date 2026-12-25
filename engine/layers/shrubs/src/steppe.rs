@@ -289,6 +289,7 @@ pub fn season(day: f32) -> [[f32; 4]; 16] {
 }
 
 struct State {
+    pinned: bool,
     frame: u64,
     pending: Option<(u64, DVec3, std::sync::mpsc::Receiver<Vec<Spot>>)>,
     centre: DVec3,
@@ -441,13 +442,20 @@ impl SteppeShrubs {
             sampler,
             inst: buf("shrubs.steppe.instances", (2 * MAX_PLANTS * std::mem::size_of::<Inst>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
             lib,
-            state: RefCell::new(State { frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() }),
+            state: RefCell::new(State { pinned: false, frame: 0, pending: None, centre: DVec3::ZERO, list: Vec::new(), draws: Vec::new(), casters: Vec::new() }),
         });
         if sun_map {
             graph.add_pass(Box::new(SteppePass { shared: shared.clone(), sun: true, bind: None }));
         }
         graph.add_pass(Box::new(SteppePass { shared: shared.clone(), sun: false, bind: None }));
         Self { shared, place: Arc::new(place) }
+    }
+
+    /// Draws these plants instead of the placement's (the review sheet, examples/steppe_sheet.rs).
+    pub fn pin(&self, list: Vec<Spot>) {
+        let mut st = self.shared.state.borrow_mut();
+        st.list = list;
+        st.pinned = true;
     }
 
     /// `day`: day of the year (flowers, leaf fall). None draws nothing (snow on the ground).
@@ -459,7 +467,7 @@ impl SteppeShrubs {
         st.draws.clear();
         st.casters.clear();
         let Some(day) = day else { return };
-        if h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer {
+        if !st.pinned && h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer {
             return;
         }
         // Centres snap to a planet-fixed grid, so the set drawn depends on the pose only.
@@ -471,7 +479,9 @@ impl SteppeShrubs {
             st.list = rx.recv().expect("shrubs.steppe placement");
             st.centre = c;
         }
-        if (centre - st.centre).length() > 4.0 * REPLACE_M {
+        if st.pinned {
+            st.centre = centre;
+        } else if (centre - st.centre).length() > 4.0 * REPLACE_M {
             let t0 = std::time::Instant::now();
             st.pending = None;
             st.list = self.place.place(centre, r);
