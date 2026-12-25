@@ -426,6 +426,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
     float acc = 0.0;
     float wsum = 0.0;
     float on_rock = 0.0;
+    uint low = 15u;
     uint lith[4];
     float share[4];
     [unroll] for (uint k = 0u; k < 4u; k++)
@@ -440,6 +441,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
             acc += w * float(wd & 255u) / 255.0;
             wsum += w;
             lith[k] = (wd >> 24u) & 15u;
+            low = min(low, lith[k]);
             share[k] = w;
             on_rock += (wd >> 31u) != 0u ? w : 0.0;
         }
@@ -453,7 +455,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
         float v = 0.0;
         [unroll] for (uint e = 0u; e < 4u; e++)
             v += lith[e] == lith[a] ? share[e] : 0.0;
-        v += (lith[a] & 1u) != 0u ? ragged : 0.0; // tips the balance between two rocks
+        v += lith[a] == low ? ragged : 0.0; // tips the balance between any two rocks
         if (share[a] > 0.0 && v > best)
         {
             best = v;

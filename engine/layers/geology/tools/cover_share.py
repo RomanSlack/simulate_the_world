@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does the drawn rock cover keep the masks' share? Runs rock.slang's own outcrop_cover on the CPU
 (slangc to C++) over margins sampled from the measured masks, without the wall term; the same for
-the cells without a mask (share_margin).
+the cells without a mask (share_margin); and is the border between any two rocks ragged (sample_level)?
 Usage: python3 cover_share.py [rock data dir]; needs slangc ($SLANGC) and g++. Exits 1 if it does not."""
 import ctypes as C, os, struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -98,4 +98,16 @@ for fp in (0.1, 0.8, 2.3):
     ok = abs(got / v.mean() - 1) < 0.15  # the block spread changes with the footprint
     bad |= not ok
     print(f"cells without a mask, footprint {fp} m: field {v.mean():.3f}, drawn {got:.3f} {'ok' if ok else 'FAIL'}")
+
+# two rocks side by side: where the border lies between the cell centres, 512 rows of 64 points
+i, j = np.repeat(rng.integers(0, 4096, 512) * 64 + 31, 64), np.repeat(rng.integers(0, 1 << 18, 512), 64)
+x = np.tile((np.arange(64) + 0.5) / 64, 512) + 0.5
+p = np.c_[i + (x >= 1), j, np.zeros(len(x)), x % 1].astype(np.float32)
+for lo in range(1, 8):
+    for hi in range(lo + 1, 8):
+        cells[:] = np.where(np.arange(4096) % 64 < 32, lo, hi) << 24
+        std = (run(p).reshape(512, 64) == lo).mean(1).std()
+        if std < 0.05:
+            bad = True
+            print(f"rocks {lo} and {hi}: straight border (spread {std:.3f} of a cell) FAIL")
 sys.exit(bad)
