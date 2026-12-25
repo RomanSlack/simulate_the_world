@@ -26,6 +26,24 @@
 [[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] WTexture3D<float4> ap_inscatter_out;
 [[vk::binding(16, 0)]] [[vk::image_format("rgba16f")]] WTexture3D<float4> ap_transmittance_out;
 
+// Where a ray leaves Earth's shadow (km; 0 if it starts in the light), for a sun below the
+// horizon. The shadow is the cylinder of the ground sphere behind the plane through its centre.
+// A step across this edge drew a hard arc over the sunset sky (1.7x at 17 deg, sun -5.7).
+float shadow_exit(float h, float cos_vz, float mu_s0, float nu)
+{
+    float r = atmo.radii.x + h;
+    float c = h * (2.0 * atmo.radii.x + h) - r * r * mu_s0 * mu_s0;
+    if (mu_s0 >= 0.0 || c >= 0.0)
+        return 0.0;
+    float a = 1.0 - nu * nu;
+    float b = r * (cos_vz - mu_s0 * nu);
+    float t = a > 1e-6 ? (sqrt(max(b * b - a * c, 0.0)) - b) / a : 1e9;
+    return nu > 1e-6 ? min(t, -r * mu_s0 / nu) : t;
+}
+
+// Extra steps for the part of a ray in Earth's shadow (model.rs SHADOW_STEPS).
+static const uint SHADOW_STEPS = 8;
+
 // Rest (Rayleigh single scattering, multiple scattering, ground) and aerosol single
 // scattering without its phase, both per unit TOA irradiance, for sky-view texel `id`.
 void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out float3 mie)
@@ -52,13 +70,18 @@ void sky_view_texel(uint2 id, uint w, uint hh, float mu_s0, out float3 rest, out
     float3 thr = float3(1.0, 1.0, 1.0);
     float3 thr_dm = float3(1.0, 1.0, 1.0);
     float3 fwd = atmo.misc.xyz;
-    uint n = atmo_frame.size.z;
+    float t_lit = min(shadow_exit(h, cos_vz, mu_s0, nu), t_max);
+    uint n0 = t_lit > 0.0 ? SHADOW_STEPS : 0;
+    // Towards the sun the beam grazes the layered low air, so the lit part needs finer steps.
+    uint n = n0 + atmo_frame.size.z * (n0 > 0 && nu > 0.5 ? 4 : 1);
     float t_prev = 0.0;
     for (uint s = 0; s < n; s++)
     {
-        // Quadratic spacing: dense near the camera, where the air is densest.
-        float f = (float(s) + 1.0) / float(n);
-        float t1 = t_max * f * f;
+        // Quadratic spacing: dense near the camera, where the air is densest, and again where
+        // the ray comes out of Earth's shadow, where the lit air is densest.
+        bool dark = s < n0;
+        float f = dark ? (float(s) + 1.0) / float(n0) : (float(s - n0) + 1.0) / float(n - n0);
+        float t1 = dark ? t_lit * f * f : t_lit + (t_max - t_lit) * f * f;
         float dt = t1 - t_prev;
         float t = t_prev + 0.5 * dt;
         t_prev = t1;

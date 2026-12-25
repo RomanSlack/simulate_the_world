@@ -1,0 +1,15 @@
+format = "stw.path/1"
+name = "owner-turn"
+planet = "wgs84"
+description = "Exposure check (camera-optics-0017): one slow turn on the spot, 15 deg/s, at the owner's stand. Position as valley-walk."
+
+[[segment]]
+kind = "fly"
+name = "turn"
+key = [
+  { t = 0.0, position = [40.7012140000, -111.8587940000, 1313.7508], heading_deg = 156.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 6.0, position = [40.7012140000, -111.8587940000, 1313.7508], heading_deg = 246.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 12.0, position = [40.7012140000, -111.8587940000, 1313.7508], heading_deg = 336.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 18.0, position = [40.7012140000, -111.8587940000, 1313.7508], heading_deg = 426.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 24.0, position = [40.7012140000, -111.8587940000, 1313.7508], heading_deg = 516.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]
