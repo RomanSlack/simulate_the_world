@@ -23,9 +23,9 @@ const DEEPEST: f32 = 6.5;
 const SMALL: f32 = 0.3;
 /// Grain of a front: height of the noise at levels 18 to 22 (cells of 32 to 2 m), m. The 32 and 16 m
 /// waves belong to silt; on clean gravel they made lumps that the survey does not have.
-const GRAIN: [f32; 5] = [0.7, 0.35, 0.16, 0.09, 0.08];
+const GRAIN: [f32; 5] = [1.4, 0.40, 0.27, 0.15, 0.12];
 /// Share of the grain left on the flat top.
-const TOP: f32 = 0.35;
+const TOP: f32 = 0.22;
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -121,7 +121,12 @@ fn cut(s: &Site, seed: [u32; 4], wide: [f32; 2], bend: f32) -> f32 {
     // Silt and sand shed water and are cut; clean gravel stands plane and steep over a whole cell.
     let silt = match s.ground { Ground::LakeBeds => 1.0, Ground::Sand | Ground::Alluvium => 0.06, _ => 0.6 };
     let mut h = 0.0;
-    let depth = silt * smooth(0.03, 0.09, slope) * (DEPTH * slope / (1.0 + (DEPTH * slope / DEEPEST).powi(2)).sqrt());
+    // A front that gullies have eaten back lies gently at 32 m. One that still stands at 20 degrees or
+    // more over a whole cell is plane: drained through, or held by brush (west wall of Dimple Dell).
+    // Judged on the wide fall, or gullies would come back in a band at the lip and foot of such a front.
+    let far = wide[0].hypot(wide[1]);
+    let eaten = silt * (1.0 - 0.9 * smooth(0.14, 0.25, far));
+    let depth = eaten * smooth(0.03, 0.09, slope) * smooth(0.04, 0.12, far) * (DEPTH * slope / (1.0 + (DEPTH * slope / DEEPEST).powi(2)).sqrt());
     if depth > 0.0 {
         let v = fingers(s, seed, wide, bend, COARSE, WAVE[0], STREAM);
         let f = fingers(s, seed, wide, bend, COARSE + 1, WAVE[1], STREAM + 1);
@@ -130,7 +135,7 @@ fn cut(s: &Site, seed: [u32; 4], wide: [f32; 2], bend: f32) -> f32 {
     }
     let front = smooth(0.02, 0.15, slope);
     for (k, a) in GRAIN.into_iter().enumerate() {
-        let a = a * (TOP + (1.0 - TOP) * front) * if k < 2 { 0.12 + 0.88 * silt * front } else { 1.0 };
+        let a = a * (TOP + (1.0 - TOP) * front) * if k < 2 { 0.3 + 0.7 * eaten * front } else { 1.0 };
         h += a * noise(s, seed, COARSE + k as u32);
     }
     h
@@ -151,7 +156,9 @@ mod tests {
     /// the slopes of that surface; the means, cm above `base`, 10 x 10 cells from the north-west.
     struct W { name: &'static str, at: [u32; 2], test: bool, slopes: [f32; 6], octaves: [f32; 5], coarse: [f32; 6], base: f32, cm: [i32; 100] }
     #[rustfmt::skip]
-    const WINDOWS: [W; 10] = [
+    const WINDOWS: [W; 12] = [
+W { name: "dellW", at: [431170, 4490680], test: false, slopes: [8.0, 11.4, 17.8, 26.9, 32.7, 41.4], octaves: [0.071, 0.124, 0.195, 0.278, 0.369], coarse: [8.5, 11.3, 17.8, 27.3, 31.0, 34.0], base: 1475.0, cm: [7459, 7344, 7368, 6769, 5042, 3409, 2260, 1489, 887, 606, 7421, 7398, 7600, 6702, 4755, 3055, 2230, 1470, 699, 505, 7338, 7253, 7477, 6769, 5024, 3138, 2060, 1522, 914, 386, 7372, 7093, 7196, 6735, 5489, 3594, 2067, 1351, 832, 342, 7456, 7038, 7092, 6599, 5494, 3752, 2105, 1306, 687, 244, 7398, 7378, 7168, 6392, 5064, 3484, 2172, 1223, 591, 215, 7289, 7417, 7024, 5879, 4346, 2871, 1897, 1219, 579, 136, 7198, 7205, 6609, 5028, 3405, 2397, 1751, 1136, 686, 132, 7181, 7160, 6413, 4595, 2963, 2125, 1581, 1145, 726, 100, 7122, 7085, 6390, 4560, 2883, 2025, 1514, 1087, 697, 246] },
+W { name: "dellE", at: [431340, 4490700], test: false, slopes: [1.8, 4.6, 11.0, 21.2, 30.4, 40.3], octaves: [0.106, 0.196, 0.336, 0.497, 0.773], coarse: [2.6, 6.9, 11.9, 17.4, 23.2, 29.1], base: 1475.0, cm: [3098, 1944, 1324, 824, 726, 1467, 2729, 3276, 3368, 3449, 2983, 1982, 1242, 632, 608, 1319, 2733, 3231, 3307, 3379, 2651, 1946, 1317, 571, 506, 1512, 2844, 3201, 3240, 3297, 2838, 1820, 1304, 695, 414, 1548, 2951, 3110, 3175, 3228, 3073, 1792, 1144, 595, 350, 1564, 2860, 3044, 3111, 3149, 3209, 1822, 1086, 448, 319, 1468, 2421, 2966, 3015, 3050, 2845, 1800, 1001, 327, 354, 1287, 2268, 2849, 2926, 2959, 2388, 1619, 1032, 416, 204, 1035, 2086, 2827, 2889, 2901, 2065, 1488, 980, 527, 75, 862, 2102, 2751, 2785, 2811, 1901, 1431, 1017, 548, 18, 334, 1434, 2570, 2708, 2754] },
 W { name: "gulA", at: [387950, 4379000], test: false, slopes: [6.9, 10.1, 15.3, 21.4, 27.0, 34.3], octaves: [0.138, 0.258, 0.447, 0.697, 0.735], coarse: [5.3, 7.5, 9.8, 12.9, 16.1, 19.0], base: 1461.0, cm: [3026, 3064, 3100, 3136, 3173, 3190, 2865, 2663, 3070, 3013, 3019, 3045, 3091, 3066, 3076, 2997, 2323, 2827, 2820, 2737, 2931, 2716, 2885, 2664, 2865, 2585, 2014, 2593, 2393, 2221, 2507, 2246, 2664, 2330, 2557, 2171, 1576, 2012, 1790, 1679, 1947, 2107, 2264, 1851, 2144, 1681, 1307, 1418, 1322, 1794, 1485, 1570, 1520, 1354, 1628, 1269, 989, 1063, 1667, 2226, 1024, 1127, 1044, 906, 1020, 874, 771, 1344, 1596, 1526, 579, 645, 633, 605, 569, 510, 735, 865, 910, 1011, 300, 311, 282, 271, 415, 556, 602, 775, 848, 988, 47, 37, 270, 640, 942, 1090, 1209, 1277, 1377, 1635] },
 W { name: "gulC", at: [385966, 4378500], test: false, slopes: [2.7, 4.6, 7.5, 11.8, 17.3, 28.6], octaves: [0.074, 0.134, 0.246, 0.386, 0.63], coarse: [2.1, 3.3, 5.9, 9.5, 12.2, 15.8], base: 1450.0, cm: [1789, 1883, 2037, 2098, 2167, 2223, 2283, 2399, 2456, 2592, 1699, 1765, 1865, 1957, 2032, 2079, 2167, 2265, 2431, 2576, 1578, 1656, 1794, 1853, 1907, 1993, 2122, 2258, 2378, 2519, 1520, 1621, 1704, 1830, 1946, 2045, 2125, 2307, 2366, 2359, 1729, 1886, 1914, 1920, 1893, 1587, 1867, 1964, 1915, 1728, 1811, 1661, 1723, 1539, 1308, 1183, 1673, 1401, 1324, 1226, 1395, 1131, 1249, 998, 829, 901, 1054, 854, 900, 821, 821, 766, 774, 625, 536, 707, 648, 579, 616, 569, 567, 482, 420, 398, 323, 328, 332, 399, 329, 312, 275, 227, 165, 140, 95, 56, 95, 106, 81, 61] },
 W { name: "scarp", at: [387650, 4376160], test: false, slopes: [2.3, 4.2, 8.4, 14.7, 17.9, 22.7], octaves: [0.081, 0.151, 0.28, 0.493, 0.787], coarse: [2.2, 3.3, 5.5, 8.9, 10.7, 15.6], base: 1441.0, cm: [127, 39, 184, 247, 253, 313, 315, 334, 428, 761, 809, 632, 543, 518, 525, 560, 686, 848, 1006, 1432, 1818, 1616, 1067, 1064, 1016, 1043, 1169, 1428, 1646, 1845, 1976, 1675, 1455, 1338, 1529, 1492, 1324, 1895, 2009, 1959, 1971, 1752, 1800, 1553, 1875, 1749, 1475, 2001, 2057, 2003, 2036, 1868, 1893, 1796, 2013, 1867, 1738, 1964, 2065, 2008, 2142, 2122, 2139, 2075, 2078, 1975, 1931, 2046, 2074, 1990, 2196, 2259, 2301, 2301, 2191, 2093, 2077, 2120, 2068, 2045, 2249, 2302, 2330, 2329, 2291, 2289, 2285, 2267, 2193, 2126, 2296, 2316, 2329, 2319, 2319, 2321, 2318, 2299, 2276, 2244] },
@@ -188,15 +195,17 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
     /// Ours on the smooth surface of a window, and that surface, both 320 m wide. North is up.
     fn lay(w: &W, seed: [u32; 4], with_wide: bool) -> (Vec<f32>, Vec<f32>) {
         let c = weave(&w.cm.map(|v| v as f32 / 100.0));
-        let ground = if w.name.starts_with("gul") || w.name == "scarp" || w.name == "dell" { Ground::LakeBeds } else { Ground::Alluvium };
+        let ground = if w.name.starts_with("gul") || w.name == "scarp" || w.name.starts_with("dell") { Ground::LakeBeds } else { Ground::Alluvium };
         let p = |x: i32, y: i32| c[y.clamp(0, 319) as usize * N + x.clamp(0, 319) as usize];
         // Gaussian, sigma 30 m, along rows and then columns.
-        let blur = |h: &[f32]| -> Vec<f32> { let w: Vec<f32> = (-75..=75).map(|d| (-(d * d) as f32 / 1800.0).exp()).collect(); let t: f32 = w.iter().sum();
-            (0..N * N).map(|k| (0..=150).step_by(1).map(|d| w[d] * h[k % N * N + (k / N + d).saturating_sub(75).min(N - 1)]).sum::<f32>() / t).collect() };
+        let blur = |h: &[f32]| -> Vec<f32> { let w: Vec<f32> = (-75..=75).map(|d| (-(d * d) as f32 / 1800.0).exp()).collect(); let t: f32 = w.iter().step_by(5).sum();
+            (0..N * N).map(|k| (0..=150).step_by(5).map(|d| w[d] * h[k % N * N + (k / N + d).saturating_sub(75).min(N - 1)]).sum::<f32>() / t).collect() };
         let b = blur(&blur(&c));
         let q = |x: i32, y: i32| b[y.clamp(0, 319) as usize * N + x.clamp(0, 319) as usize];
         let r: Vec<f32> = (0..N * N).map(|k| {
             let (x, y) = ((k % N) as i32, (k / N) as i32);
+            // The outermost ring of cells is margin.
+            if x.min(y) < 32 || x.max(y) >= 288 { return 0.0; }
             let g = [(p(x + 2, y) - p(x - 2, y)) / 4.0, (p(x, y - 2) - p(x, y + 2)) / 4.0];
             let (xx, yy) = ((p(x + 4, y) + p(x - 4, y) - 2.0 * p(x, y)) / 16.0, (p(x, y + 4) + p(x, y - 4) - 2.0 * p(x, y)) / 16.0);
             let xy = (p(x + 4, y - 4) + p(x - 4, y + 4) - p(x + 4, y + 4) - p(x - 4, y - 4)) / 64.0;
@@ -211,13 +220,15 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
         let m = weave(&cells(&r));
         (c.iter().zip(&r).zip(&m).map(|((c, r), m)| c + r - m).collect(), c)
     }
-    fn numbers(w: &W, seed: [u32; 4]) -> ([f32; 6], Vec<f32>) {
-        let (h, c) = lay(w, seed, true);
-        let (h, c) = (middle(&h), middle(&c));
+    fn numbers(h: &[f32], c: &[f32]) -> ([f32; 6], Vec<f32>) {
+        let (h, c) = (middle(h), middle(c));
         let r: Vec<f32> = h.iter().zip(&c).map(|(a, b)| a - b).collect();
         let mut o = stats::octaves(&r, 192); o.truncate(5);
         (stats::slopes(&h, 192, 1.0), o)
     }
+
+    /// Misses that stay, written down in deltas.md: (window, what, which octave or quantile).
+    const KNOWN: &[(&str, &str, usize)] = &[];
 
     /// Margins fixed before the first run: a window is one draw of few gullies, and the fit windows alone
     /// differ from one another by a factor 1.9 at equal slope. So octaves may miss by a factor 1.6, slope
@@ -226,18 +237,74 @@ W { name: "barS", at: [383400, 4479980], test: false, slopes: [1.2, 2.1, 3.4, 8.
     fn windows() {
         let mut miss = vec![];
         for w in WINDOWS.iter().filter(|w| std::env::var("FD_FIT").is_err() || !w.test) {
-            let (sl, oc) = numbers(w, SEED);
+            let (h, c) = lay(w, SEED, std::env::var("FD_LOCAL").is_err());
+            let (sl, oc) = numbers(&h, &c);
             println!("{:6} {} {:?}\n   slopes  lidar {:5.1?}\n           ours  {sl:5.1?}\n           32 m  {:5.1?}\n   octaves lidar {:.3?}\n           ours  {oc:.3?}",
                 w.name, if w.test { "test" } else { "fit " }, w.at, w.slopes, w.coarse, w.octaves);
             for (k, (a, b)) in w.octaves.iter().zip(&oc).enumerate() { if a / b > 1.6 || b / a > 1.6 { miss.push((w.name, w.test, "octave", k, *a, *b)); } }
             for (k, m) in [(1, 4.0), (2, 4.0), (3, 4.0), (4, 4.0), (5, 8.0)] { if (w.slopes[k] - sl[k]).abs() > m { miss.push((w.name, w.test, "slope", k, w.slopes[k], sl[k])); } }
             if let Ok(d) = std::env::var("FD_OUT") {
-                let (h, c) = lay(w, SEED, std::env::var("FD_LOCAL").is_err());
                 let b: Vec<u8> = h.iter().chain(&c).flat_map(|v| v.to_le_bytes()).collect();
                 std::fs::write(format!("{d}/{}.bin", w.name), b).unwrap();
             }
         }
+        let t = std::time::Instant::now();
+        let c = Site::flat(0.0, 0.0, [0.12, 0.0], Ground::LakeBeds);
+        let sum: f32 = (0..20_000).map(|k| raw_along(&Site { i: c.i + k * 97, ..c }, SEED, [0.12, 0.0])).sum();
+        println!("{:.2} us a call ({sum:.0})", t.elapsed().as_secs_f64() * 1e6 / 20_000.0);
         for m in &miss { println!("MISS {m:?}"); }
-        assert!(miss.is_empty(), "{} misses", miss.len());
+        let new: Vec<_> = miss.iter().filter(|m| !KNOWN.contains(&(m.0, m.2, m.3))).collect();
+        assert!(new.is_empty(), "misses not written down: {new:?}");
+    }
+
+    /// Swells of the untouched top, relief per octave from 2 m, m: spit top at Stockton (384440, 4479600, test),
+    /// Leamington tops (385900, 4378880 and 387900, 4379190, fit). Ours must lie within their range times 1.6.
+    #[test]
+    fn tops_are_nearly_level() {
+        let lidar = [[0.026, 0.033, 0.052, 0.093], [0.019, 0.025, 0.034, 0.044], [0.012, 0.018, 0.025, 0.035]];
+        let h: Vec<f32> = (0..96 * 96).map(|k| relief(&Site::flat((k % 96) as f64 + 0.5, (k / 96) as f64 + 0.5, [0.015, 0.0], Ground::LakeBeds), SEED).dh).collect();
+        let o = stats::octaves(&h, 96);
+        println!("top, ours {o:.3?}");
+        for k in 0..4 {
+            let v = lidar.map(|l| l[k]);
+            assert!(o[k] < 1.6 * v[0] && o[k] > v[2] / 1.6, "octave {k}: {}", o[k]);
+        }
+    }
+
+    /// Address of a longitude and latitude, degrees (S2 quadratic projection, face 4), as in benches.rs.
+    fn at(lon: f64, lat: f64, elev: f32, slope: f32, ground: Ground) -> Site {
+        let (lo, la) = (lon.to_radians(), lat.to_radians());
+        let (x, y, z) = (la.cos() * lo.cos(), la.cos() * lo.sin(), la.sin());
+        let st = |u: f64| if u >= 0.0 { 0.5 * (1.0 + 3.0 * u).sqrt() } else { 1.0 - 0.5 * (1.0 - 3.0 * u).sqrt() };
+        Site { i: (st(z / y) * 4_294_967_296.0) as u32, j: (st(-x / y) * 4_294_967_296.0) as u32, elev, above_channel: 30.0, ..Site::flat(0.0, 0.0, [slope, 0.0], ground) }
+    }
+    #[test]
+    fn belongs_where_the_deltas_are() {
+        // Real tops and fronts: Leamington, Dimple Dell, Big Cottonwood, Stockton (lidar heights).
+        for (lon, lat, z) in [(-112.30, 39.55, 1475.0), (-111.82, 40.565, 1510.0), (-111.82, 40.62, 1460.0), (-112.365, 40.465, 1585.0)] {
+            for slope in [0.01, 0.2, 0.45] { let w = weight(&at(lon, lat, z, slope, Ground::LakeBeds)); assert!(w > 0.7, "{lon} {lat} {z}: {w}"); }
+        }
+        let s = at(-111.82, 40.62, 1460.0, 0.1, Ground::LakeBeds);
+        assert_eq!(weight(&Site { elev: 1700.0, ..s }), 0.0);
+        assert_eq!(weight(&Site { elev: 1300.0, ..s }), 0.0);
+        assert_eq!(weight(&Site { above_channel: 0.0, ..s }), 0.0);
+        assert_eq!(weight(&Site { ground: Ground::Granite, ..s }), 0.0);
+        assert_eq!(weight(&at(-105.0, 40.0, 1460.0, 0.1, Ground::LakeBeds)), 0.0);
+    }
+
+    #[test]
+    fn mean_edges_bits() {
+        let f = |x: f64, y: f64| relief(&Site::flat(x, y, [0.12, 0.05], Ground::LakeBeds), SEED).dh;
+        let mut rms = 0.0;
+        for c in 0..12 {
+            let x0 = f64::from(c) * 32.0;
+            let v: Vec<f32> = (0..1024).map(|k| f(x0 + (k % 32) as f64 + 0.5, (k / 32) as f64 + 0.5)).collect();
+            let m = v.iter().sum::<f32>() / 1024.0;
+            rms += v.iter().map(|v| v * v).sum::<f32>() / 1024.0 / 12.0;
+            assert!(m.abs() < 0.05, "mean {m}");
+            for y in 0..8 { let y = f64::from(y) * 4.0 + 0.3; assert!((f(x0 + 31.999, y) - f(x0 + 32.001, y)).abs() < 0.01); }
+        }
+        assert!(rms.sqrt() > 0.5, "nothing drawn: rms {}", rms.sqrt());
+        assert_eq!(f(3.0, 4.0).to_bits(), f(3.0, 4.0).to_bits());
     }
 }
