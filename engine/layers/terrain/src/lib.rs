@@ -16,6 +16,7 @@
 
 pub mod albedo;
 pub mod coverage;
+pub mod drainage;
 pub mod gpu;
 pub mod gpu_select;
 pub mod height;
