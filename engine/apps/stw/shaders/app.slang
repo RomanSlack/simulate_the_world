@@ -807,12 +807,11 @@ float4 resolve_surface(VsOut i)
         na = shading_normal(px, na);
         float3 up = normalize(p + rp.camera.xyz);
         alp = alpine_ground(rp.alpine, p, na, up, footprint);
-        if (on_stone(px))
+        if (on_stone(px) && stone_rho.x > 0.0) // without a mapped rock type a stone keeps alpine's colour
         {
             // Loose stones lie on it, in the colour of its rock (slab and iron skin in alpine.slang,
             // less what the stone's own detail adds): the satellite's end member holds grass there.
-            if (stone_rho.x > 0.0)
-                c_rock *= lerp(1.0, float3(0.310, 0.245, 0.205) / stone_rho, alp.w);
+            c_rock *= lerp(1.0, float3(0.310, 0.245, 0.205) / stone_rho, alp.w);
             alp.w = 0.0;
             alp.bare = 0.0;
         }
