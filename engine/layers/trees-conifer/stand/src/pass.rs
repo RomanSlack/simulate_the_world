@@ -33,6 +33,9 @@ pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
+/// Volume crowns: on, direct gain (matches the statistical crown mean), share of the sky and
+/// fill light left at the crown foot.
+pub const CROWN_VOLUME: [f32; 4] = [1.0, 0.6, 0.35, 0.0];
 /// Fade-in distance of the stand for every community (m): no per-tree conifer level exists
 /// yet inside it; ADR 0010 Amendment 1 puts the tree-by-tree handoff at about 1 km.
 pub const NEAR_FADE_M: [f32; 2] = [600.0, 1000.0];
@@ -64,6 +67,7 @@ struct StandFrame {
     plant_snow: [f32; 4],
     crown_sway: [f32; 4],
     crown_gust: [[f32; 4]; 2],
+    crowns_v: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -398,6 +402,9 @@ impl Stand {
         });
         let px = px.unwrap_or(CROWN_RESOLVE_PX);
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]];
+        // Volume crowns (trees-conifer-0091); `STW_STAND_VOL=on,gain,foot` overrides, 0 = the discs.
+        let vol = std::env::var("STW_STAND_VOL").ok().map(|v| v.split(',').filter_map(|t| t.parse().ok()).collect::<Vec<f32>>()).unwrap_or_default();
+        u.crowns_v = std::array::from_fn(|i| vol.get(i).copied().unwrap_or(CROWN_VOLUME[i]));
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
