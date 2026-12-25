@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
+use stw_render_core::readback;
 use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
 use crate::field::CloudField;
@@ -140,9 +141,9 @@ impl SkyPass {
         SkyPass { state, pipeline, layout, atmo_layout, out, ring, bind: None, frame: 0, reset_frame: 0 }
     }
 
-    /// Maps copies from earlier (submitted) frames; returns the newest ratio that arrived and
-    /// the frame of its copy.
-    fn collect(&mut self, gpu: &GpuContext) -> Option<SkySample> {
+    /// Maps copies from earlier (submitted) frames; returns the newest ratio that arrived (in
+    /// a `fixed` run the one of the stated age) and the frame of its copy.
+    fn collect(&mut self, gpu: &GpuContext, fixed: bool) -> Option<SkySample> {
         for (buf, st, f) in &self.ring {
             if st.load(Ordering::SeqCst) == COPIED && *f < self.frame {
                 st.store(MAPPING, Ordering::SeqCst);
@@ -153,6 +154,10 @@ impl SkyPass {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
         let mut newest: Option<SkySample> = None;
         for (buf, st, f) in &self.ring {
+            if st.load(Ordering::SeqCst) == FREE || !readback::due(fixed, *f, self.frame, st.load(Ordering::SeqCst) == READY) {
+                continue;
+            }
+            readback::wait(gpu, || st.load(Ordering::SeqCst) == MAPPING);
             if st.load(Ordering::SeqCst) == READY {
                 let v: Vec<[f32; 4]> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
                 buf.unmap();
@@ -210,7 +215,8 @@ impl Pass for SkyPass {
     }
     fn record(&mut self, ctx: &mut PassContext) {
         self.frame += 1;
-        let got = self.collect(ctx.gpu);
+        let fixed = self.state.lock().unwrap().fixed;
+        let got = self.collect(ctx.gpu, fixed);
         {
             let mut st = self.state.lock().unwrap();
             if st.frames <= 1 {

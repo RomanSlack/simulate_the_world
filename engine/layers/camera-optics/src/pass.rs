@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use stw_render_core::readback;
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, TransientDesc};
 
@@ -417,6 +418,8 @@ pub struct CameraOptics {
     /// Apparent unit direction and angular radius (radians) of the Moon when
     /// lighting the scene. Measure its visible flux in HDR after occlusion.
     pub moon: Option<([f64; 3], f64)>,
+    /// A fixed run (stills, benches): use each histogram at one stated age, whenever it arrives.
+    pub fixed: bool,
     shared: Arc<Shared>,
     frame: u64,
     focus_diopters: f64,
@@ -502,7 +505,7 @@ impl CameraOptics {
         for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::BlurH, Stage::Finish] {
             graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), bind: None }));
         }
-        Self { shared, frame: 0, moon: None, focus_diopters: 0.0, near_m: 0.0 }
+        Self { shared, frame: 0, moon: None, fixed: false, focus_diopters: 0.0, near_m: 0.0 }
     }
 
     /// Track a focus target in inverse metres, independent of render rate.
@@ -542,13 +545,19 @@ impl CameraOptics {
     }
 
     /// Newest histogram that has arrived, with the frame index it was measured in,
-    /// without waiting (None if none yet). Older arrivals are discarded.
+    /// without waiting (None if none yet), or in a `fixed` run the one of its stated age.
+    /// Older arrivals are discarded.
     pub fn poll_histogram(&mut self, gpu: &GpuContext) -> Option<(u64, Vec<u32>)> {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
+        let now = self.frame + 1;
         let mut out: Option<(u64, Vec<u32>)> = None;
         for (buf, state, frame) in &self.shared.readback {
+            let f = frame.load(Ordering::SeqCst);
+            if state.load(Ordering::SeqCst) == FREE || !readback::due(self.fixed, f, now, state.load(Ordering::SeqCst) == READY) {
+                continue;
+            }
+            readback::wait(gpu, || state.load(Ordering::SeqCst) == MAPPING);
             if state.load(Ordering::SeqCst) == READY {
-                let f = frame.load(Ordering::SeqCst);
                 if out.as_ref().is_none_or(|o| f > o.0) {
                     out = Some((f, bytemuck::cast_slice::<u8, u32>(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec()));
                 }
