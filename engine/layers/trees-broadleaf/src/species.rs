@@ -513,7 +513,8 @@ pub const SPECIES: [Species; 15] = [
         furrow: 0.1,
     },
     // Athyrium filix-femina: shuttlecocks of 9 to 16 lacy arching fronds on wet shaded banks, 0.5 to
-    // 1 m (FEIS, Snyder 1993). A blade is one pinnule. Thin yellow-green leaves: optics are an estimate.
+    // 1 m (FEIS, Snyder 1993). A blade is one pinnule. Optics: an estimate inside the range of the
+    // measured broadleaves.
     Species {
         name: "lady fern",
         symbol: "ATFI",
@@ -534,9 +535,9 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 1.1,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.1,
-        leaf_refl: [0.080, 0.120, 0.038],
-        leaf_trans: [0.095, 0.140, 0.006],
-        leaf_under: [0.090, 0.130, 0.050],
+        leaf_refl: [0.066, 0.094, 0.036],
+        leaf_trans: [0.056, 0.080, 0.004],
+        leaf_under: [0.080, 0.112, 0.048],
         blade_m: 0.021,
         blade_w: 0.48,
         blade_at: 0.35,

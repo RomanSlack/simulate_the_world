@@ -763,6 +763,9 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
     AnchorData { face, i0, j0, h_ref, heights, eco, wet, far }
 }
 
+/// Creek beds are scoured this far above the June water (m, an estimate).
+const FLOOD_M: f64 = 0.35;
+
 /// How far a point belongs to the moist bank of a canyon creek [0, 1]: near the water and not
 /// far above it.
 fn creek_bank(r: &Rivers, t: &Terrain, face: u8, i: u64, j: u64) -> f32 {
@@ -796,7 +799,13 @@ fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64,
         .into_par_iter()
         .map(|k| {
             let (x, y) = ((k as u32 % GRID) as i64, (k as u32 / GRID) as i64);
-            if r.distance_to_water_m(at(x, y, heights[k] as f64), 1.0) < 0.0 { 255 } else { 0 }
+            let p = at(x, y, heights[k] as f64);
+            if r.distance_to_water_m(p, 1.0) >= 0.0 { return 0 }
+            // The surveyed channel is wider than a canyon creek in June: ground above the flood
+            // line stays a planted bank (ADR 0129).
+            let (e, n) = r.plane(p);
+            let bank = r.near_channel_plane(e, n).is_some_and(|c| c.surface_h > stw_water_rivers::CANYON_H_M && h_ref + heights[k] as f64 > c.surface_h + FLOOD_M);
+            if bank { 0 } else { 255 }
         })
         .collect()
 }

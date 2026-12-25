@@ -525,6 +525,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.rock.x > 0.5)
     {
         float4 rk = geology_rock.Load(int3(px, 0));
+        // A creek bed drawn by grass.canopy (coverage 1) is not terrain's cell mean: nothing to unmix.
+        if (gb.a > 0.995)
+            rk = float4(0.0, 0.0, 0.0, 0.0);
         float3 nn = normalize(n);
         if (dot(nn, p) > 0.0)
             nn = -nn;

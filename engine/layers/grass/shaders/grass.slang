@@ -1741,58 +1741,67 @@ float3 tuft_foot(float2 at, float3 sun_l)
     return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
-// Gravel and cobbles of a creek bed, two sizes on planet-fixed cells of 14 cm and 3.4 cm, each
-// fading to its mean before it drops below two pixels.
+// Gravel, cobbles and flat boulders of a creek bed on planet-fixed cells of 3.4 cm to 0.55 m, each
+// size fading to its mean before it drops below two pixels. Standing stones are water-rivers'.
 float3 creek_bed(float2 gp, uint2 origin, float foot, float nv, float3 sun, float3 sky, float3 gn, float3 L, float3 up)
 {
-    float3 mean_rho = float3(0.112, 0.097, 0.072);
-    float3 rho = mean_rho * (1.0 + 0.3 * nv);
+    float3 rho = float3(0.105, 0.090, 0.066) * (1.0 + 0.3 * nv);
     float3 n = gn;
     float open = 0.8;
     [ForceUnroll]
-    for (uint s = 0u; s < 2u; s++)
+    for (uint s = 0u; s < 4u; s++)
     {
-        uint shift = s == 0u ? 4u : 6u;
+        uint shift = s == 0u ? 4u : 5u + s; // 3.4 cm, 14, 28, 55 cm
+        float share = s < 2u ? 0.9 : s == 2u ? 0.42 : 0.24;
         float span = float(1u << shift);
         float keep = saturate((span / length(fr.l2f.xy) / foot - 2.0) / 3.0);
         float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span;
-        int2 cell = int2(floor(x));
-        float2 f = x - float2(cell);
+        float2 cell = floor(x);
+        float2 f = x - cell;
         float best = 1.0;
         float2 slope = float2(0.0, 0.0);
-        float value = 0.5;
+        float value = 0.5, warm = 0.0;
         [ForceUnroll]
         for (int k = 0; k < 4; k++)
         {
             int2 corner = int2(k & 1, k >> 1);
-            uint2 id = uint2(int2(origin >> shift) + cell + corner);
-            uint bits = hash4(id.x, id.y, 0xbedu + s, 0x51edu).x;
-            float2 off = (float2(bits & 255u, (bits >> 8) & 255u) - 127.5) / 532.0;
+            uint2 id = uint2(int2(origin >> shift) + int2(cell) + corner);
+            uint4 h = hash4(id.x, id.y, 0xbedu + s, 0x51edu);
+            float2 off = (float2(hashf(h.x), hashf(h.y)) - 0.5) * 0.48;
+            float size = hashf(h.z);
+            float r = hashf(h.w) < share ? 0.20 + 0.50 * size * size : 1e-3;
+            float az = 6.2831853 * hashf(h.x ^ h.w);
+            float2 ax = float2(cos(az), sin(az));
             float2 e = f - float2(corner) - off;
-            float r = 0.25 + 0.42 * float((bits >> 16) & 63u) / 63.0;
-            float2 axis = (bits & 0x400000u) != 0u ? float2(0.8, 0.6) : float2(0.6, -0.8);
-            float2 a = e + axis * dot(axis, e) * (0.2 + 1.8 * abs(off.x - off.y));
-            float q = dot(e, a) / (r * r);
+            e = float2(dot(e, ax), dot(e, float2(-ax.y, ax.x)) * (1.1 + 0.9 * hashf(h.y ^ h.z))) / r;
+            // Rounded blocks to near ellipses.
+            float2 e2 = e * e;
+            float round = hashf(h.z ^ h.x);
+            float q = lerp(sqrt(e2.x * e2.x + e2.y * e2.y), e2.x + e2.y, round);
             if (q < best)
             {
                 best = q;
-                slope = a / r;
-                value = float(bits >> 23) / 511.0;
+                slope = ax * e.x + float2(-ax.y, ax.x) * e.y;
+                value = hashf(h.y ^ h.w);
+                warm = hashf(h.w ^ 0x9e37u);
             }
         }
-        float cover = smoothstep(0.0, 0.25, 1.0 - best) * keep;
+        float cover = smoothstep(0.0, 0.2, 1.0 - best) * keep;
         float height = sqrt(max(0.0, 1.0 - best));
-        rho = lerp(rho, lerp(float3(0.062, 0.054, 0.042), float3(0.205, 0.178, 0.135), value * value), cover);
-        rho *= 1.0 - 0.35 * keep * (1.0 - cover);
-        open = lerp(open, 0.55 + 0.45 * height, keep);
-        n = normalize(lerp(n, gn * (0.35 + height) + 0.6 * (fr.basis_e.xyz * slope.x + fr.basis_n.xyz * slope.y), cover));
+        // Quartzite, granite and shale, damp; one in four iron stained.
+        float3 stone = lerp(float3(0.055, 0.050, 0.044), float3(0.215, 0.190, 0.155), value * value);
+        stone = lerp(stone, stone * float3(1.25, 0.80, 0.52), smoothstep(0.70, 0.85, warm));
+        rho = lerp(rho * (1.0 - 0.30 * keep * (s == 1u ? 1.0 : 0.0)), stone * (1.0 + 0.25 * nv), cover);
+        open = lerp(open, 0.45 + 0.55 * height, cover);
+        n = normalize(lerp(n, gn * (0.35 + height) + 0.55 * (fr.basis_e.xyz * slope.x + fr.basis_n.xyz * slope.y), cover));
     }
     return rho * (sun * max(dot(n, L), 0.0) + sky * open * (0.6 + 0.4 * dot(n, up)));
 }
 
-float4 canopy_main(FsIn i, out float share)
+float4 canopy_main(FsIn i, out float share, out bool bed_only)
 {
     share = 0.0;
+    bed_only = false;
     int2 px = int2(i.pos.xy);
     float depth = depth_tex.Load(int3(px, 0));
     if (depth <= 0.0)
@@ -2105,6 +2114,7 @@ float4 canopy_main(FsIn i, out float share)
     {
         float3 lit = creek_bed(gp, origin, foot, nv, fr.sun_w.rgb, fr.sky_w.rgb, gn, L, up);
         c = lerp(c, lit, bed);
+        bed_only = bed > 0.5;
         opacity = lerp(opacity * support, 1.0, bed);
         support = 1.0;
         share = lerp(share, saturate(dot(fr.sun_w.rgb, float3(.2126,.7152,.0722)) * max(dot(gn, L), 0.) / max(dot(fr.sun_w.rgb * max(dot(gn, L), 0.) + fr.sky_w.rgb, float3(.2126,.7152,.0722)), 1e-6)), bed);
@@ -2120,7 +2130,9 @@ GrassTargets canopy_fs(FsIn i)
 {
     GrassTargets o;
     float share;
-    o.ldr = canopy_main(i, share);
-    o.surf = float4(0.0, 0.0, share, o.ldr.a);
+    bool bed_only;
+    o.ldr = canopy_main(i, share, bed_only);
+    // Coverage 1 marks a creek bed for the resolve: its colour is no longer terrain's.
+    o.surf = float4(0.0, 0.0, share, bed_only ? 1.0 : min(o.ldr.a, 0.99));
     return o;
 }

@@ -1,7 +1,7 @@
 // Quaking aspen (proposed ADR 0113): season of the leaves and white bark with black scars.
 #include "../../ecology/shaders/season.slang"
 
-static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u, SP_DOGWOOD = 10u;
+static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u, SP_DOGWOOD = 10u, SP_FERN = 12u;
 
 // The season of one leaf: a multiplier on its green optics, the share `turned` toward the
 // autumn optics (reflectance and transmittance of the full colour), and whether it is on the
