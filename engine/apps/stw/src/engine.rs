@@ -1203,8 +1203,14 @@ impl Engine {
             add_slot(&mut graph, "clouds.march");
         }
         if let Some(l) = &lakes { l.register_environment(&mut graph); }
+        // Trees above the ridge lines (ADR 0141), over the sky, the haze and the clouds.
+        let mut front_depth = stw_render_core::vis::VIS_DEPTH;
+        if let Some(s) = forest.as_ref().filter(|_| std::env::var("STW_SKYLINE").as_deref() != Ok("0")) {
+            s.add_skyline(gpu, &mut graph, d.clouds);
+            front_depth = stw_trees_conifer_stand::skyline::FRONT_DEPTH;
+        }
         let taa = if d.taa {
-            let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
+            let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, front_depth, w, h);
             let params = t.params.clone();
             graph.add_pass(Box::new(t));
             graph.set_timing_group(stw_render_core::taau::TAAU_PASS, "taa");
@@ -1908,6 +1914,7 @@ impl Engine {
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_response: flow.as_vec3().to_array(),
                     crown_gust,
+                    scale: k,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );

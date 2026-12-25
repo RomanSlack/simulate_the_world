@@ -61,6 +61,7 @@ pub fn taa_jitter(frame: u64) -> (f64, f64) {
 /// The `render.taau` pass over the colour resource `color` (read, then overwritten).
 pub struct Taau {
     color: ResourceId,
+    depth: ResourceId,
     /// `PassDesc` wants static slices: built once per pass (two ids).
     reads: &'static [ResourceId],
     writes: &'static [ResourceId],
@@ -77,8 +78,8 @@ pub struct Taau {
 
 impl Taau {
     /// `color` must allow COPY_DST (the result is copied back into it); history is
-    /// Rgba16Float at `w` x `h`.
-    pub fn new(gpu: &GpuContext, color: ResourceId, w: u32, h: u32) -> Self {
+    /// Rgba16Float at `w` x `h`. `depth`: `vis.depth` or a float copy of it with more in it.
+    pub fn new(gpu: &GpuContext, color: ResourceId, depth: ResourceId, w: u32, h: u32) -> Self {
         use wgpu::TextureUsages as U;
         let device = &gpu.device;
         let module = gpu.shader_module(TAAU_PASS, crate::spirv::TAAU);
@@ -124,9 +125,9 @@ impl Taau {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let reads: &'static [ResourceId] = Box::leak(Box::new([color, VIS_DEPTH]));
+        let reads: &'static [ResourceId] = Box::leak(Box::new([color, depth]));
         let writes: &'static [ResourceId] = Box::leak(Box::new([color]));
-        Self { color, reads, writes, pipeline, params, sampler, history, views, cur: Cell::new(0), bind: None }
+        Self { color, depth, reads, writes, pipeline, params, sampler, history, views, cur: Cell::new(0), bind: None }
     }
 }
 
@@ -139,7 +140,7 @@ impl Pass for Taau {
     fn record(&mut self, ctx: &mut PassContext) {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
-            let dv = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let dv = r.texture(self.depth).create_view(&wgpu::TextureViewDescriptor { aspect: if self.depth == VIS_DEPTH { wgpu::TextureAspect::DepthOnly } else { wgpu::TextureAspect::All }, ..Default::default() });
             let bg = |prev: usize| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some(TAAU_PASS),

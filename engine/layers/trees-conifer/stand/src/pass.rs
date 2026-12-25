@@ -14,7 +14,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::map::{BLOCK, GpuMap, MAP_N};
+use crate::map::{BLOCK, GpuMap, MAP_N, MAX_TREE_M};
 use crate::near::NearPlacement;
 use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
@@ -76,6 +76,7 @@ struct StandFrame {
     map_j: [f32; 8],
     map_rho: [f32; 4],
     map_tau: [f32; 4],
+    rim: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -104,23 +105,25 @@ pub struct StandFrameInput {
     pub wind_response: [f32; 3],
     /// Phase and gain of the travelling canopy gust (ADR 0076).
     pub crown_gust: [[f32; 4]; 2],
+    /// Terrain shade units to `color.hdr` (the resolve's `scale`), for the skyline trees.
+    pub scale: [f32; 3],
 }
 
-struct Shared {
-    pipeline: wgpu::ComputePipeline,
-    uniforms: wgpu::Buffer,
-    forms: wgpu::Buffer,
+pub(crate) struct Shared {
+    pub(crate) pipeline: wgpu::ComputePipeline,
+    pub(crate) uniforms: wgpu::Buffer,
+    pub(crate) forms: wgpu::Buffer,
     /// The tree map drawn and the one being filled; `front` is the index drawn.
-    trees: [wgpu::Buffer; 2],
-    front: std::cell::Cell<usize>,
-    eco: Vec<wgpu::Buffer>,
+    pub(crate) trees: [wgpu::Buffer; 2],
+    pub(crate) front: std::cell::Cell<usize>,
+    pub(crate) eco: Vec<wgpu::Buffer>,
     /// `geology.rock` is read (`--rock`); else a 1 x 1 texture with w 0 stands in.
-    rock: Option<[[f32; 4]; 9]>,
-    rock_stand_in: wgpu::TextureView,
+    pub(crate) rock: Option<[[f32; 4]; 9]>,
+    pub(crate) rock_stand_in: wgpu::TextureView,
     /// `snow_ice.ground` is read (`--snow`); else the zero 1 x 1 stand-in (no snow).
-    snow: bool,
-    width: u32,
-    height: u32,
+    pub(crate) snow: bool,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 /// The near placement trees-broadleaf draws from this frame on: (centre lat deg, lon deg,
@@ -140,7 +143,7 @@ pub fn handover_applied(slot: HandoverSlot) -> stw_trees_broadleaf::pass::ExtApp
 }
 
 pub struct Stand {
-    shared: Rc<Shared>,
+    pub(crate) shared: Rc<Shared>,
     octaves: Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>,
     /// Fade range (m) for communities that another layer draws as trees nearer than that.
     pub near_drawn_fade: [f32; 2],
@@ -155,7 +158,7 @@ pub struct Stand {
     topo: f32,
     /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
     edge: f32,
-    instances: bool,
+    pub(crate) instances: bool,
     /// The tree map (ADR 0090): its source, the one drawn, and one being built.
     pub placement: Option<Arc<NearPlacement>>,
     /// Take a new map after a fixed number of frames, waiting if it is late (replays repeat);
@@ -542,6 +545,7 @@ impl Stand {
             u.crown_gust = f.crown_gust;
             u.crown_sway = sway.extend(0.).to_array();
         }
+        u.rim = [f.scale[0], f.scale[1], f.scale[2], MAX_TREE_M];
         u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
@@ -551,7 +555,7 @@ impl Stand {
     }
 }
 
-fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+pub(crate) fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }
 }
 
