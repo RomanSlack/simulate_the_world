@@ -8,8 +8,8 @@ export BOULDERS_TARGET=/root/target/boulders-b2 CARGO_TARGET_DIR=/root/target/bo
 OUT=$1; VIEWS=$2; WHICH=${3:-both}; shift 3; mkdir -p "$OUT"
 if [ -z "${NOBUILD:-}" ]; then
   find layers/terrain-micro layers/geology apps/stw \( -name '*.slang' -o -name '*.rs' \) -exec touch {} +
-  /root/l2/l2slot bash -c 'cargo build --release -p stw-app && cargo test --release --no-run -p stw-terrain-micro --lib' > "$OUT/build.txt" 2>&1 \
-    || { grep -E "^error|slangc failed" -A14 "$OUT/build.txt" | head -90; tail -3 "$OUT/build.txt"; exit 1; }
+  /root/l2/l2slot bash -c '[ $(date -u +%H%M) -lt 0815 ] || { echo "no slot before 01:15 MST, not built"; exit 75; }; cargo build --release -p stw-app && cargo test --release --no-run -p stw-terrain-micro --lib' > "$OUT/build.txt" 2>&1 \
+    || { grep -E "^error|slangc failed|not built|l2slot:" -A14 "$OUT/build.txt" | head -90; tail -3 "$OUT/build.txt"; exit 1; }
   grep -E "^warning" -A6 "$OUT/build.txt" | head -20
   nice cargo test --release -p stw-terrain-micro --lib 2>&1 | grep -E "^test |panicked|gap|mean|result" -A2 | head -50
 fi
