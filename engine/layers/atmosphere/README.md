@@ -88,7 +88,7 @@ GPU resources (registered with `render-core`, readable by any pass after `atmosp
 | `atmosphere.sky_view_lut` | 192 x 108 x 2 layers `Rgba16Float` (array). Layer 0: Rayleigh single scattering, multiple scattering and sunlit ground; layer 1: aerosol single scattering without its phase function, applied per pixel from `atmosphere.mie_phase_lut` (exact: sunlight's scattering angle is constant along a view ray). Both times solar irradiance and `pre_exposure` (keeps twilight out of f16 subnormals) | (relative azimuth from the sun 0 to 180 deg with cos az = 1 - 2u^2; view zenith non-linear, horizon at v = 0.5), Hillaire 2020 | every frame |
 | `atmosphere.ap_inscatter` | 32 x 32 x 64 `Rgba16Float` (3D), read through `ap_froxel` | froxels: x, y = screen uv (texel centres at (i + 0.5) / 32), slice k at 128 km ((k + 1) / 32)^2; rgb = in-scattered radiance from the camera to the slice x solar irradiance x `pre_exposure`. Slices 0 to 31: all but the sun's aerosol single scattering; 32 to 63: that part without its phase, which `ap_froxel` applies per pixel | every frame |
 | `atmosphere.ap_transmittance` | 32 x 32 x 32 `Rgba16Float` (3D) | same froxels; rgb = transmittance from the camera, per channel (true extinction) | every frame |
-| `atmosphere.sky_sh9` | storage buffer, 9 x `vec4<f32>` (w = 0), 144 bytes | SH9 of the sky radiance as the composite draws it (aerosol phase applied, ground below the horizon), W m^-2 sr^-1 without `pre_exposure`, camera-relative world frame. Real basis in lighting-gi's order and constants (Y00, Y1-1, Y10, Y11, Y2-2, Y2-1, Y20, Y21, Y22); irradiance = sum of band factor x c_lm x Y_lm(n), band factors pi, 2 pi / 3, pi / 4 (`sh9::irradiance` on the CPU) | every frame |
+| `atmosphere.sky_sh9` | storage buffer, 10 x `vec4<f32>` (w = 0), 160 bytes | first nine: SH9 of the sky radiance as the composite draws it (aerosol phase applied, ground below the horizon), W m^-2 sr^-1 without `pre_exposure`, camera-relative world frame. Real basis in lighting-gi's order and constants (Y00, Y1-1, Y10, Y11, Y2-2, Y2-1, Y20, Y21, Y22); irradiance = sum of band factor x c_lm x Y_lm(n), band factors pi, 2 pi / 3, pi / 4 (`sh9::irradiance` on the CPU) | every frame |
 | `atmosphere.params`, `atmosphere.frame` | uniform buffers (`AtmosphereGpu`, `SkyFrame`) | what the shader functions below read | every frame |
 
 The spec's single `atmosphere.ap_volume` with a grey mean transmittance in alpha is split in two (atmosphere-0005): horizontally at 20 km over the valley floor the channels' transmittances are 0.55, 0.46 and 0.29, so a grey value would be up to 50% off per channel.
@@ -255,3 +255,9 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-25. Light on slopes at every hour (hour-sum, ADR 0300, proposed)
+
+`tests/hours.rs` prints the light of one clear day at sun -18 to 70 degrees (CPU, 9 s) and holds it to 12 summers of NOAA SOLRAD in Salt Lake City (lane hour-1300):
+`cargo test --release -p stw-atmosphere --test hours -- --nocapture`. Judge every change of sun, sky or haze there at all heights, never at one hour.
+`atmosphere.sky_sh9` has a tenth entry, the level irradiance of the same sky: SH9 alone is 1.18, 1.41 and 1.20 times it at sun -6, -9 and -12 degrees.
