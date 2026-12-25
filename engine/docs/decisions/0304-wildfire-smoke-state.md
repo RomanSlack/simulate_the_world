@@ -28,6 +28,7 @@ Before this, the engine could only thicken its clear air (`--aod`), whose partic
 5. **A wider forward cut in smoke** (`Aerosol::peak_deg`): the light that scatters again leaves scattering below 35 degrees in the beam (10 in
    clear air), approached by the share of the smoke in the scattering. With 10 degrees the sky light under smoke of 0.95 is 17 to
    34% below libRadtran, with 35 within 4% over 12 cases (sun 20 to 60 degrees up). One angle fits all three channels. The shader reads it from `band_mie.w`.
+   **Open:** all of these numbers were taken before the sky train's finer multiple scattering table (S6) was merged. The sweep has not run on it.
 6. `--smoke auto|A` in the app; `--aod` turns the automatic smoke off, because it states the whole aerosol. The larger of smoke and
    dust takes the slot.
 
@@ -47,6 +48,8 @@ Before this, the engine could only thicken its clear air (`--aod`), whose partic
 - The layer has no horizontal structure: no plume edge, no smoke pooled in one canyon, no layer aloft over clean air.
 - From orbit there is no smoke; it fades in between 200 and 20 km.
 - `p.mie_*` are the clear air alone. Read sums through `p.aerosol()`.
+- In the pictures the sky away from the sun is grey-blue (blue/green 1.20 at AOD 0.95), not the white-orange of the brief. Not checked by
+  direction against libRadtran: `print_sky` in `tests/extra_aerosol.rs` prints the engine's side.
 
 ## How we would know we were wrong
 
