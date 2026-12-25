@@ -1,0 +1,19 @@
+---
+id: terrain-0047
+layer: terrain
+title: Reconstruct joint weathering on Mount Olympus as opt-in height pages
+status: claimed
+owner: codex
+branch: terrain/0047-olympus-joints
+claimed_at: 2026-12-19
+depends: []
+metric: olympus/parent_height_error_m
+---
+
+Start the owner's all-distance landscape goal at Olympus. Record the goal and
+research, then build an opt-in terrain experiment using the existing page reader.
+Use one deterministic rock surface across levels. Preserve the measured source,
+terrain defaults and distant geometry. Test page borders, parent height error
+(less than 1% of cell width), repeatability, quiet ground and cast shadow
+response to changing sun. Measure on a real v4 patch. Separate offline checks
+from live motion, realism and reference timing gates.
