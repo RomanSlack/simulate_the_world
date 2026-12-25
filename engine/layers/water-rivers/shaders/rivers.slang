@@ -132,7 +132,7 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
     if (keep > 0.0)
     {
         // Boulders and chutes make some lanes break harder than others.
-        float lane = 1.0 + 2.2 * gnoise(float2(s.across_m / 1.3, s.step_cyc / 0.7), 73u).x;
+        float lane = 1.0 + 3.0 * gnoise(float2(s.across_m / clamp(0.35 * s.half_width, 0.25, 1.3), s.step_cyc / 0.7), 73u).x;
         float2 f = bedform_foam(b, b.x) * edge * max(lane, 0.0);
         near = 1.0 - (1.0 - min(f.x, 0.92)) * (1.0 - min(f.y, 0.92));
     }
@@ -395,7 +395,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     s.step_cyc += along / s.step_len;
     // Pools and lips inside the reach. The toe line is ragged across the channel. Where the
     // footprint spans a good part of a unit, depth and speed return to the reach mean.
-    float ragged = 0.30 * gnoise(float2(s.across_m / 1.9, s.step_cyc / 0.7), 71u).x + 0.10 * gnoise(float2(s.across_m / 0.55, 0.5), 72u).x;
+    float block = clamp(0.45 * s.half_width, 0.3, 1.9); // the stones that make a lip
+    float ragged = 0.55 * gnoise(float2(s.across_m / block, s.step_cyc / 0.7), 71u).x + 0.22 * gnoise(float2(s.across_m / (0.3 * block), s.step_cyc / 0.4), 72u).x;
     Bedform bf = bedform_at(s.step_cyc + ragged, s.step_len, s.bed, s.slope, s.u_mean, s.d_mean);
     float seen = 1.0 - smoothstep(0.1, 0.4, fp.major / s.step_len);
     float2 section = lerp(float2(1.0, 1.0), bedform_section(bf, s.across_m / max(s.half_width, 0.1)), seen);
@@ -495,6 +496,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 fizz = keep_grain.y > 0.0 ? keep_grain.y * flow_wave(q, vel, 0.022, t, 345u) : 0.0;
     float2 ww = river_foam(bf, s, t, min(fp.major, face_foot), drift, churn, smallPacket, float2(bubbles.x, fizz.x), froth);
     // Lumpy relief: 18 cm heaps, 6 cm and 2 cm bubble clusters.
+    // The same eddies ruffle clear water: they break sun glint into sparkles.
+    float ripple = saturate(speed / 0.5) * lerp(1.0, lerp(0.35, 1.3, rough), seen);
+    slope += ripple * (0.085 * bubbles.yz + 0.06 * fizz.yz);
+    resolved += ripple * ripple * (0.0056 * keep_grain.x * keep_grain.x + 0.0028 * keep_grain.y * keep_grain.y);
     float2 lumps = 0.42 * smallWave + 0.40 * bubbles.yz + 0.30 * fizz.yz;
     froth += float2(dot(lumps, fdir), dot(lumps, fcross));
     // A steep sheet separates from the surveyed slope. Keep a thinner
