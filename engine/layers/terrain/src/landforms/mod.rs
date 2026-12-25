@@ -61,18 +61,19 @@ pub struct Generator {
 /// | ledges | passed | none yet | none yet | its lane: not ready as default, 1.6 times too strong on unseen ground |
 /// | slabs, scree, crests, creep, deltas, dunes, karst, landslides | fails or not reported | none yet | none yet | |
 ///
-/// The blend must multiply `fans` and `gullies` by (1 - weight of `chutes`): a chute is smooth.
+/// Not run together yet with these weights (built in below): a chute is smooth, so fans give way to it; along the beds ribs give way to flatirons.
+/// Gullies, when they come back, must give way to chutes too.
 pub const ALL: &[Generator] = &[
     Generator { name: "benches", raw: benches::raw, weight: benches::weight },
     Generator { name: "chutes", raw: chutes::raw, weight: chutes::weight },
     Generator { name: "cirques", raw: cirques::raw, weight: cirques::weight },
     Generator { name: "debrisflows", raw: debrisflows::raw, weight: debrisflows::weight },
-    Generator { name: "fans", raw: fans::raw, weight: fans::weight },
-    Generator { name: "flatirons", raw: flatirons::raw, weight: flatirons::weight },
+    Generator { name: "fans", raw: fans::raw, weight: |s| fans::weight(s) * (1.0 - chutes::weight(s)) },
+    Generator { name: "flatirons", raw: flatirons::raw, weight: flatirons_on_quartzite },
     Generator { name: "moraines", raw: moraines::raw, weight: moraines::weight },
     Generator { name: "nivation", raw: nivation::raw, weight: nivation::weight },
     Generator { name: "playa", raw: playa::raw, weight: playa::weight },
-    Generator { name: "ribs", raw: ribs::raw, weight: ribs::weight },
+    Generator { name: "ribs", raw: ribs::raw, weight: |s| ribs::weight(s) * (1.0 - flatirons_on_quartzite(s)) },
     Generator { name: "rivers", raw: rivers::raw, weight: rivers::weight },
     Generator { name: "rockglaciers", raw: rockglaciers::raw, weight: rockglaciers::weight },
     Generator { name: "taluscones", raw: taluscones::raw, weight: taluscones::weight },
@@ -80,7 +81,10 @@ pub const ALL: &[Generator] = &[
     Generator { name: "washes", raw: washes::raw, weight: washes::weight },
 ];
 
-/// Compiled, but a test of theirs still fails: only by name.
+/// Along the beds flatirons win over ribs, on quartzite only: on limestone and shale they are estimates.
+fn flatirons_on_quartzite(s: &Site) -> f32 { if s.ground == site::Ground::Quartzite { flatirons::weight(s) } else { 0.0 } }
+
+/// Compiled, but not fit as a default: only by name. The table above says why.
 pub const WAITING: &[Generator] = &[
     Generator { name: "creep", raw: creep::raw, weight: creep::weight },
     Generator { name: "crests", raw: crests::raw, weight: crests::weight },
@@ -93,10 +97,6 @@ pub const WAITING: &[Generator] = &[
     Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
 ];
-
-
-
-
 
 /// Raw height of the blend and the share of the ground that has a landform, 0 to 1.
 /// Weights that sum to more than 1 are scaled back to 1; what is left keeps the plain noise.

@@ -12,11 +12,11 @@ mkdir -p "$T"
   for x in $gens; do echo "  #[path = \"$D/$x.rs\"] pub mod $x;"; done
   echo "  use site::Site;"
   echo "  pub struct Generator { pub name: &'static str, pub raw: fn(&Site, [u32; 4]) -> f32, pub weight: fn(&Site) -> f32 }"
-  echo "  pub const ALL: &[Generator] = &["; for x in $gens; do echo "    Generator { name: \"$x\", raw: $x::raw, weight: $x::weight },"; done; echo "  ];"
+  sed -n '/^pub const ALL/,/^\/\/\/ Raw height/p' "$D/mod.rs"; echo "  #[allow(dead_code)] struct End;"
   cat <<'R'
   #[cfg(test)]
   mod together {
-    use super::{ALL, site::*};
+    use super::{ALL, WAITING, site::*};
     /// Places on slopes from 0 to 50 degrees, hollows and noses, all grounds, high and low.
     fn places(n: u32) -> Vec<Site> {
       const G: [Ground; 10] = [Ground::Quartzite, Ground::Granite, Ground::Limestone, Ground::Shale, Ground::Till, Ground::Colluvium, Ground::Alluvium, Ground::LakeBeds, Ground::Playa, Ground::Sand];
@@ -34,7 +34,7 @@ mkdir -p "$T"
     fn cost_and_range() {
       let p = places(20_000);
       println!("{:14} {:>7} {:>9} {:>7} {:>7} {:>8}", "generator", "us/call", "us where w", "share", "rms m", "max m");
-      for g in ALL {
+      for g in ALL.iter().chain(WAITING) {
         let w: Vec<f32> = p.iter().map(|s| (g.weight)(s)).collect();
         for (s, w) in p.iter().zip(&w) { assert!((0.0..=1.0).contains(w), "{}: weight {w} at {s:?}", g.name); }
         let here: Vec<&Site> = p.iter().zip(&w).filter(|(_, w)| **w > 0.0).map(|(s, _)| s).collect();
