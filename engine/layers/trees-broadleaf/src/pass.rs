@@ -881,6 +881,7 @@ impl TreesBroadleaf {
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
                 && shadow_in_view(&planes, pos, r, f.sun_dir, reach)
         };
+        let mut roots = Vec::new();
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
@@ -914,6 +915,23 @@ impl TreesBroadleaf {
                 1.0
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
+            // Before the cull: a stem just outside the picture still litters the ground inside it.
+            if rel.length_squared() < 70.0 * 70.0 {
+                let [cos, sin] = glam::Vec2::from_array(rot).normalize().to_array();
+                for &[u, v, r] in &st.collars[arch as usize] {
+                    let stem = rel + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
+                    if stem.length_squared() < 64.0 * 64.0 {
+                        // Nearby trunks behind the eye should not crowd visible
+                        // contacts out of the fixed list. Keep the score continuous.
+                        let pos = p.enu * stem;
+                        let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
+                        let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
+                        // Avoid displacing mature contacts with distant seedlings.
+                        let weight = ((r * scale) / 0.15).clamp(0.33, 1.0);
+                        roots.push((score as f32 / weight, pos.as_vec3().extend(r * scale)));
+                    }
+                }
+            }
             let visible = in_view(ecef, r);
             let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
             if !visible && !casts {
@@ -951,7 +969,6 @@ impl TreesBroadleaf {
             let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
-        let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
         let mut dropped = 0;
         st.draws.clear();
@@ -964,26 +981,6 @@ impl TreesBroadleaf {
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
             if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
-            for i in list {
-                let [x, y, z, scale] = i.pos;
-                let base = DVec3::new(x as f64, y as f64, z as f64);
-                if base.length_squared() < 70.0 * 70.0 {
-                    let [cos, sin] = glam::Vec2::from_array(i.rot).normalize().to_array();
-                    for &[u, v, r] in &st.collars[arch] {
-                        let stem = base + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
-                        if stem.length_squared() < 64.0 * 64.0 {
-                            // Nearby trunks behind the eye should not crowd visible
-                            // contacts out of the fixed list. Keep the score continuous.
-                            let pos = p.enu * stem;
-                            let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
-                            let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
-                            // Avoid displacing mature contacts with distant seedlings.
-                            let weight = ((r * scale) / 0.15).clamp(0.33, 1.0);
-                            roots.push((score as f32 / weight, pos.as_vec3().extend(r * scale)));
-                        }
-                    }
-                }
-            }
             // The extra trees' own layer draws them from [`TreesBroadleaf::with_extra`].
             if arch as u32 >= st.ext_base {
                 continue;
