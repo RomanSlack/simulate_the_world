@@ -474,6 +474,9 @@ impl Stand {
         }
         if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
             self.shared.front.set(back);
+            if self.map.is_some() {
+                eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
+            }
             self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
         }
     }

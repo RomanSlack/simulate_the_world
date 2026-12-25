@@ -361,5 +361,7 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Compare stills at `--warm 200`: at 120 the terrain's shadow edges still stream in and swamp the difference.
 - Neighbours shade crowns deep in a band (`sky_open`, 9 map reads at the hit): bands merge into dark masses with lit tips. Blind: new at mid and draw, ties at vv014 and seam.
 - Rain wetted traced trees like soil. With `stand_hides` (audit-continuity) 6% of an all-traced frame is about 20% brighter in rain. **`stw` ignores flags it does not know**: `--shower` does nothing and still reports success; rain is `STW_START_RAIN=1`.
+- Live path checked headless with `--input-script` (1.4 km flight at 50 m/s): the second map swapped in at 883 m, engine CPU at most 45 ms in the upload window. `--eye` above the ground starts in flight; pressing F drops to the ground.
+- Shared-pod timing of the same binary at owner: 0.19 ms p50 with the GPU idle, 6.0 to 6.7 ms beside another job. Repeat before believing a jump.
 - Tried and reverted: a juniper as fifth species (at one plant per 4.5 m cell too sparse to read as scrub), finer uneven boughs (stripes up close, invisible at vv014 where a crown is 5 to 8 px wide).
 - Not yet: spires on the skyline, closed low scrub between the bands on rock (the largest gap to the photo, a job for the shrub surface), trees beyond the 5.5 km window.
