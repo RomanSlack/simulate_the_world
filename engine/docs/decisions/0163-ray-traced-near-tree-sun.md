@@ -54,7 +54,7 @@ ray queries, nothing is created and the sun map works as before.
 | All trees | S11's costs return with the instance count |
 | Compute BVH over leaf clusters | only needed where the hardware or wgpu cannot; not tried |
 | Raw Vulkan through wgpu-hal | gives refit, at the price of a second path with its own synchronisation |
-| ADR 0135's fine map | not an alternative yet: it is the comparison still to make |
+| ADR 0135's 2.7 cm map | the better default today: see Measured. Rays serve as its reference |
 
 ## Measured (RTX 4090, shared, 1920 x 1080, 4 rays, p50)
 
@@ -81,6 +81,26 @@ that respects depth removed it: the critic saw none at double size.
 At the owner view and the valley-trees view no broadleaf stands within 100 m, so rays do
 nothing there.
 
+### Against the fine map of ADR 0135
+
+ADR 0135's 2.7 cm map is in the swarm branch since 217f5607 and is the real rival. One binary, one run each:
+
+| View | `sun_near` + `sun`, map only | the same with rays | plus `sun_rays` | Blind |
+|---|---|---|---|---|
+| Under a cottonwood, noon | 0.293 ms | 0.051 ms | 0.995 ms | rays, modestly (whole picture); rays, small to moderate (crop) |
+| The crown's edge from outside | 0.616 ms | 0.175 ms | 0.559 ms | map, fair: its edge keeps leaf sized flecks |
+
+- So rays cost 3.6 times the map under a crown and 1.2 times at its edge, for a small gain in one
+  view and a loss in the other. That does not carry a default.
+- 4 rays are enough: against 64 rays the picture differs by 0.75 of 255 levels under the crown and
+  0.26 at its edge after a 4 pixel blur (3.56 and 1.40 in full detail). So noise did not lose
+  the edge view. The map differs from the rays by 28 and 4.6. That does not prove the map
+  wrong: the 64 rays use the same resting leaves, while the map's leaves are fewer, larger and
+  move with the wind. Which of these makes the difference was not separated.
+- Noise in motion: from frame 400 to 404 with a still camera the crop changes by 3.93 levels with rays
+  and 2.24 with the map. A moving camera was not tested.
+- Owner view: rays on against off differs by 0.33 levels, off against off by 0.30. No effect.
+
 ## Consequences
 
 - Shadows follow single leaves, with the sun's own softness, and cost grows with pixels, not trees.
@@ -88,7 +108,10 @@ nothing there.
   at load, must come before this is a default.
 - Wind moves the drawn crown but not its shadow. Next: tilt each instance with its stem's sway,
   which only rebuilds the top level.
-- A tree changes method where it crosses 100 m. The jump is not faded.
+- A tree changes method where it crosses 100 m, in one frame. The critic saw no difference in shade
+  between the methods from 100 m away, but no walk across the line was filmed.
+- `near_tree_sun` and the rings past the map are both faded to 1 and multiplied, so some sun leaks
+  through where they meet (port-light). `light_shares.slang` there takes the traced share unfaded.
 - `shrubs.surface`, the conifer stand, water and snow glints read `light.sun_vis` alone and do
   not see these shadows, as they do not see the sun map's (agree-shadows, 2026-12-25).
 - Conifers and shrubs come next only if their needles fit in memory.

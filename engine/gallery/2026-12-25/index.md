@@ -88,3 +88,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `raytrace-01-crown-shadow.jpg`: live engine, ground under a cottonwood at noon in June, RTX 4090. Left the old 25 cm sun map, middle plant-shadows' 2.7 cm map (ADR 0135, now merged), right 4 hardware rays per pixel against every leaf (ADR 0163, off by default, `STW_SUN_RAYS=1`).

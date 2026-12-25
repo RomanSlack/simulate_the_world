@@ -365,3 +365,14 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
 - Open: the shade is too blue and too dark on soil (ambient light, lane gi).
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-25, swarm raytrace: sun rays against near leaves (ADR 0163, Proposed, off by default)
+
+`STW_SUN_RAYS=1` traces 4 hardware rays per pixel over the sun's disc against every leaf and stem of
+the broadleaves within 100 m (`STW_SUN_RAYS_M`, `STW_SUN_RAYS_N`, `STW_SUN_RAYS_STATS=1`). These trees
+leave both sun maps. Without ray queries, or without the flag, nothing changes. Under a cottonwood
+on a shared RTX 4090: 1.00 ms, 169 MB of structures for 36 trees, 309 MB while they are built.
+Blind: clearly better than the old 25 cm map at noon; against ADR 0135's 2.7 cm map 2 small wins and 1
+loss for up to 3.6 times the cost, so the map stays the default and rays serve as its reference.
+Open: shadows do not sway, a first build costs a hitch, no moving camera was tested.
+Tools: `rays_build.sh`, `rays_set.sh` (pairs), `rays_check.sh` (64 rays, flicker, control).
