@@ -2181,11 +2181,13 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
-        // STW_LOCAL_LIGHT for A/B: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
+        // Off by default: it takes 38% of the light off the ground of the owner meadow (display linear,
+        // 2026-12-24), probably because thin blade edges stand in depth as walls. Under repair in lighting-gi.
+        // STW_LOCAL_LIGHT turns it on: 0 off, else the strength of the bounce, reach (per m), plant and ground thickness (m), steps.
         let mut lu = stw_lighting_gi::local::LocalUniform::new(self.width, self.height, frame as u32);
         static KNOB: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
         let knob = KNOB.get_or_init(|| std::env::var("STW_LOCAL_LIGHT").map_or(Vec::new(), |v| v.split(',').map(|x| x.parse().expect("STW_LOCAL_LIGHT")).collect()));
-        let on = knob.first() != Some(&0.0) && rp.scale[3] < 1.5;
+        let on = knob.first().is_some_and(|&x| x != 0.0) && rp.scale[3] < 1.5;
         for (i, x) in knob.iter().enumerate() {
             match i {
                 0 => lu.thick[3] = *x,
@@ -2305,6 +2307,7 @@ impl Engine {
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
+                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
                 },
             );
         }
