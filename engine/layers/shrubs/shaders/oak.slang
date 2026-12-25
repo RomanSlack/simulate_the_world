@@ -258,15 +258,18 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
         float clear = exp(-tau);
         // the sun depth map holds what other clumps, and the far side of this one, shade
         clear = lerp(clear, 0.50 + 0.50 * sqrt(clear), map_weight(root));
+        // the clump as one body: its crown stands in the light, its rim lies in the seam to the next
+        float seam = smoothstep(0.35, 1.0, length(p.xy) / r) * (1.0 - 0.55 * smoothstep(0.55, 0.95, zr));
+        clear *= 1.0 - 0.62 * seam * lerp(0.6, 1.0, closed);
         float one = kind == 0u ? saturate(1.7 - 0.35 * sqrt(lod.y)) : (kind == 1u ? 0.45 : 0.0); // how far the record is one leaf
         float lit = smoothstep(-0.18, 0.18, clear - (0.08 + 0.84 * look.y));
         o.light.x = lerp(clear, lit, 0.55 * one);
-        o.light.y = max(look.x * lerp(1.0, lerp(0.40, 1.0, zr), closed), 0.02);
+        o.light.y = max(look.x * lerp(1.0, lerp(0.40, 1.0, zr), closed) * (1.0 - 0.55 * seam), 0.02);
         o.light.z = float(kind);
         o.light.w = len * px;
         // leaves differ in age and tone, a card or tuft less so
         float age = (look.z - 0.5) * lerp(0.55, 1.0, one);
-        float3 tone = c.tint.rgb * float3(1.0 + 0.42 * age, 1.0 + 0.20 * age, 1.0 - 0.2 * age) * (1.0 + (look.w - 0.5) * lerp(0.22, 0.34, one));
+        float3 tone = pow(c.tint.rgb, 1.7) * float3(1.0 + 0.30 * age, 1.0 + 0.18 * age, 1.0 - 0.2 * age) * (1.0 + (look.w - 0.5) * lerp(0.14, 0.34, one));
         o.refl = float4((float3(0.076, 0.095, 0.041) - FOL_GLOSS) * tone, tau); // measured oak leaf (optics lane)
         o.trans = float4(float3(0.066, 0.092, 0.012) * tone, look.y);
         if (kind == 0u && look.w < 0.012)

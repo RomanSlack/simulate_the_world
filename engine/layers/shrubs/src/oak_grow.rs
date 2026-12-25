@@ -142,7 +142,7 @@ pub fn grow(form: usize) -> Vec<Elem> {
             let rho = ((k - on_side) as f32 + 0.5) / (own - on_side) as f32;
             let rho = rho.sqrt() * 0.93;
             let tall = if g.x < 0.16 { 1.04 + 0.10 * g.y } else { 0.80 + 0.20 * h.y };
-            let z = s.h * tall * (1.0 - 0.40 * rho.powf(2.6));
+            let z = s.h * tall * (1.0 - 0.52 * rho.powf(2.2)); // a dome: valleys where two clumps meet
             (out * (rho * lobe * s.r) + Vec3::Z * z, out * rho * 0.9 + Vec3::Z * 0.9)
         } else {
             let f = (k as f32 + 0.5) / on_side as f32;
