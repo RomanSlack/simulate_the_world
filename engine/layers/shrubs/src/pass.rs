@@ -110,6 +110,7 @@ pub struct Shrubs {
     /// `STW_SHRUBS_DEBUG`: 1 cell share s, 2 patch membership, 3 canopy share of the pixel,
     /// 4 solved gap reflectance, 5 crown pixels (white) and shadowed gap (red).
     debug: u32,
+    frame: u32,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -193,7 +194,7 @@ impl Shrubs {
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug }
+        Shrubs { shared, octaves, crown_seed, grid: [cover.face, cover.ci0, cover.cj0, cover.ni], grid_nj: cover.nj, debug, frame: 0 }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
@@ -224,9 +225,15 @@ impl Shrubs {
         u.crown = [CROWN_CELL_M, (CROWN_CELL_M * 256.0).log2().floor(), px[0], px[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
+        // A/B: one mask, or several that take turns of 24 frames (cost timing in one process)
+        self.frame += 1;
+        let cost = std::env::var("STW_SHRUBS_COST").ok().map_or(255.0, |v| {
+            let m: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+            m[(self.frame / 24) as usize % m.len()]
+        });
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];
-        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, env("STW_SHRUBS_COST").unwrap_or(255.0)];
+        u.limits = [GAP_RATIO[0], GAP_RATIO[1], f.grass_cured, cost];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;
             u.rock[0] = 1.0;

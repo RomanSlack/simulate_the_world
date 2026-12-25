@@ -620,7 +620,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     // ground within 15 m: nothing to find there.
     float4 gb = grass_surface.Load(int3(px, 0));
     // A mapped conifer replaces the whole pixel after this pass is mixed in (only blades stay on top).
-    bool tree = cost(16u) && gb.r <= 0.0 && stand_surface.Load(int3(px, 0)).a < -3.5;
+    float stand_a = cost(16u) ? stand_surface.Load(int3(px, 0)).a : 1.0;
+    bool tree = gb.r <= 0.0 && stand_a < -3.5;
     if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0 && !tree)
     {
         float3 p = rel_at(px, size);
@@ -799,7 +800,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
                     float thp = saturate(thicket / max(wsum, 1e-3));
                     float own = thp;
-                    if (!sagey && (zone > thp || !cost(2u)))
+                    if (!sagey && stand_a > 0.0 && (zone > thp || !cost(2u))) // read only where the stand has cover
                         own = max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02))); // the stand draws its groves tree by tree
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
