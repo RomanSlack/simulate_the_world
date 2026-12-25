@@ -1,6 +1,8 @@
 //! rf_cell (ADR 0093, shaders/rockface.slang) on the GPU: the edge direction points at the
 //! neighbouring block. Shadows, risers and rounded rims all hang on its sign. Needs a Vulkan
-//! device: run through `tools/gpu-lock --shared cargo test -p stw-geology` (AGENTS.md).
+//! device: run through `tools/gpu-lock --shared timeout 120 cargo test -p stw-geology`. Keep the
+//! timeout: it normally takes 6 s, but hung twice on the L40S on 2026-12-24 (100 % CPU, cause not
+//! found), once holding the lock for 13 minutes.
 
 use stw_render_core::GpuContext;
 use wgpu::util::DeviceExt;
