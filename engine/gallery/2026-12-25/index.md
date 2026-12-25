@@ -124,3 +124,5 @@
 - `one-light-04-lake-evening.jpg`: Lake Blanche in the evening with the land's sun on the water: no visible change. Live engine, RTX PRO 4500.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `litter-union-01-aspens-june-october.jpg`: live engine (RTX PRO 4500 pod, `STW_ASPEN=1`), aspen floor at 40.632404, -111.642418 in June and October, litter off above and on below. The dead wood is the same in both.
+- `litter-union-02-firs.jpg`: live engine, floor under firs at 40.6319, -111.7228 in June, litter off above and on below.

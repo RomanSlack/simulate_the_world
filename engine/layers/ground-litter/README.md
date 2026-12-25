@@ -23,7 +23,7 @@ In: `LitterFrame` (camera, sun and terrain's shade weights, day, snow depth, `pl
 
 ### Switch it on
 
-Off until `STW_LITTER=1`, with `--trees --grass`. Logs, stumps and branches come from `deadwood` when it is on (its default); this layer then lays only the rest. A new species: append one row to `SHEDS` with its USDA symbol; `apps/stw/src/litter.rs` finds it by the symbol of its tree. Another ground shader: include `litter_field.slang`, bind `Litter::field_view()` and `Litter::view_buffer()`, call `litter_at()`.
+On by default with `--trees --grass`, `STW_LITTER=0` turns it off. Logs, stumps and branches come from `deadwood` when it is on (its default); this layer then lays only the rest. A new species: append one row to `SHEDS` with its USDA symbol; `apps/stw/src/litter.rs` finds it by the symbol of its tree. Another ground shader: include `litter_field.slang`, bind `Litter::field_view()` and `Litter::view_buffer()`, call `litter_at()`.
 
 ### Measured inputs
 
@@ -61,7 +61,7 @@ Run on a cloud pod (RTX 4090), 2026-12-24.
 
 What the floor test found, in order: a mat brighter where there is mat (4 to 43%, the tone used the same noise as the mask), needle strands that lose half their area at 3 units per pixel (`tools/needle_area.py`), and twigs on bare ground missing from the far mean. A fourth: a half-faded leaf was counted as shading itself. All are fixed; dense stands stay within 3% at every distance.
 
-Not measured: GPU cost in an exclusive run, and the reference machine. Shared runs at 1280x720 showed about 0.03 ms for `litter` (p50; p99 up to 5 ms) and 0.1 ms more in the resolve. Other jobs ran on the same GPU, so this is an indication only.
+Not measured: GPU cost in an exclusive run, and the reference machine. Shared runs at 1280x720 on an RTX PRO 4500 pod, flying 149 m among firs: `litter` 0.011 ms (p50, highest 0.10 ms) and 0.05 ms more in the resolve (0.258 to 0.310). An earlier p99 of 5 ms was not seen again and most likely came from other jobs on the card: standing still, with nothing rebuilt, the group spikes together with unrelated passes.
 
 ### Known limits
 

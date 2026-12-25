@@ -1246,9 +1246,9 @@ impl Engine {
         } else {
             None
         };
-        // ground-litter (STW_LITTER=1): twigs, cones, seedlings after grass, on its
+        // ground-litter (STW_LITTER=0 turns it off): twigs, cones, seedlings after grass, on its
         // surface; the field they come from feeds the resolve. Logs, stumps and branches are deadwood's.
-        let litter = (trees.is_some() && grass.is_some() && std::env::var("STW_LITTER").as_deref() == Ok("1"))
+        let litter = (trees.is_some() && grass.is_some() && std::env::var("STW_LITTER").as_deref() != Ok("0"))
             .then(|| crate::litter::GroundLitter::new(gpu, &mut graph, terrain.clone(), level.clone(), deadwood.is_none()));
         // Wildflowers (flowers-0002): after grass, whose surface contract they share (ADR 0101).
         let flowers = if d.flowers && grass.is_some() {
