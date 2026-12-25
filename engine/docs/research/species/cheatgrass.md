@@ -114,27 +114,35 @@ for a few years until the bunchgrasses recovered.
 **What it is worth to the eye: little.** At 0.5% cover it is thin pale stems in the gaps within a few
 metres. It must not become a fill for bare ground. The larger gain is the bluegrass ratio above.
 
+## Cheatgrass colour in the engine
+
+`layers/grass/shaders/grass.slang` (swarm branch, `drift_tint`, line 801) turns the driest patches rust
+red "for cheatgrass", up to 900 m away. That is an introduced plant in the native world.
+
+- At full strength it takes straw from G/R 0.71 to 0.62. Cured cheatgrass itself measures 0.68, and so
+  does clean cured grass, so the tint is redder than the plant it stands for (derived from the constants).
+- With `PATCH_CURE` 1.8 half the ground gets some tint and 19% more than half of it (a port of the noise's
+  distribution, 200,000 samples; not a render).
+- `col-herbs` removed it in df45dfd6a. `swarm/grass` and `swarm/grass-b3` still had it at 00:10.
+
 ## Code and tests
 
-`layers/grass/src/forms/sixweeks_fescue.rs`, `std` only: `plant(x, y, k, seed, t24)`, `t24(cell_area)`,
-`stage`, `mean_colour`, `mean_cover`. Five tests pass on pod 3 (rustc, no crate build), clippy clean:
-sizes over 1,200 seeds; same address, same plant; 5.02 plants per m2 with 56% empty plots of 1.09 m2;
-near cover 0.458% against far 0.467% (-2%); near and far colour equal on five dates. Three wrong values
-(taller stems, twice the patches, a shifted tone) each made the matching test fail.
+`layers/grass/src/forms/sixweeks_fescue.rs`, with the collector's shared `spec.rs` (copied unchanged):
+`VUOC`, `VUOC_EXTRA`, `tuft`, `mean_reflectance`, `cover`; and in more detail `plant` (stem by stem, in
+patches), `stage`, `mean_colour`. The engine draws culms at 0.895 and leaves at 0.80 of the entry on
+average, so `culm_m` 0.181 and `leaf_m` 0.056 stand for 162 and 45 mm.
 
-## Wiring (for `col-herbs`; not compiled or rendered here)
+Six tests pass on pod 3 (plain rustc, no crate build), clippy clean: sizes over 1,200 seeds; same address,
+same plant; entry, tuft and lattice plants agree; 5.02 plants per m2 with 56% empty plots of 1.09 m2; near
+cover 0.458% against far 0.467% (-2%); near and far colour equal on five dates. Four wrong values (taller
+stems, twice the patches, a shifted tone, a short `culm_m`) each made the matching tests fail.
 
-1. `layers/grass/src/lib.rs`: `pub mod forms;`, and `pub mod sixweeks_fescue;` in `src/forms/mod.rs`.
-2. `src/species.rs`, at the end of `SPECIES`:
+## Wiring (for `col-herbs`; not compiled in the crate, not rendered)
 
-```rust
-Species { code: "VUOC", name: "sixweeks fescue", green: vuoc::GREEN, green_t: 0.08, cured: vuoc::CURED, cured_share: 0.95, head: vuoc::CURED, leaf_m: vuoc::LEAF_M, culm_m: vuoc::CULM_M, width_m: vuoc::WIDTH_M, base_r_m: vuoc::BASE_R_M, lean: [0.0, 0.35], droop: 0.4, crown_r_m: vuoc::CROWN_R_M, leaves: vuoc::LEAVES, culms: vuoc::CULMS, involute: true, head_type: 1 },
-```
-
-   with `use crate::forms::sixweeks_fescue as vuoc;`. `cured_share` 0.95 is for 25 June at 1,310 m
-   (`stage` gives 0.99). `green_t`, `droop` and `head_type` are estimates.
-3. Placement: all four slots of profiles 0 and 3 are taken, so do not replace a slot. In `place_cs`,
-   beside the `sage` branch, let a candidate that is not `alive` carry VUOC where the profile is 0 or 3
-   and the patch test passes. The patch test needs a port of `patch_weight` using the shader's `hash4`.
-   The hashes differ from the Rust ones, so the two agree in statistics, not plant by plant.
+1. `pub mod sixweeks_fescue;` beside the other forms; add `VUOC` at the end of `SPECIES`.
+2. Head type 5 (narrow dense panicle); if that is not cut yet, 1. Length and width are in `VUOC_EXTRA`.
+3. All four slots of profiles 0 and 3 are taken, so do not replace a slot. In `place_cs`, beside the
+   `sage` branch, let a candidate that is not `alive` carry VUOC where the profile is 0 or 3 and a patch
+   test passes: a port of `patch_weight` with the shader's `hash4`. The hashes differ from the Rust ones,
+   so the two agree in statistics, not plant by plant.
 4. Keep it out of `grass.emergent`. The canopy needs no change: 0.5% cover.

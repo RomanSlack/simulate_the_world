@@ -6,14 +6,43 @@
 //! loose round patches: 5 plants per m2 on average, about 36 in the middle of a patch,
 //! none between patches. Counts, sizes and places come from integer hashes only.
 
-/// Values of a `species::Species` entry. Lengths in metres, reflectance linear Rec.709.
-pub const LEAF_M: f32 = 0.045;
-pub const CULM_M: f32 = 0.162;
-pub const WIDTH_M: f32 = 0.0010;
-pub const BASE_R_M: f32 = 0.004;
-pub const CROWN_R_M: f32 = 0.016;
-pub const LEAVES: u32 = 5;
-pub const CULMS: u32 = 2;
+use super::spec::{Extra, Species, Tuft, pcg4d};
+
+/// The engine draws leaves at 0.80 and culms at 0.895 of these lengths on average, so they
+/// stand for a mean leaf of 45 mm and a mean culm of 162 mm.
+pub const VUOC: Species = Species {
+    code: "VUOC",
+    name: "sixweeks fescue",
+    green: GREEN,
+    green_t: 0.058,
+    cured: CURED,
+    cured_share: 0.92,
+    head: CURED,
+    leaf_m: 0.056,
+    culm_m: 0.181,
+    width_m: 0.0010,
+    base_r_m: 0.004,
+    lean: [0.0, 0.35],
+    droop: 0.4,
+    crown_r_m: 0.016,
+    leaves: 5,
+    culms: 2,
+    involute: true,
+    head_type: 5,
+};
+
+pub const VUOC_EXTRA: Extra = Extra {
+    head_len_m: 0.049,
+    head_width_m: 0.005,
+    nod_rad: 0.0,
+    awn_m: 0.003,
+    spikelets: 12,
+    pheno: [79.0, 125.0, 167.0, 156.0, 180.0],
+    leaf_range_m: [0.02, 0.10],
+    culm_range_m: [0.076, 0.305],
+    stands: &[("Big Sagebrush", 5.0, 0.0047), ("Mixed Salt Desert Scrub", 1.7, 0.0016)],
+};
+
 /// Idaho fescue leaf (`grass_fescue`, measured-optics.md): the closest measured relative.
 pub const GREEN: [f32; 3] = [0.085, 0.107, 0.046];
 /// `cured_grass_clean`: 7 clean samples, annual medusahead among them.
@@ -179,15 +208,36 @@ pub fn mean_colour(day: f64, elevation_m: f64) -> [f64; 3] {
     sum
 }
 
-/// Far view: mean ground cover seen from above, randomly overlapping discs.
-pub fn mean_cover() -> f64 {
+/// `mean_colour` on 25 June at 1,400 m.
+pub fn mean_reflectance() -> [f32; 3] {
+    mean_colour(176.0, 1400.0).map(|c| c as f32)
+}
+
+/// Ground cover seen from above, randomly overlapping discs.
+pub fn cover(plants_per_m2: f32) -> f32 {
     let mut r2 = 0.0;
     for mm in CULM_MM {
         for j in 0..5 {
             r2 += ((mm + j) as f64 * 1e-4).powi(2) / 80.0;
         }
     }
-    1.0 - (-DENSITY * std::f64::consts::PI * r2).exp()
+    (1.0 - (-plants_per_m2 as f64 * std::f64::consts::PI * r2).exp()) as f32
+}
+
+/// One plant at an address, in the collector's shared shape. `plant` gives stem by stem detail.
+pub fn tuft(addr: [u32; 3], seed: u32) -> Tuft {
+    let h = pcg4d([addr[0], addr[1], addr[2], seed]);
+    let culm_mm = CULM_MM[(h[0] >> 28) as usize] + (h[0] & 0xffff) % 5;
+    let culms = STEMS[(h[1] >> 28) as usize];
+    let leaves = 2 * culms + (h[2] >> (32 - culms)).count_ones();
+    Tuft {
+        leaves,
+        culms,
+        leaf_m: (20 + (h[3] >> 8) % 51) as f32 * 1e-3,
+        culm_m: culm_mm as f32 * 1e-3,
+        base_r_m: VUOC.base_r_m,
+        crown_r_m: culm_mm as f32 * 1e-4,
+    }
 }
 
 #[cfg(test)]
@@ -230,10 +280,10 @@ mod tests {
             });
         }
         assert!(n > 100_000.0);
-        assert!((culm / n / 1000.0 / CULM_M as f64 - 1.0).abs() < 0.02, "mean culm {}", culm / n);
+        assert!((culm / n / 1000.0 / (0.895 * VUOC.culm_m as f64) - 1.0).abs() < 0.02, "mean culm {}", culm / n);
         assert!((stems / n - 2.125).abs() < 0.03, "stems {}", stems / n);
         assert!((single / n - 7.0 / 16.0).abs() < 0.01);
-        assert!((culm / n * 1e-4 / CROWN_R_M as f64 - 1.0).abs() < 0.03);
+        assert!((culm / n * 1e-4 / VUOC.crown_r_m as f64 - 1.0).abs() < 0.03);
     }
 
     #[test]
@@ -293,9 +343,9 @@ mod tests {
                 }
             }
         });
-        let cover = points.iter().filter(|&&p| p).count() as f64 / (N * N) as f64;
-        println!("cover near {cover:.5}, far {:.5}", mean_cover());
-        assert!((cover / mean_cover() - 1.0).abs() < 0.03);
+        let seen = points.iter().filter(|&&p| p).count() as f64 / (N * N) as f64;
+        println!("cover near {seen:.5}, far {:.5}", cover(DENSITY as f32) as f64);
+        assert!((seen / cover(DENSITY as f32) as f64 - 1.0).abs() < 0.03);
         for (i, day) in days.into_iter().enumerate() {
             let far = mean_colour(day, 1310.0);
             let c = near[i].map(|v| v / cover_sum[i]);
@@ -316,5 +366,32 @@ mod tests {
         assert!(stage(131.0, 1310.0).0 < 0.1, "10 May");
         assert!(stage(176.0, 1310.0).0 > stage(176.0, 1676.0).0);
         assert!(mean_colour(340.0, 1310.0)[0] < 0.6 * mean_colour(190.0, 1310.0)[0]);
+    }
+
+    /// The shared entry, `tuft` and the plants on the lattice describe the same species.
+    #[test]
+    fn entry_and_tuft_agree() {
+        let (n, mut s) = (20_000u32, [0.0f64; 5]);
+        for i in 0..n {
+            let t = tuft([i, i * 7 + 3, 26], 5);
+            assert_eq!(t, tuft([i, i * 7 + 3, 26], 5));
+            assert!(t.culm_m >= VUOC_EXTRA.culm_range_m[0] && t.culm_m <= VUOC_EXTRA.culm_range_m[1]);
+            assert!(t.leaf_m >= VUOC_EXTRA.leaf_range_m[0] && t.leaf_m <= VUOC_EXTRA.leaf_range_m[1]);
+            assert!((1..=5).contains(&t.culms) && (2 * t.culms..=3 * t.culms).contains(&t.leaves));
+            for (a, v) in s.iter_mut().zip([t.culm_m, t.leaf_m, t.leaves as f32, t.culms as f32, t.crown_r_m]) {
+                *a += v as f64 / n as f64;
+            }
+        }
+        println!("mean culm, leaf, leaves, culms, crown {s:.4?}; 25 June {:.3?}; cover {:.4}", mean_reflectance(), cover(5.0));
+        assert!((s[0] / (0.895 * VUOC.culm_m as f64) - 1.0).abs() < 0.02);
+        assert!((s[1] / (0.80 * VUOC.leaf_m as f64) - 1.0).abs() < 0.02);
+        assert!((s[2] / VUOC.leaves as f64 - 1.0).abs() < 0.1 && (s[3] / VUOC.culms as f64 - 1.0).abs() < 0.1);
+        assert!((s[4] / VUOC.crown_r_m as f64 - 1.0).abs() < 0.03);
+        assert!((stage(176.0, 1400.0).0 as f32 - VUOC.cured_share).abs() < 0.01);
+        for (_, per_m2, share) in VUOC_EXTRA.stands {
+            assert!((cover(*per_m2) / share - 1.0).abs() < 0.03);
+        }
+        let p = VUOC_EXTRA.pheno;
+        assert!((stage(p[3] as f64, 1400.0).0 - 0.5).abs() < 0.02 && stage(p[4] as f64, 1400.0).0 > 0.99);
     }
 }
