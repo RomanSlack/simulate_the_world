@@ -66,6 +66,8 @@ pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 pub const NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Optional metre displacement, compaction, transport and shelter (ADR 0062).
 pub const SNOW_BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
+/// Drainage window of the slope cover (drainage.rs, ADR 0104).
+pub const DRAINAGE: ResourceId = ResourceId::Shared("terrain.drainage");
 pub const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// Albedo atlas (terrain-0011): every albedo page as a 68 x 68 tile, `Rgba8UnormSrgb`.
 pub const ALBEDO: ResourceId = ResourceId::Shared("terrain.albedo");
@@ -141,6 +143,11 @@ pub struct DrawUniforms {
     /// Selection camera up (ECEF radial) and stand-in clearance in metres.
     pub up: [f32; 4],
     pub bed: [[f32;4];2],
+    /// Projection camera ECEF in 2^-8 m units (floor), w: 1 = slope cover on; and its fraction (ADR 0104).
+    pub cam_units: [i32; 4],
+    pub cam_sub: [f32; 4],
+    /// Drainage window (drainage.rs): origin (s, t) - 1/2 on its face, 2^19 / 1024, face (-1 none).
+    pub drain: [f32; 4],
 }
 
 /// Lighting and output settings of a view.
@@ -239,6 +246,8 @@ pub struct TerrainGpu {
     /// Write normals instead of shaded colour (metrics only).
     pub show_normals: bool,
     pub bed: [[f32;4];2],
+    /// Drainage window of the slope cover (ADR 0104).
+    pub(crate) drainage: crate::drainage::Drainage,
     /// Page reads off the render thread (terrain-0021), GPU-driven path only.
     pub(crate) loader: Option<crate::loader::PageLoader>,
     /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
@@ -335,6 +344,15 @@ impl TerrainGpu {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
             view_formats: &[], texture_binding_view_dimension: None,
         }));
+        graph.import_texture(DRAINAGE, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(DRAINAGE.name()),
+            size: wgpu::Extent3d { width: crate::drainage::N as u32, height: crate::drainage::N as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }));
         graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
         graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC));
@@ -369,6 +387,7 @@ impl TerrainGpu {
             skirt_scale: 1.0,
             show_normals: false,
             bed: [[0.;4];2],
+            drainage: Default::default(),
             loader: None,
             prefetch: Default::default(),
         }
@@ -595,11 +614,27 @@ impl TerrainGpu {
 
     /// Draw uniforms: projection from `cam_proj`, positions, haze and morph factors
     /// relative to `cam_sel` (the camera the clusters were selected for).
+    /// Keeps the drainage window around the camera (ADR 0104).
+    pub(crate) fn update_drainage(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, cam: &CameraState) {
+        let Some(px) = self.drainage.update(&t.store.root, cam.pos, self.frame) else { return };
+        let n = crate::drainage::N as u32;
+        gpu.queue.write_texture(
+            graph.resources().texture(DRAINAGE).as_image_copy(),
+            bytemuck::cast_slice(&px),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
+            wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        );
+    }
+
     pub(crate) fn draw_uniforms(&self, cam_proj: &CameraState, cam_sel: &CameraState, look: &Look) -> DrawUniforms {
         let mut du = draw_uniforms(cam_proj, look);
         let selection = draw_uniforms(cam_sel, look);
         du.haze = selection.haze;
         du.bed = self.bed;
+        if let Some(w) = self.drainage.window {
+            let cells = (1u64 << crate::drainage::LEVEL) as f64;
+            du.drain = [(w.i0 as f64 / cells - 0.5) as f32, (w.j0 as f64 / cells - 0.5) as f32, (cells / crate::drainage::N as f64) as f32, w.face as f32];
+        }
         du.up = selection.up;
         if self.show_normals {
             du.tint[0] = 2.0;
@@ -797,6 +832,10 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
     let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
     let (_, _, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
     let s = look.sun.normalize().as_vec3();
+    let cu = (cam.pos * 256.0).floor();
+    let cs = cam.pos * 256.0 - cu;
+    // STW_SLOPE_COVER=0: the measured colour alone (A/B)
+    let slope_cover = !std::env::var("STW_SLOPE_COVER").is_ok_and(|v| v == "0");
     DrawUniforms {
         view_proj: vp.to_cols_array_2d(),
         face,
@@ -807,6 +846,9 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         morph: [0.0; 4],
         eye: [0.0; 4],
         bed: [[0.;4];2],
+        cam_units: [cu.x as i32, cu.y as i32, cu.z as i32, slope_cover as i32],
+        cam_sub: [cs.x as f32, cs.y as f32, cs.z as f32, 0.0],
+        drain: [0.0, 0.0, 0.0, -1.0],
         up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, fallback_clearance(cam.near)] },
     }
 }
@@ -1026,7 +1068,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAINAGE, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAINAGE] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -1050,6 +1092,7 @@ impl Pass for DrawPass {
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(NTILES)) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(SNOW_BED)) },
+                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(r.view(DRAINAGE)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
