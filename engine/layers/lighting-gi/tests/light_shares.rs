@@ -77,7 +77,8 @@ fn leaves_and_resolve_agree_where_the_sun_map_is() {
     let map = include_str!("../../trees-broadleaf/src/pass.rs");
     for line in [
         "let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();",
-        "(v / 256.0).extend(",
+        "(v / half).extend(",
+        "sun_matrix(camera, DVec3::ZERO, sun, 256.0)",
         "DMat4::from_cols(axis(right), axis(sun.cross(right)),",
     ] {
         assert!(map.contains(line), "sun_matrix changed, and sun_map_place did not: {line}");
