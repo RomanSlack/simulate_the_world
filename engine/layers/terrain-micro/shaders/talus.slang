@@ -1,4 +1,4 @@
-// Loose rock as geometry (ADR 0112): fracture-plane polyhedra, instanced per 256-block page.
+// Loose rock as geometry (ADR 0112): fracture-plane polyhedra, instanced per 64-block page.
 // Drawn into terrain's targets before the depth copy. Alpha 2/3 in terrain.normal tells
 // geology.rock that the pixel is a stone (ADR 0093), so the blocks carry the material of the
 // cliff they fell from; the colour here is terrain's own shade over a rock grey, which the
@@ -22,9 +22,9 @@ struct TalusVertex { float4 p; float4 n; };
 [[vk::binding(0, 0)]] ConstantBuffer<TalusFrame> F;
 [[vk::binding(1, 0)]] StructuredBuffer<TalusBlock> blocks;
 [[vk::binding(2, 0)]] StructuredBuffer<TalusVertex> verts;
-[[vk::binding(3, 0)]] StructuredBuffer<float4> pages;   // page origin - camera (m), w unused
+[[vk::binding(3, 0)]] StructuredBuffer<float4> pages;   // page centre - camera (m), w unused
 
-static const uint PAGE = 256u;                 // pass.rs PAGE
+static const uint PAGE = 64u;                 // pass.rs PAGE
 static const uint STRIDE = 3u * (2400u + 280u + 84u + 44u); // block_shape.rs LOD_TRIS
 // A block shrinks into the ground between these sizes on screen (px)
 static const float PX_GONE = 2.5;

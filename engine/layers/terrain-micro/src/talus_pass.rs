@@ -25,8 +25,8 @@ pub const TALUS_SUN: ResourceId = ResourceId::Shared("terrain_micro.talus_sun");
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/talus.spv"));
 
 /// Blocks per draw page, and pages in the pool.
-const PAGE: usize = 256;
-const PAGES: usize = 6144;
+const PAGE: usize = 64;
+const PAGES: usize = 20_480;
 const SHADOW_N: u32 = 2048;
 /// Blocks are gone below this many pixels across (`PX_GONE` in talus.slang).
 const PX_GONE: f64 = 2.5;
@@ -53,10 +53,16 @@ struct TalusFrame {
     up: [f32; 4],
 }
 
-struct Tile {
-    pages: Vec<(u32, u32)>, // page, blocks in it
-    origin: DVec3,
+/// Up to `PAGE` neighbouring blocks: the unit of culling and of mesh detail.
+struct Page {
+    slot: u32,
+    count: u32,
+    centre: DVec3,
     radius: f64,
+}
+
+struct Tile {
+    pages: Vec<Page>,
     last: u64,
 }
 
@@ -195,7 +201,7 @@ impl TalusGpu {
         DMat4::from_cols(row(x), row(sun.cross(x)), (sun / (2.0 * s)).extend(0.5), DVec4::W).transpose()
     }
 
-    fn wanted(&self, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey, DVec3, f64)> {
+    fn wanted(&self, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
         let up = DVec3::new(f.camera.x, f.camera.y, f.camera.z * 1.006_739_50).normalize();
         let (lat, lon) = geodetic_from_normal(up);
         let foot = geodetic_to_ecef(lat, lon, 0.0);
@@ -233,35 +239,51 @@ impl TalusGpu {
                     if dist > far || !planes.iter().all(|p| p.truncate().dot(rel) + p.w >= -r) {
                         continue;
                     }
-                    out.push((dist, (class, c.face, i as u32, j as u32), origin, r));
+                    out.push((dist, (class, c.face, i as u32, j as u32)));
                 }
             }
         }
         // what covers most of the screen first
-        let rank = |t: &(f64, TileKey, DVec3, f64)| (t.0 + 1.0) / class_size(t.1.0).sqrt();
+        let rank = |t: &(f64, TileKey)| (t.0 + 1.0) / class_size(t.1.0).sqrt();
         out.sort_by(|a, b| rank(a).total_cmp(&rank(b)).then(a.1.cmp(&b.1)));
         out
     }
 
-    fn insert(&self, gpu: &GpuContext, st: &mut State, key: TileKey, blocks: &[Block], origin: DVec3, radius: f64) {
-        let mut tile = Tile { pages: Vec::new(), origin, radius, last: st.frame };
-        for chunk in blocks.chunks(PAGE) {
-            let Some(page) = st.free.pop() else {
+    fn insert(&self, gpu: &GpuContext, st: &mut State, key: TileKey, blocks: &[Block]) {
+        let mut tile = Tile { pages: Vec::new(), last: st.frame };
+        // Tiles list their blocks row by row: halve along the longer side until a page holds them
+        let mut parts = vec![blocks.to_vec()];
+        while let Some(mut part) = parts.pop() {
+            if part.is_empty() {
+                continue;
+            }
+            let (lo, hi) = part.iter().fold((DVec3::MAX, DVec3::MIN), |(a, b), x| (a.min(x.centre), b.max(x.centre)));
+            if part.len() > PAGE {
+                let axis = (hi - lo).to_array();
+                let k = (0..3).max_by(|&a, &b| axis[a].total_cmp(&axis[b])).unwrap();
+                part.sort_by(|a, b| a.centre[k].total_cmp(&b.centre[k]).then(a.seed.cmp(&b.seed)));
+                parts.push(part.split_off(part.len() / 2));
+                parts.push(part);
+                continue;
+            }
+            let Some(slot) = st.free.pop() else {
                 st.full = true;
                 break;
             };
-            let data: Vec<GpuBlock> = chunk
+            let centre = 0.5 * (lo + hi);
+            let radius = part.iter().map(|b| b.centre.distance(centre) + 1.2 * b.half.length()).fold(0.0, f64::max);
+            let data: Vec<GpuBlock> = part
                 .iter()
                 .map(|b| GpuBlock {
-                    p: (b.centre - origin).as_vec3().to_array(),
+                    p: (b.centre - centre).as_vec3().to_array(),
                     seed: b.seed,
                     q: glam::DQuat::from_mat3(&b.axes).as_quat().to_array(),
                     half: b.half.as_vec3().to_array(),
                     kind: b.kind as u32 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
                 })
                 .collect();
-            gpu.queue.write_buffer(&self.blocks, page as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&data));
-            tile.pages.push((page, chunk.len() as u32));
+            gpu.queue.write_buffer(&self.blocks, slot as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&data));
+            tile.pages.push(Page { slot, count: part.len() as u32, centre, radius });
         }
         st.tiles.insert(key, Some(tile));
     }
@@ -276,7 +298,7 @@ impl TalusGpu {
             .map(|p| *p / p.truncate().length())
             .collect();
         let wanted = self.wanted(f, &planes);
-        let places: HashMap<TileKey, (DVec3, f64)> = wanted.iter().map(|w| (w.1, (w.2, w.3))).collect();
+        let places: std::collections::HashSet<TileKey> = wanted.iter().map(|w| w.1).collect();
         let mut asked = 0;
         for w in &wanted {
             if asked < BUDGET && !st.tiles.contains_key(&w.1) {
@@ -296,11 +318,10 @@ impl TalusGpu {
         // the order of arrival decides page numbers only, but keep even that fixed
         ready.sort_by_key(|r| r.0);
         for (key, blocks) in &ready {
-            match places.get(key) {
-                Some(&(o, r)) => self.insert(gpu, st, *key, blocks, o, r),
-                None => {
-                    st.tiles.remove(key);
-                }
+            if places.contains(key) {
+                self.insert(gpu, st, *key, blocks);
+            } else {
+                st.tiles.remove(key);
             }
         }
         // give back what has been out of view for a while, at once when the pool runs low
@@ -313,7 +334,7 @@ impl TalusGpu {
         }
         st.tiles.retain(|_, t| match t {
             Some(t) if now > t.last + patience => {
-                free.extend(t.pages.iter().map(|p| p.0));
+                free.extend(t.pages.iter().map(|p| p.slot));
                 false
             }
             _ => true,
@@ -328,26 +349,29 @@ impl TalusGpu {
         st.sun_draws.clear();
         let mut keys: Vec<_> = st.tiles.iter().filter_map(|(k, t)| t.as_ref().map(|t| (*k, t))).collect();
         keys.sort_by_key(|k| k.0);
-        for (k, t) in keys {
-            let rel = t.origin - f.camera;
-            let near = (rel.length() - t.radius).max(0.3);
-            let px = 1.4 * class_size(k.0) / (near * f.px_angle);
-            let lod = if px > 130.0 { 0 } else if px > 26.0 { 1 } else if px > 9.0 { 2 } else { 3 };
-            let seen = near * f.px_angle * PX_GONE < 2.0 * class_size(k.0) && planes.iter().all(|p| p.truncate().dot(rel) + p.w >= -t.radius);
+        let mut used = 0;
+        for (k, p) in keys.iter().flat_map(|(k, t)| t.pages.iter().map(move |p| (k, p))) {
+            let rel = p.centre - f.camera;
+            let near = (rel.length() - p.radius).max(0.2);
+            let size = class_size(k.0);
+            let px = 1.4 * size / (near * f.px_angle);
+            let lod = if px > 110.0 { 0 } else if px > 24.0 { 1 } else if px > 9.0 { 2 } else { 3 };
+            let seen = near * f.px_angle * PX_GONE < 2.0 * size && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius);
             let uv = sun_clip * rel.extend(1.0);
-            let shades = f.sun_dir.dot(rel.normalize_or_zero()).is_finite() && uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * t.radius / span;
-            for &(page, count) in &t.pages {
-                offsets[page as usize] = rel.as_vec3().extend(0.0).to_array();
-                let first = page * PAGE as u32;
-                if seen {
-                    st.draws.push(Draw { lod, first, count });
-                }
-                if shades && class_size(k.0) > 1.2 * span / SHADOW_N as f64 {
-                    st.sun_draws.push(Draw { lod: lod.max(1), first, count });
-                }
+            let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64;
+            if seen || shades {
+                offsets[p.slot as usize] = rel.as_vec3().extend(0.0).to_array();
+                used = used.max(p.slot as usize + 1);
+            }
+            let first = p.slot * PAGE as u32;
+            if seen {
+                st.draws.push(Draw { lod, first, count: p.count });
+            }
+            if shades {
+                st.sun_draws.push(Draw { lod: lod.max(1), first, count: p.count });
             }
         }
-        gpu.queue.write_buffer(&self.pages, 0, bytemuck::cast_slice(&offsets));
+        gpu.queue.write_buffer(&self.pages, 0, bytemuck::cast_slice(&offsets[..used.max(1)]));
         let up = f.camera.normalize().as_vec3().extend(f.px_angle as f32).to_array();
         let sun = f.sun_dir.as_vec3().extend(f.sun_intensity).to_array();
         let mut u = TalusFrame { vp: f.view_proj.as_mat4().to_cols_array_2d(), sun, sky: f.sky, up };
@@ -359,7 +383,7 @@ impl TalusGpu {
             let tris: u64 = st.draws.iter().map(|d| d.count as u64 * LOD_TRIS[d.lod] as u64).sum();
             let mut per = [0u32; CLASSES];
             for (k, t) in &st.tiles {
-                per[k.0 as usize] += t.as_ref().map_or(0, |t| t.pages.iter().map(|p| p.1).sum());
+                per[k.0 as usize] += t.as_ref().map_or(0, |t| t.pages.iter().map(|p| p.count).sum());
             }
             eprintln!("talus: frame {} wanted {} asked {asked} tiles {} free {} blocks {n} tris {:.2} M draws {} sun {} per class {per:?}{}", st.frame, wanted.len(), st.tiles.len(), st.free.len(), tris as f64 / 1e6, st.draws.len(), st.sun_draws.len(), if st.full { " POOL FULL" } else { "" });
         }
