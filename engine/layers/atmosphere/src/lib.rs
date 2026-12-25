@@ -13,6 +13,9 @@
 //!
 //! Spec and contract: `layers/atmosphere/README.md`.
 
+pub mod dust;
+#[rustfmt::skip]
+pub mod dust_table;
 pub mod lut_pass;
 pub mod model;
 pub mod nadir;
