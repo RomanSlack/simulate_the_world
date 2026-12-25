@@ -105,12 +105,13 @@ the small crate on pod 6:
 | | own cells | network |
 |---|---|---|
 | Points in no block or in two (4,000) | 553 (its test allows 8 and fails on the lane's tip) | 6 m: 222, 1.6 m: 368 |
-| One all-rock tile of 153 m: blocks, triangles | 1,074, 24,584 | about 190, 4,400 |
+| One all-rock tile of 153 m: blocks, triangles | 1,074, 24,584 | 184, 4,332 |
 | Same tile: size at 10, 50, 90 and 100 % | 1.1, 2.0, 3.3, 5.8 m | 1.9, 3.6, 6.2, 10.6 m |
 | Same tile: rock volume | 16,446 m3 | 17,933 m3 |
-| Same tile: time to make, loaded pod | about 50 ms | about 75 ms |
 
-- Off, the blocks of 32 tiles at the two finer details equal the lane's vertex for vertex.
+- Off, the pages of 48 tiles, 16 at each detail, equal the lane's vertex for vertex.
+- Time to make a tile is not settled. The pod was too loaded: the same tile took 0.05 to 2.2 s with the lane's own cells. In three quiet
+  runs an earlier form that did a little more work took 72 to 75 ms against 48 to 52 ms.
 - On, two of the lane's own tests miss their limits, which were set for small blocks: `solids_are_closed` wants more than
   40 blocks in a 19 m tile (it gets about 13), and `cover_equals_the_mask` counts a block only within 9 m of its middle (282 of
   539 rock points; 521 with a reach of 40 m). With that reach 48 points lie more than 4 m outside the mask, against 0: larger blocks
