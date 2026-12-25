@@ -11,6 +11,7 @@ static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a
 static const float3 OUTLINE[5] = { float3(0.2405, 0.558, 1.6300), float3(0.18, 0.62, 1.5319), float3(0.125, 0.697, 1.4196), float3(0.125, 0.697, 1.4196), float3(0.0, 1.0, 1.0) };
 // near.rs ConiferSpecies::base, by species and variant
 static const float4 CROWN_BASE[5] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05) };
+static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
 
 struct MapPoint
 {
@@ -157,7 +158,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                         float tier = frac(down);
                         uint3 hs = pcg3d(uint3(w.y, uint(int(floor(down)) + 64), b > 0.0 ? 1u : 0u));
                         float len = float(hs.x >> 8u) / 16777216.0;
-                        float ragged = (0.55 + 0.45 * tier) * (0.60 + 0.62 * sqrt(len));
+                        float ragged = (0.50 + 0.50 * tier) * (0.45 + 0.80 * sqrt(len));
                         float rs = ra * lerp(0.84, ragged, res);
                         bool dead = kind == 4u;
                         if (dead)
@@ -173,7 +174,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                             float s = a + u;
                             float zh = h0 + s * g;
                             float t = (zh - zb) / H;
-                            if (s > 0.0 && t < 1.0 && t > (dead ? 0.0 : cb) && (r.hit < 0.5 || s > r.s))
+                            if (s > 0.0 && t < (dead ? SNAG_TOP[form] : 1.0) && t > (dead ? 0.0 : cb) && (r.hit < 0.5 || s > r.s))
                             {
                                 float2 rad = e * u - x + e * a; // from the axis to the hit
                                 float rl = max(length(rad), 1e-3);

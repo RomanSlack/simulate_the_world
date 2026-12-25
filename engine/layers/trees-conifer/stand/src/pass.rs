@@ -154,6 +154,9 @@ pub struct Stand {
     instances: bool,
     /// The tree map (ADR 0090): its source, the one drawn, and one being built.
     pub placement: Option<Arc<NearPlacement>>,
+    /// Take a new map after a fixed number of frames, waiting if it is late (replays repeat);
+    /// off in live flight, which takes it when it is ready and never waits.
+    pub deterministic: bool,
     map: Option<MapFrame>,
     building: Option<(u64, std::sync::mpsc::Receiver<GpuMap>)>,
     /// A finished map on its way to the GPU, and the words already there.
@@ -207,7 +210,7 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
 /// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.54, 0.49, 0.22];
+const NEEDLE_LIT: [f32; 3] = [0.51, 0.45, 0.20];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -399,7 +402,7 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, placement: None, deterministic: true, map: None, building: None, uploading: None, frame: 0, forms_cpu, needle_rho }
     }
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
@@ -428,16 +431,27 @@ impl Stand {
         let mut chunk = 0;
         if let Some((m, _)) = &self.uploading {
             chunk = m.words.len().div_ceil(MAP_UPLOAD_FRAMES);
-        } else if self.building.as_ref().is_some_and(|b| self.frame >= b.0 + MAP_AFTER_FRAMES) {
-            self.uploading = self.building.take().map(|b| (b.1.recv().expect("tree map thread"), 0));
-        } else if self.building.is_none() && h < 60_000.0 {
-            if self.map.is_none() {
+        } else if let Some((since, rx)) = &self.building {
+            let map = if !self.deterministic {
+                rx.try_recv().ok()
+            } else if self.frame >= since + MAP_AFTER_FRAMES {
+                Some(rx.recv().expect("tree map thread"))
+            } else {
+                None
+            };
+            if let Some(m) = map {
+                self.building = None;
+                self.uploading = Some((m, 0));
+            }
+        } else if h < 60_000.0 {
+            // In place only on the very first frame, where nothing is moving yet.
+            if self.frame == 1 {
                 let t = std::time::Instant::now();
                 let m = p.gpu_map(lat, lon);
                 eprintln!("trees-conifer: tree map of {} trees in {:.0} ms", m.count, t.elapsed().as_secs_f64() * 1e3);
                 chunk = m.words.len();
                 self.uploading = Some((m, 0));
-            } else if self.map.as_ref().is_some_and(far) {
+            } else if self.map.as_ref().is_none_or(far) {
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = tx.send(p.gpu_map(lat, lon));
