@@ -1253,7 +1253,10 @@ fn mode_shadow(args: &Args) {
     let pos = geodetic_to_ecef(lat0, lon0, g + 1.7);
     let (e, nn, up) = enu(pos);
     let hd = 156f64.to_radians();
-    let shots = static_shots(look_cam(pos, (nn * hd.cos() + e * hd.sin()).normalize(), 40.0, 1.7), 1.7, stw_clouds::shadow::LOW_SUN_FACTOR as usize * stw_clouds::shadow::ShadowSettings::default().slices as usize + 2);
+    // `--alt M`: the camera M metres above that ground (audit-sky); the checks stay on the ground.
+    let eye = 1.7 + args.num("--alt", 0.0);
+    let cam = geodetic_to_ecef(lat0, lon0, g + eye);
+    let shots = static_shots(look_cam(cam, (nn * hd.cos() + e * hd.sin()).normalize(), 40.0, eye), eye, stw_clouds::shadow::LOW_SUN_FACTOR as usize * stw_clouds::shadow::ShadowSettings::default().slices as usize + 2);
     for (k, sh) in shots.iter().enumerate() {
         su.bench.frame(&su.gpu, sh, k == 0).expect("frame");
         su.bench.graph.finish(&su.gpu);
@@ -1292,7 +1295,7 @@ fn mode_shadow(args: &Args) {
     };
     let (z0, z1) = su.bench.clouds.lock().unwrap().field.shell_m;
     let params = su.bench.clouds.lock().unwrap().params.clone();
-    let fp = 2.0 * stw_clouds::shadow::HALF_M / SIZE as f64 * stw_clouds::shadow::ShadowSettings::default().fp_texels;
+    let fp = 2.0 * map.half_m / SIZE as f64 * stw_clouds::shadow::ShadowSettings::default().fp_texels;
     let elev = sun.dot(up).asin();
     // CPU: from the ground point along the sun, 20 m steps over the shell.
     let cpu_t = |p: DVec3| -> f64 {
