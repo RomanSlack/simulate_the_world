@@ -1,4 +1,6 @@
 """Fast checks for the landform step: seams, determinism, quiet ground, debris. CPU only."""
+import json
+
 import numba as nb
 import numpy as np
 import pytest
@@ -94,3 +96,36 @@ def test_debris_keeps_its_volume_and_rests_under_repose():
     assert d.sum() == pytest.approx(supply.sum() * 30, rel=1e-9)
     foot = (h + d)[70, 41:70]
     assert d[70, 44] > 1 and np.max(foot[:-1] - foot[1:]) < lf.REPOSE * 1.1
+
+
+def test_tiles_and_pages(tmp_path):
+    src, x, y = tmp_path / "survey", I // 64, J // 64
+    src.mkdir()
+    rows = []
+    for level, lo, n in ((21, 9, 18), (22, 4, 16), (23, 8, 24)):
+        s = 1 << (level - 21)
+        lev = bp.Level(level)
+        px, py = x * s - lo, y * s - lo
+        h = mountain((n + 2) * 64, (px - 1) * 64, (py - 1) * 64, level)
+        for r in range(n + 2):
+            for c in range(n + 2):
+                lev.pages[4, px - 1 + c, py - 1 + r] = h[r * 64:(r + 1) * 64, c * 64:(c + 1) * 64]
+        rows.append(bp.write_level(src, lev))
+    (src / "index.json").write_text(json.dumps({"levels": rows}))
+    quiet = lambda s: None
+    one = lf.change(src, (x, y, 2), O, 1, tile=1, say=quiet)[2]
+    two = lf.change(src, (x, y, 2), O, 1, tile=2, say=quiet)[2]
+    for a, b in zip(one, two):
+        assert np.abs(a).max() > 0.5
+        np.testing.assert_array_equal(a, b)
+    out = tmp_path / "study"
+    lf.build(src, out, (x, y, 2), O, 1)
+    index = json.loads((out / "index.json").read_text())
+    assert [r["level"] for r in index["levels"]] == [21, 22, 23, 24]
+    new = {r["level"]: r for r in index["levels"]}
+    # Every coarser page shows the mean of the finer change (rule 4).
+    for level, d in ((23, one[0]), (22, oj.reduce2(one[0])), (21, oj.reduce2(oj.reduce2(one[0])))):
+        s = 1 << (level - 21)
+        args = (out / new[level]["file"], level, (x - 1) * s, (y - 1) * s, 2 * s)
+        got = oj.mosaic(oj.read_patch(*args, out / new[level]["overlay"])) - oj.mosaic(oj.read_patch(*args))
+        np.testing.assert_allclose(got, d, atol=0.02)

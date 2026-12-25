@@ -6,12 +6,18 @@ Seam-free by construction. Every operator reads a bounded neighbourhood (REACH c
 every field is a function of planet-fixed metres and integer hashes, so two windows that
 overlap agree bit for bit inside their guards. Only + - * / and sqrt touch the heights.
 """
+import argparse
+import json
+import time
+from pathlib import Path
+
 import numba as nb
 import numpy as np
 from scipy.ndimage import convolve1d
 
 import build_pages as bp
 import olympus_joints as oj
+from olympus_formations import coarser, overlay
 
 SEED = np.uint64(oj.SEED)
 ORIGIN = (40.65, -111.77)  # planet-fixed tangent frame, metres east, north
@@ -89,8 +95,8 @@ def noise3(x, y, z, fam):
 
 @nb.njit(inline="always")
 def slab(q, fam):
-    """Integer id of the irregular slab holding q (unit mean thickness), and the distance to
-    its nearest face. A slab is 0.45 to 1.55 thick."""
+    """Integer id of the irregular slab holding q (unit mean thickness), and the distances to
+    its lower and upper face. A slab is 0.45 to 1.55 thick."""
     k = np.int64(np.floor(q))
     lo = k + 0.55 * u01(mix(k, fam), 4)
     if q < lo:
@@ -98,14 +104,16 @@ def slab(q, fam):
         hi, lo = lo, k + 0.55 * u01(mix(k, fam), 4)
     else:
         hi = k + 1 + 0.55 * u01(mix(k + 1, fam), 4)
-    return k, min(q - lo, hi - q)
+    return k, q - lo, hi - q
 
 
 @nb.njit(parallel=True)
-def weakness(h, i0, j0, n, size, fam, w):
+def weakness(h, steep, i0, j0, n, size, fam, w, tread):
     """How far each point lies back from the face, 0..1, and how open its nearest joint is.
-    One offset per bed and per joint block, so the relief is flat slabs with straight edges."""
-    back, crack, wander = np.empty_like(h), np.empty_like(h), np.empty_like(h)
+    One offset per bed and per joint block, so the relief is flat slabs with straight edges.
+    `step` (metres) turns the even fall of a steep face into treads and risers along the third
+    set. Setbacks that only change across a face pleat it like cloth. Ledges break the pleats."""
+    back, crack, wander, step = np.empty_like(h), np.empty_like(h), np.empty_like(h), np.empty_like(h)
     for y in nb.prange(h.shape[0]):
         for x in range(h.shape[1]):
             e, m = place(i0 + x, j0 + y, n)
@@ -113,19 +121,25 @@ def weakness(h, i0, j0, n, size, fam, w):
             q = 1 / (6 * size)
             bend = 0.5 * noise3(e * q, m * q, z * q, fam + 7)
             b, cut, key = 0.0, 0.0, np.uint64(fam)
+            t = steep[y, x]
+            step[y, x] = 0.0
             for a in range(3):
                 c = (SETS[a, 0]*e + SETS[a, 1]*m + SETS[a, 2]*z) / (size * (1.0, 1.5, 2.2)[a]) + bend
                 # Joints stop at the bed they meet, as bricks do.
-                k, d = slab(c + (u01(key, 24) if a else 0.0), fam + a)
+                k, lo, hi = slab(c + (0.0, 1.0, 0.7)[a] * u01(key, 24), fam + a)
                 own = mix(k, fam + a) if a == 0 else mix(mix(key, k), fam + a)
                 b += w[a] * u01(own, 40)
-                cut = max(cut, w[a] * max(0.0, 1 - d * 5) * u01(own, 12))
-                if a == 0:
-                    key = own
+                cut = max(cut, w[a] * max(0.0, 1 - min(lo, hi) * 5) * u01(own, 12))
+                key = own
+                if a == 2:
+                    r = min(max((lo / (lo + hi) - 0.3) / 0.4, 0.0), 1.0)
+                    live = min(max(1.0 + 1.5 * noise3(e * q, m * q, z * q, fam + 9), 0.0), 1.0)
+                    step[y, x] = t * tread * live * (0.4 + 0.6 * u01(own, 20)) * 2.2 * size * (
+                        (lo + hi) * r * r * (3 - 2 * r) - lo)
             back[y, x], crack[y, x] = b, cut
             q = 1.7 / size
             wander[y, x] = noise3(e * q, m * q, z * q, fam + 8)
-    return back, crack, wander
+    return back, crack, wander, step
 
 
 def blur(h, times=1):
@@ -251,9 +265,11 @@ def work(h, level, i, j, o, amount=1.0, loose=None):
     if loose is not None:
         rock *= 1 - oj.smooth(loose)
     share = amount * activity(h, cell, o)
-    face = np.minimum(np.sqrt(1 + slope(blur(h), jac) ** 2), 3)
-    back, crack, wander = weakness(h, i, j, 1 << level, o.bed * cell, 1000 + 16 * level, np.array(o.sets))
-    g = h - rock * share * cell * face * (o.retreat * back + o.joint * crack)
+    lean = slope(blur(h), jac)
+    face = np.minimum(np.sqrt(1 + lean ** 2), o.face)
+    back, crack, wander, step = weakness(h, oj.smooth((lean - 0.9) / 0.6), i, j, 1 << level, o.bed * cell, 1000 + 16 * level,
+                                         np.array(o.sets), o.tread)
+    g = h + rock * share * (step - cell * face * (o.retreat * back + o.joint * crack))
     to, fall = receivers(g + o.wander * cell * wander, dist)
     # Stream power, E = K A^m S with m = 0.5. The implicit form keeps each cut above its outlet.
     power = o.incise * share * np.sqrt(upstream(to, STEPS)) * fall * (o.soil + (1 - o.soil) * rock) * (0.5 + crack)
@@ -300,37 +316,137 @@ def massif_guard(o):
     return reach(o) + 2 * FALL + 3
 
 
-def regenerate(h, level, i, j, o, levels=2):
-    """The step for a lidar window at `level` (L23, i and j divisible by 4). Returns heights
-    `levels` finer and the loose rock there."""
-    d, loose = massif(oj.reduce2(oj.reduce2(h)), level - 2, i // 4, j // 4, o)
-    h = h + oj.expand(oj.expand(d))
-    loose = oj.expand(oj.expand(loose))
-    h = work(h, level, i, j, o, o.repair, loose)
-    h = amplify(h, level, i, j, levels, o, 1.0, loose)
+def refine(h, level, i, j, change, loose, o, levels):
+    """Lidar window h at `level` (L23), with massif's change and loose rock brought to the
+    same cells, taken `levels` finer. Returns heights and the lidar alone, both at the end."""
+    g = work(h + change, level, i, j, o, o.repair, loose)
+    g = amplify(g, level, i, j, levels, o, 1.0, loose)
     for _ in range(levels):
-        loose = oj.expand(loose)
-    return h, loose
+        h = oj.expand(h)
+    return g, h
+
+
+def regenerate(h, level, i, j, o, levels=2):
+    """Both stages on one window (i and j divisible by 4), for previews and small windows."""
+    d, loose = massif(oj.reduce2(oj.reduce2(h)), level - 2, i // 4, j // 4, o)
+    d, loose = [oj.expand(oj.expand(a)) for a in (d, loose)]
+    return refine(h, level, i, j, d, loose, o, levels)[0], loose
 
 
 class Options:
-    bed = 5.0        # mean bed thickness, cells
-    sets = (0.5, 0.3, 0.2)
-    retreat = 1.2    # cells
-    joint = 0.8
-    incise = 0.05
-    soil = 0.05
-    wander = 0.25    # cells of height noise that bends flow lines off the grid directions
-    rough = 0.25     # local relief, cells, at which activity is half way
-    calm = 0.1
-    stand = 5.0
-    massif = 0.5     # share of full strength on the 5 m survey
-    repair = 0.4     # and on the 1 m survey, which has lost 30% of its 2 to 4 m relief
+    """Lengths are in cells of the level being made, because relief here is self-similar from
+    1 to 256 m (research 05). Fitted by rebuilding 1.2 m lidar from its own 9.6 m average."""
+    bed = 4.2        # mean bed thickness
+    sets = (0.45, 0.4, 0.15)  # share of the setback from beds, upright joints, ledge joints
+    retreat = 0.9    # setback between the hardest and weakest block
+    joint = 0.45     # depth of open joints
+    face = 2.0       # most that steepness may stretch a setback vertically
+    tread = 0.3      # how flat ledges lie on steep faces: 0.3 fits the lidar, 0.8 is a bold cliff
+    incise = 0.015   # stream power
+    soil = 0.05      # its share on soil slopes
+    wander = 0.29    # height noise that bends flow lines off the grid directions
+    stand = 6.1      # rise over run the hardest bed can hold
+    rough = 0.66     # local relief at which activity is half way
+    calm = 0.16      # activity of a perfectly quiet face
+    hold = 3         # binomial passes: the change keeps no trend longer than this
+    massif = 0.6     # share of full strength on the 5 m survey
+    repair = 0.6     # and on the 1 m survey, which has lost 30% of its 2 to 4 m relief
     shed = 0.02      # m of rubble per step from bare cliff
-    hold = 8         # binomial passes: the generated change keeps no trend longer than this
 
     def __init__(self, **k):
         for a, v in k.items():
             if not hasattr(self, a):
                 raise TypeError(a)
             setattr(self, a, v)
+
+
+def fade(n, skip=16, width=256):
+    """Ramp from 0 at the rim of a study window to 1 inside it."""
+    u = np.arange(n) + 0.5
+    return oj.smooth((np.minimum(u, n - u) - skip) / width)
+
+
+def change(src, window, o, levels, tile=4, say=print):
+    """Metres of change over a window (L21 page centre x, y and even width) at every level from
+    L23 up to L23+levels. Tiles only bound the memory: any tile size gives the same bits."""
+    x, y, count = window
+    pi, pj = x - count // 2, y - count // 2
+    pad = -(-massif_guard(o) // P) + 1
+    h = oj.mosaic(oj.read_patch(src / "L21.pages", 21, pi - pad, pj - pad, count + 2 * pad))
+    d21, loose21 = massif(h, 21, (pi - pad) * P, (pj - pad) * P, o)
+    say("massif done")
+    # Guard at L23, in whole L21 pages. The two subdivisions of d21 read 2 cells more each.
+    fine = -(-guard(levels, o) >> levels) + reach(o) + 8
+    ring = -(-fine // (4 * P))
+    out = [np.zeros((count * 4 * P << k,) * 2, np.float32) for k in range(levels + 1)]
+    ramp = fade(count * 4 * P << levels, 16 << levels, 256 << levels)
+    for ty in range(0, count, tile):
+        for tx in range(0, count, tile):
+            q, r, m = pi + tx - ring, pj + ty - ring, tile + 2 * ring
+            h = oj.mosaic(oj.read_patch(src / "L23.pages", 23, 4 * q, 4 * r, 4 * m))
+            a, b = (ty - ring + pad) * P, (tx - ring + pad) * P
+            d, loose = [oj.expand(oj.expand(v[a:a + m * P, b:b + m * P])) for v in (d21, loose21)]
+            g, base = refine(h, 23, 4 * q * P, 4 * r * P, d, loose, o, levels)
+            c = ring * 4 * P << levels
+            v = (g - base)[c:-c, c:-c]
+            for k in range(levels, -1, -1):
+                u, w = [t * 4 * P << k for t in (ty, tx)]
+                n = min(v.shape[0], out[k].shape[0] - u), min(v.shape[1], out[k].shape[1] - w)
+                if k == levels:
+                    v = v[:n[0], :n[1]] * np.outer(ramp[u:u + n[0]], ramp[w:w + n[1]])
+                    v[np.abs(v) < 1e-3] = 0
+                out[k][u:u + n[0], w:w + n[1]] = v[:n[0], :n[1]]
+                v = oj.reduce2(v)
+        say(f"{min(ty + tile, count)} of {count} page rows")
+    return pi, pj, out
+
+
+def build(src, out, window, o, levels):
+    """A page directory that links the source and overlays the regenerated mountain."""
+    index = json.loads((src / "index.json").read_text())
+    if max(r["level"] for r in index["levels"]) != 23 or any("overlay" in r for r in index["levels"]):
+        raise ValueError("Expected original terrain pages through L23")
+    t = time.time()
+    pi, pj, d = change(src, window, o, levels, say=lambda s: print(f"{time.time() - t:.0f} s: {s}", flush=True))
+    out.mkdir(parents=True, exist_ok=False)
+    # New finer pages, only where something changed. They hold lidar plus change.
+    x, y, count = window
+    h = oj.mosaic(oj.read_patch(src / "L23.pages", 23, 4 * pi, 4 * pj, 4 * count)).astype(np.float32)
+    b = bp.BORDER
+    for k in range(1, levels + 1):
+        h, s, keys = oj.expand(h), 4 << k, {}
+        for r in range(1, count * s - 1):
+            for c in range(1, count * s - 1):
+                sl = np.s_[r * P - b:(r + 1) * P + b, c * P - b:(c + 1) * P + b]
+                if d[k][sl].any():
+                    keys[bp.FACE, pi * s + c, pj * s + r] = sl
+        index["levels"].append(bp.write_samples(out, f"L{23 + k}.pages", 23 + k, list(keys),
+                                                lambda key: h[keys[key]].astype(np.float64) + d[k][keys[key]]))
+    del h
+    regions = [(4 * pi * P, 4 * pj * P, d[0].astype(np.float64))]
+    for row in sorted(index["levels"], key=lambda r: -r["level"]):
+        level = row["level"]
+        if level > 23:
+            continue
+        (out / row["file"]).symlink_to((src / row["file"]).resolve())
+        if level < 17 and np.abs(regions[0][2]).max() < 0.001 * 2 ** (23 - level):
+            continue
+        overlay(src, out, row, regions)
+        regions = [(a // 2, c // 2, coarser(v, a, c, level)) for a, c, v in regions]
+    index.pop("checkpoints", None)
+    index["study"] = dict(name="landform", measured_source=src.name, window=list(window), levels=levels,
+                          options={k: getattr(o, k) for k in OPTIONS})
+    (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
+
+
+OPTIONS = [k for k in vars(Options) if not k.startswith("_")]
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("source", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--window", type=int, nargs=3, default=[936, 8475, 10], help="L21 page centre x y and even width")
+    p.add_argument("--levels", type=int, default=1, help="levels past L23; each costs 4x the pages")
+    p.add_argument("--set", type=json.loads, default={}, help='options as JSON, e.g. {"tread": 0.5}')
+    a = p.parse_args()
+    build(a.source, a.out, a.window, Options(**a.set), a.levels)
