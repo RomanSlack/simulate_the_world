@@ -138,6 +138,40 @@ pub fn decode(w: u32) -> CellValue {
     }
 }
 
+/// rock.slang's `hash3`.
+fn hash3(a: u32, b: u32, c: u32) -> u32 {
+    let mut h = a.wrapping_mul(0x8da6_b343) ^ b.wrapping_mul(0xd816_3841) ^ c.wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^ (h >> 15)
+}
+
+/// rock.slang's `value_noise`: planet-fixed, in [-1, 1], on the lattice of `level`.
+fn value_noise(face: u32, i: u32, j: u32, level: u32) -> f32 {
+    let sh = 32 - level;
+    let t = [i, j].map(|v| ((v >> (sh - 8)) & 255) as f32 / 256.0).map(|t| t * t * (3.0 - 2.0 * t));
+    let v = |a: u32, b: u32| (hash3(face | level << 3, (i >> sh) + a, (j >> sh) + b) >> 8) as f32;
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    mix(mix(v(0, 0), v(1, 0), t[0]), mix(v(0, 1), v(1, 1), t[0]), t[1]) / 8_388_607.5 - 1.0
+}
+
+/// The four cells whose centres surround finest-lattice point (i, j), with their bilinear weights
+/// (those of weight 0 or off the face left out). Positions in 1/256 cell, as rock.slang has them.
+fn around(level: usize, i: u32, j: u32) -> impl Iterator<Item = (u32, u32, f32)> {
+    let sh = 32 - level as u32;
+    let near = |v: u32| {
+        let (c, f) = ((v >> sh) as i64, ((v >> (sh - 8)) & 255) as f32 / 256.0);
+        if f < 0.5 { (c - 1, f + 0.5) } else { (c, f - 0.5) }
+    };
+    let ((bi, tx), (bj, ty)) = (near(i), near(j));
+    [(0, 0, (1.0 - tx) * (1.0 - ty)), (1, 0, tx * (1.0 - ty)), (0, 1, (1.0 - tx) * ty), (1, 1, tx * ty)]
+        .into_iter()
+        .filter(|&(_, _, w)| w > 0.0)
+        .filter_map(move |(a, b, w)| Some((u32::try_from(bi + a).ok()?, u32::try_from(bj + b).ok()?, w)))
+}
+
 /// Gives a lone cell of rest class 0 the class of the rock stand around it (class 1 in at least 7 of
 /// its 8 neighbours). The class switches the shrub layer and the colour between the rocks, so one
 /// 38 m cell of the other class shows as a clean-edged hole in the face (olympus-air had two).
@@ -343,6 +377,38 @@ impl RockField {
         (f, cell((i >> 14) as i64, (j >> 14) as i64).1)
     }
 
+    /// The cell of finest-lattice point (i, j) at `level` as rock.slang's `sample_level` draws it: f
+    /// bilinear between cell centres, rock type and rest class by the noisy vote of the same four
+    /// cells. `None` where the containing cell is missing; its mask is not part of this.
+    pub fn sample(&self, level: usize, face: u32, i: u32, j: u32) -> Option<CellValue> {
+        let sh = 32 - level as u32;
+        let own = decode(self.word(level, face, i >> sh, j >> sh)?);
+        let seen: Vec<(f32, CellValue)> = around(level, i, j).filter_map(|(ci, cj, w)| Some((w, decode(self.word(level, face, ci, cj)?)))).collect();
+        let sum = |of: &dyn Fn(&CellValue) -> f32| seen.iter().map(|(w, c)| w * of(c)).sum::<f32>();
+        let total = sum(&|_| 1.0);
+        let ragged = 0.30 * value_noise(face, i, j, level as u32) + 0.14 * value_noise(face, i, j, level as u32 + 2);
+        let (mut best, mut lith) = (0.0, own.lith);
+        for (_, a) in &seen {
+            let v = sum(&|c| (c.lith == a.lith) as u32 as f32) + if a.lith & 1 != 0 { ragged } else { 0.0 };
+            if v > best {
+                (best, lith) = (v, a.lith);
+            }
+        }
+        let on_rock = sum(&|c| c.stand_on_rock as u32 as f32);
+        Some(CellValue { f: sum(&|c| c.f) / total.max(1e-6), lith, stand_on_rock: on_rock + ragged * total > 0.5 * total, ..own })
+    }
+
+    /// Measured tree cover at finest-lattice point (i, j) as rock.slang's `cover_sample` has it:
+    /// bilinear over the measured cells, `None` where the point's own cell is not measured.
+    pub fn cover_at(&self, level: usize, face: u32, i: u32, j: u32) -> Option<f32> {
+        let sh = 32 - level as u32;
+        self.cover(level, face, i >> sh, j >> sh)?;
+        let (sum, total) = around(level, i, j)
+            .filter_map(|(ci, cj, w)| Some((w, self.cover(level, face, ci, cj)?)))
+            .fold((0.0, 0.0), |(s, t), (w, c)| (s + w * c, t + w));
+        (total > 0.0).then(|| sum / total)
+    }
+
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
     pub fn gpu_tables(&self) -> (Vec<u32>, Vec<u32>) {
         let mut t = vec![0u32; (MAX_LEVEL + 1) * 6];
@@ -427,7 +493,7 @@ pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
     // The latitude's tangent is z / r over 1 - e^2 N / (N + h). Leaving out the height h moved the
     // lookup 3.3 m north per kilometre of it: 9 m, four mask cells, on Olympus.
     const E2: f64 = 0.006_694_379_990_14;
-    let r = x.x.hypot(x.y);
+    let r = x.x.hypot(x.y).max(1.0); // on the axis itself h below would come out as -n, and k as 1 / 0
     let mut k = 1.0 / (1.0 - E2);
     for _ in 0..3 {
         let lat = (x.z * k).atan2(r);
@@ -756,6 +822,58 @@ mod tests {
         assert_eq!(field.cover(18, 4, ci + 4, cj), None);
         assert_eq!(field.cover(18, 4, ci + PAGE as u32 + 7, 20 * PAGE as u32), None);
         assert_eq!(field.cover(18, 3, ci + 5, cj), None);
+        // between the centres of the two measured cells the cover runs from one to the other
+        let fine = |c: u32, q: u32| (c << 14) + q * (1 << 12);
+        let at = |q: u32| field.cover_at(18, 4, fine(ci + 5, q), fine(cj, 2));
+        assert_eq!((at(0), at(2)), (Some(0.0), Some(0.0)));
+        assert!((at(4).unwrap() - 0.5 * 127.0 / 254.0).abs() < 1e-6 && at(6) == Some(127.0 / 254.0));
+        assert_eq!(field.cover_at(18, 4, fine(ci + 4, 3), fine(cj, 2)), None);
+    }
+
+    /// The vote keeps a cell of one class whole at its centre and moves the border between two
+    /// classes off the cell edge by the noise, both ways, by less than half a cell.
+    #[test]
+    fn classes_meet_on_a_ragged_line() {
+        let (page, n) = (PAGE as u32, PAGE * PAGE);
+        // class 1 quartzite west of cell 32, class 0 limestone from there on
+        let field = RockField {
+            dir: PathBuf::new(),
+            levels: {
+                let mut v = vec![None; MAX_LEVEL + 1];
+                v[18] = Some(Level { face: 4, pi0: 10, pj0: 20, npi: 1, npj: 1, slots: vec![0] });
+                v
+            },
+            cells: (0..n).map(|k| if k % PAGE < 32 { 1 << 31 | 0x0200_00ff } else { 0x0300_0000 }).collect(),
+            mask_base: vec![u32::MAX],
+            masks: Vec::new(),
+            cover_base: vec![u32::MAX],
+            cover: Vec::new(),
+            end_members: [[0.0; 4]; 9],
+        };
+        let cell = 1u32 << 14;
+        let edge = (10 * page + 32) * cell;
+        let mut at = Vec::new();
+        for row in 0..400 {
+            let j = 20 * page * cell + cell + row * (cell / 8) + 77;
+            let on = |i: u32| field.sample(18, 4, i, j).unwrap();
+            let (west, east) = (on(edge - cell / 2), on(edge + cell / 2));
+            assert!(west.stand_on_rock && west.lith == 2 && west.f == 1.0, "row {row}: {west:?}");
+            assert!(!east.stand_on_rock && east.lith == 3 && east.f == 0.0, "row {row}: {east:?}");
+            at.push((0..256).map(|k| on(edge - cell / 2 + k * (cell / 256)).stand_on_rock as u32).sum::<u32>() as i32 - 128);
+        }
+        let (lo, hi) = (*at.iter().min().unwrap(), *at.iter().max().unwrap());
+        let mean = at.iter().sum::<i32>() as f64 / at.len() as f64;
+        assert!(lo < -25 && hi > 25 && mean.abs() < 30.0, "border from {lo} to {hi} 1/256 cell, mean {mean:.1}");
+        assert!(field.sample(18, 3, edge, 20 * page * cell).is_none());
+    }
+
+    /// Both poles have a key, the middle of their faces.
+    #[test]
+    fn poles_have_a_key() {
+        for z in [6_356_752.0, 6_360_000.0, -6_356_752.0] {
+            let (face, i, j) = cube_key_f64(glam::DVec3::new(0.0, 0.0, z));
+            assert!(face == if z > 0.0 { 2 } else { 5 } && i == 2_147_483_648.0 && j == 2_147_483_648.0, "{z}: {face} {i} {j}");
+        }
     }
 
     /// A point and the ground straight below it share a cell, at any height.

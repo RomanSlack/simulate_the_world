@@ -843,7 +843,8 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
 fn rock_at(f: &stw_geology::RockField, face: u32, i: u32, j: u32) -> Option<stw_trees_conifer_stand::map::RockAt> {
     let level = (12..=18usize).rev().find(|&l| f.word(l, face, i >> (32 - l), j >> (32 - l)).is_some())?;
     let sh = 32 - level;
-    let c = stw_geology::decode(f.word(level, face, i >> sh, j >> sh)?);
+    // class, f and tree cover as the stand shader reads them, not the raw cell: no step on its edge
+    let c = f.sample(level, face, i, j)?;
     // 4-bit margin of the 2.4 m sub-cell, 2 degrees a step (geology MASK_WORDS)
     let margin = c.mask.and_then(|m| {
         let l = f.levels[level].as_ref()?;
@@ -854,7 +855,7 @@ fn rock_at(f: &stw_geology::RockField, face: u32, i: u32, j: u32) -> Option<stw_
         let word = f.masks.get(base as usize + m as usize * stw_geology::MASK_WORDS + (k >> 3) as usize).filter(|_| base != u32::MAX)?;
         Some((((word >> ((k & 7) * 4)) & 15) as f32 - 7.5) * 2.0)
     });
-    Some(stw_trees_conifer_stand::map::RockAt { f: c.f, on_rock: c.stand_on_rock, cover: f.cover(level, face, i >> sh, j >> sh), margin })
+    Some(stw_trees_conifer_stand::map::RockAt { f: c.f, on_rock: c.stand_on_rock, cover: f.cover_at(level, face, i, j), margin })
 }
 
 fn forest_calibration(store: Option<&AlbedoStore>) -> (Vec<stw_trees_conifer_stand::JuneCommunity>, f32) {
