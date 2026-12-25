@@ -68,3 +68,6 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `water-edge-b2-01-line.jpg`: live engine, Lake Blanche, RTX PRO 4500. Edge of the water before and with the shore field (round 3, 0ea0a17e3). Blind critic: after, very clear. Not merged.
+- `water-edge-b2-02-bank.jpg`: same lake from the meadow, last build (82cf8bf8e). Blind critic: after, clearly. Not merged.
+- `water-edge-b2-03-across-lost.jpg`: far shore through a long lens, last build. Blind critic: before, clearly (dark straight stripe in the new one).

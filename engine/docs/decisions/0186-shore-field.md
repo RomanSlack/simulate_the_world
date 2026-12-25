@@ -21,3 +21,8 @@ Each layer decided for itself where the water stands. The lake pass cut water at
 - Creeks are in the field's interface but not connected yet: their beds are not cut into the terrain, so height above the water means something else there.
 - Valley lakes keep the `wetland` layer's marsh and salt margin; the field starts at 2,000 m.
 - Cost and verdicts: see the layer README and `experiments.jsonl`.
+
+## Known and not known (2026-12-25)
+
+- Known: the field is continuous over page borders, zero lies on the drawn water line within 2 cm, and no trunk it is asked about stands below the water (CPU tests). Seen from the bank it was preferred blind; seen across the lake it was not, because of a dark stripe.
+- Not known: cost on the reference machine, behaviour in live flight, winter pictures, and how it meets inlet creeks. It should not be accepted before the far shore is repaired and judged again.
