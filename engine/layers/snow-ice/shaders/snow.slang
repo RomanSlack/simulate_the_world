@@ -470,7 +470,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     steep = lerp(steep, max(steep, lay.steep), lay.w * smoothstep(1.0, 6.0, foot));
     // Fresh snow clings to cracks and ledges; settled snow has left the faces.
     float settled = smoothstep(1.0, 8.0, age);
-    float shed = lerp(F.shape.y, 0.97, settled);
+    float shed = lerp(F.shape.y, 0.97, settled * lay.w); // no field: the old cover
     // Nothing lies on vertical faces and undersides (src/lib.rs OVERHANG_COS).
     float f_eff = f_ground * (1.0 - shed * steep) * smoothstep(0.0, 0.17, dot(n, up));
     float s = f_eff;

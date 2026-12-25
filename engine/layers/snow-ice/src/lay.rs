@@ -35,6 +35,9 @@ const Q: usize = 33;
 pub const Z_SPAN: f32 = 7.0;
 pub const S_SPAN: f32 = 1.5;
 const M_PER_DEG: f64 = 111_195.0;
+/// Slope (tangent) of the 45 m mean surface up to which ground is an open flat, and from which it
+/// is not: 2 and 5 degrees.
+const FLAT_SLOPE: [f32; 2] = [0.035, 0.087];
 /// Upwind search distance (m).
 const SX_M: f32 = 200.0;
 
@@ -230,7 +233,13 @@ pub fn bake_level(ground: &Ground, a: (i32, i32), n: usize, cell_m: f64, baked_w
     let used: Vec<usize> = (0..oct.w.len()).filter(|&i| oct.w[i] >= baked_w).collect();
     let rms = used.iter().map(|&i| oct.amp[i] * oct.amp[i]).sum::<f32>().sqrt() * GNOISE3_RMS;
     let melt = season.melt;
-    let score: Vec<(f32, f32)> = (0..n * n)
+    // Open flats: the ground 45 m around tilts less than about 3 degrees.
+    let wide = Grid { h: &tpi.iter().find(|t| t.0 == 45.0).unwrap().1, n, cell: cell_m as f32 };
+    let flat = |x: usize, y: usize| {
+        let (gx, gy) = wide.grad(x, y);
+        1.0 - ramp(FLAT_SLOPE[0], FLAT_SLOPE[1], gx.hypot(gy))
+    };
+    let score: Vec<[f32; 3]> = (0..n * n)
         .into_par_iter()
         .map(|k| {
             let (x, y) = (k % n, k / n);
@@ -253,13 +262,18 @@ pub fn bake_level(ground: &Ground, a: (i32, i32), n: usize, cell_m: f64, baked_w
             // Snow lies where the noise is low, as in the cover without this field: flats keep their patches.
             let noise = used.iter().map(|&i| oct.amp[i] * gnoise3(&p, oct.w[i], &oct.seed[i]).v).sum::<f32>() / rms;
             let v = (1.0 - 0.45 * melt) * (sx / 0.22 + hollow) + 0.7 * above - (0.25 + 1.0 * melt) * (dose - 1.0) / 0.3 - 0.55 * noise;
-            (v, dose)
+            [v, dose, noise]
         })
         .collect();
-    let v: Vec<f32> = score.iter().map(|s| s.0).collect();
+    let v: Vec<f32> = score.iter().map(|s| s[0]).collect();
     let block = |step_m: f64| step_m / (step_m / BLOCK_M).round().max(1.0) / cell_m;
-    let z = ranks(&v, &steep, n, [block(ANCHOR_DEG * M_PER_DEG * cos0), block(ANCHOR_DEG * M_PER_DEG)]);
-    Level { n, cell_m, z, steep, dose: score.iter().map(|s| s.1).collect() }
+    let mut z = ranks(&v, &steep, n, [block(ANCHOR_DEG * M_PER_DEG * cos0), block(ANCHOR_DEG * M_PER_DEG)]);
+    // On flats no terrain decides, and ranking the noise alone within 1 km only moves the patches
+    // of the plain cover: keep its noise, so flats look the same with and without this field.
+    if std::env::var("STW_SNOW_FLAT").as_deref() != Ok("0") {
+        z.par_iter_mut().enumerate().for_each(|(k, z)| *z += (-score[k][2] - *z) * flat(k % n, k / n));
+    }
+    Level { n, cell_m, z, steep, dose: score.iter().map(|s| s[1]).collect() }
 }
 
 /// WGS84 position (m) of a geodetic point.
@@ -498,6 +512,32 @@ mod tests {
         let (mean, share) = (sum / count as f32, flips as f32 / count as f32);
         eprintln!("anchor step: cover changes {mean} on average, {share} flips");
         assert!(mean < 0.02 && share < 0.01, "mean {mean} flips {share}");
+    }
+
+    /// Valley floor: the field must not move the patches of the cover without it.
+    #[test]
+    fn flats_keep_the_plain_cover() {
+        let a = anchor(40.701214, -111.858794);
+        let l = bake_level(&|_, _, _| 1312.0, a, 256, 4.0, BAKED_W[0], &Season::new(341.0, Vec::new()));
+        let oct = Octaves::new();
+        let all = oct.amp.iter().map(|a| a * a).sum::<f32>();
+        let coarse = (0..oct.w.len()).filter(|&i| oct.w[i] >= BAKED_W[0]).map(|i| oct.amp[i] * oct.amp[i]).sum::<f32>();
+        let (la0, lo0) = anchor_deg(a);
+        let (mut old, mut new, mut diff) = (0.0, 0.0, 0.0);
+        for (k, z) in l.z.iter().enumerate() {
+            let (x, y) = (((k % 256) as f64 - 127.5) * 4.0, ((k / 256) as f64 - 127.5) * 4.0);
+            let p = LatticePoint3::from_metres(ecef(la0 + y / M_PER_DEG, lo0 + x / (M_PER_DEG * la0.to_radians().cos()), 1312.0));
+            let fine = (0..oct.w.len()).filter(|&i| oct.w[i] < BAKED_W[0]).map(|i| oct.amp[i] * gnoise3(&p, oct.w[i], &oct.seed[i]).v).sum::<f32>();
+            let c = cover(0.37, (coarse / all).sqrt() * z - fine / GNOISE3_RMS / all.sqrt(), 0.0);
+            let (zn, keep) = oct.z(&p, 0.02);
+            let o = crate::cover_fine(0.37, zn, keep, 1.0);
+            old += o;
+            new += c;
+            diff += (o - c).abs();
+        }
+        let n = l.z.len() as f32;
+        eprintln!("flat, F 0.37: cover without the field {}, with it {}, mean difference {}", old / n, new / n, diff / n);
+        assert!((old - new).abs() / n < 0.02 && diff / n < 0.03);
     }
 
     #[test]
