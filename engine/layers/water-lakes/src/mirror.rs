@@ -9,13 +9,18 @@ use rayon::prelude::*;
 use stw_planet_shape::normal_from_geodetic;
 use stw_terrain::Terrain;
 
+use crate::Region;
+
 /// Azimuth columns (north, clockwise) and elevation rows (row centre v: elevation v^2 x MAX_EL).
 pub const COLS: usize = 2048;
 pub const ROWS: usize = 384;
 /// Highest elevation stored (rad): above it the ray sees sky.
 pub const MAX_EL: f64 = 1.25;
 /// March range (m) and step share of the distance.
-const RANGE_M: f64 = 45_000.0;
+pub(crate) const RANGE_M: f64 = 45_000.0;
+/// From here to the range the cover fades to sky: clear air still leaves a mountain at the
+/// limit half its contrast, so without the fade its mirror image ends in a hard edge.
+const FADE_M: f64 = 35_000.0;
 const STEP: f64 = 0.0075;
 /// Sun visibility is marched on every 4th texel and interpolated.
 const SUN_STRIDE: usize = 4;
@@ -29,13 +34,30 @@ pub struct Anchor {
     pub level: f64,
 }
 
+/// The surface the mirror is cast from: the drawn terrain, or a synthetic one in tests.
+pub trait Ground: Sync {
+    /// Ellipsoidal height (m) and ECEF normal at (lat, lon) in degrees, as drawn at `level`.
+    fn height_at(&self, lat: f64, lon: f64, level: u8) -> (f64, glam::DVec3);
+    /// Albedo and cover at the geodetic normal `g`.
+    fn albedo_at(&self, g: glam::DVec3, level: u8) -> Option<([f32; 3], f32)>;
+}
+
+impl Ground for Terrain {
+    fn height_at(&self, lat: f64, lon: f64, level: u8) -> (f64, glam::DVec3) {
+        Terrain::height_at(self, lat, lon, level)
+    }
+    fn albedo_at(&self, g: glam::DVec3, level: u8) -> Option<([f32; 3], f32)> {
+        self.albedo.as_ref().and_then(|x| x.at_normal(g, level))
+    }
+}
+
 #[derive(Clone, Copy, Default)]
-struct Hit {
+pub(crate) struct Hit {
     /// Horizontal distance, 0 for sky.
-    d: f64,
-    albedo: [f32; 3],
+    pub d: f64,
+    pub albedo: [f32; 3],
     /// East, north.
-    n: [f32; 2],
+    pub n: [f32; 2],
 }
 
 fn page_level(cell_m: f64) -> u8 {
@@ -43,28 +65,60 @@ fn page_level(cell_m: f64) -> u8 {
 }
 
 impl Anchor {
-    /// (lat, lon) in degrees at `d` m along the direction (east, north).
-    fn at(&self, e: f64, n: f64) -> (f64, f64) {
-        ((self.lat + n / R_M).to_degrees(), (self.lon + e / (R_M * self.lat.cos())).to_degrees())
+    /// Radii of curvature (m) at the water: along the meridian and across it.
+    fn radii(&self) -> (f64, f64) {
+        let e2 = 0.006_694_38;
+        let w = 1.0 - e2 * self.lat.sin().powi(2);
+        let n = 6_378_137.0 / w.sqrt();
+        (n * (1.0 - e2) / w + self.level, n + self.level)
     }
 
-    fn height(&self, t: &Terrain, e: f64, n: f64, level: u8) -> (f64, glam::DVec3) {
+    /// (lat, lon) in degrees under the point (east, north) m of the anchor's tangent plane, to
+    /// second order: a sphere's plain formula turned mountains at 45 km by 5 mrad, 7 pixels.
+    pub(crate) fn at(&self, e: f64, n: f64) -> (f64, f64) {
+        let (m, p) = self.radii();
+        let t = self.lat.tan();
+        ((self.lat + n / m - e * e * t / (2.0 * m * p)).to_degrees(), (self.lon + e / (p * self.lat.cos()) * (1.0 + n * t / m)).to_degrees())
+    }
+
+    /// Height over the tangent plane. No refraction: the renderer draws straight lines of sight.
+    pub(crate) fn height(&self, t: &impl Ground, e: f64, n: f64, level: u8) -> (f64, glam::DVec3) {
         let (la, lo) = self.at(e, n);
         let (h, nn) = t.height_at(la, lo, level);
-        // Earth curvature with standard refraction (k = 0.13).
-        (h - self.level - (e * e + n * n) * 0.87 / (2.0 * R_M), nn)
+        let (m, p) = self.radii();
+        (h - self.level - 0.5 * (e * e / p + n * n / m), nn)
     }
+}
+
+/// Water point whose surroundings the mirror holds: of the points 6 m to 6 km ahead of the
+/// camera (`fwd`: view direction, ECEF), snapped to planet-fixed grids (at most a quarter of
+/// the distance), the first in a body with the bed under its level. A function of the pose alone.
+pub fn anchor_ahead(r: &Region, month: u32, t: &impl Ground, camera: glam::DVec3, fwd: glam::DVec3) -> Option<Anchor> {
+    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(camera);
+    let up = normal_from_geodetic(lat, lon);
+    let east = glam::DVec3::new(-lon.sin(), lon.cos(), 0.0);
+    let north = up.cross(east);
+    let h = glam::DVec2::new(fwd.dot(east), fwd.dot(north)).normalize_or(glam::DVec2::Y);
+    (0..32).find_map(|i| {
+        let d = 6.0 * 1.25f64.powi(i);
+        let cell = (d * 0.25).log2().floor().exp2() / R_M;
+        let (la, lo) = (((lat + h.y * d / R_M) / cell).round() * cell, ((lon + h.x * d / (R_M * lat.cos())) / cell).round() * cell);
+        let (x, y) = r.texel(la.to_degrees(), lo.to_degrees())?;
+        let body = r.body(r.body[y * r.cols + x])?;
+        let a = Anchor { lat: la, lon: lo, level: body.surface_h(la.to_degrees(), lo.to_degrees(), month) };
+        (t.height_at(la.to_degrees(), lo.to_degrees(), 19).0 < a.level - 0.02).then_some(a)
+    })
 }
 
 pub fn row_elevation(v: f64) -> f64 {
     v * v * MAX_EL
 }
 
-fn elevation_row(el: f64) -> f64 {
+pub(crate) fn elevation_row(el: f64) -> f64 {
     (el.max(0.0) / MAX_EL).min(1.0).sqrt() * ROWS as f64 - 0.5
 }
 
-fn column(t: &Terrain, a: &Anchor, az: f64) -> Vec<Hit> {
+pub(crate) fn column(t: &impl Ground, a: &Anchor, az: f64) -> Vec<Hit> {
     let (s, c) = az.sin_cos();
     let up = normal_from_geodetic(a.lat, a.lon);
     let east = glam::DVec3::new(-a.lon.sin(), a.lon.cos(), 0.0);
@@ -80,7 +134,7 @@ fn column(t: &Terrain, a: &Anchor, az: f64) -> Vec<Hit> {
         if el > 0.0 && top >= next as f64 {
             let (la, lo) = a.at(d * s, d * c);
             let g = normal_from_geodetic(la.to_radians(), lo.to_radians());
-            let albedo = t.albedo.as_ref().and_then(|x| x.at_normal(g, level.min(20))).filter(|x| x.1 > 0.05).map_or([0.12, 0.13, 0.09], |x| x.0);
+            let albedo = t.albedo_at(g, level.min(20)).filter(|x| x.1 > 0.05).map_or([0.12, 0.13, 0.09], |x| x.0);
             let last = (top.floor() as usize).min(ROWS - 1);
             for (r, h) in out.iter_mut().enumerate().take(last + 1).skip(next) {
                 // Interpolate the crossing between the two samples of this step.
@@ -97,7 +151,7 @@ fn column(t: &Terrain, a: &Anchor, az: f64) -> Vec<Hit> {
 }
 
 /// Visible share of the sun at a hit point (soft over about 2 degrees).
-fn sun_at(t: &Terrain, a: &Anchor, az: f64, d: f64, el: f64, sun: [f64; 3]) -> f32 {
+fn sun_at(t: &impl Ground, a: &Anchor, az: f64, d: f64, el: f64, sun: [f64; 3]) -> f32 {
     if sun[2] <= 0.0 {
         return 0.0;
     }
@@ -130,7 +184,7 @@ pub fn half(x: f32) -> u16 {
 /// Two rgba16f layers, row 0 at the horizon: (albedo x cover, cover / distance) and
 /// (normal east, north, sun visibility, cover), all premultiplied by cover.
 /// `sun`: unit vector to the sun (east, north, up) at the anchor.
-pub fn build(t: &Terrain, a: &Anchor, sun: [f64; 3]) -> Vec<u16> {
+pub fn build(t: &impl Ground, a: &Anchor, sun: [f64; 3]) -> Vec<u16> {
     let az = |x: usize| (x as f64 + 0.5) / COLS as f64 * std::f64::consts::TAU;
     let cols: Vec<Vec<Hit>> = (0..COLS).into_par_iter().map(|x| column(t, a, az(x))).collect();
     let (sw, sh) = (COLS / SUN_STRIDE, ROWS / SUN_STRIDE);
@@ -158,11 +212,14 @@ pub fn build(t: &Terrain, a: &Anchor, sun: [f64; 3]) -> Vec<u16> {
             let h = &col[y];
             if h.d > 0.0 {
                 let o = (y * COLS + x) * 4;
+                let f = ((RANGE_M - h.d) / (RANGE_M - FADE_M)).clamp(0.0, 1.0) as f32;
+                let cover = f * f * (3.0 - 2.0 * f);
+                let put = |v: f32| half(v * cover);
                 for c in 0..3 {
-                    l0[o + c] = half(h.albedo[c]);
+                    l0[o + c] = put(h.albedo[c]);
                 }
-                l0[o + 3] = half((1.0 / h.d) as f32);
-                l1[o..o + 4].copy_from_slice(&[half(h.n[0]), half(h.n[1]), half(sun_vis(x, y)), half(1.0)]);
+                l0[o + 3] = put((1.0 / h.d) as f32);
+                l1[o..o + 4].copy_from_slice(&[put(h.n[0]), put(h.n[1]), put(sun_vis(x, y)), put(1.0)]);
             }
         }
     }
@@ -175,7 +232,7 @@ pub const SHORE_CELL_M: f64 = 1.25;
 
 /// Distance (m) from each water cell to the drawn shoreline, 0 on land, row 0 south. The
 /// regional raster's cells are 93 m, wider than a tarn's whole shallow shelf.
-pub fn shore(t: &Terrain, a: &Anchor) -> Vec<f32> {
+pub fn shore(t: &impl Ground, a: &Anchor) -> Vec<f32> {
     let n = SHORE_N;
     let at = |i: usize| (i as f64 + 0.5 - n as f64 / 2.0) * SHORE_CELL_M;
     let wet: Vec<bool> = (0..n * n)

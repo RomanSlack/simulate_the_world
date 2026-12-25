@@ -481,3 +481,26 @@ L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 t
 - naga rejects a Slang function that returns from inside an unrolled loop once it is inlined several times ("can't be introduced, it's already in scope"). Use flags.
 - The zero-fetch NaN was already fixed by `set_budget`. `slope_variance_is_finite_from_zero_fetch_up` now sweeps wind, fetch and depth.
 - Known gaps: no trees in the off-screen mirror, terrain reflects without snow in winter, one mirror for all lakes in view, bottom stones have no shaded sides.
+
+### 2026-12-25, tests that hold the mirror and the optics (swarm hold-lake)
+
+`src/contract.rs` holds ADR 0099, ADR 0055 and this README to their word, on a synthetic ground
+whose answers are known in ECEF (no data, no GPU). Shader code appears there as twins, so a
+change to `mirror_land`, the sky quadrature or the glint needs the same change there. What the
+tests found, and what is now fixed:
+
+| Promise | Before | Now |
+|---|---|---|
+| The mirror shows the drawn terrain at its place (to 45 km) | up to 5.15 mrad sideways, 0.46 mrad up (sphere, refraction the renderer does not draw) | 0.02 and 0.00 mrad |
+| The mirror hands over to sky with a fade | mountains cut off at 45 km with 47% of their contrast | fades from 35 to 45 km, largest step 0.1% |
+| The mirror starts from the water ahead | on the Great Salt Lake from its mean level, median 0.37 m and at most 1.8 m under the water drawn there | the body's level at that point |
+| Parallax correction finds the mountain from every water point | 32 of 180 rays onto mountains returned sky, water 1.4 to 2.5 km from the anchor, mountains at 6 to 20 km | 4 of 180 |
+
+Held as they are: Fresnel at 0 to 90 degrees against the textbook equations, reflected plus
+upwelling light at most what arrives, finite light at grazing view and sun, Cox and Munk's slope
+law times fetch and threshold, tarn shelter, one slope budget for drawn and unresolved waves, the
+shore map, the stored surface free of light, and the real skyline round Lake Blanche (p90 0.5 rows).
+
+Without a CPU test: the order screen, last higher view, panorama, sky and their fades on screen
+(ADR 0099, 3), the ripple strokes (5), the one-frame swap at a new anchor (named there as a
+limit), trees missing above the frame, and the switches read when the GPU pass is made.

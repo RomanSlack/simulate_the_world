@@ -11,6 +11,8 @@
 //! - [`pass`]: the `water.surface` pass (statistical Cox-Munk glint, sky reflection and
 //!   upwelling from `stw-ocean`'s shared water optics) for lake pixels.
 
+#[cfg(test)]
+mod contract;
 pub mod mirror;
 pub mod pass;
 pub mod wave_pass;
