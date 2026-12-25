@@ -55,6 +55,8 @@ struct RockFrame
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
+    int4 cam_j;             // camera - anchor in the block frame (strike, down dip, bed normal), 2^-8 m units (floor)
+    float4 cam_jsub;        // its fraction
 };
 
 // Within this range a pixel's key is the camera's f64 key plus the Jacobian times its
@@ -79,6 +81,7 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
 [[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
+[[vk::binding(15, 0)]] Texture2D<float4> surface_ldr;     // terrain.color's copy; alpha on a stone: its face's past (ADR 0112)
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -92,6 +95,7 @@ OctaveSeed3 qz_seed(uint slot)
 }
 
 #include "quartzite.slang"
+#include "rockface.slang"
 
 // A chipped edge between neighbouring cores in the rock volume. The gap in
 // squared distance divided by twice their separation is distance to the
@@ -190,9 +194,17 @@ QzOut weathered_quartzite(QzIn i)
     return o;
 }
 
+// The blocks' axes: along strike, down the dip, across the beds. The great slabs of the face are
+// bedding planes and its clefts run down the dip.
+float3x3 block_frame()
+{
+    float3 strike = normalize(cross(F.up0.xyz, F.n_bed.xyz));
+    return float3x3(strike, cross(F.n_bed.xyz, strike), F.n_bed.xyz);
+}
+
 // The quartzite material at camera-relative position p (normal n, footprint fp): writes
 // geology.rock_albedo and geology.rock_normal.
-void rock_material(uint2 px, float3 p, float3 n, float fp)
+void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone)
 {
     QzIn i;
     float3 u = F.cam_sub.xyz + p * 256.0;
@@ -215,6 +227,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.n_ja = F.n_ja.xyz;
     i.n_jb = F.n_jb.xyz;
     i.fp = fp;
+    i.p = p;
     i.n_geo = n;
     i.up = F.up0.xyz;
     i.sun = F.sun.xyz;
@@ -222,7 +235,20 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.sky_l = F.sky_w.w;
     i.off = F.mat_on.y;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
-    float near_rock = F.mat_on.z != 0u ? 1.0 - smoothstep(0.10, 0.35, fp) : 0.0;
+    if (F.mat_on.z == 2u)
+    {
+        float3x3 N = block_frame();
+        LatticePoint3 qj;
+        float3 uj = F.cam_jsub.xyz + mul(N, p) * 256.0;
+        float3 fj = floor(uj);
+        qj.p = F.cam_j.xyz + int3(fj);
+        qj.sub = uj - fj;
+        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
+        out_rock_normal.Store(px, float4(r.n, r.sun));
+        return;
+    }
+    float near_rock = F.mat_on.z == 1u ? 1.0 - smoothstep(0.10, 0.35, fp) : 0.0;
     QzOut o;
     if (near_rock < 1.0) o = quartzite_eval(i);
     if (near_rock > 0.0)
@@ -283,6 +309,15 @@ float uv_to_st(float u)
     return u >= 0.0 ? 0.5 * sqrt(1.0 + 3.0 * u) : 1.0 - 0.5 * sqrt(1.0 - 3.0 * u);
 }
 
+// Ellipsoid normal of the ground point under x (ECEF, m): z is scaled by 1 / (1 - e^2 N / (N + h)),
+// see `cube_key_f64`. The height h to 30 m is enough: 0.1 m on the ground.
+float3 geodetic_up(float3 x)
+{
+    float r = length(x), s = x.z / r;
+    float h = r - 6378137.0 * (1.0 - 0.00335281 * s * s);
+    return normalize(float3(x.xy, x.z / (0.99330562 + 0.00669438 * h / 6387000.0)));
+}
+
 // Face and finest-unit (i, j) of a unit geodetic normal (planet-shape cube.rs `face_of`,
 // `face_xyz_to_uv`; same as the stand shader). f32: about 0.6 m of error.
 uint3 cube_key(float3 p)
@@ -328,6 +363,32 @@ uint rock_word(uint level, uint face, int ci, int cj)
     return rock_cells[s * 4096u + (uint(cj) & 63u) * 64u + (uint(ci) & 63u)];
 }
 
+uint hash3(uint a, uint b, uint c)
+{
+    uint h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
+    h ^= h >> 15u;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12u;
+    h *= 0x297a2d39u;
+    h ^= h >> 15u;
+    return h;
+}
+
+// Planet-fixed value noise in [-1, 1] on the lattice of `level` (23: 1.2 m, half a sub-cell).
+float value_noise(uint3 key, uint level)
+{
+    uint sh = 32u - level;
+    uint2 g = key.yz >> sh;
+    float2 t = float2((key.yz >> (sh - 8u)) & 255u) / 256.0;
+    t = t * t * (3.0 - 2.0 * t);
+    uint fl = key.x | (level << 3u);
+    float v00 = float(hash3(fl, g.x, g.y) >> 8u);
+    float v10 = float(hash3(fl, g.x + 1u, g.y) >> 8u);
+    float v01 = float(hash3(fl, g.x, g.y + 1u) >> 8u);
+    float v11 = float(hash3(fl, g.x + 1u, g.y + 1u) >> 8u);
+    return lerp(lerp(v00, v10, t.x), lerp(v01, v11, t.x), t.y) / 8388607.5 - 1.0;
+}
+
 struct Cell
 {
     bool ok;
@@ -337,7 +398,9 @@ struct Cell
 };
 
 // Bilinear f between the four cell centres around finest (i, j) at `level` (missing cells
-// drop out of the weights); lithology and mask of the cell holding the point.
+// drop out of the weights); mask of the cell holding the point. Lithology and rest class are the
+// vote of the same four cells, with planet-fixed noise of about 38 m and 10 m: both are per cell
+// and switch the ground's whole colour, so the containing cell's printed 38 m squares.
 Cell sample_level(uint level, uint face, uint2 ij)
 {
     Cell c;
@@ -362,18 +425,42 @@ Cell sample_level(uint level, uint face, uint2 ij)
     float2 t = fr + float2(fr.x < 0.5 ? 0.5 : -0.5, fr.y < 0.5 ? 0.5 : -0.5);
     float acc = 0.0;
     float wsum = 0.0;
+    float on_rock = 0.0;
+    uint lith[4];
+    float share[4];
     [unroll] for (uint k = 0u; k < 4u; k++)
     {
         int2 q = b + int2(int(k & 1u), int(k >> 1u));
         float w = ((k & 1u) != 0u ? t.x : 1.0 - t.x) * ((k >> 1u) != 0u ? t.y : 1.0 - t.y);
         uint wd = rock_word(level, face, q.x, q.y);
+        lith[k] = 0u;
+        share[k] = 0.0;
         if (wd != NO_SLOT && w > 0.0)
         {
             acc += w * float(wd & 255u) / 255.0;
             wsum += w;
+            lith[k] = (wd >> 24u) & 15u;
+            share[k] = w;
+            on_rock += (wd >> 31u) != 0u ? w : 0.0;
         }
     }
     c.f = acc / max(wsum, 1e-6);
+    float ragged = 0.30 * value_noise(uint3(face, ij), level) + 0.14 * value_noise(uint3(face, ij), level + 2u);
+    float best = 0.0;
+    uint id = c.lith & 15u;
+    [unroll] for (uint a = 0u; a < 4u; a++)
+    {
+        float v = 0.0;
+        [unroll] for (uint e = 0u; e < 4u; e++)
+            v += lith[e] == lith[a] ? share[e] : 0.0;
+        v += (lith[a] & 1u) != 0u ? ragged : 0.0; // tips the balance between two rocks
+        if (share[a] > 0.0 && v > best)
+        {
+            best = v;
+            id = lith[a];
+        }
+    }
+    c.lith = id | (c.lith & 0x70u) | (on_rock + ragged * wsum > 0.5 * wsum ? 128u : 0u);
     return c;
 }
 
@@ -450,32 +537,6 @@ float mask_box(uint m, float2 pos, uint k)
     return float(n) / float(size * size);
 }
 
-uint hash3(uint a, uint b, uint c)
-{
-    uint h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
-    h ^= h >> 15u;
-    h *= 0x2c1b3c6du;
-    h ^= h >> 12u;
-    h *= 0x297a2d39u;
-    h ^= h >> 15u;
-    return h;
-}
-
-// Planet-fixed value noise in [-1, 1] on the lattice of `level` (23: 1.2 m, half a sub-cell).
-float value_noise(uint3 key, uint level)
-{
-    uint sh = 32u - level;
-    uint2 g = key.yz >> sh;
-    float2 t = float2((key.yz >> (sh - 8u)) & 255u) / 256.0;
-    t = t * t * (3.0 - 2.0 * t);
-    uint fl = key.x | (level << 3u);
-    float v00 = float(hash3(fl, g.x, g.y) >> 8u);
-    float v10 = float(hash3(fl, g.x + 1u, g.y) >> 8u);
-    float v01 = float(hash3(fl, g.x, g.y + 1u) >> 8u);
-    float v11 = float(hash3(fl, g.x + 1u, g.y + 1u) >> 8u);
-    return lerp(lerp(v00, v10, t.x), lerp(v01, v11, t.x), t.y) / 8388607.5 - 1.0;
-}
-
 // Edge noise: two octaves, 1.2 m and 0.6 m.
 float edge_noise(uint3 key)
 {
@@ -507,11 +568,10 @@ float margin_at(uint m, uint face, int2 ci, int2 q)
     return (2.0 * float(wd & 255u) / 255.0 - 1.0) * 7.5 * MARGIN_STEP - asfloat(rock_masks[m + 32u]);
 }
 
-// Near cover: the zero contour of the bilinear margin (between sub-cell centres, through
+// Near margin (degrees, > 0 is rock): the bilinear margin (between sub-cell centres, through
 // cell borders) plus the cell's edge offset (build_rock.py edge_offsets: the contour of an
-// isolated rock sub-cell is a diamond of half its area) and edge noise, antialiased over a
-// footprint of fps sub-cells.
-float mask_contour(uint m, uint face, int2 ci, float2 pos, float fps, uint3 key)
+// isolated rock sub-cell is a diamond of half its area).
+float mask_margin(uint m, uint face, int2 ci, float2 pos)
 {
     float2 u = pos - 0.5;
     int2 a = int2(floor(u));
@@ -520,26 +580,60 @@ float mask_contour(uint m, uint face, int2 ci, float2 pos, float fps, uint3 key)
     float m10 = margin_at(m, face, ci, a + int2(1, 0));
     float m01 = margin_at(m, face, ci, a + int2(0, 1));
     float m11 = margin_at(m, face, ci, a + int2(1, 1));
-    float v = lerp(lerp(m00, m10, t.x), lerp(m01, m11, t.x), t.y) + asfloat(rock_masks[m + 32u]) + NOISE_AMP * edge_noise(key);
-    float2 g = float2(lerp(m10 - m00, m11 - m01, t.y), lerp(m01 - m00, m11 - m10, t.x));
-    float w = max(length(g) + NOISE_AMP, 1e-3) * max(fps, 1e-3); // margin change over the footprint
-    return saturate(0.5 + v / w);
+    return lerp(lerp(m00, m10, t.x), lerp(m01, m11, t.x), t.y) + asfloat(rock_masks[m + 32u]);
 }
 
-// Cover at footprint level l = log2(footprint / sub-cell) in [0, 4]: the contour below two
-// sub-cells, blended into the box mean of k = 2 up to four, then box means between k and k + 1.
-float mask_cover(uint m, uint face, int2 ci, float2 pos, float l, float fps, uint3 key)
+// Rock cover near an outcrop's edge (ADR 0093). The edge follows blocks, not a contour line:
+// each block of the face (2 m and 0.5 m cells) is bare or buried as a whole, soil fills the
+// joints between them, and loose stones lie on the soil below, thinning out with the margin.
+float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
-    // the contour, antialiased over the footprint, up to two sub-cells; box means of the
-    // margin signs from there (aligned boxes of one or two sub-cells drew pixel blocks on
-    // faces seen at a grazing angle, where the footprint is inflated)
-    if (l < 1.0)
-        return mask_contour(m, face, ci, pos, fps, key);
+    // Most soil lies within 15 degrees of the threshold, so a wide spread between blocks bares far
+    // more soil than it buries rock: these constants keep the masks' mean share (cover_share.py).
+    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key) - 2.0;
+    if (abs(v) > 26.0)
+        return v > 0.0 ? 1.0 : 0.0;
+    float3x3 N = block_frame();
+    LatticePoint3 q;
+    float3 u = F.cam_jsub.xyz + mul(N, p) * 256.0;
+    float3 fl = floor(u);
+    q.p = F.cam_j.xyz + int3(fl);
+    q.sub = u - fl;
+    float w2 = qz_w(2.0, fp), w05 = qz_w(0.5, fp);
+    float soft = 5.4 * (1.0 - w2) + 2.4 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
+    if (w2 > 0.0)
+    {
+        RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, 0.64, N, n);
+        v += w2 * (9.6 * rf_u(c.h.x) - 4.8 - 3.0 * exp(-c.d * 5.0));
+    }
+    if (w05 > 0.0)
+    {
+        RfCell c = rf_cell(q, 0.0, uint3(7u), 0x52u, 0.64, N, n);
+        v += w05 * (5.4 * rf_u(c.h.x) - 2.7 - 2.4 * exp(-c.d * 18.0));
+    }
+    float cover = smoothstep(-soft, soft, v);
+    // loose stones, 0.1 to 0.25 m
+    float share = 0.42 * smoothstep(-9.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
+    float w02 = qz_w(0.25, fp);
+    float stones = share * 0.7;
+    if (w02 > 0.0 && share > 0.0)
+    {
+        RfCell c = rf_cell(q, 0.0, uint3(6u), 0x53u, 0.64, N, n);
+        float s = step(rf_u(c.h.y), share) * saturate((c.d - 0.012) / max(fp, 0.004) + 0.5);
+        stones = lerp(stones, s, w02);
+    }
+    return max(cover, stones);
+}
+
+// Cover at footprint level l = log2(footprint / sub-cell) in [1, 4]: near is the outcrop cover
+// below two sub-cells, blended into the box mean of k = 2 up to four, then box means between
+// k and k + 1.
+float mask_cover(uint m, float2 pos, float l, float near)
+{
     uint k = uint(clamp(floor(l), 1.0, 3.0));
     float t = saturate(l - float(k));
-    float c0 = k == 1u ? mask_contour(m, face, ci, pos, fps, key) : mask_box(m, pos, k);
-    float c1 = mask_box(m, pos, k + 1u);
-    return lerp(c0, c1, t);
+    float c0 = k == 1u ? near : mask_box(m, pos, k);
+    return lerp(c0, mask_box(m, pos, k + 1u), t);
 }
 
 [shader("compute")]
@@ -557,8 +651,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     }
     float3 p = rel_pos(px, d);
     float3 x = F.cam_ecef.xyz + p;
-    // geodetic normal of the WGS84 ellipsoid at x: (x / a^2, y / a^2, z / b^2)
-    float3 up = normalize(float3(x.x, x.y, x.z * 1.00673950));
+    float3 up = geodetic_up(x);
     uint3 key = cube_key(up);
     if (F.cam_key.w != 0u && key.x == F.cam_key.x && length(p) < NEAR_KEY_M)
     {
@@ -601,19 +694,39 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // Cells without a mask (no lidar, or n = 0 / 256) take the cells' bilinear fraction,
         // so a cell never shows as a square; masked cells continue it through their borders.
         float own = c.f;
-        if (c.mask != NO_SLOT && l < 4.0)
+        // Soil does not hold on a wall: what the drawn surface shows as steeper than about
+        // 50 to 65 deg is bedrock, whatever the 2.4 m mask says of its map cell.
+        float3 nu = n / max(length(n), 1e-6);
+        float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
+        float far = max(c.f, wall);
+        own = far;
+        if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
+        {
+            float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
+            own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
+        }
+        else if (c.mask != NO_SLOT && l < 4.0)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
             int2 ci = int2(key.yz >> sh);
-            own = mask_cover(c.mask, key.x, ci, pos, l, fps, key);
+            own = l < 2.0 ? outcrop_cover(mask_margin(c.mask, key.x, ci, pos) + 24.0 * wall, p, nu, fp, key) : 0.0;
+            if (l > 1.0) own = mask_cover(c.mask, pos, l, own);
+            own = max(own, wall * saturate(l - 1.0));
         }
-        m = lerp(own, c.f, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
+        m = lerp(own, far, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
+    }
+    // a stone of geology.talus (terrain.normal alpha 2/3): rock, whatever it lies on
+    if (tn.w > 0.5 && tn.w < 0.9 && (c.lith & 15u) > 1u)
+    {
+        m = 1.0;
+        c.f = max(c.f, 0.3);
     }
     // w: 1 field without measured cover, (1 + round(253 cover)) / 255 measured (decision 7)
     float cv = cover_sample(lok, key.x, key.yz);
     float w = cv >= 0.0 ? (1.0 + round(253.0 * saturate(cv))) / 255.0 : 1.0;
-    out_rock.Store(px, float4(m, c.f, float(c.lith) / 255.0, w));
+    // a wall in a cell the field has as soil still needs a share to unmix with
+    out_rock.Store(px, float4(m, m > 0.0 ? max(c.f, 0.02) : c.f, float(c.lith) / 255.0, w));
 }
 
 // geology.rock_material: the quartzite material on rock pixels. A pass of its own: with the
@@ -632,7 +745,7 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     // those pixels are not stored at all (about a third of the pass's cost at vv014).
     if (rk.w <= 0.0 || rk.y <= 0.0)
         return;
-    if (F.mat_on.x == 0u || rk.x <= 0.0 || lith != 2u) // quartzite-sandstone only
+    if (F.mat_on.x == 0u || rk.x <= 0.0 || (lith != 2u && F.mat_on.z != 2u)) // the old material: quartzite only
     {
         out_rock_albedo.Store(px, float4(1.0, 1.0, 1.0, 0.0));
         return;
@@ -652,5 +765,5 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     else
         n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
-    rock_material(px, p, n, fp);
+    rock_material(px, p, n, fp, lith, tn.w > 0.5 && tn.w < 0.9);
 }
