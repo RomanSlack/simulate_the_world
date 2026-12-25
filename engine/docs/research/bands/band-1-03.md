@@ -57,7 +57,13 @@ RMS height per octave of wavelength, mm. Lidar: 0.5 m survey of 2013, 28 to 40 w
 `layers/terrain-micro/src/fieldstones.rs`: chance per lattice cell for `talus.rs` classes 4 and 5 (b axis 0.29 to 1.15 m) from the survey's stoniness.
 Cover 2.3% and 0.95% of the ground at stoniness 0.62 (D: the survey's 3.3% split along its falling curve), about half sunk, standing 0.3 of the b axis (E).
 
-RMS height, mm, on a foothill slope of 0.40 with average colluvium (stoniness 0.45). A CPU model, not the engine. Margin 3 dB (research 05's amplitude tolerance), set before the first run.
+**In `talus.rs`** (owner: boulders; sent as a patch against its acc665b5a, `/data/stw/swarm/live/band-1-03-fieldstones.patch`): `slot` takes the larger of the fall chance and `chance()`,
+`tile` no longer returns early where there is soil, `settle` sinks these stones 35 to 65% and never leans them. Off until `Talus::with_soil` is called; nobody calls it yet.
+Crate tests on pod 8 (debug, CPU): 10 of 10. Through the real placement code, level soil at stoniness 0.62 gets 9704 stones covering **3.24%** (survey 3.3%), none without the soil closure.
+The first version gave 4.58% and failed: cube cells differ in area over the planet, so the chance now takes the cell's real area.
+`SoilMap::at` returns stoniness 0.32 off its map: whoever wires this must return 0 there and on water.
+
+RMS height, mm, on a foothill slope of 0.40 with average colluvium (stoniness 0.45). A CPU model, not the engine. Run before the outline factor went from 1.02 to 1.06; rerunning stones and noise alone moved no octave by more than 0.2 mm. Margin 3 dB (research 05's amplitude tolerance), set before the first run.
 
 | Wavelength | target | terrain noise | + soil branch and cobbles of band-30-10cm | + field stones | miss |
 |---|---|---|---|---|---|
@@ -68,7 +74,7 @@ RMS height, mm, on a foothill slope of 0.40 with average colluvium (stoniness 0.
 - On **stony** colluvium (0.62) it is 9.2, 15.4 and 24.7 mm: +3.9, +3.4 and +2.7 dB. **That misses the margin**, though the target is for average ground, so stonier ground should lie above it.
 - Stones, cobbles and the soil's own noise alone, without terrain's, give 7.0, 10.9 and 13.2 mm: +1.5 and +0.4 dB of the target below 1 m. **Terrain's 0.6 and 0.3 m lattices
   were standing in for stones.** Where stones and soil relief are drawn, those two could go; the 1.2 m lattice must stay. Terrain does not know the ground, so this is not done.
-- Mean height rises by 3 to 4 mm (margin 5). Mean colour: quartzite stones on stony colluvium make the ground 3.2% brighter, over the 3% margin; `between()` takes it back to 0.
+- Mean height rises by 3.3 to 4.5 mm (margin 5). Mean colour: quartzite stones on stony colluvium make the ground 3.2% brighter, over the 3% margin; `between()` takes it back to 0.
 - Not double: joint blocks on rock (painted) and the noise (14 mm) under them; talus blocks (100 to 300 mm RMS below 1.5 m, scout-talusfans) and the noise.
 
 Picture (14 x 14 m, model: noise, soil and cobbles, then with field stones): `/home/roman/stw-swarm-scratch/live6/band-1-03-01.jpg`. The picture caught an error the numbers
@@ -87,4 +93,4 @@ band-3-1 owns 1 to 2 m, this lane 0.25 to 1 m, band-30-10cm stones up to 0.25 m.
 
 ## Best next step
 
-Wire `with_soil` to the soil branch's `SoilMap` (0 on water and off the map) and look at a foothill at 10 to 60 m. Then rock: 44 mm of real relief at 0.5 to 1 m is only painted; the `cliffs` lane has geometry for it.
+Apply the patch, wire `with_soil` to the soil branch's `SoilMap` (0 on water and off the map) and look at a foothill at 10 to 60 m. Then rock: 44 mm of real relief at 0.5 to 1 m is only painted; the `cliffs` lane has geometry for it.

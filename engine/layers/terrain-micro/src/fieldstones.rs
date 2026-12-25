@@ -4,27 +4,28 @@
 //! 3.3 % of its volume where it is stony, 2.4 % on average (SSURGO, 0.25 to 1 m,
 //! docs/research/bands/band-30-10cm.md). On a cut through a mixed body the area share equals the
 //! volume share (Delesse). Stones under 0.25 m belong to `cobbles.rs` of band-30-10cm.
-//! Not wired: docs/research/bands/band-1-03.md says which lines of `talus.rs` change.
+//! Not wired: the change to `talus.rs` is described in docs/research/bands/band-1-03.md, section 3.
 //!
 //! `rustc --edition 2024 -O --test layers/terrain-micro/src/fieldstones.rs`
 #![allow(dead_code)]
 
-/// Size classes 4 and 5 of `talus.rs`: smallest b axis, m, and lattice cell, m (levels 24 and 23).
-pub const CLASS: [(f64, f64); 2] = [(0.288, 0.597), (0.576, 1.194)];
+/// Size classes 4 and 5 of `talus.rs`: smallest b axis, m.
+pub const SMALLEST: [f64; 2] = [0.288, 0.576];
 /// Ground they cover, at stoniness 1 (`SoilParams::tex[2]`; stony colluvium has 0.62). The split follows
 /// the fall of the survey's curve: 7.7 % per octave at 0.14 m, 3.3 % for the two octaves above 0.25 m.
 pub const COVER: [f64; 2] = [0.037, 0.0153];
-/// Outline over b axis squared (ellipse, long axis 1.3 b).
-const OUTLINE: f64 = 1.021;
+/// Outline over b axis squared: an ellipse with `talus.rs`'s mean long axis, 1.35 b.
+const OUTLINE: f64 = 1.061;
 /// Mean of (d / smallest)^2 for `talus.rs`'s d = smallest 2^(u^1.35).
 const D2: f64 = 1.974;
 /// Height above the soil over the b axis: 0.6 b thick, about half sunk. Estimate.
 pub const STAND: f64 = 0.30;
 
 /// Chance that a lattice cell of class `4 + c` holds a stone, for `Talus::slot` (times its `gather`, mean 1).
-pub fn chance(c: usize, stony: f64) -> f64 {
-    let (d, cell) = CLASS[c];
-    -(1.0 - COVER[c] * stony).ln() * cell * cell / (OUTLINE * D2 * d * d)
+/// `cell_m2`: the cell's area there. The cube's cells differ by a factor of about two in area over the
+/// planet (0.51 m wide at a face centre, 0.60 m in Utah at level 24); stones do not.
+pub fn chance(c: usize, stony: f64, cell_m2: f64) -> f64 {
+    -(1.0 - COVER[c] * stony).ln() * cell_m2 / (OUTLINE * D2 * SMALLEST[c] * SMALLEST[c])
 }
 
 /// Factor on the colour of the ground between the stones, so the mean stays the measured colour.
@@ -40,6 +41,8 @@ mod tests {
     use std::f64::consts::TAU;
     const N: usize = 256;
     const DX: f64 = 0.09375;
+    /// Lattice cells in Utah, m (levels 24 and 23).
+    const CELL: [f64; 2] = [0.597, 1.194];
 
     fn mix(mut x: u32) -> u32 {
         x ^= x >> 16; x = x.wrapping_mul(0x7feb_352d); x ^= x >> 15; x = x.wrapping_mul(0x846c_a68b); x ^ (x >> 16)
@@ -49,16 +52,16 @@ mod tests {
     /// The stones: height above the soil, m.
     fn stones(x: f64, y: f64, stony: f64, seed: u32) -> f64 {
         let mut h = 0f64;
-        for (c, &(small, cell)) in CLASS.iter().enumerate() {
+        for (c, (small, cell)) in SMALLEST.into_iter().zip(CELL).enumerate() {
             let (ci, cj) = ((x / cell).floor() as i64, (y / cell).floor() as i64);
             for k in 0..25 {
                 let (i, j) = (ci + k % 5 - 2, cj + k / 5 - 2);
                 let r = |s: u32| u(i, j, seed ^ mix(s + 16 * c as u32));
-                if r(1) >= chance(c, stony) { continue; }
+                if r(1) >= chance(c, stony, cell * cell) { continue; }
                 let d = small * 2f64.powf(r(2).powf(1.35));
                 let (px, py) = (x - (i as f64 + 0.08 + 0.84 * r(3)) * cell, y - (j as f64 + 0.08 + 0.84 * r(4)) * cell);
                 let (s, co) = (TAU * r(5)).sin_cos();
-                let q = ((px * co + py * s) / (0.65 * d)).powi(2) + ((py * co - px * s) / (0.5 * d)).powi(2);
+                let q = ((px * co + py * s) / (0.675 * d)).powi(2) + ((py * co - px * s) / (0.5 * d)).powi(2);
                 if q < 1.0 { h = h.max(STAND * d * (0.6 + 0.8 * r(6)) * (1.0 - q * q).sqrt()); }
             }
         }
