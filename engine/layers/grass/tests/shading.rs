@@ -3,7 +3,9 @@
 use std::process::Command;
 
 const PRELUDE: &str = "#include <cmath>\n#include <cstdio>\n#include <initializer_list>\nusing uint = unsigned;\n\
-struct float2 { float x, y; float2(float a, float b) : x(a), y(b) {} };\n\
+struct float2 { float x, y; float2(float a = 0, float b = 0) : x(a), y(b) {} };\n\
+static float2 operator+(float2 a, float2 b) { return {a.x + b.x, a.y + b.y}; }\nstatic float2 operator-(float2 a, float2 b) { return {a.x - b.x, a.y - b.y}; }\n\
+static float2 operator/(float2 a, float b) { return {a.x / b, a.y / b}; }\nstatic float length(float2 a) { return sqrtf(a.x * a.x + a.y * a.y); }\n\
 static float min(float a, float b) { return a < b ? a : b; }\nstatic float max(float a, float b) { return a > b ? a : b; }\n\
 static float saturate(float x) { return min(max(x, 0.f), 1.f); }\n";
 
@@ -115,4 +117,29 @@ fn far_tufts_are_drawn_with_the_clumps_beside_them() {
     );
     let off = run("far-bucket", &code, &body).iter().filter(|&&d| d != 0.0).count();
     assert_eq!(off, 0, "far tufts out of order at {off} of 1060 distances");
+}
+
+/// Hollows collect water whichever way they run. The grid's axes are not east and north: at Salt
+/// Lake i runs south, and the sum along the wrong axes gave a swale running north nothing, one
+/// running east a quarter and a bowl an eighth of its curvature, so swales never turned green.
+#[test]
+fn swales_are_wet_in_every_direction() {
+    if !compiler() {
+        return;
+    }
+    let text = between(&GRASS[GRASS.find("// Wetness from the lidar").unwrap()..], "", "wet = nw * saturate(");
+    // one lattice step at 40.7 N, 111.9 W: i (0, -.983), j (.919, .241) east and north; l2f is the inverse
+    let code = "struct float4 { float x, y, z, w; };
+        static float4 operator-(float4 a, float4 b) { return {a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w}; }
+        static float4 operator/(float4 a, float b) { return {a.x / b, a.y / b, a.z / b, a.w / b}; }
+        struct { float4 l2f; } fr = {{.2668f, -1.0173f, 1.0881f, 0.f}};
+        static float A, B, C; // curvature along east, north, and mixed
+        struct { float4 SampleLevel(int, float2 t, float) { float e = .919f * t.y, n = -.983f * t.x + .241f * t.y; return {-(A * e + C * n), -(C * e + B * n), 1.f, 0.f}; } } norm_tex;\n";
+    let body = format!(
+        "int lin = 0; float nsz = 1; float2 tq(.3f, .7f);
+        for (int k = 0; k < 12; k++) {{ float a = k * .2618f; A = .02f * cosf(a) * cosf(a); B = .02f * sinf(a) * sinf(a); C = .02f * cosf(a) * sinf(a);
+        {text} printf(\"%g\\n\", -div / .02f); }}"
+    );
+    let v = run("swale", code, &body);
+    assert!(v.iter().all(|x| (x - 1.0).abs() < 0.1), "share of the curvature seen, every 15 degrees: {v:.2?}");
 }

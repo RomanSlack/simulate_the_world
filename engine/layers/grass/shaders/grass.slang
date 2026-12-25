@@ -1946,14 +1946,12 @@ float4 canopy_main(FsIn i, out float share)
             nw = saturate(min(min(tq.x, tq.y), min(nsz - tq.x, nsz - tq.y)) / 24.0);
             gn = normalize(lerp(up, nl, nw));
             // Wetness from the lidar microtopography (v13): concave ground (normals turning
-            // inward, divergence < 0 over +-1 texel, 70 m) collects water: swales and
-            // channels. Lattice axes are not east/north, but divergence is axis-span enough
-            // for a wetness proxy.
-            float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
-            float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
-            float ny1 = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0).y;
-            float ny0 = norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0).y;
-            float div = 0.5 * ((ex1 - ex0) + (ny1 - ny0));
+            // inward, divergence < 0 over +-1 texel, 70 m) collects water: swales and channels.
+            // The normals are east and north, the lattice is not (i runs south at Salt Lake).
+            float4 di = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0) - norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0);
+            float4 dj = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0) - norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0);
+            float4 m = fr.l2f / length(float2(fr.l2f.x, fr.l2f.y));
+            float div = 0.5 * (m.x * di.x + m.z * dj.x + m.y * di.y + m.w * dj.y);
             wet = nw * saturate(-div * 15.0);
         }
     }
