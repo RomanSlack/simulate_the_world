@@ -12,6 +12,7 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let layers = root.parent().unwrap();
     println!("cargo:rerun-if-changed=shaders");
+    println!("cargo:rerun-if-changed=../materials/shaders/include/foliage.slang");
     println!("cargo:rerun-if-changed=../weather/shaders/shelter.slang");
     println!("cargo:rerun-if-changed=../materials/shaders/include/veg_aggregate.slang");
     println!("cargo:rerun-if-changed=../wind/shaders/wind.slang");

@@ -2,7 +2,7 @@
 // single leaves, from the vertex index alone. Six vertices per element: the first elements are
 // stems from the root to the foliage lobes, the rest leaves on the lobes' shells, in hash order,
 // so drawing the first k of them at sqrt(full / k) times the size keeps the leaf area.
-// Output: trees_broadleaf.surface units, rgb shade, a = 1 + direct share.
+// Output: trees_broadleaf.surface units, rgb shade, a = fol_shares.
 
 #include "../../procgen-core/shaders/procgen.slang"
 #include "../../plant-motion/shaders/sway.slang"
@@ -16,6 +16,7 @@ struct Frame
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
+#include "../../materials/shaders/include/foliage.slang"
 
 struct VOut
 {
@@ -23,8 +24,8 @@ struct VOut
     float3 n : NRM;
     float3 wp : WP;
     float2 uv : UV;                        // x across (-1 to 1), y along (0 to 1)
-    nointerpolation float3 refl : REFL;
-    nointerpolation float3 trans : TRANS;
+    nointerpolation float4 refl : REFL;    // without gloss; w up component of the normal
+    nointerpolation float4 trans : TRANS;  // w optical depth toward the sun, under 0 on stems
     nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
     float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
 };
@@ -129,8 +130,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         n = normalize(cross(across, ax) + 0.0001);
         n = dot(n, eye - a) < 0.0 ? -n : n;
         n = normalize(n + across * sd * 0.8);
-        o.refl = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
-        o.trans = float3(0.0, 0.0, 0.0);
+        o.refl.rgb = (kind == 0u ? float3(0.145, 0.133, 0.117) : float3(0.080, 0.066, 0.052)) * (0.7 + 0.5 * hk.x);
+        o.trans = float4(0.0, 0.0, 0.0, -1.0);
         o.uv = float2(sd, end ? b.z : a.z); // y: metres up the stem
         o.light.z = kind == 0u ? 2.0 : 1.0;  // 2: scaly bark
         gone = float(k) >= drawn * 0.05 || (j < half_n && tk != k);
@@ -189,6 +190,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float path = (-B + sqrt(max(B * B - A * C, 0.0))) / A;
         float zr = saturate(p.z / h);
         float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed);
+        o.trans.w = -log(max(clear, 1e-3));
         // near, the sun depth map holds the crowns' real shadows (src/near.rs CASTER_M)
         clear = lerp(sqrt(clear) * 0.4 + 0.6, clear, smoothstep(45.0, 60.0, length(pos_h.xyz)));
         float3 fk = floor(p * (kind == 0u ? 5.0 : 11.0));
@@ -202,12 +204,13 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
         // leaf reflectance and transmittance measured per species (optics lane, docs/research/measured-optics.md)
-        if (kind == 0u) { o.refl = float3(0.076, 0.095, 0.041) * t3; o.trans = float3(0.066, 0.092, 0.012) * t3; }
-        else if (kind == 1u) { o.refl = float3(0.290, 0.310, 0.230) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
-        else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
+        if (kind == 0u) { o.refl.rgb = (float3(0.076, 0.095, 0.041) - FOL_GLOSS) * t3; o.trans.rgb = float3(0.066, 0.092, 0.012) * t3; }
+        else if (kind == 1u) { o.refl.rgb = (float3(0.290, 0.310, 0.230) - FOL_GLOSS) * t3; o.trans.rgb = float3(0.050, 0.060, 0.026) * t3; }
+        else { o.refl.rgb = (float3(0.155, 0.165, 0.095) - FOL_GLOSS) * t3; o.trans.rgb = float3(0.050, 0.070, 0.016) * t3; }
         if (h2.z < 0.02)
-            o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
+            o.refl.rgb *= float3(1.7, 1.05, 0.6); // a few leaves turned
     }
+    o.refl.w = n.z;
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
@@ -261,11 +264,11 @@ FsOut near_fs(VOut i)
     float3 v = -normalize(i.wp);
     float3 n = normalize(i.n);
     float3 l = F.sun.xyz;
+    float nu = dot(n, v) < 0.0 ? -i.refl.w : i.refl.w;
     n = dot(n, v) < 0.0 ? -n : n;
-    float nl = dot(n, l);
     float rib = i.light.z < 0.5 ? i.light.w * (1.0 - smoothstep(0.03, 0.12, abs(i.uv.x))) : 0.0;
-    float3 refl = i.refl * (1.0 + 0.35 * rib);
-    float3 trans = i.trans * (1.0 - 0.5 * rib);
+    float3 refl = i.refl.rgb * (1.0 + 0.35 * rib);
+    float3 trans = i.trans.rgb * (1.0 - 0.5 * rib);
     float sun_in = i.light.x;
     if (i.light.z > 1.5)
     {
@@ -280,19 +283,25 @@ FsOut near_fs(VOut i)
         float fleck = 0.6 * bark_noise(fq + 57.0) + 0.4 * bark_noise(fq * 2.1 + 83.0);
         sun_in = lerp(sun_in, smoothstep(-0.10, 0.10, sun_in - (0.15 + 0.75 * fleck)), saturate(1.5 - 1.2 * fwidth(fq.y)));
     }
-    float3 hv = normalize(l + v);
-    float nh = saturate(dot(n, hv));
-    float spec = 0.045 * pow(nh, 18.0) * saturate(nl) * (i.light.z < 0.5 ? 1.0 : 0.35);
-    float3 direct = F.sun_w.rgb * sun_in * (refl * saturate(nl) + trans * saturate(-nl) + spec);
-    // light that already met leaves: greener, reaches into the shade
-    float3 rt = refl + trans;
-    float3 inner = F.sun_w.rgb * (1.0 - 0.75 * sun_in) * i.light.y * rt * rt * 0.9;
-    float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
-    direct += inner;
-    float3 sum = direct + sky;
-    float3 yy = float3(0.25, 0.6, 0.15);
+    float open = i.light.y;
+    float3 bounced = F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * open);
+    float3 direct, sky;
+    if (i.trans.w < 0.0)
+    {
+        direct = F.sun_w.rgb * sun_in * refl * saturate(dot(n, l)); // stems
+        sky = F.sky_w.rgb * open * (refl * 0.75 + 0.02);
+    }
+    else
+    {
+        // one leaf, then every later order inside the crown (foliage.slang)
+        float3 w = refl + trans;
+        float tau = -0.5 * log(max(open, 1e-3));
+        direct = F.sun_w.rgb * sun_in * fol_leaf(n, l, v, refl, trans, i.light.z < 0.5 ? 0.35 : 0.5);
+        bounced += F.sun_w.rgb * w * fol_fill_sun(w, tau, i.trans.w);
+        sky = F.sky_w.rgb * (fol_sky(refl, trans, nu, tau, 0.0) + open * 0.045 * (0.6 + 0.4 * nu));
+    }
     FsOut o;
-    o.shade = float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    o.shade = float4(direct + bounced + sky, fol_shares(direct, bounced, sky));
     o.motion = i.motion;
     return o;
 }
