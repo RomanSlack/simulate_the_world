@@ -22,6 +22,18 @@ fn ctx() -> GpuContext {
     }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 fn luma(c: [f64; 3]) -> f64 {
     c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
 }
@@ -68,6 +80,9 @@ fn probe(gpu: &GpuContext, g: &FrameGraph, sky: &SharedSkyState, dirs: &[DVec3])
 /// the model before atmosphere-0006), not gated, for the before/after figure.
 #[test]
 fn limb_profile_err_gate() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let layered = AtmosphereParams::natural_present_sea_level();
     let exponential = AtmosphereParams { bottom_radius_m: 6_370_000.0, ground_altitude_m: 0.0, ..AtmosphereParams::natural_present_slc_exponential() };
@@ -122,6 +137,9 @@ fn limb_profile_err_gate() {
 /// Other segment counts are reported.
 #[test]
 fn orbit_march_matches_cpu() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_sea_level();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
@@ -196,6 +214,9 @@ fn orbit_march_matches_cpu() {
 /// which does not switch), and both sides against the CPU f64 march (1,024 samples).
 #[test]
 fn lut_switch_delta() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
@@ -253,6 +274,9 @@ fn lut_switch_delta() {
 /// From above the atmosphere, directions that miss the top shell see space: exactly 0.
 #[test]
 fn space_is_black() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);

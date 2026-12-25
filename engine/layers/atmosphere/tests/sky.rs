@@ -21,6 +21,18 @@ fn ctx() -> GpuContext {
     }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 /// A tilted local frame (up is not an axis), so the pass's basis code is exercised.
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();
@@ -65,6 +77,9 @@ fn sky_view_matches_cpu_ray_march_clean_summer_band() {
 
 fn sky_view_vs_cpu(p: AtmosphereParams) {
     const STEPS: usize = 1024;
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
@@ -194,6 +209,9 @@ fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
 /// Sky pixels hold sky_radiance(dir) x pre_exposure (f16 output).
 #[test]
 fn composite_writes_sky_radiance_times_pre_exposure() {
+    if skip_gpu() {
+        return;
+    }
     let (px, probe, pre) = composite_frame(0.0);
 
     let mut worst = 0.0f32;
@@ -212,6 +230,9 @@ fn composite_writes_sky_radiance_times_pre_exposure() {
 /// tests/aerial.rs checks it at distance.
 #[test]
 fn composite_keeps_near_geometry_pixels() {
+    if skip_gpu() {
+        return;
+    }
     let (px, _, _) = composite_frame(0.5);
     for p in px {
         assert_eq!(p[3] as f64, MARKER[3], "alpha changed: {p:?}");
@@ -230,6 +251,9 @@ fn sky_radiance_rmse_gate() {
     let r: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(refp).unwrap()).unwrap();
     let f = |v: &serde_json::Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
     let (vza, raz, sun) = (f(&r["meta"]["vza_deg"]), f(&r["meta"]["raz_deg"]), f(&r["meta"]["solar_toa_rgb_w_m2"]));
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), 16, 16);
     let uv = |c: [f64; 3]| {

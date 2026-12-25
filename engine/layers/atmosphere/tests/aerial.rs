@@ -19,6 +19,18 @@ fn ctx() -> GpuContext {
     }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();
     let east = up.cross(DVec3::Z).normalize();
@@ -84,6 +96,9 @@ fn max_abs(v: [f64; 3]) -> f64 {
 /// at 1 to 100 km.
 #[test]
 fn horizontal_aerial_perspective_vs_cpu() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
@@ -132,6 +147,9 @@ fn horizontal_aerial_perspective_vs_cpu() {
 /// in-scatter within 2% (froxel columns are interpolated across 1.9 deg).
 #[test]
 fn seam_at_128km() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
@@ -195,6 +213,9 @@ const CLEAR_COLOR: &[ColorTarget] =
 #[test]
 fn composite_applies_aerial_perspective() {
     for view_z_km in [20.0, 300.0] {
+        if skip_gpu() {
+            return;
+        }
         let gpu = ctx();
         let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), W, H);
         // Reversed-Z infinite: depth = near / view distance along the axis.
@@ -239,6 +260,9 @@ fn composite_applies_aerial_perspective() {
 /// being enough: above 10 to 15 km the in-scatter comes from a per-pixel march.
 #[test]
 fn slant_views_vs_cpu() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);
@@ -298,6 +322,9 @@ fn slant_views_vs_cpu() {
 /// Positions sweep one column's width; reference: the CPU march (2,048 steps, same LUTs).
 #[test]
 fn near_sun_inscatter_vs_cpu() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, W, H);

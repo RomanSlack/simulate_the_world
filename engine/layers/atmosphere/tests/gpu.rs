@@ -18,6 +18,18 @@ fn ctx() -> GpuContext {
     }
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
+    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 /// SplitMix64: deterministic pseudo-random numbers for the sample set.
 struct Rng(u64);
 impl Rng {
@@ -108,6 +120,9 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
 /// single exponentials.
 #[test]
 fn transmittance_err_natural_present() {
+    if skip_gpu() {
+        return;
+    }
     let (max, _, _, info) = transmittance_err(AtmosphereParams::natural_present_slc(), 1000, 20261210);
     println!("{info}");
     let visible = info["max_rel_t_above_1e-3"].as_f64().unwrap();
@@ -117,6 +132,9 @@ fn transmittance_err_natural_present() {
 
 #[test]
 fn transmittance_err_hillaire_constants() {
+    if skip_gpu() {
+        return;
+    }
     let (max, _, _, info) = transmittance_err(AtmosphereParams::hillaire2020(), 1000, 20261210);
     println!("{info}");
     assert!(max <= 0.005, "atmosphere.transmittance_err max {max} > 0.5%: {info}");
@@ -124,6 +142,9 @@ fn transmittance_err_hillaire_constants() {
 
 #[test]
 fn pass_skips_when_params_unchanged() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let (mut g, st) = graph_with_luts(&gpu, AtmosphereParams::natural_present_slc());
     for _ in 0..4 {
@@ -146,6 +167,9 @@ fn pass_skips_when_params_unchanged() {
 #[test]
 fn multiscatter_gpu_matches_cpu() {
     let p = AtmosphereParams::natural_present_slc();
+    if skip_gpu() {
+        return;
+    }
     let gpu = ctx();
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
