@@ -67,8 +67,6 @@ struct StandFrame {
     hand: [f32; 4],
     rock: [f32; 4],
     plant_snow: [f32; 4],
-    crown_sway: [f32; 4],
-    crown_gust: [[f32; 4]; 2],
     crowns_v: [f32; 4],
     map_o: [f32; 4],
     map_axes: [[f32; 4]; 3],
@@ -76,6 +74,7 @@ struct StandFrame {
     map_j: [f32; 8],
     map_rho: [f32; 4],
     map_tau: [f32; 4],
+    wind_field: stw_wind::FieldRows,
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -102,10 +101,8 @@ pub struct StandFrameInput {
     pub doy: f32,
     /// Explicit interception trial. None uses the spatial snow field.
     pub plant_snow: Option<[f32; 4]>,
-    /// Filtered wind response in ECEF m/s (ADR 0074).
-    pub wind_response: [f32; 3],
-    /// Phase and gain of the travelling canopy gust (ADR 0076).
-    pub crown_gust: [[f32; 4]; 2],
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
 }
 
 struct Shared {
@@ -512,6 +509,7 @@ impl Stand {
         // Volume crowns (ADR 0091); `STW_STAND_VOL=gain,foot` overrides.
         let vol = std::env::var("STW_STAND_VOL").ok().map(|v| v.split(',').filter_map(|t| t.parse().ok()).collect::<Vec<f32>>()).unwrap_or_default();
         u.crowns_v = std::array::from_fn(|i| vol.get(i).copied().unwrap_or(CROWN_VOLUME[i]));
+        u.crowns_v[2] = f.doy;
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
@@ -542,10 +540,7 @@ impl Stand {
         // Mean flexibility of the near tree mesh. Keep diagnostic searches
         // at rest so the handover comparisons use the original coordinates.
         if self.debug[0] < 16. {
-            let air = glam::Vec3::from_array(f.wind_response);
-            let sway = air * (0.0016 / (1. + 0.035 * air.length()));
-            u.crown_gust = f.crown_gust;
-            u.crown_sway = sway.extend(f.doy).to_array();
+            u.wind_field = f.wind_field;
         }
         u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {

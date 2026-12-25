@@ -4,7 +4,7 @@
 // pixels and their size grows to keep the crown's leaf area.
 // Output: trees_broadleaf.surface, as in broadleaf.slang.
 
-#include "../../weather/shaders/crown.slang"
+#include "../../plant-motion/shaders/sway.slang"
 #include "aspen.slang"
 
 struct Frame // broadleaf.slang Frame, then this file's fields
@@ -18,7 +18,7 @@ struct Frame // broadleaf.slang Frame, then this file's fields
     float4 sky_w;  // sky weight K; w snow-covered ground
     float4 misc;
     float4 plant_snow;
-    float4 crown_gust[2];
+    float4 wind_field[WIND_ROWS]; // layers/wind
     float4 leaf;   // x leaves per squared pixel of tree height; y > 0: fixed caster element edge (m); z 1 = tree sun map bound
 };
 
@@ -55,6 +55,7 @@ struct VOut
     nointerpolation float3 fall_trans : FALL_TRANS;
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
+    float2 motion : MOTION;                  // NDC, this frame to the last (vis.motion)
 };
 
 uint hash(uint x)
@@ -148,27 +149,44 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : s.trans.w);
     float half_w = 0.5 * s.under.w;
     float fold = 0.25;
-    float3 q = along * (t - 0.4) + across * (side * half_w) + n * (abs(side) * half_w * fold - 0.10 * t * t);
+    // Wind (layers/plant-motion): the crown moves as its wood does, and each blade twists and
+    // swings on its flat stalk, faster than any branch. Merged far leaves keep still.
+    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
+    float3 off = yaw(lp * scale, irot);
+    float tall = max((a.crown_c.z + a.crown_r.z) * scale, 0.5);
+    float4 rnd = float4(h01(iseed), h01(iseed + 1u), h01(iseed + 2u), h01(iseed + 3u));
+    float loose = twig ? 0.0 : saturate(1.6 - sqrt(area) * 0.22);
+    float4 air = wind_pair(fr.wind_field, root, 1.2);
+    float blow = length(air.xy);
+    float2 twist; // this frame, last frame (rad)
+    twist.x = 0.75 * loose * leaf_flutter(fr.wind_field, 0u, blow, h01(index ^ iseed));
+    twist.y = 0.75 * loose * leaf_flutter(fr.wind_field, 1u, blow, h01(index ^ iseed));
+    float2x3 qs;
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float c1 = cos(twist[f]), s1 = sin(twist[f]);
+        float3 ac = across * c1 + n * s1;
+        float3 nt = n * c1 - across * s1;
+        qs[f] = along * (t - 0.4) + ac * (side * half_w + 0.35 * s1 * t) + nt * (abs(side) * half_w * fold - 0.10 * t * t);
+    }
+    float3 q = qs[0];
     if (twig)
     {
         // A bare shoot, 5 mm across. Fewer twigs are drawn wider, never longer.
         len = asfloat(a.range.z);
         q = along * (t - 0.5) + across * (side * min(0.0028 * area * grow, 0.06) / len);
+        qs[1] = q;
     }
-    float3 nv = normalize(n - across * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
+    float3 across_now = across * cos(twist.x) + n * sin(twist.x);
+    float3 n_now = n * cos(twist.x) - across * sin(twist.x);
+    float3 nv = normalize(n_now - across_now * (side * fold * 1.6) + along * (0.35 * (t - 0.4)));
 
-    float3 w = yaw(lp * scale + q * len, irot);
-    // Wind: the stem bend of broadleaf.slang, and each blade trembles on its stalk.
-    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-    float speed = length(air);
-    float up = max(0.0, lp.z * scale);
-    float flex = .0012 + .0008 * (float(iseed & 255u) / 255.);
-    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
-    float gust = crown_pressure(root, fr.crown_gust);
-    w += ipos.xyz;
-    w.xy += gust * air * (flex * up * up / ((3. + up) * (1. + .035 * speed)));
+    float3 b = off + yaw(qs[1] * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, false);
+    float3 w = off + yaw(q * len, irot) + ipos.xyz + tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, false);
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    float3 was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
+    o.motion = object_motion(fr.view_proj, e, was);
     o.wp = w;
     o.n = yaw(nv, irot);
     o.blade = float2(side, t);
@@ -226,8 +244,14 @@ float3 ground_bounce(float3 n)
     return rho * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
 }
 
+struct FsOut
+{
+    float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
 [shader("fragment")]
-float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
+FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
 {
     Spec s = specs[i.species];
     float3 v = -normalize(i.wp);
@@ -283,5 +307,8 @@ float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
     direct += inner;
     float3 sum = direct + sky;
     float3 y = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    FsOut o;
+    o.shade = float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+    o.motion = i.motion;
+    return o;
 }
