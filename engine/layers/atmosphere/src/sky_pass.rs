@@ -69,6 +69,7 @@ pub const VIS_DEPTH: ResourceId = ResourceId::Shared("vis.depth");
 pub mod spirv {
     pub const SKY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.spv"));
     pub const SKY_SH9: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky_sh9.spv"));
+    pub const SHAFTS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shafts.spv"));
     pub const CONSUMER_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/consumer_probe.spv"));
     /// sky-bench's stand-in ground (never used by the engine).
     pub const BENCH_GROUND: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bench_ground.spv"));

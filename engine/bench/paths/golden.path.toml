@@ -1,0 +1,24 @@
+format = "stw.path/1"
+name = "golden"
+planet = "wgs84"
+description = "Low sun stills at the keys (frame = 100 t), bench/golden.sh. Ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "views"
+key = [
+  # sun: home, into the evening sun
+  { t = 0.0, position = [40.70121400, -111.85879400, 1313.75], heading_deg = 297, pitch_deg = 4, roll_deg = 0.0, fov_y_deg = 40 },
+  # away: home, sun behind the camera
+  { t = 2.0, position = [40.70121400, -111.85879400, 1313.75], heading_deg = 117, pitch_deg = 3, roll_deg = 0.0, fov_y_deg = 40 },
+  # side: home, light raking from the left
+  { t = 4.0, position = [40.70121400, -111.85879400, 1313.75], heading_deg = 20, pitch_deg = 3, roll_deg = 0.0, fov_y_deg = 40 },
+  # creek: home, the tree line under the sun
+  { t = 6.0, position = [40.70121400, -111.85879400, 1313.75], heading_deg = 297, pitch_deg = 1, roll_deg = 0.0, fov_y_deg = 15 },
+  # olympus: the olympus-air view of bench/swarm_set.sh
+  { t = 8.0, position = [40.65600000, -111.79000000, 2411.67], heading_deg = 95, pitch_deg = -8, roll_deg = 0.0, fov_y_deg = 45 },
+  # edge: the creek grove (lane valley-trees' walk-in pose), into the sun
+  { t = 10.0, position = [40.69554300, -111.85790000, 1304.79], heading_deg = 290, pitch_deg = 8, roll_deg = 0.0, fov_y_deg = 50 },
+  # tip: from the edge pose, past the tree, at the clouds beside the sun
+  { t = 12.0, position = [40.69554300, -111.85790000, 1304.79], heading_deg = 303, pitch_deg = -3, roll_deg = 0.0, fov_y_deg = 40 },
+]
