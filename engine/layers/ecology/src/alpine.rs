@@ -89,6 +89,16 @@ fn highest_near(h: &[f32], n: usize, b: usize) -> (Vec<f32>, usize) {
     (near, m)
 }
 
+/// Metres per degree of latitude and longitude on the WGS84 ellipsoid at 3,000 m, the plane the
+/// shader measures the grid in. A sphere is 0.3 % off to the east: 12 m at the edge of the grid.
+fn grid_deg_m(lat: f64) -> (f64, f64) {
+    let (s, c) = lat.to_radians().sin_cos();
+    let (a, e2) = (6_378_137.0, 0.006_694_38);
+    let w = 1.0 - e2 * s * s;
+    let k = std::f64::consts::PI / 180.0;
+    ((a * (1.0 - e2) / w.powf(1.5) + 3_000.0) * k, (a / w.sqrt() + 3_000.0) * c * k)
+}
+
 /// Two RGBA8 layers with [`MIPS`] mips each, layer-major:
 /// layer 0 = rock score, talus, snow persistence, wetness;
 /// layer 1 = zone weight, ice flow direction east and north (0.5 + 0.5 x), plant cover.
@@ -97,7 +107,8 @@ fn highest_near(h: &[f32], n: usize, b: usize) -> (Vec<f32>, usize) {
 /// shows ([`plant_share`]).
 pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
     let (lat0, lon0) = anchor_deg(a);
-    let at = |x: f64, y: f64| (lat0 + y / M_PER_DEG, lon0 + x / (M_PER_DEG * lat0.to_radians().cos()));
+    let (north, east) = grid_deg_m(lat0);
+    let at = |x: f64, y: f64| (lat0 + y / north, lon0 + x / east);
     let half = n as f64 / 2.0;
     let high = (0..64 * 64).into_par_iter().any(|k| {
         let c = |i: usize| (i as f64 + 0.5) / 64.0 * 2.0 * half * STEP_M - half * STEP_M;
@@ -309,7 +320,8 @@ impl Field {
         let (la, lo) = anchor_deg(self.anchor);
         let n = self.n;
         let g = |m: f64| m / STEP_M + n as f64 / 2.0 - 0.5;
-        let (x, y) = (g((lon - lo) * M_PER_DEG * la.to_radians().cos()), g((lat - la) * M_PER_DEG));
+        let (north, east) = grid_deg_m(la);
+        let (x, y) = (g((lon - lo) * east), g((lat - la) * north));
         if x < 0.0 || y < 0.0 || x >= (n - 1) as f64 || y >= (n - 1) as f64 {
             return None;
         }
@@ -516,6 +528,17 @@ pub fn willows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_metres_match_the_ellipsoid() {
+        // 4 km out, the reach of the grid: under half a texel from the plane the shader measures in
+        let (la, lo) = (40.575f64, -111.625f64);
+        let p = |a: f64, b: f64| stw_planet_shape::geodetic_to_ecef(a.to_radians(), b.to_radians(), 3_000.0);
+        let (north, east) = grid_deg_m(la);
+        let (o, n, e) = (p(la, lo), p(la + 4_000.0 / north, lo), p(la, lo + 4_000.0 / east));
+        assert!((n.distance(o) - 4_000.0).abs() < 2.0, "north {}", n.distance(o));
+        assert!((e.distance(o) - 4_000.0).abs() < 2.0, "east {}", e.distance(o));
+    }
 
     #[test]
     fn low_ground_has_no_field() {
