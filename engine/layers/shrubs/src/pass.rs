@@ -28,6 +28,7 @@ pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
+pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const MAX_OCT: usize = 8;
 /// Pixels per side of a patch noise tile (shrubs.slang PATCH_TILE).
 const PATCH_TILE: u32 = 4;
@@ -95,7 +96,7 @@ struct Shared {
     cover: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
     rock: Option<[[f32; 4]; 9]>,
-    grass: bool,
+    reads: &'static [ResourceId],
     rock_stand_in: wgpu::TextureView,
     width: u32,
     height: u32,
@@ -133,9 +134,10 @@ pub fn seeds() -> (Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>, [u32;
 impl Shrubs {
     /// Uploads the community field's state pages, the forms table and the cover grid,
     /// imports `shrubs.surface` and adds the pass. `rock_ends`: geology's end members when
-    /// `geology.rock` is in the graph (shrubs then cover the non-rock part only). `grass`:
-    /// `grass.surface` is in the graph (pixels its blades hide are skipped).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>, grass: bool) -> Self {
+    /// `geology.rock` is in the graph (shrubs then cover the non-rock part only). `hiders`:
+    /// which of [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels they cover
+    /// are skipped).
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, cover: &ShrubCover, rock_ends: Option<[[f32; 4]; 9]>, hiders: &[ResourceId]) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs", SPIRV);
         let mk = |entry: &str| {
@@ -200,7 +202,11 @@ impl Shrubs {
             texture_binding_view_dimension: None,
         });
         let rock_stand_in = stand_in.create_view(&Default::default());
-        let shared = Rc::new(Shared { pipeline, patch_pipeline, patches, uniforms, forms, cover: cov, eco, rock: rock_ends, grass, rock_stand_in, width, height });
+        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+        reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
+        reads.extend(hiders);
+        let reads = &*reads.leak(); // once per engine
+        let shared = Rc::new(Shared { pipeline, patch_pipeline, patches, uniforms, forms, cover: cov, eco, rock: rock_ends, reads, rock_stand_in, width, height });
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -260,18 +266,9 @@ struct ShrubsPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, GRASS_SURFACE];
-const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GRASS_SURFACE];
-
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
-        let reads = match (self.shared.rock.is_some(), self.shared.grass) {
-            (true, true) => READS,
-            (true, false) => &READS[..5],
-            (false, true) => READS_GRASS,
-            (false, false) => &READS[..4],
-        };
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 2 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: self.shared.reads, writes: &[SHRUBS_SURFACE], max_dispatches: 2 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -292,8 +289,9 @@ impl Pass for ShrubsPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
-                    tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
+                    tv(9, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
                     tv(11, &sh.patches),
+                    tv(12, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
                 ],
             });
             let bgp = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {

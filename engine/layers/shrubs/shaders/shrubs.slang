@@ -80,6 +80,7 @@ struct ShrubFrame
 // Patch noise at one pixel per PATCH_TILE x PATCH_TILE tile (its centre): x value, yzw gradient per metre.
 [[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_patch;
 [[vk::binding(11, 0)]] Texture2D<float4> patch_tiles;
+[[vk::binding(12, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
 static const int PATCH_TILE = 4;        // src/pass.rs PATCH_TILE
 static const float PATCH_REACH_M = 3.0; // a tile serves a walk station this close to its point
 
@@ -545,7 +546,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     // The resolve mixes this pass in by (1 - r), and not at all where the grass canopy (a) holds the
     // ground within 15 m: nothing to find there.
     float4 gb = grass_surface.Load(int3(px, 0));
-    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0)
+    // Nor does it read this pass where a near tree is drawn and no blade covers it.
+    bool tree = gb.r < 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0;
+    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0 && !tree)
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
