@@ -155,7 +155,7 @@ fn multiscatter_gpu_matches_cpu() {
     let ms_gpu = [read_lut_layer(&gpu, tex, 0), read_lut_layer(&gpu, tex, 1)];
     // CPU builder from the same (GPU) transmittance LUT, so only the MS kernel is compared.
     let [w, h] = MULTISCATTER_SIZE;
-    let (l0, l1) = build_multiscatter_lut(&p, &t, w as usize, h as usize, 8, 20);
+    let (l0, l1) = build_multiscatter_lut(&p, &t, w as usize, h as usize, stw_atmosphere::lut_pass::MULTISCATTER_DIRS as usize, stw_atmosphere::lut_pass::MULTISCATTER_STEPS as usize);
     let (mut worst, mut at) = (0.0f64, [0; 4]);
     // Both layers, each relative to its blue peak: texels in the Earth's shadow are ~0.
     for (layer, (gpu_l, cpu_l)) in ms_gpu.iter().zip([&l0, &l1]).enumerate() {

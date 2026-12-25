@@ -34,7 +34,10 @@ pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16
 /// for paths of at least the ground horizon length; shorter paths scale down (min 32).
 pub const TRANSMITTANCE_STEPS: u32 = 200;
 /// Midpoint samples per multiple-scattering ray (Hillaire 2020 uses 20).
-pub const MULTISCATTER_STEPS: u32 = 20;
+pub const MULTISCATTER_STEPS: u32 = 40;
+/// Directions per side of the multiple-scattering quadrature (`MS_DIRS` in lut.slang): 16 x 16
+/// over half the sphere, crowded at the horizon (skylight reference, 2026-12-24).
+pub const MULTISCATTER_DIRS: u32 = 16;
 
 const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
 

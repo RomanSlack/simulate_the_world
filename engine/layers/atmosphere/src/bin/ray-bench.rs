@@ -7,7 +7,8 @@
 //! "km": path length or null for the sky, "albedo": ground albedo}, ...]. OUT: the same rays with
 //! `rgb` (W m-2 sr-1, Kurucz solar), `trans` and `single`/`multi` where they apply. The preset is
 //! `natural_present_slc_clean_summer()` with its aerosol scaled to `aod`; `--no-band` drops the
-//! band factors on scattering.
+//! band factors on scattering; `--ms-dirs N` (N x N) and `--ms-steps N` set the quadrature of the
+//! multiple-scattering LUT (shipping: 16, 40).
 
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::MULTISCATTER_SIZE;
@@ -19,6 +20,7 @@ const SOLAR_TOA: [f64; 3] = [214.1387481057201, 192.5951554185417, 183.706118725
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mut rays: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(&a[1]).unwrap()).unwrap();
+    let opt = |k: &str, d: usize| a.iter().position(|x| x == k).map_or(d, |i| a[i + 1].parse().unwrap());
     let mut built: Vec<(f64, Model, Luts, Luts)> = Vec::new();
     for ray in &mut rays {
         let f = |k: &str| ray[k].as_f64();
@@ -33,7 +35,7 @@ fn main() {
             }
             let t = build_transmittance_lut(&p, 512, 128, 500);
             let [mw, mh] = MULTISCATTER_SIZE;
-            let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, 8, 20);
+            let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, opt("--ms-dirs", 16), opt("--ms-steps", 40));
             let zero = |l: &Lut2| { let mut z = l.clone(); z.data.fill([0.0; 4]); z };
             let single = Luts { transmittance: t.clone(), multiscatter: zero(&ms), multiscatter_albedo: zero(&ms_a) };
             built.push((aod, Model::new(&p), Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a }, single));

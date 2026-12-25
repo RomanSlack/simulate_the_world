@@ -487,8 +487,32 @@ pub fn build_transmittance_lut(p: &AtmosphereParams, w: usize, h: usize, steps: 
     Lut2 { width: w, height: h, data }
 }
 
+/// Elevation quadrature of the multiple-scattering LUT: x in 0..1 to (cos zenith angle,
+/// weight relative to a uniform sphere). Half the samples lie above the texel's own horizon
+/// `horizon` (cos zenith angle) and half below, crowding quadratically towards it: that is
+/// where the light is at low sun. 8 uniform bands read 38% low on average at sun -5 to -9 deg.
+fn ms_direction(horizon: f64, x: f64) -> (f64, f64) {
+    let s = 2.0 * x - 1.0;
+    let span = if s < 0.0 { 1.0 - horizon } else { -1.0 - horizon };
+    (horizon + span * s * s, 2.0 * s.abs() * span.abs())
+}
+
+/// Step boundary f in 0..1 of a multiple-scattering ray to the fraction of its length:
+/// quadratic from the dense end (the start of a climbing ray, the end of one that meets the
+/// ground), uniform through a tangent point.
+fn ms_step(ct: f64, ground: bool, f: f64) -> f64 {
+    if ground {
+        1.0 - (1.0 - f) * (1.0 - f)
+    } else if ct >= 0.0 {
+        f * f
+    } else {
+        f
+    }
+}
+
 /// CPU multiple-scattering LUT (Hillaire 2020 section 5.5), `dirs_sqrt`^2 directions and
-/// `steps` midpoint samples per ray, sun transmittance from `trans`. Returns the two
+/// `steps` midpoint samples per ray ([`ms_direction`], [`ms_step`]; shipping
+/// `MULTISCATTER_DIRS`, `MULTISCATTER_STEPS`), sun transmittance from `trans`. Returns the two
 /// layers (ADR 0016): psi at ground albedo 0, and d psi / d albedo. Hillaire's transfer
 /// factor f_ms has no ground term, so psi(a) = (L2_air + a G) / (1 - f_ms) is exactly
 /// linear in the albedo a.
@@ -508,23 +532,26 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
             let mut l_sum = [0.0; 3];
             let mut g_sum = [0.0; 3];
             let mut f_sum = [0.0; 3];
+            let horizon = -((r - m.bottom) * (r + m.bottom)).sqrt() / r;
             for k in 0..dirs_sqrt * dirs_sqrt {
                 let (i, j) = (k % dirs_sqrt, k / dirs_sqrt);
-                let phi = 2.0 * PI * (i as f64 + 0.5) / dirs_sqrt as f64;
-                let ct = 1.0 - 2.0 * (j as f64 + 0.5) / dirs_sqrt as f64;
+                let (ct, w_dir) = ms_direction(horizon, (j as f64 + 0.5) / dirs_sqrt as f64);
+                // The sky is symmetric about the sun's vertical plane: half the circle is enough.
+                let phi = PI * (i as f64 + 0.5) / dirs_sqrt as f64;
                 let st = (1.0 - ct * ct).max(0.0).sqrt();
                 let dir = [st * phi.cos(), st * phi.sin(), ct];
                 let ground = m.distance_to_ground(r, ct);
                 let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, ct));
-                let dt = t_max / steps as f64;
-                let mut thr = [1.0; 3];
+                let mut thr = [w_dir; 3];
                 // Phase x 4 pi for sunlight scattered towards the texel along -dir; the
                 // aerosol peak inside FORWARD_PEAK_DEG is truncated (it stays in the beam).
                 let c_sun = dot(dir, sun);
                 let s1_ray = 4.0 * PI * rayleigh_phase(c_sun);
                 let s1_mie = if c_sun < FORWARD_PEAK_DEG.to_radians().cos() { m.mie_phase(c_sun).map(|v| 4.0 * PI * v) } else { [0.0; 3] };
                 for s in 0..steps {
-                    let t = (s as f64 + 0.5) * dt;
+                    let t0 = t_max * ms_step(ct, ground.is_some(), s as f64 / steps as f64);
+                    let t1 = t_max * ms_step(ct, ground.is_some(), (s as f64 + 1.0) / steps as f64);
+                    let (t, dt) = (0.5 * (t0 + t1), t1 - t0);
                     let pp = [dir[0] * t, dir[1] * t, r + dir[2] * t];
                     let rp = dot(pp, pp).sqrt();
                     let med = m.medium(rp - m.bottom);
@@ -721,5 +748,37 @@ fn solar_table_matches_independent_samples() {
             let r = p.bottom_radius_m as f64 + 1.0 + 250.0 * i as f64;
             assert_eq!(*v, sun_irradiance_at([0.0, 0.0, r], sun, toa, &p));
         }
+    }
+}
+
+/// The multiple-scattering LUT's shipping quadrature against a converged one, on a coarse grid
+/// of the same parameterisation, 0 to 25 km weighted by the air's density. The 8 x 8 uniform
+/// directions and 20 uniform steps it replaces fail every band (5.9% to 40%).
+#[test]
+fn multiscatter_quadrature_is_converged() {
+    use crate::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let t = build_transmittance_lut(&p, 256, 64, 200);
+    let (w, h) = (28, 17);
+    let a = build_multiscatter_lut(&p, &t, w, h, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
+    let b = build_multiscatter_lut(&p, &t, w, h, 32, 60);
+    for (lo, hi, limit) in [(-9.0, -5.0, 0.15), (-5.0, -2.0, 0.05), (-2.0, 1.0, 0.02), (1.0, 10.0, 0.02), (10.0, 90.0, 0.015)] {
+        let (mut n, mut e) = (0.0f64, 0.0f64);
+        for x in 0..w {
+            let el = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64)).asin().to_degrees();
+            if el < lo || el >= hi {
+                continue;
+            }
+            for y in 0..5 {
+                let k = (-(y as f64) * 6.25 / 8.0).exp();
+                for c in 0..3 {
+                    let psi = |l: &(Lut2, Lut2)| l.0.data[y * w + x][c] as f64 + 0.15 * l.1.data[y * w + x][c] as f64;
+                    n += k;
+                    e += k * (psi(&a) / psi(&b) - 1.0).abs();
+                }
+            }
+        }
+        println!("sun {lo} to {hi} deg: mean error {:.2}%", 100.0 * e / n);
+        assert!(e / n < limit, "sun {lo} to {hi}: {} over {limit}", e / n);
     }
 }
