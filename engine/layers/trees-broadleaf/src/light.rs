@@ -25,7 +25,7 @@ fn local_access(l: &Leaf) -> f32 {
     0.44 * t(d, 16) + 0.12 * (t(c, 16) + t(c, 24) + t(d, 0) + t(d, 8)) + 0.08 * t(d, 24)
 }
 
-/// `on`: 0 leaves the shader on its old terms, 1 and 2 are the variants of ADR 0188.
+/// `on`: 0 leaves the shader on its old terms, 1 to 3 are the variants of ADR 0188.
 pub fn table(crowns: &[Crown], on: f32) -> Vec<[f32; 4]> {
     let mut out = vec![[0.0; 4]; CELLS + STRIDE * crowns.len()];
     if on <= 0.0 {

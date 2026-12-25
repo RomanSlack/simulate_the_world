@@ -292,7 +292,10 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
         float ts = depth + far / 0.7 * (1.0 - mapped);
         clear = crown_lit(ts, te, dot(se, sl));
         lit = smoothstep(-0.16, 0.16, clear - (0.08 + 0.84 * fleck));
-        o.light.x = lerp(clear, lit, 0.35 + 0.55 * resolved);
+        // Sun patches stay crisp while a patch (0.32 m) covers pixels, also where leaves are merged.
+        float patch_px = 0.32 / (max(length(w), 0.3) * fr.sun.w);
+        float crisp = max(resolved, light_tab[0].x > 2.5 ? smoothstep(0.7, 2.5, patch_px) : 0.0);
+        o.light.x = lerp(clear, lit, 0.35 + 0.55 * crisp);
         // Light from elsewhere, by order.
         uint base = CL_CELLS + CL_STRIDE * iarch;
         float3 up = float3(0.0, 0.0, 1.0);
