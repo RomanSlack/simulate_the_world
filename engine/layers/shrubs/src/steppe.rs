@@ -153,6 +153,8 @@ pub struct SteppePlacement {
     pub cover: ShrubCover,
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
+    /// Ground (ECEF) where no plant roots, such as a creek (as in `near.rs`).
+    pub keep_out: Option<Arc<dyn Fn(DVec3) -> bool + Send + Sync>>,
     forms: Vec<[f32; 4]>,
     /// `landcover::shares` per community: what the materials' standing steppe is made from.
     shares: Vec<[f32; 4]>,
@@ -165,7 +167,7 @@ impl SteppePlacement {
         let shares = stw_ecology::table::communities().iter().map(|c| stw_ecology::landcover::shares(&c.name)).collect();
         let wide = CommunityField::default_dir().join("S18.pages");
         let wide = stw_ecology::PageSet::read(&wide).map_err(|e| eprintln!("shrubs.steppe: no plants outside the community crop: {}: {e}", wide.display())).ok();
-        Self { cover, field, height, forms: forms_table(), shares, wide }
+        Self { cover, field, height, keep_out: None, forms: forms_table(), shares, wide }
     }
 
     /// Steppe plants within `radius` of `centre`: the lattice's steppe crowns, and in cells it
@@ -240,6 +242,9 @@ impl SteppePlacement {
             let tshift = (TOPO_CONCAVITY as f64 * conc).clamp(-2.0, 2.0) as f32 - TOPO_ASPECT * ins as f32;
             let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
+            if self.keep_out.as_ref().is_some_and(|f| f(base)) {
+                return None;
+            }
             let lp = LatticePoint3::from_metres(base.to_array());
             let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
             let zt = if site.occ_mean < 0.999 { phi_inv(1.0 - site.occ_mean) - tshift } else { -10.0 };

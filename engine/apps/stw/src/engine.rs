@@ -1127,7 +1127,8 @@ impl Engine {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
+                let mut place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
+                place.keep_out = in_water.clone().map(|w| Arc::new(move |p| w(p, 0.6)) as _);
                 let n = stw_shrubs::steppe::SteppeShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::steppe::SUN_PASS, "shrubs_steppe");
                 graph.set_timing_group(stw_shrubs::steppe::SUN_FINE_PASS, "shrubs_steppe");
