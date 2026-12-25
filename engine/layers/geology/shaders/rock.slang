@@ -644,6 +644,18 @@ float mask_cover(uint m, float2 pos, float l, float near)
     return lerp(c0, mask_box(m, pos, k + 1u), t);
 }
 
+// value_noise at any cell of 2^sh finest units (that one ends at 0.6 m).
+float ground_noise(uint3 key, uint sh)
+{
+    uint2 g = key.yz >> sh;
+    float2 t = float2(key.yz & ((1u << sh) - 1u)) / float(1u << sh);
+    t = t * t * (3.0 - 2.0 * t);
+    uint fl = key.x | ((32u - sh) << 3u);
+    float2 a = float2(float(hash3(fl, g.x, g.y) >> 8u), float(hash3(fl, g.x + 1u, g.y) >> 8u));
+    float2 b = float2(float(hash3(fl, g.x, g.y + 1u) >> 8u), float(hash3(fl, g.x + 1u, g.y + 1u) >> 8u));
+    return lerp(lerp(a.x, a.y, t.x), lerp(b.x, b.y, t.x), t.y) / 8388607.5 - 1.0;
+}
+
 // Shares of the ground at a pixel (ground_shares.slang). rock: the bilinear rock share around it.
 void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
 {
@@ -654,23 +666,24 @@ void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
         // cells of the window, 12 fraction bits
         float2 u = (float2(int2(key.yz >> 12u) - F.soil_o.xy) + float2(key.yz & 4095u) / 4096.0);
         float edge = min(min(u.x, u.y), 2048.0 - max(u.x, u.y));
-        float w = F.cam_frac.z * smoothstep(96.0, 256.0, edge) * smoothstep(0.010, 0.030, 1.0 - dot(normalize(n), up));
+        float w = F.cam_frac.z * smoothstep(96.0, 256.0, edge) * smoothstep(0.010, 0.030, 1.0 - dot(normalize(n), up))
+            * soil_mean.SampleLevel(soil_sampler, u / float2(2048.0, 4096.0) + float2(0.0, 0.5), 0.0).r;
         if (w > 0.0)
         {
             float lod = clamp(log2(max(fp / 9.5, 1.0)), 0.0, 6.0);
             float4 t = soil_window.SampleLevel(soil_sampler, u / 2048.0, lod);
-            // the same field at cells of 19 m down to 0.6 m, each gone before its cells are a pixel
+            // the same field at cells of 19 m down to 7 cm, each gone before its cells are a pixel
             float fray = 0.0, kept = 0.0;
-            [unroll] for (uint k = 0u; k < 6u; k++)
+            [unroll] for (uint k = 0u; k < 9u; k++)
             {
-                float keep = saturate(19.1 / float(1u << k) / fp - 1.0) * (0.62 - 0.07 * float(k));
+                float keep = saturate(19.1 / float(1u << k) / fp - 1.0) * (0.55 - 0.045 * float(k));
                 if (keep > 0.0)
-                    fray += keep * value_noise(key, 19u + k);
+                    fray += keep * ground_noise(key, 13u - k);
                 kept += keep * keep;
             }
-            float sharp = 1.0 / sqrt(1.0 + 0.98 * max(1.274 - kept, 0.0)); // what the lost octaves blur
+            float sharp = 1.0 / sqrt(1.0 + max(1.31 - kept, 0.0)); // what the lost octaves blur
             float4 s = ground_shares(t, fray, rock, sharp);
-            float4 m = soil_mean.SampleLevel(soil_sampler, u / 2048.0, 0.0);
+            float4 m = soil_mean.SampleLevel(soil_sampler, u / float2(2048.0, 4096.0), 0.0);
             tone = float4(clamp(ground_colour(ground_shares(t, fray, 0.0, sharp)) * 4.0 / max(m.rgb, 0.02), 0.3, 2.5) * 0.4, 0.5 + 0.5 * (s.w - m.w));
             tone = lerp(float4(0.4, 0.4, 0.4, 0.5), tone, w);
             shares = s * w;

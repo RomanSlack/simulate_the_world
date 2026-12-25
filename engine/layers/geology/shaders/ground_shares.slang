@@ -32,7 +32,7 @@ float4 ground_shares(float4 t, float fray, float rock, float sharp)
     float moist = 1.1 * (t.y - 0.22) - 1.5 * (t.w - 0.62) + 0.22 * fray;
     float gravel = ground_sig(sharp * (2.6 * (-3.0 - x) + 3.6 * (t.z - 0.45) - 2.0 * moist));
     float brush = ground_sig(sharp * (1.7 * (x - 0.6) + 7.0 * moist));
-    float shrub = ground_sig(sharp * (1.9 * (x + 0.9) + 4.0 * moist));
+    float shrub = ground_sig(sharp * (1.9 * (x + 1.8) + 4.0 * moist));
     float3 s = float3(1.0 - gravel, brush, shrub);
     return float4(gravel, s.x * (1.0 - s.y) * (1.0 - s.z), s.x * (1.0 - s.y) * s.z, s.x * s.y);
 }

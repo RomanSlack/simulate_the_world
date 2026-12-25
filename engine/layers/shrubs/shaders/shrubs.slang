@@ -82,8 +82,8 @@ struct ShrubFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
-[[vk::binding(10, 0)]] Texture2D<float4> geology_ground;      // soil table (ADR 0172)
-[[vk::binding(11, 0)]] Texture2D<float4> geology_ground_tone;
+[[vk::binding(17, 0)]] Texture2D<float4> geology_ground;      // soil table (ADR 0172)
+[[vk::binding(18, 0)]] Texture2D<float4> geology_ground_tone;
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"

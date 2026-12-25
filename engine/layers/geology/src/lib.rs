@@ -1,4 +1,4 @@
-//! `stw-geology`: what the ground is made of (geology-0001: rock exposure).
+let window = |label: &str, side: usize, squares: u32, mips: u32|//! `stw-geology`: what the ground is made of (geology-0001: rock exposure).
 //!
 //! Spec: `layers/geology/README.md`. Two parts:
 //!
@@ -495,7 +495,7 @@ impl Geology {
         let window = |label: &str, side: usize, mips: u32| {
             gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: side as u32, height: side as u32 * squares, depth_or_array_layers: 1 },
                 mip_level_count: mips,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -505,8 +505,8 @@ impl Geology {
                 texture_binding_view_dimension: None,
             })
         };
-        let soil = window("geology.soil_window", soil::N, soil::MIPS);
-        let soil_mean = window("geology.soil_mean", soil::N / soil::MEAN, 1);
+        let soil = window("geology.soil_window", soil::N, 1, soil::MIPS);
+        let soil_mean = window("geology.soil_mean", soil::N / soil::MEAN, 2, 1);
         let shared = Rc::new(Shared {
             soil_view: soil.create_view(&Default::default()),
             soil,
@@ -579,12 +579,12 @@ impl Geology {
         if self.shares && table > 0.0 && let Some(built) = soil.update(pages, cam.pos) {
             let mips = built.mips.iter().enumerate().map(|(m, px)| (&self.shared.soil, m as u32, soil::N >> m, px));
             for (texture, mip_level, n, px) in mips.chain([(&self.shared.soil_mean, 0, soil::N / soil::MEAN, &built.mean)]) {
-                let n = n as u32;
+                let (n, rows) = (n as u32, (px.len() / n) as u32);
                 gpu.queue.write_texture(
                     wgpu::TexelCopyTextureInfo { mip_level, ..texture.as_image_copy() },
                     bytemuck::cast_slice(px),
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
-                    wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(rows) },
+                    wgpu::Extent3d { width: n, height: rows, depth_or_array_layers: 1 },
                 );
             }
         }

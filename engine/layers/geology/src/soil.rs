@@ -174,7 +174,7 @@ fn shares(t: [f32; 4], fray: f32, sharp: f32) -> [f32; 4] {
     let moist = 1.1 * (t[1] - 0.22) - 1.5 * (t[3] - 0.62) + 0.22 * fray;
     let gravel = sig(2.6 * (-3.0 - x) + 3.6 * (t[2] - 0.45) - 2.0 * moist);
     let brush = sig(1.7 * (x - 0.6) + 7.0 * moist);
-    let shrub = sig(1.9 * (x + 0.9) + 4.0 * moist);
+    let shrub = sig(1.9 * (x + 1.8) + 4.0 * moist);
     [gravel, (1.0 - gravel) * (1.0 - brush) * (1.0 - shrub), (1.0 - gravel) * (1.0 - brush) * shrub, (1.0 - gravel) * brush]
 }
 
@@ -192,14 +192,30 @@ fn cell_mean(t: [u8; 4]) -> [f32; 4] {
     m
 }
 
-/// Standard deviation of the shader's six octaves of value noise together.
-const FRAY_SD: f32 = 0.46;
+/// Standard deviation of the shader's nine octaves of value noise together.
+const FRAY_SD: f32 = 0.49;
 /// Cells per texel of the mean: 153 m.
 pub const MEAN: usize = 16;
 
 /// Mean colour x 4 and brush share over 16 x 16 cells: what the shares' colour is a ratio to.
-fn means(cells: &[[u8; 4]]) -> Texels {
+/// Below them a second square: r 1 on mountain slopes, 0 on flats with small banks (standard
+/// deviation of the heights around the texel, 5 to 12 m; a plane of 18 percent has 12 m).
+fn means(cells: &[[u8; 4]], h: &[f32]) -> Texels {
     let n = N / MEAN;
+    let hill = (0..n * n).into_par_iter().map(|k| {
+        let (x0, y0) = ((k % n * MEAN).saturating_sub(4), (k / n * MEAN).saturating_sub(4));
+        let (mut a, mut b, mut c) = (0.0f64, 0.0f64, 0.0f64);
+        for y in (y0..(y0 + MEAN + 8).min(N)).step_by(2) {
+            for x in (x0..(x0 + MEAN + 8).min(N)).step_by(2) {
+                let v = (h[y * N + x] - h[y0 * N + x0]) as f64;
+                a += v;
+                b += v * v;
+                c += 1.0;
+            }
+        }
+        let t = (((b / c - (a / c) * (a / c)).max(0.0).sqrt() - 5.0) / 7.0).clamp(0.0, 1.0);
+        [(t * t * (3.0 - 2.0 * t) * 255.0 + 0.5) as u8, 0, 0, 0]
+    });
     (0..n * n).into_par_iter().map(|k| {
         let mut m = [0.0f32; 4];
         for y in 0..MEAN {
@@ -209,7 +225,7 @@ fn means(cells: &[[u8; 4]]) -> Texels {
             }
         }
         [m[0] * 4.0, m[1] * 4.0, m[2] * 4.0, m[3]].map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
-    }).collect()
+    }).chain(hill).collect()
 }
 
 /// What a window holds: the soil texels with their mips, finest first, and the means.
@@ -259,7 +275,7 @@ pub fn build(p: &PageStore, w: Window) -> Built {
             }
         }
     }
-    let mean = means(&out);
+    let mean = means(&out, &h);
     let mut mips = vec![out];
     for m in 1..MIPS as usize {
         let (n, src) = (N >> m, &mips[m - 1]);
@@ -345,7 +361,7 @@ mod tests {
             let h = k.wrapping_mul(0x9e37_79b9).rotate_left(13).wrapping_mul(0x85eb_ca6b);
             let t = [(h & 255) as u8, 20 + (h >> 8 & 63) as u8, (h >> 14 & 63) as u8, 90 + (h >> 20 & 127) as u8];
             let near = cell_mean(t);
-            let far = shares(t.map(|v| v as f32 / 255.0), 0.0, 1.0 / (1.0f32 + 0.98 * 1.274).sqrt());
+            let far = shares(t.map(|v| v as f32 / 255.0), 0.0, 1.0 / (1.0f32 + 1.0 * 1.316).sqrt());
             for c in 0..3 {
                 sum[0][c] += near[c];
                 sum[1][c] += (0..4).map(|s| far[s] * COLOUR[s][c]).sum::<f32>();
