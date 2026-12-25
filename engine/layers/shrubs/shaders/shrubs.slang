@@ -268,30 +268,6 @@ float4 patch_noise(LatticePoint3 lp, float foot, out float keep2)
     return float4(z, gz * 256.0) * norm;
 }
 
-// Share of the ground whose woody canopy is this layer's in the foothill zone (the resolve
-// keeps the conifer stand off it): conifer groves are the high tail of 32 to 128 m noise, as
-// large as the lidar's over-6 m share of the woody canopy. CPU twin: `shrub_owns` in src/lib.rs.
-float shrub_owns(LatticePoint3 lp, float foot, float tall_share)
-{
-    float z = 0.0, kept = 0.0;
-    for (uint o = 0u; o < 3u; o++)
-    {
-        uint w = 13u + o;
-        float mk = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
-        if (mk > 0.0)
-        {
-            OctaveSeed3 os;
-            os.s = F.oct[1].xyz + (o + 1u) * 0x9e3779b9u;
-            os.off = F.off[1].xyz;
-            z += mk * gnoise3(lp, w, os).x;
-            kept += mk * mk;
-        }
-    }
-    z *= F.clump.y * 0.57735;
-    float sd = sqrt(max(1.0 - kept / 3.0, 0.0) + 0.01);
-    return 1.0 - noise_cdf((z - phi_inv(1.0 - clamp(1.3 * tall_share, 0.02, 0.98))) / sd);
-}
-
 LatticePoint3 lattice_at(float3 prel)
 {
     float3 u3 = prel * 256.0 + F.cam_frac.xyz;
@@ -704,7 +680,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     }
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
                     float thp = saturate(thicket / max(wsum, 1e-3));
-                    float own = sagey ? 0.0 : max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02)));
+                    float own = sagey ? 0.0 : max(thp, zone); // the stand paints a grove here as a flat lawn; near conifers stand in the brush (`shrub_owns` in src/lib.rs)
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.

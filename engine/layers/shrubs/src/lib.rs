@@ -283,7 +283,8 @@ impl Crown {
     }
 }
 
-/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
+/// Share of the foothill zone's ground without conifer groves, for the near conifers. The far
+/// pass draws brush in the groves too: the stand painted them as flat lawns (experiments n17).
 pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
     use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
     let (oct, _) = pass::seeds();
@@ -363,8 +364,8 @@ impl ShrubCover {
     }
 
     /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
-    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
-    /// the shader at full resolution, with the cover of the point's own cell.
+    /// grove (ADR 0095; the app drops near conifers there). At full resolution, with
+    /// the cover of the point's own cell.
     pub fn owns(&self, ecef: glam::DVec3) -> bool {
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
         let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
