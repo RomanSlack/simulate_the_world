@@ -21,7 +21,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
-use crate::near::{CONIFERS, ConiferSpecies, SNAG, VARIANTS, crown_dims, outline};
+use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims, outline};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
 pub const PASS_NAME: &str = "trees_conifer.shoots";
@@ -109,10 +109,10 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.55, lift: 0.55, spacing: 0.060, hang: 0.35, live_m: 1.25 },
-        1 => Habit { sag: 0.25, lift: 0.35, spacing: 0.066, hang: 0.0, live_m: 1.2 },
-        2 => Habit { sag: 0.45, lift: 0.30, spacing: 0.050, hang: 0.05, live_m: 1.0 },
-        3 => Habit { sag: 0.35, lift: 0.75, spacing: 0.050, hang: 0.55, live_m: 1.1 },
+        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: 0.35, live_m: 2.0 },
+        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: 0.0, live_m: 1.9 },
+        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.043, hang: 0.05, live_m: 1.7 },
+        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.043, hang: 0.60, live_m: 1.8 },
         _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: 0.2, live_m: 0.0 },
     }
 }
@@ -213,16 +213,16 @@ fn roots(v: &mut [Vertex], phase: f32) {
     let r0 = v.iter().filter(|v| v.pos[2] > 1.0).map(|v| v.meta as f32 * 0.001).fold(0.0, f32::max);
     for v in v {
         let z = v.pos[2];
-        let foot = (-(z + 0.05).max(0.0) / (1.6 * r0).max(0.05)).exp() * if z < -0.05 { 1.0 + (-z).min(0.5) * 2.0 } else { 1.0 };
+        let foot = (-(z + 0.05).max(0.0) / (1.6 * r0).max(0.05)).exp();
         let a = v.uv[0] * TAU;
         let rib = 0.5 + 0.5 * (5.0 * a + phase + 1.3 * (2.0 * a + 2.0 * phase).sin()).cos();
         // The bole itself is never quite round.
-        let out = r0 * (foot * (0.95 * rib * rib - 0.12) + 0.035 * (2.0 * a + phase).cos() + 0.025 * (3.0 * a - phase + 1.7 * z).sin());
+        let out = r0 * (foot * (0.55 * rib * rib - 0.06) + 0.035 * (2.0 * a + phase).cos() + 0.025 * (3.0 * a - phase + 1.7 * z).sin());
         for k in 0..2 {
             v.pos[k] += v.nrm[k] * out;
         }
         // Slope of the flare and of the ribs' flanks.
-        let da = foot * 0.95 * rib * -(5.0 * a + phase + 1.3 * (2.0 * a + 2.0 * phase).sin()).sin() * 5.0 * r0 / (v.meta as f32 * 0.001 + out).max(0.02) * 0.6;
+        let da = foot * 0.55 * rib * -(5.0 * a + phase + 1.3 * (2.0 * a + 2.0 * phase).sin()).sin() * 5.0 * r0 / (v.meta as f32 * 0.001 + out).max(0.02) * 0.6;
         let n = Vec3::from_array(v.nrm);
         let t = Vec3::new(-n.y, n.x, 0.0);
         v.nrm = (n - t * da.clamp(-1.2, 1.2) + Vec3::Z * (foot * (0.5 + 0.7 * rib)).min(1.2)).normalize().to_array();
@@ -268,7 +268,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         side = -side;
         let inner = x < live_from;
         x += hb.spacing * rng.range(0.75, 1.25) * if dead { 1.8 } else { 1.0 };
-        if (dead && rng.f() < 0.45) || (inner && !dead && rng.f() < 0.55) {
+        if (dead && rng.f() < 0.45) || (inner && !dead && rng.f() < 0.25) {
             continue;
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
@@ -279,7 +279,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
         let bend = d * 1.1 - Vec3::Z * (hang.max(0.0) * 2.2) + Vec3::Z * 0.25;
         let tw = twig(q, dir, l, bend, rng);
-        let bare = dead || (inner && rng.f() < 0.75);
+        let bare = dead || (inner && rng.f() < 0.35);
         let kind = |_: f32| if bare { Kind::Dead } else { Kind::Live };
         let r2 = 0.0011 + 0.0045 * l;
         cut(segs, &tw, 0.0, [r2, 0.0009], Vec3::Z, kind, 0.058);
@@ -307,6 +307,8 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
 pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let sp: &ConiferSpecies = CONIFERS.get(species as usize).unwrap_or(&SNAG);
     let snag = species as usize >= CONIFERS.len();
+    // A snag's top has snapped off, as in the traced spires.
+    let end = if snag { SNAG_TOP[(variant % VARIANTS) as usize] * h } else { h };
     let hb = habit(species as usize);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x5348_4f54 ^ species as u32, variant ^ (h * 16.0) as u32, 2]);
     let (r_max, base) = crown_dims(sp, variant, h);
@@ -320,8 +322,8 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         // Dense rings in the flare, then every half metre.
         let mut v: Vec<f32> = vec![-0.9, -0.55, -0.3, -0.14];
         v.extend((0..10).map(|k| 6.0 * r_dbh * (k as f32 / 10.0).powf(1.6)));
-        let (z0, n) = (6.0 * r_dbh, ((h - 6.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
-        v.extend((0..=n).map(|k| z0 + (h - z0) * k as f32 / n as f32));
+        let (z0, n) = (6.0 * r_dbh, ((end - 6.0 * r_dbh) / 0.5).ceil().max(4.0) as usize);
+        v.extend((0..=n).map(|k| z0 + (end - z0) * k as f32 / n as f32));
         v
     };
     let mut bark = vec![Bark { pts: zs.iter().map(|&z| stem_at(z)).collect(), radii: zs.iter().map(|&z| stem_r(z)).collect() }];
@@ -343,7 +345,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let mut z = base;
     let mut az0 = rng.range(0.0, TAU);
     let small = (h / 12.0).clamp(0.45, 1.0);
-    while z < h - 0.25 {
+    while z < end - 0.25 {
         let t = (z - base) / (h - base);
         let n = sp.per_whorl.0 + rng.u32() % (sp.per_whorl.1 - sp.per_whorl.0 + 1);
         az0 += 137.5f32.to_radians();
@@ -358,11 +360,11 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             }
             let between = k >= n;
             let az = if between { rng.range(0.0, TAU) } else { az0 + k as f32 * TAU / n as f32 + rng.range(-0.3, 0.3) };
-            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + rng.range(-0.02, 0.02) };
-            if zb > h - 0.12 {
+            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.16, 0.16) };
+            if zb > end - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.14, 0.14);
+            let a = ang + rng.range(-0.24, 0.22);
             let r_stem = stem_r(zb);
             let len = (radius_at((zb - base) / (h - base)) * year * rng.range(0.78, 1.08) * if between { 0.6 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
@@ -372,8 +374,10 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         z += gap;
     }
     // Leader.
-    let top = Axis { pts: vec![stem_at(h - 0.45), stem_at(h - 0.2), stem_at(h)], len: 0.45 };
-    cut(&mut segs, &top, 0.0, [0.006, 0.002], Vec3::X, |_| if snag { Kind::Dead } else { Kind::Live }, 0.06);
+    if !snag {
+        let top = Axis { pts: vec![stem_at(h - 0.45), stem_at(h - 0.2), stem_at(h)], len: 0.45 };
+        cut(&mut segs, &top, 0.0, [0.006, 0.002], Vec3::X, |_| Kind::Live, 0.06);
+    }
 
     // Cones in the upper crown: fir cones stand on the boughs, the others hang.
     if !snag && h > 9.0 {
@@ -666,11 +670,11 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.050, 0.074, 0.036], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.19, 0.155, 0.125], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
-        s([0.064, 0.088, 0.062], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.21, 0.20, 0.18], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
-        s([0.045, 0.067, 0.038], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.23, 0.22, 0.20], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
-        s([0.050, 0.071, 0.048], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.165, 0.135, 0.12], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
-        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.27, 0.255, 0.235], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
+        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.150, 0.122, 0.098], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
+        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.235, 0.22, 0.20], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
 }
 
@@ -768,7 +772,15 @@ impl Shoots {
             wood.push(std::array::from_fn(|l| {
                 let m = &t.arch.bark[l];
                 let (a, b) = (idx.len() as u32, verts.len() as i32);
-                verts.extend_from_slice(&m.vertices);
+                // Each tube starts with a ring at uv.y = 0: its radius goes in the high half.
+                let (mut foot, mut last) = (0, 1.0);
+                verts.extend(m.vertices.iter().map(|v| {
+                    if v.uv[1] == 0.0 && last != 0.0 {
+                        foot = v.meta.min(0xffff);
+                    }
+                    last = v.uv[1];
+                    Vertex { meta: v.meta.min(0xffff) | foot << 16, ..*v }
+                }));
                 idx.extend_from_slice(&m.indices);
                 (a..idx.len() as u32, b)
             }));

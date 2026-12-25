@@ -205,16 +205,18 @@ pub const SNAG: ConiferSpecies = ConiferSpecies {
 };
 
 /// Crown radius of the variants over the species' median: a slim pole of a packed stand, a
-/// stand tree, a broad open-grown tree, and a short bushy one (young or stunted).
-pub const VARIANT_WIDTH: [f32; VARIANTS as usize] = [0.80, 1.0, 1.25, 1.15];
+/// stand tree, a broad open-grown tree, and a short bushy one (young or stunted). Open-grown
+/// (judged): the FIA trees grew in stands; six photographed lone firs are 0.23 to 0.47 as wide as
+/// tall and lone crowns in the Lake Blanche lidar wider still (crown-allometry.md).
+pub const VARIANT_WIDTH: [f32; VARIANTS as usize] = [0.80, 1.0, 1.4, 1.15];
 
 /// Largest crown radius and the live crown base's height (m) of a tree `h` m tall.
 ///
 /// Radius: the FVS Utah crown width equations (Crookston 2005 as coded in FVS `cwcalc.f`, eq.
 /// 20205, 01505, 01905, 09305) at the DBH, height, crown ratio, elevation and stand basal area of
 /// the measured FIA trees of the Wasatch counties (2,682 Douglas fir, 1,310 white fir, 4,064
-/// subalpine fir, 2,033 Engelmann spruce), then a power fit in height. The variants span the 10th
-/// to 90th percentile around it (0.77 to 1.31). Base: uncompacted crown ratio of the same trees
+/// subalpine fir, 2,033 Engelmann spruce), then a power fit in height. The slim variant sits at the
+/// 10th percentile around it. Base: uncompacted crown ratio of the same trees
 /// (10 / 50 / 90%: Douglas fir 50 / 80 / 95, white fir 66 / 90 / 98, subalpine fir 65 / 85 / 99,
 /// spruce 70 / 90 / 99). Table and scripts: docs/research/crown-allometry.md.
 pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
@@ -731,7 +733,7 @@ mod tests {
             for (&h, &(lo, hi)) in bins.iter().zip(rows) {
                 let w = |v: u32| 2.0 * crown_dims(sp, v, h).0 / h;
                 assert!(w(1) > lo && w(1) < hi, "{} {h} m: {} not in {lo} to {hi}", sp.name, w(1));
-                assert!(w(0) > 0.88 * lo && w(2) < 1.12 * hi, "{} {h} m: {} to {} against {lo} to {hi}", sp.name, w(0), w(2));
+                assert!(w(0) > 0.88 * lo && w(2) > w(1) && w(2) < 1.25 * hi, "{} {h} m: {} to {} against {lo} to {hi}", sp.name, w(0), w(2));
             }
         }
     }
