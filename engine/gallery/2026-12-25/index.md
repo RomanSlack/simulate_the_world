@@ -120,3 +120,17 @@
 - `one-light-04-lake-evening.jpg`: Lake Blanche in the evening with the land's sun on the water: no visible change. Live engine, RTX PRO 4500.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+
+**The night in twelve pictures** (lane night-report). Live engine stills, start of the night (20:48, 4ebb9db2) on the left, end of the night (01:22, 8a17a9be) on the right, both rendered on one pod (RTX PRO 4500). Photos are evaluation references only. Verdicts: `docs/research/night-2026-12-25.md`.
+- `report-01-vv014.jpg`: Olympus from the valley, with the photo.
+- `report-02-vv001.jpg`: Mount Olympus and Mount Raymond from the valley floor, with the photo. Compare only the mountains, the photo's foreground is a railway.
+- `report-03-vv009.jpg`: Twin Peaks from Draper, with the photo. Compare only the mountains.
+- `report-04-owner.jpg`: the home field at 15:00 in June.
+- `report-05-owner-ground.jpg`: the ground at the owner's feet.
+- `report-06-owner-lowsun.jpg`: the home field at low sun.
+- `report-07-valley-trees.jpg`: valley trees and steppe through a long lens.
+- `report-08-olympus-air.jpg`: Olympus from 300 m above the ground.
+- `report-09-blanche.jpg`: looking southeast from above Mount Olympus, last evening of September, Twin Peaks in the middle. The start had no autumn colours.
+- `report-10-snow.jpg`: the home field after fresh snow.
+- `report-11-olympus-rock-full-size.jpg`: part of vv014 at full size, with the photo.
+- `report-12-what-got-worse.jpg`: crops at double size of the places that looked better at the start.
