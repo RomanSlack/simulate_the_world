@@ -23,8 +23,6 @@ const FALL: f32 = 7.5;
 const R0: f32 = 0.0204;
 /// Chance that light leaving a wet rough surface is sent back into it, n = 1.33 (Lekner and Dorf 1988).
 const BACK: f32 = 0.475;
-/// The top centimetre varies more than the 30 cm that were measured. ESTIMATE.
-const SKIN: f32 = 2.0;
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -52,18 +50,26 @@ pub fn shares(m: f32) -> [f32; 4] {
     [d, s, r, r]
 }
 
-/// How much of the widest spread a mean `m` shows in the top 30 cm (fitted to 7 of the 13 surveys).
-pub fn breadth(m: f32) -> f32 { (0.934 * m - 0.295).max(0.09) }
+/// Standard deviation of the wetness over 300 m of ground with mean `m`. Famiglietti et al. (2008), 36 000
+/// readings of the surface: the ratio of deviation to mean falls as k1 exp(-k2 mean), the deviation peaks at
+/// a mean of 0.17 by volume (so k2 = 1 / 0.17) and is 0.036 over 2.5 m and 0.071 over 50 km (0.050 over
+/// 300 m on that line; 10% more at the peak is an ESTIMATE, so k1 = 0.88). Pores 50%.
+pub fn deviation(m: f32) -> f32 { 0.88 * m * (-2.94 * m).exp() }
 
 /// Distribution function of the normal distribution (Bowling et al. 2009, error below 0.00014).
 fn rank(z: f32) -> f32 { 1.0 / (1.0 + (-0.07056 * z * z * z - 1.5976 * z).exp()) }
+
+/// Deviation of `u^((1-m)/m)`: the most a mean `m` can show with this shape.
+fn widest(m: f32) -> f32 { (m / (2.0 - m) - m * m).max(1e-9).sqrt() }
 
 /// Mean wetness and mean darkness of the ground in a pixel. `m`: the coarse mean. `known`: how much of
 /// each score the pixel resolves, 0 to 1 (0 also where a score is not available).
 pub fn spread(m: f32, z: Scores, known: [f32; 4]) -> [f32; 2] {
     if m <= 0.0 { return [0.0; 2]; }
     if m >= 1.0 { return [1.0; 2]; }
-    let (w, b) = (shares(m), (SKIN * breadth(m)).min(0.9));
+    let w = shares(m);
+    let a = (1.0 - m) / m;
+    let b = (deviation(m) / widest(m)).min(0.9);
     let (mut g, mut lost) = (0.0, 1.0f32);
     for k in 0..4 {
         g += w[k].sqrt() * known[k] * z.0[k];
@@ -73,7 +79,7 @@ pub fn spread(m: f32, z: Scores, known: [f32; 4]) -> [f32; 2] {
     let mut out = [0.0; 2];
     // Gauss and Hermite, 5 points
     for (x, p) in [(0.0, 0.533_333_3), (1.355_626_2, 0.222_075_9), (-1.355_626_2, 0.222_075_9), (2.856_97, 0.011_257_4), (-2.856_97, 0.011_257_4)] {
-        let s = m + b * (rank(g + sd * x).powf((1.0 - m) / m) - m);
+        let s = m + b * (rank(g + sd * x).powf(a) - m);
         out[0] += p * s;
         out[1] += p * darkness(s);
     }
@@ -107,6 +113,10 @@ pub fn drainage(s: &Site) -> f32 { (s.area / 35.0 / (s.slope() + 0.02)).ln() }
 pub fn shade(s: &Site) -> f32 {
     -(0.40 * s.grad[0] + 0.66 * s.grad[1] + 0.64) / (1.0 + s.slope() * s.slope()).sqrt()
 }
+
+/// Hollow without what drainage already says: at 10 m cells the two correlate by 0.04 to 0.62
+/// (`rho`, lidar, most in gullied foothills), and `spread` needs scores that do not. Take `rho` from the window.
+pub fn apart(hollow: f32, drain: f32, rho: f32) -> f32 { (hollow - rho * drain) / (1.0 - rho * rho).sqrt() }
 
 /// The patch score and how much of it a pixel of `foot` metres resolves: three octaves of value
 /// noise, about 4.8, 1.2 and 0.3 m. 12 hashes.
@@ -192,6 +202,7 @@ mod tests {
                 let z = normal(k);
                 let s = spread(m, z, [1.0; 4])[0];
                 assert!((0.0..=1.0).contains(&s), "{m}: {s}");
+                assert!((spread(m, z, [1.0; 4])[1] - darkness(s)).abs() < 1e-3, "{m}: a resolved place darkens by its own wetness");
                 for c in 0..4 { let mut y = z; y.0[c] += 0.5; assert!(spread(m, y, [1.0; 4])[0] >= s); }
             }
             let hollow = spread(m, Scores([1.5, 1.0, 1.0, 0.0]), [1.0; 4])[0];
@@ -201,14 +212,24 @@ mod tests {
         }
     }
     #[test]
-    fn breadth_of_the_surveys_left_out_of_the_fit() {
-        // Mean and variance, % by volume (Western et al. 1999, table 1). Error variance 2.9 (their
-        // appendix), pores 55% (ESTIMATE: the wettest decile holds 53.8). Worst miss 27%, margin 30%.
-        for (mean, var) in [(26.2f32, 10.6f32), (23.9, 7.1), (40.5, 14.6), (45.0, 14.0), (47.3, 15.2), (29.3, 10.8)] {
-            let (m, sd) = (mean / 55.0, (var - 2.9).sqrt() / 55.0);
-            let a = (1.0 - m) / m;
-            let ours = breadth(m) * (1.0 / (1.0 + 2.0 * a) - 1.0 / ((1.0 + a) * (1.0 + a))).sqrt();
-            assert!((ours / sd - 1.0).abs() < 0.30, "{mean}: {ours} against {sd}");
+    fn deviation_against_surveys_it_was_not_made_from() {
+        // Mean and variance, % by volume, of the 8 wetter surveys of Tarrawarra (Western et al. 1999, table 1; top
+        // 30 cm, 500 points each). Error variance 2.9 (their appendix), pores 55% (ESTIMATE: the wettest tenth
+        // holds 53.8). The dry surveys are left out: the skin dries first, 30 cm do not tell its spread.
+        let (mut sum, mut worst) = (0.0f32, 0.0f32);
+        for (mean, var) in [(37.7f32, 24.1f32), (35.2, 12.3), (40.5, 14.6), (41.4, 19.4), (45.0, 14.0), (48.5, 13.9), (47.3, 15.2), (35.0, 19.2)] {
+            let miss = (deviation(mean / 55.0) / ((var - 2.9).sqrt() / 55.0)).ln();
+            sum += miss / 8.0;
+            worst = worst.max(miss.abs());
+        }
+        println!("mean miss {sum} worst {worst}");
+        assert!(sum.abs() < 0.15 && worst < 0.45, "mean miss {sum} worst {worst}");
+        // and the spread has the deviation it is given
+        for m in MEANS {
+            let v = (0..N).map(|k| f64::from(spread(m, normal(k), [1.0; 4])[0] - m).powi(2)).sum::<f64>() / f64::from(N);
+            // (nearly full pores leave no room for it: the cap at 0.9 of the widest)
+            let want = f64::from(deviation(m).min(0.9 * widest(m)));
+            assert!((v.sqrt() / want - 1.0).abs() < 0.05, "{m}: {} against {want}", v.sqrt());
         }
     }
     #[test]
