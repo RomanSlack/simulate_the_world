@@ -15,14 +15,14 @@ pub const ROUNDED: usize = 24;
 pub const ARCHETYPES: usize = ANGULAR + ROUNDED;
 /// Triangles per detail level. Meshes are padded to these with empty triangles, so any run of
 /// instances is one non-indexed draw whatever its mix of archetypes.
-pub const LOD_TRIS: [usize; 4] = [3200, 420, 84, 44];
+pub const LOD_TRIS: [usize; 4] = [3200, 560, 84, 44];
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     /// Position in units of the block's half axes, w: the face's hash in [0, 1).
     pub p: [f32; 4],
-    /// Shading normal in the same frame, w: 1 on fresh spalls (chipped edges), 0 on joint faces.
+    /// Shading normal in the same frame, w: 0 mid-face to 1 at the edge of the face, 1 on spalls.
     pub n: [f32; 4],
 }
 
@@ -152,10 +152,10 @@ fn joints(kind: usize) -> Solid {
     for f in skew {
         for side in [-1.0f32, 1.0] {
             let n = (f.normalize() * side + 0.20 * r.dir()).normalize();
-            s.cut(n, 0.80 + 0.20 * r.u(), 0.0);
+            s.cut(n, 0.72 + 0.28 * r.u(), 0.0);
         }
     }
-    // breaks across corners and along edges; every third block lost a big wedge
+    // breaks across corners and along edges; every second block lost a big wedge
     let cuts = 3 + (r.u() * 6.0) as usize;
     for k in 0..cuts {
         let mut n = r.dir();
@@ -163,7 +163,7 @@ fn joints(kind: usize) -> Solid {
             n.z *= 0.35; // steep breaks between the bedding faces
         }
         let n = n.normalize();
-        let keep = if k == 0 && kind.is_multiple_of(3) { 0.42 + 0.2 * r.u() } else { 0.60 + 0.28 * r.u() };
+        let keep = if k == 0 && kind.is_multiple_of(2) { 0.38 + 0.24 * r.u() } else { 0.60 + 0.28 * r.u() };
         s.cut(n, s.support(n) * keep, 0.0);
     }
     s
@@ -261,7 +261,7 @@ pub fn mesh(kind: usize, lod: usize) -> Vec<Vertex> {
                 continue;
             }
             let u = r.u();
-            let t = 0.012 + 0.035 * u * u + if r.u() > 0.86 { 0.07 * r.u() } else { 0.0 };
+            let t = 0.018 + 0.045 * u * u + if r.u() > 0.80 { 0.09 * r.u() } else { 0.0 };
             let n = (n0 * (1.0 + 0.7 * r.s()) + n1 + 0.22 * r.dir()).normalize();
             if lod == 0 || t > 0.03 {
                 s.cut(n, a.dot(n).max(b.dot(n)) - t, 1.0);
@@ -289,7 +289,7 @@ pub fn mesh(kind: usize, lod: usize) -> Vec<Vertex> {
         if lod > 0 {
             return 0.0;
         }
-        let amp = if rounded { 0.012 } else { 0.016 };
+        let amp = if rounded { 0.012 } else { 0.024 };
         // steps: a second fracture ran along the face for a while
         let ledge = ((noise(p, 1.9, seed) * 3.0).round() / 3.0) * if rounded { 0.0 } else { 0.020 };
         amp * noise(p, 3.1, seed ^ 1) + 0.45 * amp * noise(p, 8.3, seed ^ 2) + ledge - 0.012
@@ -306,19 +306,29 @@ pub fn mesh(kind: usize, lod: usize) -> Vec<Vertex> {
     for (fi, (n, spall, poly)) in faces.iter().enumerate() {
         let id = (hash(seed ^ 0x55 ^ fi as u32) >> 8) as f32 / 16_777_216.0;
         let c = poly.iter().sum::<Vec3>() / poly.len() as f32;
+        // 0 in the middle of the face to 1 at its nearest edge; a spall is all edge
+        let to_edge = |p: Vec3| (0..poly.len()).map(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            (p - a).cross((b - a).normalize_or(Vec3::X)).length()
+        }).fold(f32::MAX, f32::min);
+        let deep = to_edge(c).max(1e-4);
         let mut tri = |a: (Vec3, Vec3), b: (Vec3, Vec3), c: (Vec3, Vec3)| {
             let put = |p: Vec3| p * (1.0 + depth(p));
             let (pa, pb, pc) = (put(a.0), put(b.0), put(c.0));
             let g = (pb - pa).cross(pc - pa).normalize_or(*n);
-            for (p, m) in [(pa, a.1), (pb, b.1), (pc, c.1)] {
+            for (p, m, q) in [(pa, a.1, a.0), (pb, b.1, b.0), (pc, c.1, c.0)] {
                 let nn = if lod == 0 { if rounded { (m + 0.6 * (g - *n)).normalize_or(m) } else { g } } else { m };
-                out.push(Vertex { p: p.extend(id).to_array(), n: nn.extend(*spall).to_array() });
+                out.push(Vertex { p: p.extend(id).to_array(), n: nn.extend(spall.max(1.0 - to_edge(q) / deep)).to_array() });
             }
         };
         let k = poly.len();
         if lod == 0 {
             for i in 0..k {
                 split(&mut tri, (c, *n), (poly[i], soft(poly[i], *n)), (poly[(i + 1) % k], soft(poly[(i + 1) % k], *n)), if rounded { 0.36 } else { 0.42 });
+            }
+        } else if lod == 1 {
+            for i in 0..k {
+                tri((c, *n), (poly[i], soft(poly[i], *n)), (poly[(i + 1) % k], soft(poly[(i + 1) % k], *n)));
             }
         } else {
             for i in 1..k - 1 {

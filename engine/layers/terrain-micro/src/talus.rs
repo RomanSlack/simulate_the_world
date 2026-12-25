@@ -28,11 +28,10 @@ pub const CLASSES: usize = 9;
 pub const SMALLEST_M: f64 = 0.018;
 /// Lattice level of class k: `FINE_LEVEL - k` (cells about 1.7 times the class's smallest b axis).
 const FINE_LEVEL: u32 = 28;
-/// A second storey: blocks of the classes from `UPPER_FROM` that lie on others of their size.
-/// Its layers follow the classes in a `TileKey`.
-const UPPER_FROM: u8 = 2;
-const UPPER: usize = 6;
-pub const LAYERS: usize = CLASSES + UPPER;
+/// Layers in the order (storey, class): the ground storey has every class, the two above it hold
+/// blocks that lie on others of their size, so covered ground piles up.
+const STOREYS: [std::ops::Range<u8>; 3] = [0..CLASSES as u8, 2..8, 3..8];
+pub const LAYERS: usize = CLASSES + 6 + 5;
 /// Lattice cells per tile side.
 pub const TILE: u32 = 32;
 
@@ -132,9 +131,19 @@ fn vnoise(face: u8, i: u64, j: u64, shift: u32, salt: u32) -> f64 {
     (v(0, 0) * (1.0 - x) + v(1, 0) * x) * (1.0 - y) + (v(0, 1) * (1.0 - x) + v(1, 1) * x) * y
 }
 
-/// Size class of a layer.
+/// Storey and size class of a layer.
+pub fn storey(layer: u8) -> (u8, u8) {
+    let mut l = layer;
+    for (k, r) in STOREYS.iter().enumerate() {
+        if l < r.len() as u8 {
+            return (k as u8, r.start + l);
+        }
+        l -= r.len() as u8;
+    }
+    panic!("layer {layer}")
+}
 pub fn size_class(layer: u8) -> u8 {
-    if layer < CLASSES as u8 { layer } else { layer - CLASSES as u8 + UPPER_FROM }
+    storey(layer).1
 }
 pub fn class_level(layer: u8) -> u32 {
     FINE_LEVEL - size_class(layer) as u32
@@ -322,8 +331,8 @@ impl Talus {
                     let small = (1.0 - (-3.2 * blur(&dep[0])).exp()) * (0.10 + 0.90 * bare);
                     let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (0.30 + 0.70 * bare);
                     let on = if lith >= 2 { 1.0 } else { 0.0 };
-                    let small = (on * (small + 0.62 * field * (1.0 - small))) as f32;
-                    let big = (on * (big + 0.30 * field * (1.0 - big))) as f32;
+                    let small = (on * (small + 0.45 * field * (1.0 - small))) as f32;
+                    let big = (on * (big + 0.62 * field * (1.0 - big))) as f32;
                     s.peak = s.peak.max(small).max(big);
                     s.small.push(small);
                     s.big.push(big);
@@ -360,7 +369,7 @@ impl Talus {
     /// The candidate of lattice cell (ci, cj), if there is one.
     fn slot(&self, class: u8, face: u8, ci: u32, cj: u32) -> Option<Slot> {
         let level = class_level(class);
-        let seed = key3(ci, cj, class as u32 | (face as u32) << 4);
+        let seed = key3(ci, cj, class as u32 | (face as u32) << 5);
         let k = size_class(class) as usize;
         let most = APRON[k].max(TOE[k]);
         let roll = unit(seed ^ 0x11);
@@ -380,7 +389,11 @@ impl Talus {
         let t = ramp(2.0, 7.0, k as f64);
         let p = (APRON[k] * small * (1.0 - 0.75 * t) + TOE[k] * big * (0.25 + 0.75 * t)).min(most) * gather;
         // piles rise where the ground below them is covered
-        let p = if class >= CLASSES as u8 { p * ramp(0.25, 0.7, small.max(big)) } else { p };
+        let p = match storey(class).0 {
+            0 => p,
+            1 => p * 1.2 * ramp(0.15, 0.5, small.max(big)),
+            _ => p * ramp(0.35, 0.8, small.max(big)),
+        };
         (roll < p).then(|| Slot { i, j, seed, d: class_size(class) * 2f64.powf(unit(seed ^ 0x44).powf(1.35)) })
     }
 
@@ -489,11 +502,11 @@ impl Talus {
     /// Blocks that settle before layer `layer` does (larger ones, and its own class's first
     /// storey) within reach of a block of b axis `d` at (i, j).
     fn below(&self, layer: u8, face: u8, i: u64, j: u64, p: DVec3, d: f64) -> Vec<Block> {
-        let k = size_class(layer);
+        let (st, k) = storey(layer);
         let mut out = Vec::new();
         for m in 0..LAYERS as u8 {
-            let c = size_class(m);
-            if !(c > k && c <= k + 3 || c == k && m < CLASSES as u8 && layer >= CLASSES as u8) {
+            let (sm, c) = storey(m);
+            if !(c > k && c <= k + 3 || c == k && sm < st) {
                 continue;
             }
             let tl = 32 - tile_level(m);
@@ -510,7 +523,7 @@ impl Talus {
 
     fn settle(&self, layer: u8, face: u8, s: &Slot, lean: Option<(u64, u64, f64)>) -> Option<Block> {
         let u = |k: u32| unit(s.seed.wrapping_add(k.wrapping_mul(0x9e37_79b9)));
-        let class = size_class(layer);
+        let (floor, class) = storey(layer);
         let level = (30 - class).clamp(22, 25);
         let (p, mut n, up) = self.point(face, s.i, s.j, level);
         let hold = if class >= 5 { 0.74 } else { 0.68 };
@@ -519,7 +532,8 @@ impl Talus {
         }
         let lith = self.cover(face, s.i, s.j).2;
         // b axis d; form classes of Sneed and Folk (1958): compact blocks to slabs
-        let round = lith == 5 && u(1) < 0.72 || u(1) < 0.01;
+        // ice rounded the granite of the valley floors; what fell from a cliff since is angular
+        let round = lith == 5 && class < 7 && u(1) < if n.dot(up) > 0.9 { 0.7 } else { 0.12 };
         let slab = if lith == 5 { 0.15 * u(2) } else { u(2) };
         let b = 0.5 * s.d;
         let half = DVec3::new(b / (0.55 + 0.42 * u(3)), b, b * (0.90 - 0.52 * slab - 0.12 * u(4)));
@@ -533,14 +547,14 @@ impl Talus {
         let clear = 1.3 * half.z;
         let (mid, face_up) = self.top(&under, p, up, clear);
         let mut perched = mid > 0.0;
-        if perched && (face_up.dot(up) < 0.60 || layer < CLASSES as u8 && u(20) > 0.55) {
+        if perched && (face_up.dot(up) < 0.60 || floor == 0 && u(20) > 0.55) {
             return None;
         }
         let mut base = p + up * mid;
         if perched {
             n = face_up;
         }
-        if class >= 4 || layer >= CLASSES as u8 {
+        if class >= 4 || floor > 0 {
             // it spans several ground samples and blocks: the plane through them, near the highest
             let r = (0.38 * s.d / 0.0023) as i64; // finest units, about 2.3 mm
             let q: Vec<DVec3> = [(1, 0), (0, 1), (-1, 0), (0, -1)]
@@ -559,7 +573,7 @@ impl Talus {
             }
             base += n * (0.6 * q.iter().map(|v| v.dot(n)).fold(0.0, f64::max).min(0.35 * half.z));
         }
-        if layer >= CLASSES as u8 && !perched {
+        if floor > 0 && !perched {
             return None; // the second storey needs a first
         }
         // the flat side goes to the slope, the long axis often down it; small stones lie any way
@@ -568,7 +582,7 @@ impl Talus {
         let a = if u(6) < 0.45 { 0.7 * (u(7) - 0.5) } else { std::f64::consts::TAU * u(7) };
         let x0 = fall * a.cos() + side * a.sin();
         let free = if class >= 5 { 0.35 } else { 0.62 };
-        let tip = if !perched && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else if perched && layer < CLASSES as u8 { 0.12 * u(9) } else { free * u(9) * u(9) };
+        let tip = if !perched && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else if perched && floor == 0 { 0.12 * u(9) } else { free * u(9) * u(9) };
         let mut turn = DQuat::from_axis_angle(x0 * (u(10) * 6.28).cos() + n.cross(x0) * (u(10) * 6.28).sin(), tip);
         let mut raise = 0.0;
         if let Some((oi, oj, od)) = lean.filter(|_| !perched) {
@@ -581,7 +595,7 @@ impl Talus {
         let (z, x) = (turn * n, turn * x0);
         let axes = DMat3::from_cols(x, z.cross(x), z);
         let (lo, hi) = ext(&axes, half, n);
-        let bury = if perched { 0.06 } else if class >= 5 { 0.05 + 0.24 * u(12) * u(12) } else { 0.10 + 0.32 * u(12) };
+        let bury = if perched { 0.06 } else if class >= 5 { 0.08 + 0.30 * u(12) } else { 0.10 + 0.32 * u(12) };
         let centre = base + n * (raise - lo - bury * (hi - lo));
         Some(Block { centre, axes, half, kind: kind as u16, lith, seed: s.seed, age: (0.25 + 0.75 * u(13)) as f32 })
     }
