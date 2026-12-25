@@ -265,8 +265,9 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     if (slab > 0.0)
     {
         float body = 1.0 + 0.10 * n13.w + 0.12 * n11.w + 0.10 * n9.w + 0.07 * n7.w + 0.08 * n5.w + 0.12 * n3.w;
-        float iron = smoothstep(0.25, 0.75, n11.w - 0.4 * n13.w + 0.35 * n9.w);
-        rho_s = lerp(float3(0.400, 0.322, 0.278), float3(0.330, 0.200, 0.132), 0.55 * iron) * body;
+        // iron skins the polish in patches of metres, rust red beside bare pink quartzite
+        float iron = smoothstep(0.0, 0.45, n11.w - 0.4 * n13.w + 0.35 * n9.w);
+        rho_s = lerp(float3(0.390, 0.312, 0.268), float3(0.335, 0.182, 0.112), 0.75 * iron) * body;
         // joints: three plane sets, bent a little by the 8 m and 2 m noise
         float crack = 0.0, plate = 0.0;
         [unroll] for (int k = 0; k < 3; ++k)

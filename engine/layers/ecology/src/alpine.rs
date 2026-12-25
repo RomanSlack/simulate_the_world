@@ -177,7 +177,9 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64
             let wet = (1.0 - smooth(5.0, 17.0, slope)) * smooth(0.8, -1.2, t40);
             let f = grad(&h120, x, y, 8);
             let fl = f.0.hypot(f.1).max(1e-4);
-            let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * (1.0 - smooth(24.0, 34.0, deg(f))) * source(x, y);
+            // floors, and the scree that cliffs drop on them; other steep ground keeps its forest
+            let open = (1.0 - smooth(24.0, 34.0, deg(f))).max((2.0 * above).min(1.0));
+            let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * open * source(x, y);
             // lake beds and the wave-washed rim keep their stones
             let (la, lo) = at((x as f64 + 0.5 - half) * STEP_M, (y as f64 + 0.5 - half) * STEP_M);
             let dry = water(la, lo).map_or(1.0, |w| smooth(0.0, 0.5, h[k] - w as f32));

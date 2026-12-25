@@ -939,7 +939,7 @@ impl Engine {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
                 if crate::alpine::enabled() {
-                    crate::alpine::add_islands(&mut x, terrain.clone(), d.lakes.and_then(|m| Some((stw_water_lakes::Lakes { region: open_region(m)? }, m))), level.clone());
+                    crate::alpine::add_islands(&mut x, terrain.clone(), level.clone());
                 }
                 x
             });

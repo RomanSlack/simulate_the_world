@@ -161,7 +161,7 @@ const WILLOW_RADIUS_M: f64 = 420.0;
 
 /// Tree islands added to the near conifers (`ExtraTrees::place`): the same archetypes, always
 /// drawn, because the stand's far layer does not know them.
-pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<(stw_water_lakes::Lakes, u32)>, level: Option<LakeLevelFn>) {
+pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) {
     use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
@@ -173,12 +173,13 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
         let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.3].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
+        // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-0.6..0.7).contains(&(h - s)));
         all.retain(|t| {
             let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
             !wet(la.to_degrees(), lo.to_degrees(), h)
         });
-        let ground = field(&terrain, level.as_ref(), alpine::anchor(lat, lon));
+        let ground = field(&terrain, lakes.as_ref(), alpine::anchor(lat, lon));
         let mix = |la: f64, lo: f64, h: f64, nu: f32| {
             ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
         };
