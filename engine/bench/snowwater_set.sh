@@ -5,7 +5,7 @@
 set -uo pipefail
 OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"
 POSES=$1; shift
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --micro --rivers --materials analytic --taa on"
 J=2012-06-25T17:00
 flags() {
