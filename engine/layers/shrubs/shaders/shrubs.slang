@@ -25,6 +25,11 @@
 static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
 static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
+static const float SAGE_COVER = 0.16;                // src/lib.rs SAGE_COVER
+static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
+static const float SAGE_H_M = 0.85;                  // src/lib.rs SAGE_H_M
+static const float2 NEAR_FADE_M = float2(70.0, 45.0); // src/lib.rs NEAR_FADE_M
+static const float3 SAGE_HUE = float3(0.112, 0.127, 0.088); // sagebrush canopy, linear Rec.709
 static const int WALK_MAX = 8;       // stations of the crown walk along a ray
 static const float WALK_STEP = 2.4;  // their spacing in crown cells
 static const float E2 = 0.00669437999014;
@@ -308,7 +313,7 @@ float3 wind_shear(float3 x, float3 n)
 // most crowns of a 16 m clone cell (ragged: each crown reads the cell of a jittered point), so
 // clones differ in height and tone; crowns shrink toward the patch edge. Radius r sqrt(h / hbar).
 // The lattice is walked along the ray from the crown tops down (K stations of 27 cells).
-Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 shear, float3 n, float r, float3 cum, float hbar, float h0, float hmax, Patch pa0, float foot)
+Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 shear, float3 n, float r, float3 cum, float hbar, float h0, float hmax, Patch pa0, float foot, bool sage)
 {
     Hit h;
     h.hit = 0.0;
@@ -362,7 +367,9 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                     float hn = dot(q - p0, n);
                     float3 base = q - n * hn;
                     float pp = patch_prob(pa, base - (dot(cs - p0, cs - p0) > 4.0 ? cs : p0));
-                    if (abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
+                    // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
+                    bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base));
+                    if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
                     {
                         uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
                         float uh = float(((h2.y >> 3u) & 255u) < 170u ? cl.x >> 8u : hs.z >> 8u) * (1.0 / 16777216.0);
@@ -372,6 +379,11 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         if (pa.zt > -9.0)
                             hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (dot(cs - p0, cs - p0) > 4.0 ? cs : p0)) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
+                        if (sage)
+                        {
+                            hk = SAGE_H_M * (0.55 + 0.9 * float(hs.z >> 8u) * (1.0 / 16777216.0));
+                            rk = hk * (0.55 + 0.25 * (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0));
+                        }
                         float b = 0.5 * hk;
                         float s = rk / b;
                         // ray against the spheroid in the space where it is a sphere of radius rk
@@ -394,6 +406,8 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             float tone = float(cl.y >> 8u) * (1.0 / 16777216.0);            // 0 maple .. 1 oak
                             float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float(hs.y >> 22u) / 1023.0);
                             h.tint = lum * float3(0.83 + 0.30 * tone, 0.97 + 0.05 * tone, 1.06 - 0.14 * tone);
+                            if (sage) // one in four is rabbitbrush
+                                h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 1.05, 0.62) : float3(lum, lum, lum);
                             h.hk = hk;
                         }
                     }
@@ -556,6 +570,19 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             float bmax = 0.5 * (qh.w > 0.01 ? H_CLASS.w : qh.z > 0.01 ? H_CLASS.z : qh.y > 0.01 ? H_CLASS.y : H_CLASS.x);
             A_c = lerp(A_c, float3(0.025, 0.050, 0.024), 0.9 * zone);
             float3 hue_c = canopy_hue(A_c);
+            // Open sagebrush and rabbitbrush where the community holds it and the lidar box (a
+            // city in 2013) has less: scattered single plants, the ground between them untouched.
+            float sg = w0 * step(2.5, f0.z) + (1.0 - w0) * step(2.5, f1.z);
+            bool sagey = s < SAGE_COVER * sg;
+            if (sagey)
+            {
+                s = SAGE_COVER;
+                present = 1.0;
+                hue_c = SAGE_HUE;
+                hbar = SAGE_H_M;
+                hshadow = SAGE_H_M;
+                bmax = 0.65 * SAGE_H_M;
+            }
             if (s > 0.005 && present > 0.01)
             {
                 int k = int(F.sun_w.w);
@@ -590,6 +617,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // (c_in), other shrubland scattered (sqrt s, as the stand's clumps).
                     float c_th = F.clump.z;
                     float occ_mean = clamp(lerp(sqrt(s), s / c_th, max(saturate(thicket / max(wsum, 1e-3)), zone)), s, 1.0);
+                    if (sagey)
+                        occ_mean = SAGE_OCC;
                     float c_in = min(s / occ_mean, 0.995);
 
                     // Terrain shift (noise standard deviations): concavity at the spacing, and
@@ -648,7 +677,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     }
                     float occ = patch_prob(pa, float3(0.0, 0.0, 0.0));
                     float thp = saturate(thicket / max(wsum, 1e-3));
-                    float own = max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02)));
+                    float own = sagey ? 0.0 : max(thp, zone * shrub_owns(lp, foot, cv.b / max(cv.r + cv.g + cv.b, 0.02)));
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.
@@ -661,7 +690,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         a_gap[ch] = s < 0.999 ? clamp((alb[ch] - s * A_c[ch]) / ((1.0 - s) * k_ref), F.limits.x * alb[ch], F.limits.y * alb[ch]) : alb[ch];
                     a_gap.g = max(a_gap.g, 0.78 * a_gap.r); // litter and cured grass, not bare red rock
                     float y_can = dot(alb - (1.0 - s) * k_ref * a_gap, lumw) / max(s, 1e-3);
-                    a_can = hue_c * clamp(y_can / dot(A_c, lumw), 0.7, 1.6);
+                    a_can = sagey ? hue_c : hue_c * clamp(y_can / dot(A_c, lumw), 0.7, 1.6);
 
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
@@ -714,13 +743,16 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float crown_px = -1.0;
 
                     // Explicit crowns where they resolve.
-                    float rc = crown_radius_cells(c_in) * F.crown.x;
+                    float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
+                    float cover_a = cs_v; // what a sage pixel hides of the ground
                     float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     if (wc > 0.0)
                     {
                         float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
+                        if (sagey)
+                            hmax = 1.45 * SAGE_H_M;
                         float3 shear = wind_shear(p, n);
-                        Hit hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot);
+                        Hit hv = crowns_along(lp.p, lp.sub, p, p, v - shear * dot(v, n), shear, n, rc, cum, hbar, -1.0, hmax, pa, foot, sagey);
                         float3 dsun = -l + shear * ndl;
                         float3 Le;
                         if (hv.hit > 0.5)
@@ -733,7 +765,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float lit = 0.0;
                             if (ndl > 0.04)
                             {
-                                Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot);
+                                Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
                                 lit = hs.hit > 0.5 ? exp(-1.6 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
                             }
                             float4 lr = leaf_relief(lattice_at(X), foot);
@@ -762,7 +794,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         else
                         {
                             // ground: is the sun ray blocked by a crown?
-                            Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot);
+                            Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
                             float lit = 1.0 - 0.92 * hs.hit;
                             Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.7 * c_in * occ));
                             float run = hmax * sqrt(max(1.0 - cos_v * cos_v, 0.0)) / cos_v;
@@ -770,6 +802,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             Le = lerp(Le, L_can, past * occ_mean * c_in);
                             crown_px = lit > 0.5 ? 0.0 : 0.5;
                         }
+                        cover_a = lerp(cover_a, hv.hit > 0.5 ? 1.0 : (crown_px > 0.25 ? 0.72 : 0.0), wc);
                         L = lerp(L, Le, wc);
                         only_crown = lerp(only_crown, hv.hit * exposed * Le, wc);
                         share = lerp(share, hv.hit * exposed, wc);
@@ -787,7 +820,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         outv = float4(radiance / max(cover, 1e-5), wout * cover);
                     }
                     else
-                        outv = float4(L, wout > 0.999 ? 1.0 + own : wout);
+                        outv = sagey ? float4(lerp(L_can, L, wc), cover_a) : float4(L, wout > 0.999 ? 1.0 + own : wout);
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)
                     {

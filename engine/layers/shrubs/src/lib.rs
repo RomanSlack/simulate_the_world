@@ -21,6 +21,7 @@
 //! Output rgb is radiance in terrain shade units with `light.sun_vis` applied, a the weight
 //! the resolve mixes it with over the rest (before the conifer stand).
 
+pub mod near;
 pub mod pass;
 
 pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};
@@ -62,6 +63,14 @@ pub const TOPO_ASPECT: f32 = 2.0;
 pub const CONCAVITY_SPACING_M: f32 = 12.0;
 /// Crowns are drawn one by one from this radius in pixels (statistics below, blended).
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.8, 1.6];
+/// Sagebrush and rabbitbrush steppe: canopy cover of a sagebrush community where the lidar box
+/// has less (the 2013 survey saw a city there), its clump share and the mean crown height (m).
+/// Wyoming and basin big sagebrush stands hold 10 to 25% shrub cover (LANDFIRE BpS 11250).
+pub const SAGE_COVER: f32 = 0.16;
+pub const SAGE_OCC: f32 = 0.62;
+pub const SAGE_H_M: f32 = 0.85;
+/// Distance over which crowns pass from leaves (`shrubs.near`) to `shrubs.surface` (m).
+pub const NEAR_FADE_M: [f32; 2] = [70.0, 45.0];
 /// Foothill zone (ADR 0095): full below the first height (ellipsoidal m), none above the second.
 /// There the 3 to 6 m class is shrub canopy in every community and the canopy closes further
 /// than the lidar measured, 1 - (1 - s)^(1 + ZONE_CLOSE).
@@ -107,7 +116,7 @@ pub fn form_of(name: &str) -> ShrubForm {
         ShrubForm::Thicket
     } else if has("Mahogany") {
         ShrubForm::Mahogany
-    } else if has("Sagebrush") || has("Shrubland") || has("Shrub Steppe") {
+    } else if has("Sagebrush") || has("Shrubland") || has("Shrub Steppe") || has("Greasewood") || has("Salt Desert") || has("Semi-Desert") {
         ShrubForm::Sage
     } else {
         ShrubForm::None
@@ -187,6 +196,87 @@ pub fn crown_heights(q: [f32; 4]) -> (f32, f32) {
 pub fn lattice_m(target: f32, pe: f32) -> f32 {
     let a = 0.4 * pe;
     if a < 1e-4 { target } else { (-1.0 + (1.0 + 4.0 * a * target).sqrt()) / (2.0 * a) }
+}
+
+/// What the cell and community give a point: the shader's cover block, CPU twin for `near`.
+pub struct Site {
+    pub sage: bool,
+    pub occ_mean: f32,
+    pub c_in: f32,
+    /// Existence factor of a crown inside a patch.
+    pub keep: f32,
+    /// Cumulative height class shares and the mean crown height (m).
+    pub cum: [f32; 3],
+    pub hbar: f32,
+    /// Mean crown radius (m).
+    pub rc: f32,
+}
+
+impl Site {
+    /// Forms rows 0 of the two communities, the first one's weight, the lidar cell, the height.
+    pub fn of(f: [[f32; 4]; 2], w0: f32, cv: Option<[f32; 4]>, h_m: f32) -> Option<Site> {
+        let w = [w0, 1.0 - w0];
+        let sum = |g: &dyn Fn(&[f32; 4]) -> f32| w[0] * g(&f[0]) + w[1] * g(&f[1]);
+        let any = sum(&|r| (r[2] > 0.5) as u32 as f32);
+        let thicket = sum(&|r| r[0]);
+        let sage = sum(&|r| (r[2] > 2.5) as u32 as f32);
+        let t = ((h_m - ZONE_M[0]) / (ZONE_M[1] - ZONE_M[0])).clamp(0.0, 1.0);
+        let vw = cv.is_some() as u32 as f32;
+        let [r, g, b, h23] = cv.unwrap_or_default();
+        let zone = (1.0 - t * t * (3.0 - 2.0 * t)) * vw;
+        let thk = thicket / any.max(1e-3);
+        let tall = thk.max(zone);
+        let sl = 1.0 - (1.0 - (r + g * tall + b * thk).min(0.98)).powf(1.0 + ZONE_CLOSE * zone);
+        let s = if cv.is_some() { sl } else { sum(&|r| r[1] * r[0]) };
+        if s < SAGE_COVER * sage {
+            // open sagebrush steppe: measured cover below the community's
+            return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
+        }
+        if s <= 0.005 {
+            return None;
+        }
+        let dense = thk.max(zone);
+        let occ_mean = (s.sqrt() + (s / THICKET_COVER_IN - s.sqrt()) * dense).clamp(s, 1.0);
+        let c_in = (s / occ_mean).min(0.995);
+        let q = if cv.is_some() { [(r - h23).max(0.0), h23, g * tall, b * thk] } else { [1.0 - thicket, 0.0, thicket, 0.0] };
+        let tq = q.iter().sum::<f32>().max(1e-4);
+        let q = q.map(|x| x / tq);
+        Some(Site { sage: false, occ_mean, c_in, keep: 1.0, cum: [q[0], q[0] + q[1], q[0] + q[1] + q[2]], hbar: (0..4).map(|k| q[k] * H_CLASS[k]).sum(), rc: crown_radius_cells(c_in) * CROWN_CELL_M })
+    }
+}
+
+/// One lattice crown: height, radius and colour factor; twin of the shader's `crowns_along`.
+pub struct Crown {
+    pub h: f32,
+    pub r: f32,
+    pub tint: [f32; 3],
+    pub sage: bool,
+}
+
+impl Crown {
+    /// Cell, its two hashes, the lattice seed, the site, the patch probability and margin z - zt.
+    pub fn of(c: [i32; 3], hs: [u32; 3], h2: [u32; 3], seed: [u32; 3], site: &Site, pp: f32, margin: f32) -> Crown {
+        let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let step = |a: f32, b: f32, x: f32| {
+            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let k: [u32; 3] = std::array::from_fn(|i| ((c[i] + (h2[i] & 7) as i32) >> 3) as u32 ^ [seed[1], seed[2], seed[0]][i]);
+        let cl = stw_procgen_core::noise::pcg3d(k);
+        let vary = 0.75 + 0.5 * (hs[1] & 1023) as f32 / 1023.0;
+        let tone = u24(cl[1]);
+        let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * (hs[1] >> 22) as f32 / 1023.0);
+        if site.sage {
+            let h = SAGE_H_M * (0.55 + 0.9 * u24(hs[2]));
+            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true };
+        }
+        let uh = if ((h2[1] >> 3) & 255) < 170 { u24(cl[0]) } else { u24(hs[2]) };
+        let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
+        let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
+        let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
+        Crown { h, r, tint: [lum * (0.83 + 0.30 * tone), lum * (0.97 + 0.05 * tone), lum * (1.06 - 0.14 * tone)], sage: false }
+    }
 }
 
 /// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.

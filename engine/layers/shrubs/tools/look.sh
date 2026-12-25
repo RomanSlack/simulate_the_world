@@ -4,7 +4,7 @@
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
 touch layers/shrubs/shaders/*.slang
-CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|panicked|slang.*error" -A12 && exit 1
+CARGO_BUILD_JOBS=6 cargo build --release -p stw-app > /tmp/shrubs_build.log 2>&1 || { grep -E "^ *(error|thread)" -A14 /tmp/shrubs_build.log | head -90; exit 1; }
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 PH="--trees --forest --rock --shrubs --materials analytic"
@@ -28,6 +28,7 @@ for v in $VIEWS; do
     air) one $v --stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30 $FULL "$@" & ;;
     oakair) one $v --stand $O,110,-15 --eye 120 --fov 45 --utc 2012-06-26T00:30 $FULL "$@" & ;;
     oak30) one $v --stand $O,110,-12 --eye 25 --fov 50 --utc 2012-06-26T00:30 $FULL "$@" & ;;
+    sagenear) one $v --stand $P,156,-8 --eye 1.7 --fov 45 --utc 2012-06-25T21:00 $FULL "$@" & ;;
     oakeye) one $v --stand $O,110,2 --utc 2012-06-26T00:30 $FULL "$@" & ;;
   esac
 done
