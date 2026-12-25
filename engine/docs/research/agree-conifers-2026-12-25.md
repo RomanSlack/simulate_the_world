@@ -1,6 +1,6 @@
 # Do the conifer's forms agree? (agree-conifers, 2026-12-25)
 
-**Version 2.** Code base: foliage train d3962da8. Nothing here was checked against a rendered
+**Version 3.** Code base: foliage train d3962da8. Nothing here was checked against a rendered
 picture. Each number says where it comes from:
 - **[A]** this lane's CPU twin, `layers/trees-conifer/stand/src/agree.rs`, single trees, 8 seeds.
 - **[X]** xc-conifers' separate twin, `stand/tests/near_far.rs` on swarm/xc-conifers.
@@ -64,6 +64,29 @@ Spires only: sky term `0.42 + 0.28 n.up` to `0.63 + 0.42 n.up`, `NEEDLE_LIT` blu
 (proposal of [X], point 1). Reasons for the blue: near needles 0.39 blue over green, measured needles
 0.37, spires 0.18. **Risk:** 0.27 was chosen by eye for vv014, whose air is already blue. Render vv014
 and a sunlit seam before merging.
+
+**Result of the change [A], 12 m trees, spire over near. It is a partial success, not ready to merge.**
+
+| luminance (blue over green) | before | after |
+|---|---|---|
+| Douglas fir, sun behind | 1.21 (0.33) | 1.30 (0.69) |
+| Douglas fir, sun beside | 0.89 (0.37) | 1.00 (0.78) |
+| white fir, sun behind | 1.11 (0.35) | 1.20 (0.73) |
+| white fir, sun beside | 0.77 (0.38) | 0.88 (0.81) |
+| subalpine fir, sun behind | 0.98 (0.29) | 1.05 (0.60) |
+| subalpine fir, sun beside | 0.78 (0.32) | 0.88 (0.68) |
+| Engelmann spruce, sun behind | 1.39 (0.40) | **1.50** (0.84) |
+| Engelmann spruce, sun beside | 1.09 (0.43) | 1.24 (0.91) |
+| cloud: DF, WF, SF, ES | not run here | 1.01 1.08 1.16 **1.36** (0.78 0.82 0.73 0.89) |
+
+- Blue is much closer for all four. Beside the sun three of four species come closer.
+- With the sun behind the camera every species gets 7 to 9% brighter, so three of four move away from
+  the near tree. Spruce was too bright before and is now worse.
+- `spires_take_over_the_near_crowns_colour` therefore **fails** for spruce under cloud and with the sun
+  behind. Its limits (0.75 to 1.3 cloud, 0.65 to 1.5 sun) are already wide; the brief asks for 5%.
+- Next try, not run: spruce hue (kind 3) x 0.8, and the sun factor 0.82 to about 0.7 for all.
+- The crate's other tests did not run: the linker crashed (signal 11) on pod 6, a known lack of memory.
+  Not run either: clippy, any app build, any render.
 
 ## Left alone on purpose
 - **Against the sun** spires have about half the near crowns' light. scout-needles finds the near
