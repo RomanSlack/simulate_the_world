@@ -360,12 +360,15 @@ pub fn lerp_state(a: &CameraState, b: &CameraState, t: f64) -> CameraState {
     s
 }
 
-/// Heading (clockwise from north) and pitch of a camera orientation at `pos`.
+/// Heading (clockwise from north) and pitch of a camera orientation at `pos`. Looking
+/// straight up or down the view has no compass direction: the level right side gives it.
 pub fn heading_pitch(cs: &CameraState) -> (f64, f64) {
     let enu = Wgs84.enu_basis(cs.position);
     let f = cs.orientation * -DVec3::Z;
     let (e, n, u) = (f.dot(enu.x_axis), f.dot(enu.y_axis), f.dot(enu.z_axis));
-    (e.atan2(n), u.clamp(-1.0, 1.0).asin())
+    let right = cs.orientation * DVec3::X;
+    let heading = if e.hypot(n) < 1e-6 { (-right.dot(enu.y_axis)).atan2(right.dot(enu.x_axis)) } else { e.atan2(n) };
+    (heading, u.clamp(-1.0, 1.0).asin())
 }
 
 impl Controller {
