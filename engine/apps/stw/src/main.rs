@@ -16,7 +16,7 @@
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
-//! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
+//! With `--stand` the Valley View profile defaults to the clean AOD of the month (0.050 in June), `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
 //! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
@@ -727,9 +727,9 @@ impl Run {
         }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
-            // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
+            // Valley View profile (atmosphere-0013): the month's clean aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
-            engine.set_clean_summer_sky();
+            engine.set_clean_sky();
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
             engine.exposure.awb = true;

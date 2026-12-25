@@ -685,6 +685,8 @@ pub struct Engine {
     /// Preset parameters, and this frame's copy on the nadir sphere (atmosphere-0006:
     /// `bottom_radius_m` is the Gaussian radius under the camera, whole km).
     params: AtmosphereParams,
+    /// The aerosol amount follows the world date (`set_clean_sky`; `--aod` ends it).
+    seasonal_aerosol: bool,
     frame_params: AtmosphereParams,
     lut: SharedLutState,
     optics: CameraOptics,
@@ -882,12 +884,20 @@ impl Engine {
     pub fn set_aod550(&mut self, aod550: f32) {
         let scattering_band = self.params.scattering_band;
         self.params = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) };
+        self.seasonal_aerosol = false;
     }
 
     /// The clean-summer Natural Present aerosol (AOD 0.050; ADR 0021 Proposed), the
-    /// Valley View profile's default.
-    pub fn set_clean_summer_sky(&mut self) {
+    /// Valley View profile's default, with the measured amount of the world date's month
+    /// (`stw_atmosphere::season`; 0.050 from mid-May to mid-July).
+    pub fn set_clean_sky(&mut self) {
         self.params = AtmosphereParams::natural_present_slc_clean_summer();
+        self.set_aod550(self.season_aod550());
+        self.seasonal_aerosol = true;
+    }
+
+    fn season_aod550(&self) -> f32 {
+        stw_atmosphere::season::clear_day_aod550(day_of_year(self.utc.0, self.utc.1, self.utc.2))
     }
 
     pub fn new(gpu: &GpuContext, d: &EngineDesc, terrain: Arc<Terrain>) -> Result<Self, String> {
@@ -1408,6 +1418,7 @@ impl Engine {
             sel: SelCounters::default(),
             sky,
             params,
+            seasonal_aerosol: false,
             frame_params: params,
             lut,
             optics,
@@ -1511,6 +1522,10 @@ impl Engine {
         self.utc = utc;
         self.world_t = crate::clock::to_seconds(utc);
         self.sun_cache = None;
+        if self.seasonal_aerosol {
+            self.set_aod550(self.season_aod550());
+            self.seasonal_aerosol = true;
+        }
         Ok(())
     }
 
