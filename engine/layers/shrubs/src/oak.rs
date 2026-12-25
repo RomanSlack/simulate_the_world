@@ -79,11 +79,11 @@ struct Frame {
     wind_field: stw_wind::FieldRows,
 }
 
-/// Half float of a slope: |x| under 2^-14 is 0, over 65504 does not occur.
-fn half(x: f32) -> u32 {
-    let b = x.to_bits();
-    let e = ((b >> 23) & 255) as i32 - 112;
-    if e <= 0 { 0 } else { (b >> 16 & 0x8000) | (e.min(30) as u32) << 10 | (b >> 13 & 0x3ff) }
+/// Largest ground rise per metre the packed slope holds.
+const SLOPE_MAX: f32 = 4.0;
+
+fn slope16(x: f32) -> u32 {
+    ((x / SLOPE_MAX).clamp(-1.0, 1.0) * 32767.0).round() as i16 as u16 as u32
 }
 
 /// The form of a crown: by its height, and leafy to the ground where the canopy is open around it.
@@ -115,7 +115,7 @@ fn place(p: &NearPlacement, centre: DVec3, radius: f64) -> Vec<Clump> {
                 seed: s.seed,
                 form: form_of(s),
                 u: *u,
-                slope: half(s.slope[0]) | half(s.slope[1]) << 16,
+                slope: slope16(s.slope[0]) | slope16(s.slope[1]) << 16,
             })
         })
         .collect();
@@ -356,9 +356,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn half_floats() {
-        for (x, h) in [(0.0f32, 0u32), (1.0, 0x3c00), (-0.5, 0xb800), (0.25, 0x3400)] {
-            assert_eq!(half(x), h, "{x}");
+    fn slopes_pack() {
+        for (x, q) in [(0.0f32, 0u32), (4.0, 0x7fff), (-4.0, 0x8001), (9.0, 0x7fff)] {
+            assert_eq!(slope16(x), q, "{x}");
         }
     }
 

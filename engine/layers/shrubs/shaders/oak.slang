@@ -31,7 +31,7 @@ struct Clump
     uint seed;
     uint form;
     float u;       // handover hash
-    uint slope;    // ground rise east and north, two half floats
+    uint slope;    // ground rise east and north over SLOPE_MAX, two snorm16
 };
 struct Elem
 {
@@ -50,6 +50,7 @@ static const uint ROSETTES = 512u;
 static const uint TUFTS = 64u;
 static const uint STRIDE = WOOD + LEAVES + ROSETTES + TUFTS;
 static const float TAU_MAX = 8.0;
+static const float SLOPE_MAX = 4.0;     // src/oak.rs
 static const uint MAX_CLUMPS = 65536u; // src/oak.rs
 static const uint LEVELS = 7u;         // src/oak.rs LEVELS, then the sun map's draw
 // nominal height and radius of the forms (src/oak_grow.rs SPECS)
@@ -270,7 +271,7 @@ VOut oak_vs(uint vid : SV_VulkanVertexID, [[vk::location(0)]] uint2 vis)
         if (kind == 0u && look.w < 0.012)
             o.refl.rgb *= float3(1.9, 1.1, 0.6); // a few turned
     }
-    float2 slope = float2(f16tof32(c.slope & 0xffffu), f16tof32(c.slope >> 16u));
+    float2 slope = float2(int2(int(c.slope << 16u) >> 16, int(c.slope) >> 16)) * (SLOPE_MAX / 32767.0);
     float3 w = ex * p.x + ey * p.y;
     float rise = dot(w, east) * slope.x + dot(w, north) * slope.y; // seated on the slope
     w += root + up * (p.z + rise * lerp(1.0, 0.6, saturate(p.z / h)));
