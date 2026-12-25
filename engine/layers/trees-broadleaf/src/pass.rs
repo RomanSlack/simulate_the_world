@@ -50,10 +50,6 @@ pub const APPLY_AFTER_FRAMES: u64 = 8;
 /// pose then depends only on the pose, not on the path that led there (rule 3: terrain's
 /// selection reads `vis.depth`, which trees write).
 pub const ANCHOR_LEVEL: u8 = 14;
-/// Own trees leave one by one between these distances from the camera (outer, inner; m) while
-/// the stand fades in over the same band. The outer one lies inside the placed disc wherever the
-/// camera is in its anchor cell; without it the disc's own edge showed, 2.57 to 3.43 km away.
-pub const OWN_FADE_M: [f64; 2] = [2_550.0, 2_350.0];
 /// LOD by tree height on screen (pixels): LOD0 above the first, LOD1 above the second,
 /// LOD2 above `MIN_PX`, culled below.
 pub const LOD_PX: [f64; 2] = [350.0, 70.0];
@@ -242,7 +238,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
         let scale = t.height_m / lib[arch as usize].height_m;
         let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
-        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, stw_procgen_core::rand01(t.look[2]))
+        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0)
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
@@ -778,8 +774,7 @@ impl TreesBroadleaf {
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
                 // The canopy envelope fades by distance even over short trees.
-                let fade_m = if arch < st.ext_base { OWN_FADE_M } else { st.fade_m };
-                let t = ((rel.length() - fade_m[0]) / (fade_m[1] - fade_m[0])).clamp(0.0, 1.0);
+                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
                 if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
                     continue;
                 }
@@ -1022,16 +1017,6 @@ impl Pass for TreePass {
 #[cfg(test)]
 mod root_tests {
     use super::*;
-
-    #[test]
-    fn own_trees_fade_inside_the_placed_disc() {
-        // The farthest a camera gets from its anchor cell's centre, along the Wasatch front.
-        for (lat, lon) in [(40.4f64, -111.9f64), (40.66, -111.79), (41.2, -111.6)] {
-            let (c, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), ANCHOR_LEVEL);
-            let (dx, dy, _) = stw_planet_shape::cell_metrics(c);
-            assert!(RADIUS_M - 0.55 * dx.hypot(dy) > OWN_FADE_M[0], "{lat} {lon}: {dx} x {dy}");
-        }
-    }
 
     #[test]
     fn root_rings_keep_indices_local_and_extend_below_ground() {
