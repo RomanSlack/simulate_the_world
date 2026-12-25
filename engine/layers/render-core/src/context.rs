@@ -1,6 +1,6 @@
 //! GPU device setup: one [`GpuContext`] per process, headless or windowed.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Features the reference profile requires (render-core spec, "Device and features").
 /// All are stable in wgpu 31 and reported by the RTX 4070 SUPER on driver 580 (S2).
@@ -152,7 +152,8 @@ impl GpuContext {
     /// messages if naga rejects the module.
     pub fn shader_module(&self, label: &str, spirv: &[u8]) -> wgpu::ShaderModule {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let desc = wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::util::make_spirv(spirv) };
+        let live = live_spirv(label, spirv);
+        let desc = wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::util::make_spirv(live.unwrap_or(spirv)) };
         let module = if cfg!(debug_assertions) {
             self.device.create_shader_module(desc)
         } else {
@@ -165,6 +166,26 @@ impl GpuContext {
         }
         module
     }
+}
+
+/// The current build of an embedded module, when `STW_SPV_DIR` holds one (`tools/slangc --live`
+/// writes pairs `N.old.spv`, `N.new.spv`): shader edits without a cargo build.
+fn live_spirv(label: &str, embedded: &[u8]) -> Option<&'static [u8]> {
+    static PAIRS: OnceLock<Vec<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
+    let pairs = PAIRS.get_or_init(|| std::env::var_os("STW_SPV_DIR").map_or(Vec::new(), |d| spirv_pairs(std::path::Path::new(&d))));
+    let (_, new) = pairs.iter().find(|(old, _)| old == embedded)?;
+    eprintln!("stw: shader {label} from STW_SPV_DIR, not the one built into this program");
+    Some(new)
+}
+
+fn spirv_pairs(dir: &std::path::Path) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let read = |p: &std::path::Path| std::fs::read(p).unwrap_or_else(|e| panic!("STW_SPV_DIR: {}: {e}", p.display()));
+    let mut old: Vec<_> = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("STW_SPV_DIR: {}: {e}", dir.display()))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with(".old.spv"))
+        .collect();
+    old.sort();
+    old.iter().map(|p| (read(p), read(&p.with_extension("").with_extension("new.spv")))).collect()
 }
 
 #[allow(unsafe_code)]
@@ -185,4 +206,21 @@ fn new_instance() -> wgpu::Instance {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_shader_pairs_are_read_by_number() {
+        let dir = std::env::temp_dir().join(format!("stw-spv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (f, b) in [("7.old.spv", b"a"), ("7.new.spv", b"b"), ("12.old.spv", b"c"), ("12.new.spv", b"d")] {
+            std::fs::write(dir.join(f), b).unwrap();
+        }
+        let pairs = spirv_pairs(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(pairs, [(b"c".to_vec(), b"d".to_vec()), (b"a".to_vec(), b"b".to_vec())]);
+    }
 }

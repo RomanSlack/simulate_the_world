@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""slangc with a shared cache, and shaders without a cargo build.
+
+  SLANGC=<worktree>/engine/tools/slangc cargo build ...    (tools/remote sets this)
+      Every layer's build script calls this instead of slangc. The key is the text of the
+      shader and of everything it includes or imports, the other arguments and the compiler,
+      so the same shader is compiled once for all worktrees of a machine.
+  tools/slangc --live target/release OUT_DIR
+      Compiles every shader of the last cargo build again from the sources as they are now
+      and writes the ones that changed to OUT_DIR as pairs N.old.spv, N.new.spv.
+      `STW_SPV_DIR=OUT_DIR stw` then uses new for old. tools/stw-live does both steps.
+
+Real compiler: $STW_SLANGC, else $STW_DATA/tools/slang/<newest>/bin/slangc.
+$STW_SLANG_LOG=FILE appends the time of every compile.
+Cache: $STW_SLANG_CACHE, else ~/.cache/stw-slang; entries unused for 3 days are removed.
+"""
+import glob, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+
+INCLUDE = re.compile(rb'^[ \t]*(?:#[ \t]*include[ \t]+"([^"]+)"|(?:__exported[ \t]+)?import[ \t]+([\w.]+|"[^"]+")[ \t]*;|__include[ \t]+([\w.]+|"[^"]+")[ \t]*;)', re.M)
+
+
+def compiler():
+    c = os.environ.get("STW_SLANGC")
+    if c:
+        return c
+    found = sorted(glob.glob(os.path.join(os.environ.get("STW_DATA", "/data/stw"), "tools/slang/*/bin/slangc")))
+    if not found:
+        sys.exit("tools/slangc: no compiler under $STW_DATA/tools/slang (ADR 0001), or set STW_SLANGC")
+    return found[-1]
+
+
+def split(argv):
+    """(source, include dirs, output, the other arguments)"""
+    src, dirs, out, rest, i = None, [], None, [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-I", "-o", "-target", "-entry", "-stage", "-profile", "-D"):
+            v = argv[i + 1]
+            if a == "-I":
+                dirs.append(v)
+            elif a == "-o":
+                out = v
+            else:
+                rest += [a, v]
+            i += 2
+            continue
+        if a.startswith("-I"):
+            dirs.append(a[2:])
+        elif a.startswith("-"):
+            rest.append(a)
+        elif src is None:
+            src = a
+        else:
+            rest.append(a)
+        i += 1
+    return src, dirs, out, rest
+
+
+def key(src, dirs, rest, cc):
+    """Hash of everything the output depends on, or None when a file cannot be found here."""
+    h = hashlib.sha256(json.dumps([rest, cc, os.path.getsize(cc)]).encode())
+    todo, seen = [src], set()
+    while todo:
+        path = todo.pop()
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
+        text = open(path, "rb").read()
+        h.update(b"%d\0" % len(text) + text)
+        for inc, imp, sub in INCLUDE.findall(text):
+            names = [inc.decode()]
+            if not inc:
+                n = (imp or sub).decode()
+                n = n[1:-1] if n[0] == '"' else n.replace(".", "/") + ".slang"
+                names = [n, n.replace("_", "-")]
+            hit = next((p for d in [os.path.dirname(path)] + dirs for n in names if os.path.isfile(p := os.path.join(d, n))), None)
+            if hit is None:
+                return None
+            h.update(names[0].encode() + b"\0")
+            todo.append(hit)
+    return h.hexdigest()
+
+
+def build(argv, out):
+    """Compiles or copies from the cache. Returns (exit code, compiler output, was cached)."""
+    cc = compiler()
+    src, dirs, _, rest = split(argv)
+    cache = os.environ.get("STW_SLANG_CACHE") or os.path.expanduser("~/.cache/stw-slang")
+    k = key(src, dirs, rest, cc) if src else None
+    held = k and os.path.join(cache, k[:2], k + ".spv")
+    if held and os.path.exists(held):
+        shutil.copyfile(held, out)
+        os.utime(held)
+        return 0, b"", True
+    r = subprocess.run([cc, *([src] if src else []), *rest, *[x for d in dirs for x in ("-I", d)], "-o", out], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode == 0 and held and key(src, dirs, rest, cc) == k:  # not edited meanwhile
+        os.makedirs(os.path.dirname(held), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(held))
+        os.close(fd)
+        shutil.copyfile(out, tmp)
+        os.replace(tmp, held)
+        prune(cache)
+    return r.returncode, r.stdout, False
+
+
+def prune(cache):
+    """At most once an hour: drops entries unused for 3 days."""
+    mark = os.path.join(cache, "pruned")
+    if os.path.exists(mark) and time.time() - os.path.getmtime(mark) < 3600:
+        return
+    open(mark, "w").close()
+    for f in glob.glob(os.path.join(cache, "??", "*")):
+        try:
+            if time.time() - os.path.getmtime(f) > 3 * 86400:
+                os.remove(f)
+        except FileNotFoundError:
+            pass
+
+
+def live(target, out):
+    exe = os.path.join(target, "stw")
+    program = open(exe, "rb").read()
+    logs = glob.glob(os.path.join(target, "build/stw-*/out/*.args"))
+    if not logs:
+        sys.exit("tools/slangc --live: this build was not made through tools/slangc; run `SLANGC=tools/slangc cargo build` once")
+    late = [a for a in logs if os.path.getmtime(a) > os.path.getmtime(exe)]
+    if late:
+        sys.exit(f"tools/slangc --live: {exe} is older than its shaders ({late[0]}); run cargo build")
+    os.makedirs(out, exist_ok=True)
+
+    def one(i, log):
+        old = open(log[: -len(".args")], "rb").read()
+        new = os.path.join(out, f"{i}.new.spv")
+        argv = json.load(open(log))
+        if old not in program:  # a test's shader, or a build cargo has replaced
+            return None
+        code, text, _ = build(argv, new)
+        if code:
+            return f"slangc failed on {argv[0]}:\n{text.decode(errors='replace')}"
+        if open(new, "rb").read() == old:
+            os.remove(new)
+            return None
+        with open(os.path.join(out, f"{i}.old.spv"), "wb") as f:
+            f.write(old)
+        print(f"tools/slangc: live {argv[0]}", file=sys.stderr)
+
+    with ThreadPoolExecutor(4) as pool:
+        bad = [r for r in pool.map(one, range(len(logs)), logs) if r]
+    if bad:
+        sys.exit("\n".join(bad))
+
+
+def main():
+    argv = sys.argv[1:]
+    if argv[:1] == ["--live"]:
+        return live(argv[1], argv[2])
+    out = split(argv)[2]
+    if out is None:
+        os.execv(compiler(), [compiler(), *argv])
+    t = time.time()
+    code, text, cached = build(argv, out)
+    if os.environ.get("STW_SLANG_LOG"):
+        with open(os.environ["STW_SLANG_LOG"], "a") as f:
+            f.write(f"{(time.time() - t) * 1e3:.0f} ms{' cached' if cached else ''} {split(argv)[0]}\n")
+    sys.stderr.buffer.write(text)
+    if code == 0:
+        with open(out + ".args", "w") as f:
+            json.dump(argv, f)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

@@ -13,6 +13,9 @@
 #      STW_PUSH_DATA="refs/clouds"      copy these local data dirs to the pod first
 #      STW_PULL_DATA="spikes/s12b"      copy these pod data dirs back afterwards
 #
+# Shaders compile through tools/slangc (a cache all worktrees share); tools/stw-live runs
+# the last build with edited .slang files, without cargo.
+#
 # Timings from the pod are L40S numbers, not reference-machine numbers: label them so.
 # Pod address lives in $STW_DATA/runpod/ssh_config (host alias stw-pod); the lead
 # updates it when the pod restarts. If the pod is stopped this fails fast.
@@ -39,7 +42,7 @@ done
 
 CMD=$(printf '%q ' "$@")
 set +e
-$SSH -t $POD ". /workspace/env.sh && cd $RDIR && export CARGO_TARGET_DIR=/workspace/target/$NAME && $CMD"
+$SSH -t $POD ". /workspace/env.sh && cd $RDIR && export CARGO_TARGET_DIR=/workspace/target/$NAME SLANGC=$RDIR/tools/slangc && $CMD"
 rc=$?
 set -e
 

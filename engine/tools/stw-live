@@ -1,0 +1,16 @@
+#!/bin/bash
+# Runs the last built stw with the shaders as they are in the worktree now, without cargo.
+#
+#   tools/stw-live <stw arguments...>
+#
+# For edits to .slang files only: a change to a Rust file, to a build script or to a struct
+# both sides share still needs cargo build. Needs one build through tools/slangc first
+# (tools/remote sets SLANGC). Compiles outside the GPU lock when called as
+#   d=$(mktemp -d) && tools/slangc --live target/release $d && STW_SPV_DIR=$d tools/gpu-lock --shared target/release/stw ...
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+target=${CARGO_TARGET_DIR:-$here/../target}/release
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+"$here/slangc" --live "$target" "$dir"
+STW_SPV_DIR=$dir "$target/stw" "$@"
