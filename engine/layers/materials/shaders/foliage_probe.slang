@@ -39,7 +39,7 @@ void probe_main(uint3 id : SV_DispatchThreadID)
     outputs[o + 4u] = float4(fol_clump_fill(w, p), fol_crown_mu(n.z, 1.0 + ts));
     outputs[o + 5u] = float4(fol_fill_sun(w, tau, ts), m0);
     outputs[o + 6u] = float4(fol_sky(r, t, nf.z, tau, p), m);
-    outputs[o + 7u] = float4(fol_canopy_sun(one, w, m0, m, hot) + fol_canopy_sky(r, t, m, erect, p), 0.0);
+    outputs[o + 7u] = float4(fol_canopy_sun(one, w, m0, m, hot) + fol_canopy_sky(r, t, m, erect, p), fol_shares_of(fol_shares(float3(p), float3(1.0 - p), float3(0.0))).y);
 }
 
 struct CostIn

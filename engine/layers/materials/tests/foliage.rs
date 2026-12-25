@@ -129,6 +129,20 @@ fn depth_sums_to_canopy() {
     }
 }
 
+/// Every pair of shares survives the alpha of an Rgba16Float target (10 mantissa bits).
+#[test]
+fn shares_survive_a_half_float() {
+    for i in 0..=100 {
+        for j in 0..=100 - i {
+            let (s, b) = (i as f32 / 100.0, j as f32 / 100.0);
+            let a = f::shares(s, b);
+            assert!((4.0..8.0).contains(&a) && (a * 256.0).fract() == 0.0, "{a}");
+            let [s1, b1] = f::shares_of(a);
+            assert!((s1 - s).abs() <= 0.5 / 31.0 + 1e-6 && (b1 - b).abs() <= 0.5 / 31.0 + 1e-6, "{s} {b}: {s1} {b1}");
+        }
+    }
+}
+
 #[test]
 fn gpu_matches_cpu_twin() {
     if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
@@ -186,7 +200,7 @@ fn cpu_probe(q: &[[f32; 4]; 5]) -> [[f32; 4]; 8] {
         a(f::clump_fill(w, p), f::crown_mu(n[2], 1.0 + ts)),
         a(f::fill_sun(w, tau, ts), m0),
         a(f::sky(r, t, nf[2], tau, p), m),
-        a(std::array::from_fn(|i| far[i] + sky[i]), 0.0),
+        a(std::array::from_fn(|i| far[i] + sky[i]), f::shares_of(f::shares(p, 1.0 - p))[1]),
     ]
 }
 
