@@ -5,8 +5,6 @@
 //! are the channels: lines down the fan that fork, join and die out. What a channel cuts builds its
 //! levees, so it hardly moves the mean of its cell. A field of blunt-nosed streaks lays young rough
 //! lobes, rimmed by levees, beside older smooth ground.
-#[cfg(not(feature = "in_crate"))]
-#[path = "site.rs"]
 mod site;
 use site::{hash, zero_mean, Ground, Relief, Site};
 
@@ -23,17 +21,17 @@ fn bell(t: f32) -> f32 { (-t * t).exp() }
 struct Streaks { v: f32, slope: f32, bend: f32, w: f32 }
 
 /// Four streaks per cell of `level`, `len` metres up the fall, `len * snout` down it and `wide` to
-/// either side. Each is a bar with a swale on both sides, as deep as the bar is high, so no streak
+/// either side (all smaller where cells are narrow). Each is a bar with a swale on both sides, as deep as the bar is high, so no streak
 /// lifts its surroundings: that work belongs to the coarser level. Waves across the fall are about
 /// 1.1 `wide` long. The corner of a streak may not lie farther off than a cell's width: then the
 /// 3 x 3 cells hold all that reach here.
 fn streaks(s: &Site, seed: [u32; 4], stream: u32, level: u32, len: f32, wide: f32, snout: f32) -> Streaks {
     let (d, m) = (s.down(), s.metric);
-    let k = (f64::from(site::COARSE) - f64::from(level)).exp2() as f32;
-    let (ci, cj) = s.cell(level);
+    let k = (site::COARSE as f32 - level as f32).exp2();
+    let fit = (s.width(level) / (32.0 * k)).min(1.0);
+    let (len, wide) = (len * fit, wide * fit);
     let mut o = Streaks { v: 0.0, slope: 0.0, bend: 0.0, w: 0.0 };
-    for b in 0..3u32 { for a in 0..3u32 {
-        let (x, y) = (ci.wrapping_add(a).wrapping_sub(1), cj.wrapping_add(b).wrapping_sub(1));
+    for (x, y) in s.around(level) {
         let c = s.from_cell(level, x, y);
         for w in hash(seed, s.face, level, x, y, STREAM + stream) {
             let u = |n: u32| ((w >> n & 255) as f32 + 0.5) / 256.0 - 0.5;
@@ -52,7 +50,7 @@ fn streaks(s: &Site, seed: [u32; 4], stream: u32, level: u32, len: f32, wide: f3
                 o.bend -= h * 24.0 * t * (1.0 - 14.0 * q + 21.0 * q * q);
             }
         }
-    } }
+    }
     // Mean square: streaks per m2 (4 / cell) x mean of h^2 (1/3) x integral of the shape squared.
     let cell = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).abs() * k * k;
     let n = (cell * 0.75 / (0.8127 * 0.5135 * len * wide * 0.5 * (1.0 + snout))).sqrt();
@@ -85,18 +83,25 @@ fn channels(s: &Site, seed: [u32; 4], live: f32, sway: f32) -> f32 {
     0.21 * f.v + levee * (bell((t - out) / wide) + bell((t + out) / wide)) - depth * bell(t / half)
 }
 
-fn coarse(s: &Site, seed: [u32; 4]) -> f32 {
+fn height(s: &Site, seed: [u32; 4], pebbles: bool) -> f32 {
     let (young, live, rim) = lobes(s, seed);
     let bars = streaks(s, seed, 2, 18, 28.0, 15.0, 1.0);
-    rim + channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
+    let lumps = streaks(s, seed, 3, 20, 6.0, 5.0, 1.0);
+    let mut h = rim + channels(s, seed, live, 3.0 * bars.w) + (0.05 + 0.045 * young) * (bars.v + bars.w)
+        + (0.009 + 0.010 * young) * (lumps.v + 2.2 * lumps.w);
+    if pebbles {
+        let f = streaks(s, seed, 4, 22, 1.5, 1.3, 1.0);
+        h += (0.009 + 0.007 * young) * (f.v + f.w);
+    }
+    h * strength(s)
 }
 
-/// Relief of an alluvial fan, 32 m to 0.5 m.
+/// Relief before the mean is taken out, m, for height pages: waves of 5 to 50 m.
+pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { height(s, seed, false) }
+
+/// Relief of an alluvial fan, 32 m to 1 m.
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
-    let young = lobes(s, seed).0;
-    let (a, b) = (streaks(s, seed, 3, 20, 6.0, 5.0, 1.0), streaks(s, seed, 4, 22, 1.5, 1.3, 1.0));
-    let fine = (0.009 + 0.010 * young) * (a.v + 2.2 * a.w) + (0.009 + 0.007 * young) * (b.v + b.w);
-    Relief { dh: strength(s) * (zero_mean(s, |p| coarse(p, seed)) + fine), loose: 0.0, d50: 0.0 }
+    Relief { dh: zero_mean(s, |p| height(p, seed, true)), loose: 0.0, d50: 0.0 }
 }
 
 /// How much a place belongs to a fan: gravel ground that falls 1.5 to 12 degrees.
@@ -119,22 +124,37 @@ mod tests {
     const OCTAVES: [f32; 6] = [0.0208, 0.0318, 0.0540, 0.0929, 0.1448, 0.2157];
     const SLOPES: [f32; 6] = [-1.75, -0.79, 0.61, 2.12, 3.72, 7.91];
 
+    /// `relief` at `n` x `n` places, `dx` m apart from the corner of a cell, with the mean of each cell worked out once
+    /// (exact on a plane, where all places of a cell share it).
+    fn sheet(n: usize, dx: f64, site: impl Fn(usize, usize) -> Site) -> Vec<f32> {
+        let side = (32.0 / dx) as usize;
+        let k = |t: f32| 30.0 * t * t * (1.0 - t) * (1.0 - t);
+        let lift = |s: &Site| { let [u, v] = s.uv(18); k(u) * k(v) };
+        let m: Vec<f32> = (0..n.div_ceil(side).pow(2)).map(|c| {
+            let w = n.div_ceil(side);
+            let s = site((c % w * side + side / 2).min(n - 1), (c / w * side + side / 2).min(n - 1));
+            (height(&s, SEED, true) - relief(&s, SEED).dh) / lift(&s)
+        }).collect();
+        (0..n * n).map(|c| {
+            let s = site(c % n, c / n);
+            height(&s, SEED, true) - m[c / n / side * n.div_ceil(side) + c % n / side] * lift(&s)
+        }).collect()
+    }
     /// dh on a square of `n` points, `dx` m apart, and the same laid on a plane of slope `g`.
     fn patch(x0: f64, y0: f64, g: [f32; 2], n: usize, dx: f64) -> (Vec<f32>, Vec<f32>) {
-        (0..n * n).map(|c| {
-            let (x, y) = (((c % n) as f64 + 0.5) * dx, ((c / n) as f64 + 0.5) * dx);
-            let h = relief(&Site::flat(x0 + x, y0 + y, g, Ground::Alluvium), SEED).dh;
-            (h, h + x as f32 * g[0] + y as f32 * g[1])
-        }).unzip()
+        let at = |a: usize| (a as f64 + 0.5) * dx;
+        let h = sheet(n, dx, |x, y| Site::flat(x0 + at(x), y0 + at(y), g, Ground::Alluvium));
+        let z = h.iter().enumerate().map(|(c, h)| h + at(c % n) as f32 * g[0] + at(c / n) as f32 * g[1]).collect();
+        (h, z)
     }
     /// Uphill gradient for a fall of `deg` degrees toward `way` radians.
     fn fall(deg: f32, way: f32) -> [f32; 2] { let s = deg.to_radians().tan(); [-s * way.cos(), -s * way.sin()] }
     fn median(mut v: Vec<f32>) -> f32 { v.sort_by(f32::total_cmp); v[v.len() / 2] }
     fn side_by_side<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
         let mut out = vec![];
-        std::thread::scope(|t| for a in (0..n).step_by(4) {
+        std::thread::scope(|t| for a in (0..n).step_by(2) {
             let f = &f;
-            let run: Vec<_> = (a..n.min(a + 4)).map(|k| t.spawn(move || f(k))).collect();
+            let run: Vec<_> = (a..n.min(a + 2)).map(|k| t.spawn(move || f(k))).collect();
             out.extend(run.into_iter().map(|r| r.join().unwrap()));
         });
         out
@@ -169,7 +189,7 @@ mod tests {
     fn channels_never_run_uphill() {
         const N: usize = 128;
         for (k, share) in side_by_side(6, |k| {
-            let (_, z) = patch(k as f64 * 700.0, 9000.0, fall([3.0, 5.0, 8.0][k % 3], k as f32 * 1.1), N, 1.0);
+            let (_, z) = patch(k as f64 * 704.0, 8960.0, fall([3.0, 5.0, 8.0][k % 3], k as f32 * 1.1), N, 1.0);
             let mut full = vec![f32::INFINITY; N * N];
             for c in 0..N * N { if c % N == 0 || c % N == N - 1 || c / N == 0 || c / N == N - 1 { full[c] = z[c]; } }
             loop {
@@ -190,13 +210,15 @@ mod tests {
         }
     }
 
-    /// Margin 2 cm, a tenth of the relief: the shared 8 x 8 lattice is coarser than a channel.
+    /// Margin 2 cm, a tenth of the relief: the shared lattice of 64 points is coarser than a channel.
     #[test]
     fn mean_is_kept_and_edges_join() {
         for (k, (mean, step)) in side_by_side(24, |k| {
             let (x, y, g) = (k as f64 * 320.0, 3200.0, fall(7.0, k as f32));
-            let mean = patch(x, y, g, 32, 1.0).0.iter().sum::<f32>() / 1024.0;
+            let h = patch(x, y, g, 64, 0.5).0;
+            let mean = h.iter().sum::<f32>() / 4096.0;
             let at = |x: f64, y: f64| relief(&Site::flat(x, y, g, Ground::Alluvium), SEED).dh;
+            assert!((h[64 * 7 + 9] - at(x + 4.75, y + 3.75)).abs() < 1e-5, "the quick sheet differs from relief");
             let step = (0..32).map(|i| { let v = f64::from(i) + 0.4;
                 (at(x - 1e-3, y + v) - at(x + 1e-3, y + v)).abs().max((at(x + v, y - 1e-3) - at(x + v, y + 1e-3)).abs()) }).fold(0.0, f32::max);
             (mean, step)
@@ -205,6 +227,14 @@ mod tests {
             assert!(mean.abs() < 0.02, "cell {k}: mean {mean}");
             assert!(step < 0.003, "cell {k}: step {step}");
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn cost() {
+        let t = std::time::Instant::now();
+        let sum: f32 = (0..100_000).map(|k| raw(&Site::flat(f64::from(k) * 1.1, 5.0, [0.1, 0.05], Ground::Alluvium), SEED)).sum();
+        println!("raw: {:.2} us per call ({sum})", t.elapsed().as_secs_f64() * 10.0);
     }
 
     #[test]
@@ -228,17 +258,9 @@ mod tests {
         let [x0, y0, dx] = ["FANS_X", "FANS_Y", "FANS_DX"].map(|k| v(k).parse::<f64>().unwrap());
         let g: Vec<f32> = std::fs::read(v("FANS_IN")).unwrap().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
         let n = (g.len() / 2).isqrt();
-        let mut out = vec![0f32; n * n];
-        let rows = n.div_ceil(4);
-        std::thread::scope(|t| for (k, part) in out.chunks_mut(rows * n).enumerate() {
-            let g = &g;
-            t.spawn(move || for (c, o) in part.iter_mut().enumerate() {
-                let (x, y) = (c % n, c / n + k * rows);
-                let at = |a: f64| (a + 0.5) * dx;
-                let i = (y * n + x) * 2;
-                *o = relief(&Site::flat(x0 + at(x as f64), y0 - at(y as f64), [g[i], g[i + 1]], Ground::Alluvium), SEED).dh;
-            });
-        });
+        let at = |a: usize| (a as f64 + 0.5) * dx;
+        let out = sheet(n, dx, |x, y| { let i = (y * n + x) * 2;
+            Site::flat(x0 + at(x), y0 - at(y), [g[i], g[i + 1]], Ground::Alluvium) });
         std::fs::write(v("FANS_OUT"), out.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<_>>()).unwrap();
     }
 }
