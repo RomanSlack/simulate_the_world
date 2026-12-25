@@ -1,6 +1,6 @@
 # Water edges and snow: what each rival solves, and one source for both
 
-port-water, 2026-12-25, state of 00:30. Read: branches, ADRs, logs, notes, blind verdicts. Nothing rendered here, no picture judged here. "Ran" marks what was computed.
+port-water, 2026-12-25, state of 00:35. Read: branches, ADRs, logs, notes, blind verdicts. Nothing rendered here, no picture judged here. "Ran" marks what was computed.
 
 ## Answers first
 
@@ -40,7 +40,7 @@ They share: level by place (water-lakes `surface_h`), level 22 or 24 ground, has
 
 **Combined version:** water-lakes and water-rivers own the level and the high stand. `Region::reaches` and the rivers' distance give the yes or no for roots at any distance. The shore field, built from the same two, serves what needs distance within 9 m of the line. canyon's niches read the same pair (distance, height). View-lake's rim cover and b2's stones are the same stones: one of the two, by a blind pair. With b2 on, ShoreFn stays off, as b2 already does.
 
-Found on the way: with b2's field on, the willow belts disappear (NaN ground, see its note). Fixed in 1117ac60. canyon plants dogwood and willow to 0.7 m inside the water on purpose; a rule for all roots must leave that belt its own band.
+Found on the way: with b2's field on at 2cac9589, the willow belts disappeared (NaN ground). b2 found and fixed the same at 00:28 (0ea0a17e), this branch in 1117ac60; the two edits meet in shore.rs, either is right. canyon plants dogwood and willow to 0.7 m inside the water on purpose; a rule for all roots must leave that belt its own band.
 
 ## Snow: who asks what
 
@@ -71,9 +71,11 @@ January and February 2013: equal within 0.05 at every depth.
 | winter | plants in snow, unloading over days | foothill new, by far; Olympus and valley new, modestly | all of it: branch load is not ground depth |
 | scout-snowline | the measurement | | the test, below |
 
+b2 since 5d4772ff (00:30) stands on the tip e08097b9, is on by default and keeps slides in shaded clefts in summer.
+
 They share: the three nested grids (4, 12, 36 m), the bake worker, the drift octaves. b2 contains the lay code, so taking b2 takes both; taking both branches merges the same file twice.
 
-**Combined version:** b2's thickness for the ground, lay's flat-ground repair is then not needed (b2 has no ranking), winter for the branches, `ground_share` for everything that only needs the share. Grass should read the thickness at its root instead of the camera's (b2's grid, mip 0): not done, it changes grass.slang and needs a look. Alpine's threshold should end where a snow field exists: from November to May the field, in summer the threshold.
+**Combined version:** b2's thickness for the ground, lay's flat-ground repair is then not needed (b2 has no ranking), winter for the branches, `ground_share` for everything that only needs the share. Its input must then change from F to b2's own mean cover: near the eye b2 covers more than F on purpose, so F would make trees over 4 cm of snow too dark from below. Grass should read the thickness at its root instead of the camera's (b2's grid, mip 0): not done, it changes grass.slang and needs a look. Alpine's threshold should end where a snow field exists: from November to May the field, in summer the threshold.
 
 **Two disagreements the numbers cannot settle here**
 - Cover for a given depth. b2 buries ground roughness of 1.5 cm, so 4 cm covers 99%. Satellites see 14% at 2 to 5 cm and 52% at 10 to 20 cm in 1 km cells (winter fit tanh(d / 0.26 m)). b2 explains the gap with plants, at most 0.3. That cap leaves 4 cm at about 0.7 from afar, twice the field's 0.37. Test: b2's mean cover from 1 km up against F, as its own ADR asks.
