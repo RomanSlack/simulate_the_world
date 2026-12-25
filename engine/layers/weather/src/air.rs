@@ -23,6 +23,8 @@ const TEXEL_M: f64 = 200.;
 const SKY_N: u32 = 256;
 /// The map follows the camera in steps of this many degrees.
 const ANCHOR_DEG: f64 = 0.125;
+/// Inversion lid over the lowest valley floor, m.
+const LID_M: f32 = 330.;
 const NOISE_N: usize = 64;
 /// Metres per noise volume. The volume holds four cells of its broadest octave.
 const PERIOD_M: [f64; 3] = [9600., 2700., 760.];
@@ -115,6 +117,8 @@ struct Ground {
     lon: f64,
     texels: Vec<[f32; 4]>,
     lowest: f32,
+    /// Highest basin floor and hollow floor of the map, m.
+    highest: [f32; 2],
     /// 0 on open plains and sea, 1 where mountains can hold cold air.
     relief: f32,
 }
@@ -195,8 +199,10 @@ fn survey(terrain: &Terrain, lat: f64, lon: f64) -> Ground {
     let texels = (0..N * N).map(|k| [h[k], basin[k], hollow[k], around[k] - basin[k]]).collect();
     let mean = h.iter().sum::<f32>() / h.len() as f32;
     let relief = ((mean - lowest - 60.) / 240.).clamp(0., 1.);
+    let top = |v: &[f32]| v.iter().copied().fold(f32::MIN, f32::max);
+    let highest = [top(&basin), top(&hollow)];
     eprintln!("stw: weather ground {lat} {lon} surveyed in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
-    Ground { lat, lon, texels, lowest, relief }
+    Ground { lat, lon, texels, lowest, highest, relief }
 }
 
 // Two channels of tiling gradient noise, three octaves of 4, 8 and 16 cells.
@@ -416,7 +422,10 @@ impl LocalAir {
             upload(gpu, &s.ground, &half);
             self.ground = Some(g);
         }
-        let Some(g) = &self.ground else { return };
+        let Some(g) = &self.ground else {
+            s.active = false;
+            return;
+        };
         let (east, north, up) = local_axes(g.lat, g.lon);
         let origin = geodetic_to_ecef(g.lat.to_radians(), g.lon.to_radians(), 0.);
         let rel = f.camera - origin;
@@ -426,6 +435,16 @@ impl LocalAir {
         let altitude = rel.dot(up) + (e * e + m * m) / (2. * 6_371_000.);
         let phase = std::array::from_fn(|k| v(phase(origin, k, f.world_s), PERIOD_M[k]));
         let pool = n.fog * g.relief;
+        let depth = 24. + 95. * pool;
+        // No weather above this altitude, so the march spends its steps below it.
+        // The factors are the lids of air.slang at their noisiest.
+        let ceiling = [
+            (n.haze > 0., g.lowest + 1.3 * LID_M),
+            (n.fog > 0., g.highest[0] + 2.8 * depth),
+            (n.mist > 0., g.highest[1] + 640.),
+            (rain > 0., 5200.),
+        ];
+        let ceiling = ceiling.iter().filter(|c| c.0).map(|c| c.1).fold(0., f32::max);
         let u = AirGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             east: v(east, e),
@@ -436,11 +455,11 @@ impl LocalAir {
             sun: v(f.sun, f.sun.dot(up)),
             beam: [f.beam[0], f.beam[1], f.beam[2], 0.],
             sky: [f.sky[0], f.sky[1], f.sky[2], 0.],
-            fog: [0.0052 * pool.powf(1.4), 24. + 95. * pool, 0.62 * pool, 0.0042 * n.mist],
-            haze: [0.00011 * n.haze * g.relief, 330., rain, n.threshold],
+            fog: [0.0052 * pool.powf(1.4), depth, 0.62 * pool, 0.0042 * n.mist],
+            haze: [0.00011 * n.haze * g.relief, LID_M, rain, n.threshold],
             wind: [0., 0., (0.05 * f.wind[0]) as f32, (0.05 * f.wind[1]) as f32],
             phase,
-            band: [g.lowest, 0., 0., 0.],
+            band: [g.lowest, ceiling, 0., 0.],
         };
         gpu.queue.write_buffer(&s.uniform, 0, bytemuck::bytes_of(&u));
     }
@@ -470,6 +489,8 @@ struct MapPass {
 }
 
 impl Pass for MapPass {
+    // Its output, weather.sky, stays inside this layer: registration order puts it
+    // before weather.air, the only reader.
     fn desc(&self) -> PassDesc {
         PassDesc { name: "weather.map", kind: PassKind::Compute, reads: &[], writes: &[], max_dispatches: 1 }
     }

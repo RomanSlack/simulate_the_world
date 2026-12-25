@@ -75,7 +75,9 @@ float still_air(float3 l, float4 g)
     {
         float2 sheet = field(0u, l, 9.0);
         float lid = af.band.x + af.haze.y * (1.0 + 0.10 * sheet.y);
-        k += af.haze.x * smoothstep(-0.12, 0.10, (lid - l.z) / af.haze.y) * (1.0 + 0.8 * sheet.x);
+        // Thickest on the valley floor, so the feet of the ranges pale first.
+        float under = (lid - l.z) / af.haze.y;
+        k += af.haze.x * smoothstep(-0.12, 0.10, under) * (0.45 + 1.1 * saturate(under)) * (1.0 + 0.8 * sheet.x);
     }
     if (af.fog.w > 0.0)
     {
@@ -94,34 +96,44 @@ float still_air(float3 l, float4 g)
     return k;
 }
 
-// `along` is the march step on the map. Detail finer than it is averaged out.
-float rain_at(float3 l, float4 g, float2 along, out float under)
+// Rain leaves the cloud as threads. Each thread belongs to its source, so it
+// keeps its identity all the way down and leans as one piece. Finer ones than
+// the sampling distance `gap` fade out.
+float threads(float2 q, float gap)
 {
-    float4 here = sky_map.SampleLevel(lin, map_uv(l.xy), 0.0);
+    float2 a = field(1u, float3(q, 0.0), 0.0);
+    float2 b = field(2u, float3(q, 0.0), 0.0);
+    float2 c = field(2u, float3(q * 4.7, 0.0), 0.0);
+    return exp(2.4 * a.x * saturate(1.6 - gap / 700.0) + 2.6 * b.y * saturate(1.6 - gap / 220.0) + 2.0 * c.x * saturate(1.6 - gap / 60.0));
+}
+
+// Rain extinction averaged over one march step. `along` is the step on the map,
+// `sink` its change of altitude, `here` the sky map at this point.
+float rain_at(float3 l, float4 g, float4 here, float2 along, float sink)
+{
     float fallen = here.y - l.z;
-    under = 0.0;
-    if (af.haze.z <= 0.0 || fallen <= -150.0) return 0.0;
-    fallen = max(fallen, 0.0);
-    // Where this drop left the cloud: the shaft trails back with the shear.
-    float2 q = l.xy - af.wind.zw * fallen * (0.45 + 0.55 * saturate(fallen / 2000.0));
+    if (af.haze.z <= 0.0 || fallen <= -350.0) return 0.0;
+    // Where these drops left the cloud. The wind weakens towards the ground, so
+    // a shaft trails behind its cloud and bends as it falls.
+    float2 q = l.xy - af.wind.zw * max(fallen, 0.0) * (0.35 + 0.65 * saturate(fallen / 1600.0));
     float src = (sky_map.SampleLevel(lin, map_uv(q - along / 3.0), 0.0).z + sky_map.SampleLevel(lin, map_uv(q), 0.0).z
                + sky_map.SampleLevel(lin, map_uv(q + along / 3.0), 0.0).z) / 3.0;
-    float gap = length(along);
-    under = src;
     if (src <= 0.0) return 0.0;
-    // Streaks belong to the source, so a filament keeps its identity all the
-    // way down and leans as one piece.
-    float3 s = float3(q, 0.0);
-    float cells = field(0u, s, 0.0).y;
-    float streak = field(1u, s, 0.0).x;
-    float thread = field(2u, s, 0.0).y;
-    float core = saturate(src * (0.75 + 1.6 * cells + 1.1 * streak * saturate(1.5 - gap / 900.0) + 0.35 * thread * saturate(1.5 - gap / 250.0)));
+    src = saturate(src * (0.85 + 1.5 * field(0u, float3(q, 0.0), 0.0).y));
+    // The curtain is far finer than a march step, so sample it inside the step.
+    float2 lean = along + af.wind.zw * sink;
+    float gap = length(lean) / 4.0;
+    float t = 0.0;
+    [unroll] for (int i = 0; i < 4; i++)
+        t += threads(q + lean * ((float(i) - 1.5) / 4.0), gap) / 4.0;
+    float core = src * src * t;
     // Light rain evaporates before it lands. Heavy cores reach the ground.
-    float drop = max(here.y - g.x, 200.0);
-    float reach = lerp(0.30, 1.7, smoothstep(0.08, 0.55, core));
-    float left = 1.0 - smoothstep(0.55 * reach, reach, fallen / drop);
-    float start = smoothstep(-150.0, 250.0, here.y - l.z);
-    return af.haze.z * core * core * left * start * 0.0006;
+    float reach = lerp(0.35, 1.8, smoothstep(0.04, 0.5, core));
+    float left = 1.0 - smoothstep(0.5 * reach, reach, max(fallen, 0.0) / max(here.y - g.x, 200.0));
+    // Melting snow makes the shaft densest where it hangs from the cloud. It
+    // starts inside the cloud, whose visible base is ragged.
+    float top = smoothstep(-350.0, -50.0, fallen) * (1.0 + 1.2 * exp(-max(fallen, 0.0) / 350.0));
+    return af.haze.z * core * left * top * 0.0006;
 }
 
 [shader("compute")]
@@ -144,7 +156,15 @@ void air_main(uint3 id : SV_DispatchThreadID)
     float hit = ((id.x + id.y) & 1u) == 0u ? dmin : dmax;
     float3 ray = view_ray(uv);
     float rise = dot(ray, af.up.xyz);
+    float2 level = float2(dot(ray, af.east.xyz), dot(ray, af.north.xyz));
+    // There is no weather above band.y. Spend every step under it.
+    float to_top = (af.band.y - af.up.w) / (abs(rise) > 1e-4 ? rise : 1e-4);
     float limit = min(hit, 1.05 * af.grid.x);
+    float first = 0.0;
+    if (af.up.w < af.band.y)
+        limit = rise > 1e-4 ? min(limit, to_top) : limit;
+    else
+        first = rise < -1e-4 ? min(to_top, limit) : limit;
     float mu = dot(ray, af.sun.xyz);
     // Forward lobe of droplets plus the broad share left by many scatterings.
     float phase_fog = 0.42 * hg(0.78, mu) + 0.58 * hg(0.12, mu);
@@ -156,29 +176,30 @@ void air_main(uint3 id : SV_DispatchThreadID)
     const uint STEPS = 48u;
     // From above a deck, the cloud below the eye hides the air under it.
     float veil = 1.0;
-    float prev = 0.0;
+    float prev = first;
+    // Path through weather so far, and the sunlit part of it.
+    float2 path = 0.0;
     for (uint i = 0u; i < STEPS; i++)
     {
         // Dense near the eye and again where the ray meets the ground.
         float u0 = float(i + 1u) / float(STEPS);
         float curve = u0 * u0 * (1.7 - 0.7 * u0);
         float tail = 1.0 - (1.0 - u0) * (1.0 - u0);
-        float s1 = limit * (hit < FAR ? lerp(curve, tail, 0.35 + 0.3 * u0) : curve);
+        float s1 = first + (limit - first) * (hit < FAR ? lerp(curve, tail, 0.35 + 0.3 * u0) : curve);
         float dt = max(s1 - prev, 0.0);
         float t = prev + dt * n;
         prev = s1;
         float3 l = air_local(af, ray * t);
         float edge = map_edge(l.xy);
-        if (edge > 0.0 && trans > 0.004 && l.z < 9000.0)
+        if (edge > 0.0 && trans > 0.004)
         {
             float4 g = ground.SampleLevel(lin, map_uv(l.xy), 0.0);
-            float under;
-            float wet = rain_at(l, g, float2(dot(ray, af.east.xyz), dot(ray, af.north.xyz)) * dt, under) * edge;
+            float4 above = sky_map.SampleLevel(lin, map_uv(l.xy), 0.0);
+            float wet = rain_at(l, g, above, level * dt, rise * dt) * edge;
             float still = still_air(l, g) * edge;
             float k = wet + still;
             if (k > 1e-8)
             {
-                float4 above = sky_map.SampleLevel(lin, map_uv(l.xy), 0.0);
                 float lit = smoothstep(-40.0 - 0.012 * t, 60.0 + 0.012 * t, l.z - above.w);
                 // Cloud between this parcel and the sun.
                 float2 toward = float2(dot(af.sun.xyz, af.east.xyz), dot(af.sun.xyz, af.north.xyz));
@@ -191,6 +212,10 @@ void air_main(uint3 id : SV_DispatchThreadID)
                 float3 j = fill + af.beam.rgb * sunlit * lerp(phase_rain, phase_fog, still / k);
                 float3 apl, apt;
                 ap_froxel(uv, t * 0.001, apl, apt);
+                // The froxels know no ridges. Clear air in shadow keeps only sky light,
+                // or a sun behind a mountain shines through it.
+                path += dt * float2(1.0, sunlit);
+                apl *= lerp(0.3, 1.0, path.y / max(path.x, 1e-3));
                 if (af.up.w > above.y && l.z < above.y)
                 {
                     float2 through = lerp(l.xy, float2(af.east.w, af.north.w), saturate((above.y + 400.0 - l.z) / max(af.up.w - l.z, 1.0)));

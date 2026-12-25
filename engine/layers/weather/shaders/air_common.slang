@@ -16,7 +16,7 @@ struct AirFrame
     float4 haze;     // extinction (1/m), lid height over the valley floor (m), rain scale, rain threshold (tau)
     float4 wind;     // zw: shaft shear east, north (m per m fallen)
     float4 phase[3]; // drifted ECEF noise phase of the anchor for the three periods, w: period (m)
-    float4 band;     // lowest ground, highest rain base, unused, unused
+    float4 band;     // lowest ground (m), altitude with no weather above it (m), unused, unused
 };
 
 static const float AIR_R = 6371000.0;

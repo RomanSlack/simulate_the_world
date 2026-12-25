@@ -1066,7 +1066,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                        + chip_plane((q + float3(origin & 63)) / 64.0, near64).w * (1.0 - smoothstep(12.,48.,footprint));
             wet = saturate(wet + 1.5 * wet * (1.0 - wet) * hold);
         }
-        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit));
+        // Standing grass hides the soil and darkens far less itself, near and far.
+        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit)) * (1.0 - .65 * saturate(grass_cov));
         float3 substrate = max(outc - snow_out, 0.0);
         // Soil saturation follows the bed. A moving blade must not
         // inherit the moisture pattern of whichever patch is behind it.
