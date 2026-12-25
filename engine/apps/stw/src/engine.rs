@@ -35,7 +35,7 @@ use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
-use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
+use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, incident_luminance, metered_luminance, steady_metered};
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
@@ -364,6 +364,9 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
 /// found 15.3 about a stop too dark (terrain-0038).
 pub const ORBIT_EV100: f64 = 14.6;
+/// White balance of a camera's daylight setting: gains that neutralise a level card at clear noon
+/// (sun 64 deg up over the valley: this engine's own light, `stw: light` line).
+const WB_DAYLIGHT: [f64; 3] = [0.8917, 1.0, 1.0918];
 
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
@@ -405,16 +408,27 @@ pub struct Exposure {
     pub lens_vignetting: Option<[f64; 3]>,
     /// Deep-shadow chroma reduction of camera JPEGs (camera-optics-0013; `--no-shadow-chroma`).
     pub shadow_chroma: bool,
-    /// Cinematic look (camera-optics-0014; `--look agx|cinematic`). Never for photo scoring.
+    /// Cinematic look (camera-optics-0014; `--look agx|cinematic|photo`). Never for photo scoring.
     pub look: Option<stw_camera_optics::Look>,
+    /// The real camera's photo signature (camera-optics-0015): lens PSF, lateral CA, veiling
+    /// glare, sharpening, demosaic-correlated noise. `--clean-camera` turns it off (scoring).
+    pub photo: stw_camera_optics::PhotoCamera,
     /// Auto white balance to the light on a horizontal grey card at the camera (sun plus
     /// sky; `--wb scene`, atmosphere-0014); off = D65 white (gains 1).
     pub awb: bool,
     /// Current white-balance gains (green 1), set by the engine from last frame's light.
     pub white_balance: [f64; 3],
+    /// Share of the light's departure from noon daylight that white balance leaves in the picture
+    /// (`--wb-keep`, 0 = neutral grey card, 1 = daylight setting).
+    pub wb_keep: f64,
     /// Fixed camera settings instead of auto exposure (`--exif N,T,ISO`: a reference
     /// photo's exposure, atmosphere-0014).
     pub fixed: Option<CameraSettings>,
+    /// Meter the light on the scene instead of the frame alone, so the exposure holds still
+    /// while looking around (`--meter light|frame`; scoring meters the frame).
+    pub light_meter: bool,
+    /// Last frame's incident-light reading (cd/m^2 equivalent) and its share, 0 at night and in space.
+    pub light: (f64, f64),
 }
 
 impl Exposure {
@@ -440,9 +454,13 @@ impl Exposure {
             lens_vignetting: None,
             shadow_chroma: true,
             look: None,
+            photo: stw_camera_optics::PhotoCamera::MEASURED,
             awb: false,
             white_balance: [1.0; 3],
+            wb_keep: 0.0,
             fixed: None,
+            light_meter: true,
+            light: (1.0, 0.0),
         }
     }
 
@@ -468,7 +486,8 @@ impl Exposure {
             } else { m };
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
-        self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
+        let share = if self.light_meter { self.light.1 } else { 0.0 };
+        self.log_l += (steady_metered(self.light.0, self.metered.max(1e-9), share).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         if self.eye_reset && hist.is_some() {
             self.eye = EyeState::steady(self.metered);
@@ -493,15 +512,18 @@ impl Exposure {
         }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
-            Observer::Camera(CameraObserver {
-                response: self.response,
-                vignetting: self.vignetting,
-                lens_vignetting: self.lens_vignetting,
-                shadow_chroma: self.shadow_chroma,
-                look: self.look,
-                white_balance,
-                ..CameraObserver::new(self.settings)
-            });
+            Observer::Camera(
+                CameraObserver {
+                    response: self.response,
+                    vignetting: self.vignetting,
+                    lens_vignetting: self.lens_vignetting,
+                    shadow_chroma: self.shadow_chroma,
+                    look: self.look,
+                    white_balance,
+                    ..CameraObserver::new(self.settings)
+                }
+                .with_photo_signature(&self.photo),
+            );
     }
 
     pub fn pre_exposure(&self) -> f64 {
@@ -1785,9 +1807,24 @@ impl Engine {
         let mu = sun.dot(up).max(0.0) * fade;
         let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
-            self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
+            let full = [g[1] / g[0], 1.0, g[1] / g[2]];
+            // Auto white balance on a camera keeps part of the light's colour: the rest of the
+            // way from its daylight setting to neutral is not taken (`--wb-keep`).
+            let keep = self.exposure.wb_keep;
+            self.exposure.white_balance = std::array::from_fn(|c| WB_DAYLIGHT[c].powf(keep) * full[c].powf(1.0 - keep));
         }
         info.white_balance = self.exposure.white_balance;
+        // Incident-light reading for the next frame's exposure. The frame's own average takes
+        // over through twilight (the sky is then the subject) and from 20 to 80 km up.
+        let lux = stw_camera_optics::photometry::luminance;
+        let ramp = |x: f64, a: f64, b: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        let share = ramp(el.to_degrees(), -4.0, 2.0) * ramp(h, 80_000.0, 20_000.0);
+        // Under broken cloud the scene gets the beam on part of its area only: meter that mean,
+        // which does not jump when a cloud passes over the camera.
+        let lit = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
+            f64::from(crate::snowfall::sun_beam(col, &state.lock().unwrap().params, h, sun.dot(up)))
+        });
+        self.exposure.light = (incident_luminance(lux(e_ref) * fade * lit, lux(e_sky)).max(1e-6), share);
         let look = Look {
             sun,
             sun_intensity: light.sun_intensity,
