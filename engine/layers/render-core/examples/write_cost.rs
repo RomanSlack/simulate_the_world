@@ -8,7 +8,7 @@ fn main() {
     eprintln!("{}", gpu.adapter_info.name);
     let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16 << 20, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
     let data = vec![7u8; 16 << 20];
-    let mut row = |name: String, f: &mut dyn FnMut()| {
+    let row = |name: String, f: &mut dyn FnMut()| {
         let mut ms: Vec<f64> = (0..60)
             .map(|_| {
                 let t = std::time::Instant::now();
@@ -41,5 +41,34 @@ fn main() {
         });
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) };
         row(format!("write_texture {n} x {n} x 4 B"), &mut || gpu.queue.write_texture(tex.as_image_copy(), &data[..(n * n * 4) as usize], layout, size));
+    }
+    // Frames that stage `mb` MiB in 1 MiB writes, two frames in flight, as a busy frame does;
+    // then again with a few staging buffers held, so that no staging block is ever empty.
+    for hold in [false, true] {
+        if hold {
+            gpu.hold_staging();
+        }
+        for mb in [2usize, 8, 24, 48] {
+            let (mut sum, mut worst) = (Vec::new(), Vec::new());
+            let mut last: Option<wgpu::SubmissionIndex> = None;
+            for _ in 0..60 {
+                let ms: Vec<f64> = (0..mb)
+                    .map(|_| {
+                        let t = std::time::Instant::now();
+                        gpu.queue.write_buffer(&buf, 0, &data[..1 << 20]);
+                        t.elapsed().as_secs_f64() * 1e3
+                    })
+                    .collect();
+                sum.push(ms.iter().sum::<f64>());
+                worst.push(ms.iter().fold(0f64, |a, &b| a.max(b)));
+                let before = std::mem::replace(&mut last, gpu.queue.submit([]));
+                if before.is_some() {
+                    gpu.device.poll(wgpu::PollType::Wait { submission_index: before, timeout: None }).unwrap();
+                }
+            }
+            sum.sort_by(f64::total_cmp);
+            worst.sort_by(f64::total_cmp);
+            eprintln!("held {hold:5}, {mb:2} MiB a frame: writes p50 {:7.3} p90 {:7.3} ms, slowest one p50 {:7.3} p90 {:7.3} ms", sum[30], sum[54], worst[30], worst[54]);
+        }
     }
 }

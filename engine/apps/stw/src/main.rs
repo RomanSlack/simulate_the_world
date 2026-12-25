@@ -739,6 +739,9 @@ impl Run {
         if let Some(w) = &mut engine.wetland {
             w.deterministic = wait;
         }
+        if !wait {
+            gpu.hold_staging();
+        }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera

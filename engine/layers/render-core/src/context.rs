@@ -52,6 +52,9 @@ impl ContextDesc {
     }
 }
 
+/// See [`GpuContext::hold_staging`].
+const STAGING_MB: u64 = 192;
+
 /// The device every layer records into. Created once.
 pub struct GpuContext {
     pub instance: wgpu::Instance,
@@ -63,6 +66,7 @@ pub struct GpuContext {
     pub features: wgpu::Features,
     pub limits: wgpu::Limits,
     errors: Arc<Mutex<Vec<String>>>,
+    staging: std::sync::OnceLock<Vec<wgpu::QueueWriteBufferView>>,
 }
 
 /// A configured window surface (see [`GpuContext::windowed`]).
@@ -72,6 +76,25 @@ pub struct WindowSurface<'w> {
 }
 
 impl GpuContext {
+    /// Keeps `STAGING_MB` of the memory behind `queue.write_*` allocated until the context goes. wgpu
+    /// gives a block back when no write uses it, and the frame that needs the next one pays for a new
+    /// block: 15 to 35 ms once the frames in flight write more than about 20 MiB each
+    /// (examples/write_cost.rs). A 64 KiB write that is never sent holds every 16 MiB.
+    pub fn hold_staging(&self) {
+        const PIN: u64 = 64 << 10;
+        self.staging.get_or_init(|| {
+            let to = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("staging hold"),
+                size: 16 << 20,
+                usage: wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let write = |n: u64| self.queue.write_buffer_with(&to, 0, wgpu::BufferSize::new(n)?);
+            let all: Vec<_> = (0..STAGING_MB / 16).map(|_| (write((16 << 20) - PIN), write(PIN))).collect();
+            all.into_iter().filter_map(|(_, pin)| pin).collect()
+        });
+    }
+
     /// Headless device with the reference profile.
     pub fn headless() -> Result<Self, String> {
         Self::new(&ContextDesc::reference())
@@ -133,7 +156,7 @@ impl GpuContext {
             sink.lock().unwrap().push(format!("{e}"));
         }));
         let adapter_info = adapter.get_info();
-        Ok(Self { instance, adapter, device, queue, adapter_info, features, limits, errors })
+        Ok(Self { instance, adapter, device, queue, adapter_info, features, limits, errors, staging: Default::default() })
     }
 
     /// True when per-pass GPU timestamps work on this device.
