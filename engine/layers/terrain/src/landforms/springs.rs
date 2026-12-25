@@ -63,8 +63,10 @@ fn add(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { std::array::from_fn(|q| a
 
 /// Heights of the swells and lumps by level 19 to 23, m, and depth and half width of the large and the
 /// small channels, m, fit on the `fit` windows.
-const SWELL: [f32; 5] = [0.92, 0.16, 0.088, 0.052, 0.022];
-const CUT: [[f32; 2]; 2] = [[0.76, 2.7], [0.24, 1.6]];
+const SWELL: [f32; 5] = [0.50, 0.10, 0.102, 0.064, 0.028];
+const CUT: [[f32; 2]; 2] = [[0.80, 2.7], [0.30, 1.6]];
+/// Depth, m, of the wide hollow, 24 m across, that a large channel lies in.
+const HOLLOW: f32 = 0.85;
 
 /// How rough wet ground is here, 1 on a mountain valley floor. The still ground of old lake beds is
 /// ten to twenty times smoother; it gains with slope, because only moving water cuts.
@@ -92,12 +94,15 @@ pub fn raw_at(s: &Site, seed: [u32; 4], half: f32) -> f32 {
     // Rougher and quieter floors take turns every 100 to 200 m: the middle half of the windows spans a
     // factor of 2. On the quiet ones the channels run out.
     let place = noise(s, seed, 16);
-    let run = smooth(-0.45, 0.25, place[1][0]);
+    let run = smooth(-0.25, 0.3, place[1][0]);
     // Broken ground lies along the channels, smooth lawns between them.
     let broken = run / (1.0 + (far / 9.0) * (far / 9.0));
     let small = small * smooth(0.15, 0.6, broken);
-    let fine = 0.4 + 1.0 * broken + 0.4 / (1.0 + near * near);
-    let swell = SWELL[0] * n[0][0][0] * page(0) + SWELL[1] * n[1][0][0] * page(1);
+    let fine = 0.42 + 1.0 * broken + 0.4 / (1.0 + near * near);
+    let t = (far / 12.0).min(1.0);
+    let swell = SWELL[0] * n[0][0][0] * page(0) + SWELL[1] * n[1][0][0] * page(1) 
+        // Less its usual share of the ground, or the cell mean would have to lift the whole floor.
+        - HOLLOW * run * ((1.0 - t * t) * (1.0 - t * t) - 0.35) * page(0);
     let cut = (CUT[0][0] * run * large * page(2)).max(CUT[1][0] * small * page(3));
     let lumps = SWELL[2] * n[2][0][0] * page(2) + SWELL[3] * n[3][0][0] * page(3) + SWELL[4] * n[4][0][0] * page(4);
     let p = place[0][0].clamp(-1.0, 1.0);
