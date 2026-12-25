@@ -66,6 +66,8 @@ pub struct ShoreFrame {
     pub sun_w: [f32; 3],
     pub sky_w: [f32; 3],
     pub sky_ratio: [f32; 3],
+    /// Share of the land around under snow: a snowed-in bank is not drawn.
+    pub snow: f32,
 }
 
 /// First page of each window.
@@ -277,6 +279,11 @@ impl Shore {
         graph.add_pass(Box::new(GroundPass { shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
     }
 
+    /// Whether the last frame drew the bank.
+    pub fn active(&self) -> bool {
+        self.shared.active.get()
+    }
+
     /// Near stones, far stones and blades drawn.
     pub fn drawn(&self) -> [u32; 3] {
         self.shared.ranges.get().map(|r| r.1)
@@ -286,8 +293,8 @@ impl Shore {
         let c = f.camera_ecef;
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let sh = &self.shared;
-        // Above 4 km the far window is a few pixels of shore line.
-        if hc > 8_000.0 {
+        // Above 8 km the far window is a few pixels of shore line.
+        if hc > 8_000.0 || f.snow > 0.5 {
             sh.active.set(false);
             return;
         }

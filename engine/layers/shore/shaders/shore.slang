@@ -494,7 +494,9 @@ float4 fs_ground(FsOut i) : SV_Target0
     // Damp reaches higher in silt than between stones; swash wets stones a hand above the water.
     float silty = 1.0 - f.stony;
     float reach = lerp(0.060, 0.15, silty) * (1.0 + 0.55 * grain) + 0.02;
-    float damp = 1.0 - smoothstep(0.45 * reach, reach + 0.6 * foot, h);
+    // Below the line the lake lays film, silt and weed on the bed itself and takes the light lost in
+    // water: it gets clean dry stone from here.
+    float damp = (1.0 - smoothstep(0.45 * reach, reach + 0.6 * foot, h)) * smoothstep(-0.02, 0.0, h);
 
     float3 n = normalize(gn.xyz);
     float3 alb = 0.0;
@@ -544,12 +546,6 @@ float4 fs_ground(FsOut i) : SV_Target0
         float dl = (h - f.drift - 0.02 * n1.x - 0.012 * n3.x) / 0.030;
         float drift = exp(-dl * dl) * smoothstep(-0.35, 0.35, n1.x + 0.8 * n2.x + 0.5 * n4.x + 0.3 * broad);
         alb = lerp(alb, float3(0.115, 0.084, 0.055) * (1.0 + 0.5 * n4.x + 0.3 * n3.x), 0.8 * drift);
-        // Under water the stones wear a brown film and silt buries them with depth.
-        float under = smoothstep(0.0, 0.10, -h);
-        alb = lerp(alb, alb * float3(0.92, 0.80, 0.55), 0.7 * under);
-        float mud = smoothstep(0.25, 1.1, -h + 0.25 * grain) * lerp(1.0, 0.45, f.stony);
-        alb = lerp(alb, float3(0.128, 0.104, 0.066) * (1.0 + 0.15 * n2.x + 0.12 * n3.x), mud);
-        g *= 1.0 - 0.8 * mud;
 
         // g is per texel; to a slope in metres along the two axes.
         float3 grad = (si + g.x / metric.x) * ei + (sj + g.y / metric.y) * ej;
@@ -565,11 +561,7 @@ float4 fs_ground(FsOut i) : SV_Target0
         rough_film = code < C_BLADE ? 0.6 : 0.0;
         if (code < C_BLADE)
         {
-            // Brown film below the line, a pale dried rim above it.
-            float under = smoothstep(-0.01, 0.12, -h + 0.03 * grain);
-            alb = lerp(alb, alb * float3(0.80, 0.66, 0.40) + float3(0.006, 0.008, 0.0), 0.8 * under);
-            float upward = saturate(dot(n, sf.up.xyz));
-            alb = lerp(alb, float3(0.122, 0.100, 0.064), under * smoothstep(0.55, 0.95, upward) * smoothstep(0.05, 0.6, -h + 0.2 * grain) * 0.8);
+            // A pale dried rim above the wet one.
             float rim = smoothstep(reach, reach + 0.03, h) * (1.0 - smoothstep(f.top * 0.8, f.top * 1.2 + 0.05, h + 0.05 * grain));
             alb *= 1.0 + 0.16 * rim;
             // Lichen above the wash.
@@ -601,7 +593,7 @@ float4 fs_ground(FsOut i) : SV_Target0
     if (film > 0.0)
     {
         float3 m = normalize(n + rough_film * 1.2 * sf.up.xyz);
-        float fr = min(0.02 + 0.98 * pow(1.0 - saturate(dot(m, v)), 5.0), 0.30);
+        float fr = min(0.02 + 0.98 * pow(1.0 - saturate(dot(m, v)), 5.0), code < C_STONE ? 0.20 : 0.09);
         float3 r = reflect(-v, m);
         r = normalize(r + sf.up.xyz * max(0.03 - dot(r, sf.up.xyz), 0.0));
         float3 hv = normalize(v + sf.sun.xyz);
@@ -609,7 +601,7 @@ float4 fs_ground(FsOut i) : SV_Target0
         l += film * con.y * (0.75 * fr * sky + sun_l * 0.02 * 20.0 * pow(saturate(dot(m, hv)), 160.0));
         // The water climbs a few millimetres up whatever it touches: a bright thread.
         float men = (1.0 - smoothstep(0.0, max(0.004, 0.7 * foot), h)) * saturate(1.0 - foot / 0.012);
-        l += men * 0.10 * sky;
+        l += men * 0.05 * sky;
     }
     // The terrain's own colour stays where the bank is not bare; there water only darkens it.
     float dark = code < C_STONE ? damp * smoothstep(-0.01, 0.0, h) * 0.50 : 0.0;

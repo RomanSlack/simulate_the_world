@@ -2327,7 +2327,7 @@ impl Engine {
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
                     snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
-                    shore: self.shore.is_some(),
+                    shore: self.shore.as_ref().is_some_and(stw_shore::Shore::active),
                 },
             );
         }
@@ -2346,6 +2346,7 @@ impl Engine {
                     sun_w: std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32),
                     sky_w: std::array::from_fn(|c| light.sky[c]),
                     sky_ratio,
+                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
                 },
             );
         }
