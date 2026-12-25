@@ -156,6 +156,9 @@ struct Args {
     stand: Option<(f64, f64, f64, f64)>,
     /// Vertical field of view, degrees (default: the path's; 40 with `--stand`).
     fov_deg: Option<f64>,
+    /// `--blade-zoom D0[,D1,SECONDS]`: look at one grass blade from D0 metres and zoom to D1
+    /// (micro-plant-0002, with `--stand`).
+    blade_zoom: Option<stw_micro_plant::Zoom>,
     eye_m: f64,
     /// Window: replay this input script (`script.rs`) instead of the keyboard and mouse.
     input_script: Option<PathBuf>,
@@ -370,6 +373,7 @@ fn parse_args() -> Args {
             assert!(v.len() == 3 || v.len() == 4, "--stand LAT,LON,HEADING[,PITCH]");
             (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0))
         }),
+        blade_zoom: val("--blade-zoom").map(|s| stw_micro_plant::Zoom::parse(&s).unwrap_or_else(|e| panic!("{e}"))),
         fov_deg: val("--fov").map(|s| s.parse().expect("--fov degrees")),
         eye_m: val("--eye").map_or(camera::EYE_M, |s| s.parse().expect("--eye metres")),
         input_script: val("--input-script").map(PathBuf::from),
@@ -668,6 +672,8 @@ impl Run {
             trees: args.trees,
             grass: args.grass,
             shrubs: args.shrubs,
+            flowers: args.grass && !std::env::args().any(|a| a == "--no-flowers"),
+            micro_plant: args.blade_zoom.and(args.stand).map(|s| stw_planet_shape::geodetic_to_ecef(s.0.to_radians(), s.1.to_radians(), 0.0)),
             forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
             // ADR 0024: on in the Valley View profile, live and headless alike, so stills match
@@ -689,6 +695,15 @@ impl Run {
         }
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
+        }
+        if let Some(t) = &mut engine.talus {
+            t.deterministic = !args.live();
+        }
+        if let Some(f) = &mut engine.forest {
+            f.deterministic = !args.live(); // same rule as trees
+        }
+        if let Some(f) = &engine.flowers {
+            f.set_deterministic(!args.live());
         }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
@@ -1066,7 +1081,14 @@ impl Run {
             self.creative_hint_until = self.t_last + 1.5;
         }
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
-        let Some((cs, sim_dt)) = next else { return false };
+        let Some((mut cs, sim_dt)) = next else { return false };
+        if let (Some(z), Some(m)) = (self.args.blade_zoom, &self.engine.micro_plant) {
+            use stw_flight_camera::SurfaceQuery;
+            let d = z.distance(cs.frame_index as f64 * 0.01);
+            (cs.position, cs.orientation) = m.blade.view(d);
+            cs.near_m = stw_core_coords::near_plane(d);
+            cs.d_raw_m = self.surface.distance(cs.position).map_or(d, |h| h.0);
+        }
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
         if let Some(log) = self.pose_log.as_mut()
             && !self.dt_zero
@@ -2006,8 +2028,28 @@ fn headless(args: Args) -> Result<(), String> {
             return Err("--warm 0 renders nothing".into());
         }
         run.ctl.looping = true;
+        // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
+        // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
+        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
+        let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
+            run.args.shots.iter().map(|&f| (None, f)).collect()
+        } else {
+            poses.iter().flat_map(|&p| run.args.shots.iter().map(move |&f| (Some(p), f))).collect()
+        };
         let start_t = run.clock.t;
-        for f in run.args.shots.clone() {
+        for (pose, f) in stills {
+            let mut name = String::new();
+            if let Some(p) = pose {
+                let v: Vec<&str> = p.split(':').collect();
+                let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
+                let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
+                let path = stand_path((at[0], at[1], at[2], at[3]), eye, fov, &run.surface);
+                let end = path.frame_count();
+                run.ctl = Controller::new(path, 0, end, run.args.step, true);
+                name = format!("{}-", v[0]);
+            }
+            run.ctl.looping = true;
             run.ctl.path_frame = f;
             run.clock.t = start_t;
             // without this the next still keeps the last one's exposure (0.24 s of adaptation in
@@ -2042,7 +2084,7 @@ fn headless(args: Args) -> Result<(), String> {
                 }
             }
             if dump_k > 0 {
-                let stem = run.args.shots_dir.join(format!("shot-{f:05}"));
+                let stem = run.args.shots_dir.join(format!("{name}shot-{f:05}"));
                 let res = run.engine.graph.resources();
                 let sv: Vec<u8> = sun_acc.iter().flat_map(|v| v.to_le_bytes()).collect();
                 std::fs::write(stem.with_extension("sunvis.f32"), sv).unwrap();
@@ -2059,7 +2101,7 @@ fn headless(args: Args) -> Result<(), String> {
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
-            let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
+            let p = run.args.shots_dir.join(format!("{name}shot-{f:05}.ppm"));
             let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
             write!(out, "P6\n{w} {h}\n255\n").unwrap();
             for px in pixels.chunks(4) {
