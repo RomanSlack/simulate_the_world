@@ -137,9 +137,11 @@ fn kite(leaf: &Leaf, origin: Vec3, extent: f32, species: usize, shoot_m: f32) ->
     let size = z >> 8 & 255;
     std::array::from_fn(|k| {
         let side = [0.0f32, 1.0, 0.0, -1.0][k];
-        if size == TWIG {
-            let t = [0.0, 0.65, 1.0, 0.65][k];
-            p + along * ((t - 0.5) * shoot_m) + across * (side * 0.0032)
+        if size >= TWIG {
+            // One piece of a shoot, 7 mm across at the wood and 2 mm at the tip.
+            let (t, side) = [(0.0, -1.0), (0.0, 1.0), (1.0, 1.0), (1.0, -1.0)][k];
+            let half_m = 0.0036 - 0.00065 * ((size - TWIG) as f32 + t);
+            p + along * ((t - 0.5) * shoot_m) + across * (side * half_m)
         } else {
             let t = [0.0, s.blade_at, 1.0, s.blade_at][k];
             let half = 0.5 * s.blade_w;
@@ -393,7 +395,7 @@ mod tests {
             for (l, k) in sample.iter().zip(kites(&sample, c.origin, c.extent, c.arch.species as usize, c.shoot_m).chunks(4)) {
                 let v = |i: usize| Vec3::from_array(k[i]);
                 let size = l.0[2] >> 8 & 255;
-                let want = if size == TWIG { c.shoot_m } else { s.blade_m * size as f32 / 128.0 * (1.0f32 + 0.01).sqrt() };
+                let want = if size >= TWIG { c.shoot_m } else { s.blade_m * size as f32 / 128.0 * (1.0f32 + 0.01).sqrt() };
                 assert!((v(0).distance(v(2)) / want - 1.0).abs() < 0.01, "{} against {want}", v(0).distance(v(2)));
                 assert!((v(0) - Vec3::Z * 0.5 * c.arch.height_m).length() < c.arch.bound_r + 1.0);
             }
