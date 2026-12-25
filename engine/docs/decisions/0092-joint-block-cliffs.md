@@ -30,7 +30,7 @@ Peak. Lidar stays the base. Ground that is gentle and smooth in the survey is no
    `--ledges` stays an option, off by default.
 5. **Talus.** Steep walls shed loose rock that runs down to the angle of repose (35 degrees), so
    chutes fill and spill as fans. The bare-rock field is ranked again on the new ground
-   (`wasatch_rock_field.py`) so rock colour, soil and plants follow it; fans count as bare rock.
+   (`wasatch_rock_field.py`) so rock and soil follow it; fans count as bare rock.
 6. **Levels.** New L24 pages (0.5 m cells) hold the result where rock changed. Coarser levels
    get the mean of the change.
 7. **Selection.** `v4` stays the default until a human accepts this ADR; `STW_TERRAIN_PAGES` selects `rock1`.

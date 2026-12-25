@@ -472,11 +472,11 @@ at commit f7794cd5. New in r4, all defaults except `--rock-field`, which must be
 - Talus: walls shed rock that runs out at 35 degrees. Fans deeper than 0.5 m cover 93 ha on Olympus
   (deepest 20 m) and 17 ha on Lone Peak.
 - `tools/wasatch_rock_field.py SURVEY PAGES ROCK_FIELD OUT` ranks the bare-rock masks again on the new
-  ground, so soil and trees do not lie across new walls. The measured rock share of a cell stays,
+  ground, so soil does not lie across new walls. The measured rock share of a cell stays,
   except under fans. Install it with the pages (`STW_GEOLOGY_ROCK`).
 
 Blind reviews against g1 on the merged branch (L40S, 400 warm frames): new at vv014 (modest), Twin Peaks
-(small margin) and olympus-air (fair). vv001 and vv009 look the same. Shared edges agree within
+(small margin) and olympus-air (fair). vv009 looks the same, vv001 nearly (3 % of pixels move by more than 12 of 255). Shared edges agree within
 11.9 mm, parents within 5.4 mm.
 
 The albedo was not rebuilt: on rock, v5-june follows the overpass light with an exponent of only
@@ -488,8 +488,10 @@ and under. The pages still hold blocks of 8 m and chips of 4.5 and 2 m, to be dr
 material's blocks land.
 
 Still wrong: a stepped skyline at the right end of the slab where the photo has a calm curve; the two
-long clefts left of the slab break off too early; some ledge edges show short parallel teeth from the
-air; fans are smooth, without blocks (`boulders`). Spacing does not yet vary by rock type.
+long clefts left of the slab break off too early; fans are smooth, without blocks (`boulders`). Spacing
+does not yet vary by rock type. The rows of black teeth at ledge edges come from the 4 px mesh, not from
+the pages: at olympus-air `--target-px 3` removes most of them (25,028 clusters instead of 14,648) and 2
+removes them all (57,394). Not timed.
 
 Install with orbit's pages in one command (SRC holds v6 and its albedo sets, ROCK1 holds r4 with
 `rock-field/`): `layers/terrain/tools/install_v6.sh SRC $STW_DATA/derived/terrain ROCK1`. It prints the
