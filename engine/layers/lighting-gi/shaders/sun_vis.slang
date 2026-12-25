@@ -162,7 +162,7 @@ float contact_ray(float3 start, float3 l, float rc, uint steps, float jitter, fl
                     float thick = su.contact.x + su.contact.y * t + su.contact2.x * fp;
                     float behind = c.w - ws;
                     float off = abs(dot(own.xyz, q * (ws / c.w)) + own.w);
-                    bool self = any(own.xyz != 0.0) && off < 2.0 * fp + 0.05 * t;
+                    bool self = any(own.xyz != 0.0) && off < 2.0 * fp + 0.02 + 0.1 * t; // a leaf curls by about 2 cm
                     if (behind > eps && behind < thick && !self)
                         hit = 1.0;
                 }
@@ -862,6 +862,30 @@ float3 vis_normal(uint2 px, float3 nd)
     return len > 0.0 ? nd / len : su.sun.xyz;
 }
 
+// Normal from the nearer neighbour on each axis. The 2 x 2 quad derivative spans a blade and
+// the ground behind it, which gave thin leaves random normals and random self-shadows.
+float3 near_normal(int2 px, float3 p, float depth, float3 fallback)
+{
+    float3 e[2];
+    [unroll] for (int a = 0; a < 2; ++a)
+    {
+        int2 o = a == 0 ? int2(1, 0) : int2(0, 1);
+        int2 q0 = max(px - o, int2(0, 0)), q1 = min(px + o, int2(su.size.xy) - 1);
+        float z0 = vis_depth.Load(int3(q0, 0)), z1 = vis_depth.Load(int3(q1, 0));
+        bool fwd = abs(z1 - depth) < abs(z0 - depth);
+        int2 q = fwd ? q1 : q0;
+        float2 ndc = float2((float(q.x) + 0.5) / float(su.size.x) * 2.0 - 1.0, 1.0 - (float(q.y) + 0.5) / float(su.size.y) * 2.0);
+        float4 w = mul(su.inv_view_proj, float4(ndc, max(fwd ? z1 : z0, 1e-30), 1.0));
+        e[a] = (w.xyz / w.w - p) * (fwd ? 1.0 : -1.0);
+    }
+    float3 n = cross(e[0], e[1]);
+    float len = length(n);
+    if (!(len > 0.0))
+        return fallback;
+    n /= len;
+    return dot(n, p) > 0.0 ? -n : n; // towards the camera
+}
+
 [shader("fragment")]
 FsOut fs_sun(VsOut i)
 {
@@ -907,7 +931,9 @@ FsOut fs_sun(VsOut i)
     if (su.sky.x != 0u && ho.ok)
         o.sky_vis = float4(0.5, 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
 
-    float vc = contact_vis(p, n, footprint, jitter, jitter2, rot, dot(n_cam, l) < 0.0);
+    float3 nc = near_normal(int2(px), p, depth, n_cam);
+    bool backlit = dot(nc, l) < 0.0;
+    float vc = contact_vis(p, backlit ? -nc : nc, footprint, jitter, jitter2, rot, backlit);
 
     float vm = 1.0;
     float scale = footprint;

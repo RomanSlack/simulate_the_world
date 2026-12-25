@@ -270,6 +270,27 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
 4. Consumers multiply direct sun radiance by `light.sun_vis` (R16Float, 0..1, already includes the cloud term) and read `light.resolved_scale` for statistical sub-scale shadowing.
 5. Cascades (trees, rocks, any mesh caster) need casters in render-core's cluster pools and `cull.candidates`; then set `cascades: Some(CascadeDesc::default())` and `caster_count` to the candidate count. That is a render-core / terrain-0009 request, not something this layer can do.
 
+## Local light (ADR 0115)
+
+Three parts tie plants, stones and ground together at the scale of a tuft:
+
+1. **`lighting.local`** (`src/local.rs`, `shaders/local_light.slang`), after the surface resolve. Per pixel 2 slices x 2 sides x 6 depth samples mark a 32-bit visibility mask (thin blades let light pass behind them), and the lit colour of each newly covered sector is one bounce. A 4 x 4 depth-aware mean follows, then the factor multiplies the ambient share of `color.hdr`. Reach 0.12 of the distance, 0.25 to 6 m, at most 160 px.
+2. **Contact rays** in `lighting.sun`: up to 240 px or 3 m, one step per 5 px, at most 48 steps. One ray per pixel over the sun's disc, so the penumbra widens with distance. A receiver lit from behind (a leaf with the sun on its far side) ignores hits near its own plane.
+3. **`foliage_light.slang`** (include only): `foliage_sun(h, mu)`, `foliage_sky(h)` and `foliage_gain(omega, soil, h)`, the mean light at height h of a stand and the light scattered more than once. Fitted to `examples/canopy-ref.rs`.
+
+**Contracts it relies on.** `grass.surface.b` = (1 - r) x the canopy's sun share; `light.sky_vis.y` = cloud transmittance, already multiplied into `w`; `color.hdr.a` between the resolve and `lighting.local` = ambient share of luminance, + 2 on plants (`lighting.local` sets it back to 1).
+
+**Against Monte Carlo** (`tests/local_gpu.rs`, one run, RTX PRO 4500, 32 frames averaged, 24 steps instead of the live 6, 1,024 rays per point):
+
+| Scene | Pass, mean rgb | Truth, mean rgb | Mean abs error |
+|---|---|---|---|
+| Gully, 45 degree walls, one lit red | 0.844 0.810 0.788 | 0.815 0.773 0.745 | 0.038 |
+| Ground within 1.2 m of a lit ball | 0.892 0.830 0.789 | 0.919 0.858 0.817 | 0.028 |
+
+**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. A/B switch: `STW_LOCAL_LIGHT=0` turns off part 1 only.
+
+**Cost.** Not timed under an exclusive lock yet.
+
 ## Spike S11 (the riskiest choice)
 
 [tasks/spikes/s11-sun-visibility-rt-vs-raster.md](../../tasks/spikes/s11-sun-visibility-rt-vs-raster.md): sun visibility from 1 km down to a grass blade on live-generated, wind-animated cluster geometry, **ray query vs two raster cascades plus contact shadows**, within 0.80 ms p99 including acceleration-structure maintenance at 447 m/s. It decides the upgrade path of Decision 1, and with it whether DDGI-style probes could ever share the same acceleration structures.

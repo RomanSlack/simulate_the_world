@@ -193,7 +193,7 @@ fn read(gpu: &GpuContext, t: &wgpu::Texture) -> Vec<[f32; 3]> {
     gpu.queue.submit([e.finish()]);
     buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = buf.slice(..).get_mapped_range();
+    let data = buf.slice(..).get_mapped_range().expect("mapped");
     let f = |b: &[u8]| {
         let h = u16::from_le_bytes([b[0], b[1]]) as u32;
         if h & 0x7c00 == 0 { 0.0 } else { f32::from_bits(((h & 0x7fff) << 13) + (112 << 23)) }
