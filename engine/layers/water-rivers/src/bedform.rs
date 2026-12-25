@@ -102,12 +102,12 @@ impl Bedform {
         let s = x / self.roller;
         let d = (s - 0.35).max(0.0);
         let trail = 0.34 * smooth(0.2, 1.0, s) * (-(x - self.roller).max(0.0) / self.tail).exp();
-        (self.brk * 0.86 * smooth(-0.08, 0.10, s) * (-1.5 * d * d).exp(), self.brk * trail)
+        (self.brk * 0.80 * smooth(-0.08, 0.10, s) * (-1.5 * d * d).exp(), self.brk * trail)
     }
 
     pub fn foam_mean(&self) -> f32 {
         let left = (self.gap - self.roller).max(0.0);
-        let body = 0.86 * (1.065 * self.roller).min(self.gap);
+        let body = 0.80 * (1.065 * self.roller).min(self.gap);
         let trail = 0.34 * (0.4 * self.roller.min(self.gap) + self.tail * (1.0 - (-left / self.tail).exp()));
         self.brk * ((body + 0.85 * trail) / self.gap).min(0.9)
     }

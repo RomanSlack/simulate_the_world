@@ -93,14 +93,14 @@ float2 bedform_foam(Bedform b, float x)
     float d = max(s - 0.35, 0.0);
     float body = smoothstep(-0.08, 0.10, s) * exp(-1.5 * d * d);
     float trail = 0.34 * smoothstep(0.2, 1.0, s) * exp(-max(x - b.roller, 0.0) / b.tail);
-    return b.brk * float2(0.86 * body, trail);
+    return b.brk * float2(0.80 * body, trail);
 }
 
 // Mean of the above over the unit, for footprints that cannot see the roller.
 float bedform_foam_mean(Bedform b)
 {
     float left = max(b.gap - b.roller, 0.0);
-    float body = 0.86 * min(1.065 * b.roller, b.gap);
+    float body = 0.80 * min(1.065 * b.roller, b.gap);
     float trail = 0.34 * (0.4 * min(b.roller, b.gap) + b.tail * (1.0 - exp(-left / b.tail)));
     return b.brk * min((body + 0.85 * trail) / b.gap, 0.9);
 }

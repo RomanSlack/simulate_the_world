@@ -144,7 +144,7 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
     float2 sc = float2(s.transit_s - t, s.across_m) + drift;
     float3 c = k.x > 0.0 ? k.x * gnoise(sc / float2(0.5, 0.45), 61u, 4095) : 0.0;
     froth = 0.13 * c.yz;
-    const float4 a = float4(0.50, 0.55, 0.50, 0.44); // squares sum to 1
+    const float4 a = float4(0.62, 0.50, 0.46, 0.38); // squares sum to 1
     float n = dot(a, float4(c.x, eddy18, grain)) / GNOISE_SD;
     float lost = dot(a * a, 1.0 - k * k);
     float cover = probit_cover(n, p, 0.3, lost);
