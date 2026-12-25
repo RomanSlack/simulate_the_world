@@ -8,7 +8,7 @@ use glam::DVec3;
 use stw_core_coords::CameraState;
 use stw_ecology::CommunityField;
 use stw_planet_shape::{cube::normal_to_key, offset::OffsetAnchor};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_terrain::{Terrain, gpu::NORMAL};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
@@ -57,6 +57,7 @@ struct FrameGpu {
     cell0: [u32; 4],
     lod: [f32; 4],
     wind: [f32; 4],
+    wind_field: stw_wind::FieldRows,
 }
 
 #[repr(C)]
@@ -78,9 +79,8 @@ pub struct FlowerFrame<'a> {
     pub sky_w: [f32; 3],
     /// Day of year of the world clock (ADR 0039).
     pub day_of_year: u32,
-    /// Filtered wind (east, north m/s) and its elapsed seconds.
-    pub wind: [f32; 2],
-    pub wind_time_s: f64,
+    /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
+    pub wind_field: stw_wind::FieldRows,
 }
 
 type Key = (u8, u64, u64, u32);
@@ -257,7 +257,8 @@ impl Flowers {
             window: [WINDOW as i32, WINDOW_SHIFT as i32, at(cur.window.ci, i0), at(cur.window.cj, j0)],
             cell0: [i0 as u32, j0 as u32, cur.plants.len() as u32, SPECIES.len() as u32],
             lod: [R0_M, R1_M, FAR_M[0], FAR_M[1]],
-            wind: [f.wind[0], f.wind[1], (f.wind_time_s * 5.0).rem_euclid(std::f64::consts::TAU * 20.0) as f32, 0.0],
+            wind: [0.0; 4],
+            wind_field: f.wind_field,
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
@@ -340,6 +341,7 @@ impl Pass for CullPass {
 }
 
 const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }];
+const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 fn targets() -> [Option<wgpu::ColorTargetState>; 2] {
     // coverage-blended; alpha of grass.surface keeps the grass canopy's coverage
@@ -413,6 +415,7 @@ struct DrawPass {
 
 impl DrawPass {
     fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, shared: &Rc<RefCell<Shared>>) -> Self {
+        let surf = targets();
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Uint32];
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(PASS_DRAW),
@@ -432,7 +435,7 @@ impl DrawPass {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("plant_fs"), compilation_options: Default::default(), targets: &targets() }),
+            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("plant_fs"), compilation_options: Default::default(), targets: &[surf[0].clone(), surf[1].clone(), Some(wgpu::ColorTargetState { format: MOTION_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
             multiview_mask: None,
             cache: None,
         });
@@ -444,7 +447,7 @@ impl Pass for DrawPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
             name: PASS_DRAW,
-            kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
             reads: &[VISIBLE, ARGS],
             writes: &[],
             max_dispatches: 1,
