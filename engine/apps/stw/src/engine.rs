@@ -2155,6 +2155,7 @@ impl Engine {
                     month: self.utc.1,
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
+                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
                 },
             );
         }
