@@ -1,0 +1,206 @@
+# Reflectance and transmittance constants of the layers, for tests/colour_constants.rs.
+# file under layers/ | anchor | kind | measured id | note
+#
+# The test reads the value from the code: it finds each part of the anchor (split at " > ") after
+# the one before it, then takes the first float3(a, b, c), float4 or [a, b, c] that follows;
+# "#2" takes the second. kind: R one surface, T transmittance of the R row above it (their sum is
+# checked), B a leaf without its gloss (0.02 is added back before comparing), C whole canopy. measured id: entry of data/measured_optics.json, "-" if it has none.
+# note: where the value comes from. "known:" = outside the measured range today, with the reason;
+# such a row does not fail, `departures_from_the_measured_ranges` (ignored) lists them.
+# "NO SOURCE" = nobody wrote down where the number comes from.
+
+# trees-broadleaf
+trees-broadleaf/src/species.rs | "Fremont cottonwood" > leaf_refl | B | leaf_cottonwood_fremont |
+trees-broadleaf/src/species.rs | "Fremont cottonwood" > leaf_trans | T | leaf_cottonwood_plains |
+trees-broadleaf/src/species.rs | "Fremont cottonwood" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "Fremont cottonwood" > leaf_trans | T | leaf_cottonwood_plains |
+trees-broadleaf/src/species.rs | "Fremont cottonwood" > bark: | R | - | no cottonwood bark spectrum
+trees-broadleaf/src/species.rs | "narrowleaf cottonwood" > leaf_refl | B | leaf_cottonwood_balsam |
+trees-broadleaf/src/species.rs | "narrowleaf cottonwood" > leaf_trans | T | leaf_cottonwood_balsam |
+trees-broadleaf/src/species.rs | "narrowleaf cottonwood" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "narrowleaf cottonwood" > leaf_trans | T | leaf_cottonwood_balsam |
+trees-broadleaf/src/species.rs | "narrowleaf cottonwood" > bark: | R | - | no cottonwood bark spectrum
+trees-broadleaf/src/species.rs | "box elder" > leaf_refl | B | leaf_box_elder |
+trees-broadleaf/src/species.rs | "box elder" > leaf_trans | T | leaf_box_elder |
+trees-broadleaf/src/species.rs | "box elder" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "box elder" > leaf_trans | T | leaf_box_elder |
+trees-broadleaf/src/species.rs | "box elder" > bark: | R | bark_maple |
+trees-broadleaf/src/species.rs | "peachleaf willow" > leaf_refl | B | leaf_willow |
+trees-broadleaf/src/species.rs | "peachleaf willow" > leaf_trans | T | leaf_willow |
+trees-broadleaf/src/species.rs | "peachleaf willow" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "peachleaf willow" > leaf_trans | T | leaf_willow |
+trees-broadleaf/src/species.rs | "peachleaf willow" > bark: | R | - | no willow bark spectrum
+trees-broadleaf/src/species.rs | "Gambel oak" > leaf_refl | B | leaf_white_oak |
+trees-broadleaf/src/species.rs | "Gambel oak" > leaf_trans | T | leaf_white_oak |
+trees-broadleaf/src/species.rs | "Gambel oak" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "Gambel oak" > leaf_trans | T | leaf_white_oak |
+trees-broadleaf/src/species.rs | "Gambel oak" > bark: | R | bark_oak | known: twice as bright and greyer; the measured bark is red oak with moss
+trees-broadleaf/src/species.rs | "coyote willow" > leaf_refl | B | leaf_willow |
+trees-broadleaf/src/species.rs | "coyote willow" > leaf_trans | T | leaf_willow |
+trees-broadleaf/src/species.rs | "coyote willow" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "coyote willow" > leaf_trans | T | leaf_willow |
+trees-broadleaf/src/species.rs | "coyote willow" > bark: | R | - | no willow bark spectrum
+trees-broadleaf/src/species.rs | "quaking aspen" > leaf_refl | B | leaf_aspen | known: the 0.02 of gloss was not taken off, so the wax counts twice
+trees-broadleaf/src/species.rs | "quaking aspen" > leaf_trans | T | leaf_aspen |
+trees-broadleaf/src/species.rs | "quaking aspen" > leaf_under | R | leaf_aspen_under |
+trees-broadleaf/src/species.rs | "quaking aspen" > leaf_trans | T | leaf_aspen |
+trees-broadleaf/src/species.rs | "quaking aspen" > bark: | R | - | twigs only, the trunk is aspen.slang
+trees-broadleaf/src/species.rs | "bigtooth maple" > leaf_refl | B | leaf_maple | known: the 0.02 of gloss was not taken off, so the wax counts twice
+trees-broadleaf/src/species.rs | "bigtooth maple" > leaf_trans | T | leaf_maple |
+trees-broadleaf/src/species.rs | "bigtooth maple" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "bigtooth maple" > leaf_trans | T | leaf_maple |
+trees-broadleaf/src/species.rs | "bigtooth maple" > bark: | R | bark_maple |
+trees-broadleaf/src/species.rs | "water birch" > leaf_refl | R | - | no birch leaf in the table
+trees-broadleaf/src/species.rs | "water birch" > leaf_trans | T | - | no birch leaf in the table
+trees-broadleaf/src/species.rs | "water birch" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "water birch" > leaf_trans | T | - | no birch leaf in the table
+trees-broadleaf/src/species.rs | "water birch" > bark: | R | - | red-brown, no spectrum (paper birch is white)
+trees-broadleaf/src/species.rs | "chokecherry" > leaf_refl | B | leaf_chokecherry |
+trees-broadleaf/src/species.rs | "chokecherry" > leaf_trans | T | leaf_chokecherry |
+trees-broadleaf/src/species.rs | "chokecherry" > leaf_under | R | - | estimate, paler underside
+trees-broadleaf/src/species.rs | "chokecherry" > leaf_trans | T | leaf_chokecherry |
+trees-broadleaf/src/species.rs | "chokecherry" > bark: | R | - | no cherry bark spectrum
+trees-broadleaf/shaders/aspen.slang | float3 pale = | R | - | aspen trunk, paper birch is the upper bound
+trees-broadleaf/shaders/aspen.slang | float3 pale = #2 | R | - | aspen trunk, paper birch is the upper bound
+trees-broadleaf/shaders/aspen.slang | float3 black = | R | - | NO SOURCE
+trees-broadleaf/shaders/aspen.slang | alb = lerp( | R | - | live aspen twigs, no spectrum
+trees-broadleaf/shaders/leaves.slang | float3 rho = lerp( | R | - | NO SOURCE, ground under the crown
+trees-broadleaf/shaders/leaves.slang | float3 rho = lerp( #2 | R | - | NO SOURCE, snow on the ground
+trees-broadleaf/shaders/broadleaf.slang | float2(h01(key+1) > float3 rho = lerp( | R | - | NO SOURCE, far canopy
+
+# ecology: autumn leaves and alpine ground
+ecology/shaders/season.slang | s.refl = lerp( | R | - | aspen gold, between two measured leaves (autumn_aspen_yellowgreen, autumn_aspen_yellow)
+ecology/shaders/season.slang | s.trans = lerp( | T | - | estimate that keeps R + T under 0.95
+ecology/shaders/season.slang | s.refl = lerp( #2 | R | - | orange aspen, estimate
+ecology/shaders/season.slang | s.trans = lerp( #2 | T | - | estimate
+ecology/shaders/season.slang | s.refl = lerp( #3 | R | - | red maple, estimate
+ecology/shaders/season.slang | s.trans = lerp( #3 | T | - | estimate
+ecology/shaders/alpine.slang | float3 leaf = lerp( | R | - | alpine turf, drying
+ecology/shaders/alpine.slang | float3 leaf = lerp( #2 | R | sedge_cottongrass |
+ecology/shaders/alpine.slang | float3 soil = | R | soil_mountain_dry |
+ecology/shaders/alpine.slang | rho_s = lerp( | R | rock_quartzite_grey |
+ecology/shaders/alpine.slang | rho_s = lerp( #2 | R | - | iron skin, between rock_quartzite_pink and rock_quartzite_red
+ecology/shaders/alpine.slang | float lichen = > rho_s = lerp(rho_s, | R | lichen_dark |
+ecology/shaders/alpine.slang | float3 s = lerp( | R | snow_melting |
+
+# grass
+grass/src/species.rs | const GREEN: | R | grass_bluegrass |
+grass/src/species.rs | const GLAUCOUS: | R | grass_bluegrass |
+grass/src/species.rs | const STRAW: | R | cured_grass_clean |
+grass/src/species.rs | const WEATHERED: | R | - | between cured_grass_clean and litter_grass_old, bleached
+grass/src/species.rs | "Sandberg bluegrass" > cured: | R | cured_grass_clean |
+grass/src/species.rs | "Sandberg bluegrass" > head: | R | cured_grass_clean |
+grass/src/species.rs | "Indian ricegrass" > cured: | R | cured_grass_clean |
+grass/src/species.rs | "Indian ricegrass" > head: | R | cured_grass_clean |
+grass/src/species.rs | "needle-and-thread" > green: | R | grass_fescue |
+grass/src/species.rs | "needle-and-thread" > head: | R | cured_grass_clean |
+grass/src/species.rs | "basin wildrye" > green: | R | - | glaucous blade, no spectrum
+grass/src/species.rs | "basin wildrye" > cured: | R | cured_grass_clean |
+grass/src/species.rs | "basin wildrye" > head: | R | cured_grass_clean |
+grass/src/species.rs | "saltgrass" > head: | R | cured_grass_clean |
+grass/src/species.rs | "alkali sacaton" > head: | R | cured_grass_clean |
+grass/src/species.rs | "CAGE2" > green: | R | sedge_cottongrass |
+grass/src/species.rs | "CAGE2" > cured: | R | cured_grass_clean |
+grass/src/species.rs | "mountain brome" > cured: | R | cured_grass_clean |
+grass/src/species.rs | "drained flats > ground: | R | soil_valley_dry |
+grass/src/species.rs | "moist bottoms > ground: | R | soil_valley_wet |
+grass/src/species.rs | "saline flats > ground: | R | soil_valley_dry |
+grass/src/species.rs | "oak and shrub understory" > ground: | R | soil_foothill_dry |
+grass/src/species.rs | "montane riparian > ground: | R | soil_mountain_dry |
+grass/shaders/grass.slang | float3 SHRUB_REFL = | C | canopy_sagebrush_utah |
+grass/shaders/grass.slang | float3 SNOW_CAP_ALB = | R | - | NO SOURCE, snow held in a tuft
+grass/shaders/grass.slang | float3 WEATHERED = | R | - | as in species.rs
+
+# trees-conifer
+trees-conifer/stand/src/lib.rs | const NEEDLE_R: | R | needle_spruce | known: leaf model averaged over satellite bands, not colour (ADR 0117)
+trees-conifer/stand/src/lib.rs | const NEEDLE_T: | T | needle_spruce | known: satellite bands
+trees-conifer/stand/src/lib.rs | const LEAF_R: | R | leaf_aspen | known: satellite bands
+trees-conifer/stand/src/lib.rs | const LEAF_T: | T | leaf_aspen | known: satellite bands
+trees-conifer/stand/src/lib.rs | "aspen-conifer" > leaf_r: | R | - | NO SOURCE, between needle and aspen
+trees-conifer/stand/src/lib.rs | "aspen-conifer" > leaf_t: | T | - | NO SOURCE, between needle and aspen
+trees-conifer/stand/src/lib.rs | OPEN_MATRIX_RGB: | C | - | June satellite median, in bands
+trees-conifer/stand/src/near.rs | "Douglas fir" > bark: | R | bark_fir |
+trees-conifer/stand/src/near.rs | "white fir" > bark: | R | bark_fir | known: smooth grey young bark, NO SOURCE; blue 2.3 times the measured
+trees-conifer/stand/src/near.rs | "subalpine fir" > bark: | R | bark_fir | known: smooth grey bark, NO SOURCE; blue 2.6 times the measured
+trees-conifer/stand/src/near.rs | "Engelmann spruce" > bark: | R | - | no spruce bark spectrum
+trees-conifer/stand/src/near.rs | "snag" > bark: | R | wood_weathered_grey | known: silver-grey, NO SOURCE; blue 1.8 times the measured
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( | R | needle_fir | Douglas fir
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( #3 | T | needle_fir | Douglas fir
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( #4 | R | bark_fir | Douglas fir
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( | R | needle_white_fir | known: a third darker than the measured sprays, estimate
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( #3 | T | needle_fir | white fir
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( #4 | R | bark_fir | known: smooth grey young bark, estimate
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( | R | needle_fir | subalpine fir
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( #3 | T | needle_fir | subalpine fir
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( #4 | R | bark_fir | known: smooth grey bark, estimate
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( > s( | R | needle_spruce | Engelmann spruce
+trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( > s( #3 | T | needle_spruce | known: a third of the measured red, estimate
+trees-conifer/stand/shaders/aspen_far.slang | float3 ASPEN_JUNE = | C | canopy_aspen |
+trees-conifer/stand/shaders/aspen_far.slang | float3 now = lerp( | R | - | NO SOURCE, bare aspen stand
+trees-conifer/stand/shaders/stand.slang | float3 LEAF_OFF_BARK = | R | - | NO SOURCE
+trees-conifer/stand/shaders/shoots.slang | float3 white = | R | - | NO SOURCE, snow on boughs
+
+# shrubs
+shrubs/src/lib.rs | THICKET_RGB: | C | canopy_oak_scrub | known: Sentinel-2 bands read as colour; veg_rgb converts where the shader uses it
+shrubs/src/lib.rs | MAHOGANY_RGB: | C | - | Sentinel-2 bands, no mahogany spectrum
+shrubs/src/lib.rs | SAGE_RGB: | C | canopy_sagebrush_utah | known: placeholder, one leaf times 0.5 (shrubs-0007)
+shrubs/shaders/shrubs.slang | float3 SAGE_HUE = | C | canopy_sagebrush_utah | known: chosen between whole crowns and single leaves, said in the code
+shrubs/shaders/shrubs.slang | float3 litter = | R | litter_grass_old |
+shrubs/shaders/shrubs.slang | float3 straw = | C | canopy_bunchgrass |
+shrubs/shaders/shrubs.slang | float3 snow_alb = | R | - | NO SOURCE
+shrubs/shaders/near.slang | if (kind == 0u) { o.refl = | R | grass_fescue | broadleaf shrub
+shrubs/shaders/near.slang | if (kind == 0u) { o.refl = #2 | T | - | broadleaf shrub
+shrubs/shaders/near.slang | else if (kind == 1u) { o.refl = | R | leaf_sagebrush |
+shrubs/shaders/near.slang | else if (kind == 1u) { o.refl = #2 | T | - | sagebrush, no transmittance measured
+shrubs/shaders/near.slang | else { o.refl = | R | leaf_rabbitbrush |
+shrubs/shaders/near.slang | else { o.refl = #2 | T | - | rabbitbrush, no transmittance measured
+shrubs/shaders/near.slang | o.refl = (kind == 0u ? | R | twigs_dead |
+
+# flowers
+flowers/src/species.rs | const GREEN: | R | grass_fescue |
+flowers/src/species.rs | const SILVER: | R | - | between a green leaf and leaf_sagebrush
+flowers/src/species.rs | const STEM_G: | R | - | NO SOURCE
+
+# rock, stones, soil
+geology/shaders/rockface.slang | p.pale = | R | rock_quartzite_grey |
+geology/shaders/rockface.slang | p.body = | R | rock_quartzite_pink |
+geology/shaders/rockface.slang | p.iron = | R | - | between rock_quartzite_pink and rock_quartzite_red
+geology/shaders/rockface.slang | p.varnish = | R | desert_varnish |
+geology/shaders/rockface.slang | p.crust = | R | lichen_dark |
+geology/shaders/rockface.slang | lith == 5u > p.pale = | R | - | granite, fresh faces, NO SOURCE
+geology/shaders/rockface.slang | lith == 5u > p.body = | R | rock_granite | known: 1.5 times the median of ten granites, fresh quarry face, NO SOURCE
+geology/shaders/rockface.slang | lith == 4u > p.pale = | R | rock_shale_brown |
+geology/shaders/rockface.slang | lith == 4u > p.body = | R | rock_argillite_grey |
+geology/shaders/rockface.slang | lith == 4u > p.varnish = | R | desert_varnish |
+geology/shaders/rockface.slang | lith == 3u > p.pale = | R | rock_limestone_grey |
+geology/shaders/rockface.slang | lith == 3u > p.body = | R | rock_limestone_grey |
+geology/shaders/rockface.slang | float foliose = | R | lichen_yellowgreen | known: blue 1.8 times the measured (optics audit)
+terrain-micro/shaders/talus.slang | lith == 5u) return | R | rock_granite | known: mean of the rockface palette above
+terrain-micro/shaders/talus.slang | lith == 4u) return | R | rock_argillite_grey |
+terrain-micro/shaders/talus.slang | lith == 3u) return | R | rock_limestone_grey |
+terrain-micro/shaders/talus.slang | lith == 3u) return #2 | R | rock_quartzite_grey |
+terrain-micro/shaders/micro.slang | float3 lcol = | R | lichen_yellowgreen | known: too bright and too green (optics audit)
+terrain-micro/shaders/micro.slang | float3 lcol = #2 | R | lichen_dark | known: a third of the measured, NO SOURCE
+terrain-micro/src/ground.rs | let lcol = | R | lichen_yellowgreen | known: too bright and too green (optics audit)
+terrain-micro/src/ground.rs | let lcol = #2 | R | lichen_dark | known: a third of the measured, NO SOURCE
+
+# ground litter
+ground-litter/shaders/forest_floor.slang | s.open = 1.0; > s.rho = | R | - | NO SOURCE, duff
+ground-litter/shaders/steppe_floor.slang | float3 dry = lerp( | R | cured_grass_clean |
+ground-litter/shaders/steppe_floor.slang | float3 dry = lerp( #2 | R | litter_grass_old | known: bleached standing litter, NO SOURCE
+ground-litter/shaders/duff.slang | float3 dry = lerp( | R | - | NO SOURCE, dark needle
+ground-litter/shaders/duff.slang | float3 dry = lerp( #2 | R | litter_pine | known: redder than the measured needles, NO SOURCE
+
+# wetland
+wetland/shaders/wetland.slang | float3 SILT_DRY = | R | soil_valley_dry |
+wetland/shaders/wetland.slang | float3 MUD_WET = | R | soil_valley_wet |
+wetland/shaders/wetland.slang | float3 LITTER = | R | litter_grass_old |
+wetland/shaders/wetland.slang | float3 straw = | R | cured_grass_clean |
+
+# snow and water
+snow-ice/src/lib.rs | ALBEDO_FRESH: | R | snow_coarse |
+snow-ice/src/lib.rs | ALBEDO_AGED: | R | snow_melting |
+water-lakes/shaders/lake_ice.slang | float3 albedo = | R | - | NO SOURCE, frosted ice
+water-lakes/src/pass.rs | "gsl") => | R | - | oolitic sand, marked UNVERIFIED in the code
+water-lakes/src/pass.rs | "utah") => | R | - | NO SOURCE, silt
+micro-plant/shaders/micro_plant.slang | float3 R = lerp( | R | - | NO SOURCE, blade cells

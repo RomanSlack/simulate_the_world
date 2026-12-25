@@ -18,5 +18,11 @@ stw-procgen-core = { path = "../procgen-core" }
 stw-ecology = { path = "../ecology" }
 stw-water-rivers = { path = "../water-rivers" }
 
+[dev-dependencies]
+# The two spectrum to colour conversions held against a direct integration (tests/colour_convention.rs).
+stw-celestial = { path = "../celestial" }
+stw-ocean = { path = "../ocean" }
+serde_json.workspace = true
+
 [lints]
 workspace = true
