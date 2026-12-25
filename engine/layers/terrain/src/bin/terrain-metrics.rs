@@ -5,7 +5,7 @@
 //! - `lidar`: `terrain/lidar_rmse_m` against the held-out lidar checkpoints, surface at
 //!   the data level (23), optionally on an alternative page set (`--pages DIR`).
 //!
-//! `terrain-metrics normal|lidar [--pages DIR] [--json OUT]`
+//! `terrain-metrics normal|lidar [--pages DIR] [--json OUT] [--at LAT,LON]`
 
 use std::path::PathBuf;
 
@@ -43,8 +43,11 @@ fn angle_deg(a: DVec3, b: DVec3) -> f64 {
     a.normalize().dot(b.normalize()).clamp(-1.0, 1.0).acos().to_degrees()
 }
 
+/// Twin Peaks, or the place given with `--at LAT,LON`.
 fn summit_key() -> (u8, u64, u64) {
-    let n = normal_from_geodetic(TWIN_PEAKS.0.to_radians(), TWIN_PEAKS.1.to_radians());
+    let args: Vec<String> = std::env::args().collect();
+    let at = args.iter().position(|a| a == "--at").and_then(|i| args.get(i + 1)).and_then(|v| v.split_once(',')).map_or(TWIN_PEAKS, |(a, b)| (a.parse().expect("--at LAT"), b.parse().expect("--at LON")));
+    let n = normal_from_geodetic(at.0.to_radians(), at.1.to_radians());
     let (k, _) = normal_to_key(n, 32);
     (k.face, k.i as u64, k.j as u64)
 }

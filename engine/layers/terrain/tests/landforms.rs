@@ -1,0 +1,106 @@
+//! Generated pages (ADR 0350) on real measured pages. Skipped where the pages are not built.
+
+use glam::DVec2;
+use stw_procgen_core::LayerSeed;
+use stw_terrain::landforms::site::{Site, hash, unit};
+use stw_terrain::landforms::{self, BASE, FINEST, Generator, Region};
+use stw_terrain::pages::{PAGE_CELLS, PageKey, SIDE};
+use stw_terrain::{PageStore, Terrain};
+
+fn open() -> Option<Terrain> {
+    let store = PageStore::open(&PageStore::default_dir()).map_err(|e| eprintln!("no pages, skipped: {e}")).ok()?;
+    let ls = LayerSeed::new(landforms_seed(), stw_terrain::height::LAYER_ID, stw_terrain::height::GENERATOR_VERSION, 3);
+    Some(Terrain { store, ls, albedo: None })
+}
+fn landforms_seed() -> u64 { stw_terrain::height::WORLD_SEED }
+
+/// The steepest of 400 level-19 pages spread over the coverage that have no finer page, also not at their edges.
+fn steep(t: &Terrain) -> Region {
+    let dir = &t.store.levels[&BASE].dir;
+    let free = |d: &stw_terrain::pages::PageDir| (-1..=2i64).all(|y| (-1..=2i64).all(|x| {
+        t.store.get(PageKey { level: BASE + 1, face: d.face, pi: (i64::from(d.pi) * 2 + x) as u32, pj: (i64::from(d.pj) * 2 + y) as u32 }).is_none()
+    }));
+    let d = dir.iter().step_by(dir.len() / 400).filter(|d| free(d)).max_by(|a, b| (a.hmax - a.hmin).total_cmp(&(b.hmax - b.hmin))).unwrap();
+    eprintln!("page {d:?}");
+    Region { face: d.face, pi: d.pi, pj: d.pj, n: 1 }
+}
+
+/// Rounded lumps, one in every level-20 cell: a raw mean far from zero on purpose.
+fn lumps(s: &Site, seed: [u32; 4]) -> f32 {
+    s.around(20).iter().map(|&(ci, cj)| {
+        let d = s.from_cell(20, ci, cj);
+        let r = (1.0 - (d[0] * d[0] + d[1] * d[1]) / 64.0).max(0.0);
+        3.0 * r * r * unit(hash(seed, s.face, 20, ci, cj, 0)[0])
+    }).sum()
+}
+
+fn bake(t: &Terrain, r: Region, gens: &[&Generator], name: &str) -> PageStore {
+    let sh = 32 - u32::from(BASE);
+    let mid = |p: u32| (p * PAGE_CELLS + PAGE_CELLS / 2) << sh;
+    let m = landforms::metric(r.face, mid(r.pi), mid(r.pj));
+    let levels = landforms::pages(t, r, &|i, j| landforms::plain_site(t, r.face, m, i, j), gens, t.ls.state).unwrap();
+    let dir = std::env::temp_dir().join(format!("stw-landforms-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (l, p) in &levels {
+        landforms::write_level(&dir.join(format!("L{l:02}.pages")), *l, p).unwrap();
+    }
+    let mut store = PageStore::open(&t.store.root).unwrap();
+    store.add_landforms(&dir).unwrap();
+    store
+}
+
+#[test]
+fn without_generators_nothing_changes() {
+    let Some(t) = open() else { return };
+    let r = steep(&t);
+    let new = Terrain { store: bake(&t, r, &[], "none"), ls: t.ls, albedo: None };
+    for level in BASE..=FINEST {
+        let sh = 32 - u32::from(level);
+        let n = PAGE_CELLS << (level - BASE);
+        let mut worst = 0.0f64;
+        for k in 0..500u32 {
+            let w = hash([7; 4], 0, u32::from(level), k, 0, 0);
+            let at = |p: u32, w: u32| u64::from((p << (level - BASE)) * PAGE_CELLS + w % n) << sh | 1 << (sh - 1);
+            let (i, j) = (at(r.pi, w[0]), at(r.pj, w[1]));
+            assert_eq!(new.page_for(r.face, i, j, level).level, level);
+            worst = worst.max((new.height_at_key(r.face, i, j, DVec2::ZERO, level).0 - t.height_at_key(r.face, i, j, DVec2::ZERO, level).0).abs());
+        }
+        eprintln!("level {level}: worst {worst:.5} m");
+        assert!(worst < 0.02, "level {level}: {worst} m"); // u16 steps over a page of up to 1 km relief
+    }
+}
+
+#[test]
+fn relief_keeps_the_mean_and_pages_join() {
+    let Some(t) = open() else { return };
+    let r = steep(&t);
+    let g = Generator { name: "lumps", raw: lumps, weight: |_| 0.7 };
+    let (a, b) = (bake(&t, r, &[], "zero"), bake(&t, r, &[&g], "lumps"));
+    let key = |level: u8, x: u32, y: u32| PageKey { level, face: r.face, pi: (r.pi << (level - BASE)) + x, pj: (r.pj << (level - BASE)) + y };
+    // mean over each level-18 cell (32 x 32 level-23 cells) of one finest page in the middle
+    let (pa, pb) = (a.get(key(FINEST, 8, 8)).unwrap(), b.get(key(FINEST, 8, 8)).unwrap());
+    let (mut moved, mut worst) = (0.0f64, 0.0f64);
+    for c in 0..4i64 {
+        let mut m = 0.0;
+        for q in 0..1024i64 {
+            let (x, y) = (2 + c % 2 * 32 + q % 32, 2 + c / 2 * 32 + q / 32);
+            let d = pb.h_at(x, y) - pa.h_at(x, y);
+            m += d / 1024.0;
+            moved = moved.max(d.abs());
+        }
+        worst = worst.max(m.abs());
+    }
+    eprintln!("relief up to {moved:.2} m, cell mean off by {worst:.4} m");
+    assert!(moved > 0.3, "the relief does not arrive");
+    assert!(worst < 0.05, "mean moved by {worst} m"); // 64 lattice points against 4096
+    // the border of a page is its neighbour's inside
+    let (p, q) = (b.get(key(FINEST, 8, 8)).unwrap(), b.get(key(FINEST, 9, 8)).unwrap());
+    let end = i64::from(SIDE) - 4;
+    for y in 0..i64::from(SIDE) {
+        for x in 0..4 {
+            assert!((p.h_at(end + x, y) - q.h_at(x, y)).abs() < 0.01);
+        }
+    }
+    // same address, same bits
+    assert_eq!(p.q, bake(&t, r, &[&g], "again").get(key(FINEST, 8, 8)).unwrap().q);
+}
