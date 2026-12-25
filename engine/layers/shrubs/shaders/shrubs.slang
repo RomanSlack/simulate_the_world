@@ -369,14 +369,25 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
             float3 at = p0;
             if (away)
                 patch_near(pa, cs, foot, size, at);
+            // No lattice point of the 27 cells has a higher share than this: q is within 2 cells of cs
+            // on every axis and its foot within half a cell of q along n.
+            float3 ga = abs(pa.gzn);
+            float most = noise_cdf((pa.zn + dot(pa.gzn, cs - at) + cell * (2.0 * (ga.x + ga.y + ga.z) + 0.5 * abs(dot(pa.gzn, n))) - pa.zt) / pa.spread) + 1e-6;
+            float reach = (0.5 + 0.5 * (abs(n.x) + abs(n.y) + abs(n.z)) + 1e-3) * cell; // of a point half a cell off the plane, from its cell's centre
             for (int k = 0; k < 27; k++)
             {
                 int3 dd = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
                 int3 cc = c + dd;
                 float hc = dot(off + (float3(dd) + 0.5) * cell - p0, n);
-                if (abs(hc) < 1.37 * cell)
+                uint3 hs = uint3(0u, 0u, 0u);
+                bool may = abs(hc) < reach;
+                if (may)
                 {
-                    uint3 hs = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
+                    hs = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
+                    may = float(hs.x >> 8u) * (1.0 / 16777216.0) < most;
+                }
+                if (may)
+                {
                     uint3 h2 = pcg3d(hs ^ F.crown_seed.zxy);
                     float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
                     float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
