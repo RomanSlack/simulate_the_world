@@ -615,6 +615,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 // the gap fixed at the open matrix, where the June table has the community.
                 float cv0 = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id0, alb) : f0.w;
                 float cv1 = id1 < ECO_W_WATER ? (fmod(forms[id1 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                bool own_shape = true; // the community's crowns, which the reference table holds
                 // On rock: the cover whose crowns and rock gaps average to the canopy member.
                 if (on_rock)
                 {
@@ -639,6 +640,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float b = r / (0.94 - 0.5 * c);
                             f0.xyz = float3(r, b, b * (2.15 - 0.8 * c));
                             f1.xyz = f0.xyz;
+                            own_shape = false;
                         }
                     }
                 }
@@ -825,9 +827,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     Fr fr = stand_fractions(c_s, form, v, l, n, up);
                     // Reference: level ground (terrain's albedo is a community mean without a
                     // slope term), horizontal irradiance 1, diffuse share d.
-                    Fr f0r = reference_fractions(id0, c_in, z0);
-                    if (t1 > 0.0)
-                        f0r = lerp_fr(f0r, reference_fractions(id1, c_in, z0), t1);
+                    Fr f0r;
+                    if (own_shape)
+                    {
+                        f0r = reference_fractions(id0, c_in, z0);
+                        if (t1 > 0.0)
+                            f0r = lerp_fr(f0r, reference_fractions(id1, c_in, z0), t1);
+                    }
+                    else
+                    {
+                        float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
+                        f0r = stand_fractions(c_in, form, up, mu0 * up - sign(lat - F.refl.x) * sin(z0) * north, up, up);
+                    }
                     float d = F.refl.z;
                     float s0 = (1.0 - d) / mu0;
                     float rt0 = s0 * mu0 + d;
