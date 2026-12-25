@@ -1,6 +1,6 @@
 # Layer: Wetland (`wetland`)
 
-**Maturity:** M1 (first live version, on by default; `--no-rivers` turns off the rivers and it, `STW_WETLAND=0` only the wetland). Crate `stw-wetland`.
+**Maturity:** M1 (first live version, off unless `--rivers`; `STW_WETLAND=0` turns off only the wetland). Crate `stw-wetland`.
 **Bands:** B2 to B5.
 **Depends on:** `water-rivers` (course of the Jordan, `planform`), `terrain` (heights, `terrain.depth`), `atmosphere` (sun and sky), `lighting-gi` (`light.sun_vis`), `render-core`.
 **Depended on by:** `water-rivers` (its scene copy shows banks and reeds), `apps/stw`.
@@ -40,8 +40,10 @@ Shoot density: 32 per m^2 in a closed cattail stand, before clone thinning. Heig
 - Cost, RTX 4090 pod shared with other runs, all three passes, p50: 1.4 ms at `bank`, 1.2 ms at `bank2`, 1.8 ms at `marsh2`, 0.33 ms at `over` (500 m), 0.06 ms at vv014, 0.04 ms at the owner's stand. Not measured on the reference machine. The field and course take about 3 s at start on the pod.
 - Open: oxbows are near black from 500 m, and it is the light and not the water colour (r16). The wall of a cut bank is too even (no slumps), basins follow the 32 m ground samples instead of being level, plants cast no shadow on banks or water, no willow thickets on the bars yet.
 
-**2026-12-25, wetland-0002 (rivers on by default, second shift).** Review poses in `bench/wetland/set2.sh`; `tests/build_time.rs` prints new ones after a change of the course.
+**2026-12-25, wetland-0002 (second shift; shows with `--rivers`).** Review poses in `bench/wetland/set2.sh`; `tests/build_time.rs` prints new ones after a change of the course.
 - Kept: the river leans on bluffs instead of cutting them; field built per block (same bits, 11.5 to 2.1 s on 8 threads) on a worker; cut banks in bites with slumps, clods, a turf mat and roots; cottonwood and willow stands by writing the riparian community into trees-broadleaf's field (`riparian.rs`); shadows of trees and shrubs from their sun maps; no pools on bluffs.
+- Not kept: rivers on by default (55f4170a6, turned back). With rivers on `Blocks` exists, and engine.rs then builds no loose rock: `terrain_micro.talus` is missing from the frame graph of vv014. Found by reviewer 3; my ten views had been compared before the merge. Way back: agree-talus 555ffbe6a, then vv014 and a creek picture with both.
+- Open: a thin dark blue strip at the horizon behind the marsh (pose marsh2 of set2.sh, low sun) in builds after the merge with water-snow, in none before. Cause unknown; `STW_TREE_SHADOWS=0` and `STW_WETLAND=0` are the first two things to try.
 - Learned: the near black oxbows were the shade of reeds that were not drawn. `canopy()` compared the hit with the plain, while still water lies up to 2.5 m lower. Sky light, Fresnel and roughness were right.
 - Learned: a frame of 10 ms in our passes is a slow card, not a slow pass: all other passes take the same factor longer in the same frame.
 - Learned from blind reviews: big angular blocks read as an embankment, reeds over a whole loop hide it, 59 % dead bulrush (measured, FEIS) reads as October.
