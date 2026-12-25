@@ -16,3 +16,18 @@ fn nothing_jumps_from_one_second_to_the_next() {
     }
     assert!(worst.0 < 0.01, "{} jumps by {} within one second at unix {}", worst.2, worst.0, worst.1);
 }
+
+#[test]
+fn the_season_does_not_jump_at_the_equator() {
+    let january = 1_358_208_000.;
+    for lat in [0.01, 5., 15.] {
+        assert_eq!(stw_weather::day::snow_share(january, lat, 0.), 0., "January snow at sea level, latitude {lat}");
+    }
+    let mut worst = 0f32;
+    for h in 0..48 {
+        let t = january + f64::from(h) * 3600.;
+        let (n, s) = (stw_weather::day::at(t, 0.001, 0., 5., "auto"), stw_weather::day::at(t, -0.001, 0., 5., "auto"));
+        worst = worst.max((n.haze - s.haze).abs()).max((n.fog - s.fog).abs()).max((n.mist - s.mist).abs());
+    }
+    assert!(worst < 0.01, "haze, fog or mist change by {worst} across the equator");
+}

@@ -57,10 +57,11 @@ pub fn snow_share(unix_s: f64, lat_deg: f64, altitude_m: f64) -> f32 {
     (1. - smooth(-0.5, 2., t)) as f32
 }
 
-/// Season, 1 in midwinter.
+/// Season, 1 in midwinter, 0 in midsummer. The swing is full from 40 degrees latitude and fades
+/// to none at the equator, where the hemispheres meet.
 fn winter(unix_s: f64, lat_deg: f64) -> f64 {
     let year = (unix_s / 31_556_952.).rem_euclid(1.);
-    0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos() * lat_deg.signum()
+    0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos() * (lat_deg / 40.).clamp(-1., 1.)
 }
 
 /// Drying exposed ground after rain, hours to fall by 1/e.
