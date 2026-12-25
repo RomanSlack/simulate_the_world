@@ -34,3 +34,6 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `deadwood-01-gap.jpg`: live engine, spruce-fir slope at 40.5988, -111.5786, without and with dead wood (fallen trunks, branches, snags; ADR 0142).
+- `deadwood-02-forest-edge.jpg`: live engine, forest edge at 40.5985, -111.5790, without and with dead wood: thrown tree with its root plate, a broken silver log.
+- `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.
