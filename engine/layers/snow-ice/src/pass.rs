@@ -111,6 +111,13 @@ pub fn drift_offsets(winds: &[(f32, f32)]) -> Vec<[i32; 2]> {
 }
 pub const MAX_OFFSETS: usize = 1024;
 
+/// What the drift map depends on: grass's anchor, and to a centimetre the snow depth, since
+/// `grass.emergent` holds what stands out of the snow. By the anchor alone, an observer standing
+/// in a storm kept the drifts behind tufts long buried.
+fn bake_key(anchor: (u8, u64, u64), depth_m: f32) -> ((u8, u64, u64), i32) {
+    (anchor, (depth_m * 100.0).round() as i32)
+}
+
 /// Per-frame inputs (all from the app's existing per-frame state).
 #[derive(Clone, Copy, Debug)]
 pub struct SnowFrameInput {
@@ -143,9 +150,8 @@ struct Shared {
     bake: wgpu::ComputePipeline,
     drift_view: wgpu::TextureView,
     offsets: wgpu::Buffer,
-    /// (anchor key, offset count) the drift map was baked for; set_frame asks for a bake when
-    /// the key changes.
-    baked: std::cell::RefCell<Option<(u8, u64, u64)>>,
+    /// [`bake_key`] the drift map was baked for; set_frame asks for a bake when it changes.
+    baked: std::cell::RefCell<Option<((u8, u64, u64), i32)>>,
     bake_now: std::cell::Cell<bool>,
     width: u32,
     height: u32,
@@ -463,9 +469,10 @@ impl SnowIce {
             let offs = drift_offsets(&winds);
             u.drift = [DRIFT_N as f32, DRIFT_CELL_M, offs.len() as f32, 0.0];
             let mut baked = self.shared.baked.borrow_mut();
-            if *baked != Some(e.key) {
+            let key = bake_key(e.key, self.weather[0]);
+            if *baked != Some(key) {
                 gpu.queue.write_buffer(&self.shared.offsets, 0, bytemuck::cast_slice(&offs));
-                *baked = Some(e.key);
+                *baked = Some(key);
                 self.shared.bake_now.set(true);
             }
             // distance fade of the drift shading (m)
@@ -586,6 +593,15 @@ mod tests {
         let (we, wn) = d(348.0);
         let c = [(-2.0 * we / EMERGENT_CELL_M).floor() as i32, (-2.0 * wn / EMERGENT_CELL_M).floor() as i32];
         assert!(o.contains(&c));
+    }
+
+    /// Ten centimetres of storm bury tufts; a millimetre does not cost a bake.
+    #[test]
+    fn deeper_snow_asks_for_new_drifts() {
+        let anchor = (1, 2, 3);
+        assert_ne!(bake_key(anchor, 0.28), bake_key(anchor, 0.38));
+        assert_eq!(bake_key(anchor, 0.28), bake_key(anchor, 0.281));
+        assert_ne!(bake_key(anchor, 0.28), bake_key((1, 2, 4), 0.28));
     }
 
     #[test]
