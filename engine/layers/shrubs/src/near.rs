@@ -519,11 +519,6 @@ mod tests {
         let flat: HeightFn = Arc::new(|_, _| 2000.0);
         assert!(!ground_within(&flat, camera(1.4 * reach), reach));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     /// Two placements started from different centres see the same ground, bit for bit.
     #[test]
