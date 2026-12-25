@@ -466,8 +466,8 @@ float4 resolve_surface(VsOut i)
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float4x4 to_sun = rp.tree_sun;
     float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
-    float far_sun = far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
-    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover) * far_sun;
+    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover)
+                   * far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
     resolved_sun = sunlight;
     if (rp.trees.x > 0.5)
     {

@@ -21,8 +21,10 @@
 //! Output rgb is radiance in terrain shade units with `light.sun_vis` applied, a the weight
 //! the resolve mixes it with over the rest (before the conifer stand).
 
+pub mod grow;
 pub mod near;
 pub mod pass;
+pub mod steppe;
 
 pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};
 
@@ -74,7 +76,7 @@ pub const SAGE_OCC: f32 = 0.62;
 pub const SAGE_H_M: f32 = 0.85;
 /// Distance over which crowns pass from leaves (`shrubs.near`) to `shrubs.surface` (m).
 pub const NEAR_FADE_M: [f32; 2] = [160.0, 110.0];
-pub const SAGE_FADE_M: [f32; 2] = [90.0, 60.0];
+pub const SAGE_FADE_M: [f32; 2] = [300.0, 240.0];
 /// Foothill zone (ADR 0095): full below the first height (ellipsoidal m), none above the second.
 /// There the 3 to 6 m class is shrub canopy in every community and the canopy closes further
 /// than the lidar measured, 1 - (1 - s)^(1 + ZONE_CLOSE).
@@ -240,6 +242,11 @@ pub struct Site {
 impl Site {
     /// Forms rows 0 of the two communities, the first one's weight, the lidar cell, the height.
     pub fn of(f: [[f32; 4]; 2], w0: f32, cv: Option<[f32; 4]>, h_m: f32) -> Option<Site> {
+        Self::of_with(f, w0, cv, h_m, SAGE_ON)
+    }
+
+    /// `of` with sagebrush steppe as single plants or not: `steppe.rs` draws them itself (ADR 0126).
+    pub fn of_with(f: [[f32; 4]; 2], w0: f32, cv: Option<[f32; 4]>, h_m: f32, sage_on: bool) -> Option<Site> {
         let w = [w0, 1.0 - w0];
         let sum = |g: &dyn Fn(&[f32; 4]) -> f32| w[0] * g(&f[0]) + w[1] * g(&f[1]);
         let any = sum(&|r| (r[2] > 0.5) as u32 as f32);
@@ -254,10 +261,10 @@ impl Site {
         let sl = 1.0 - (1.0 - (r + g * tall + b * thk).min(0.98)).powf(1.0 + ZONE_CLOSE * zone);
         let s = if cv.is_some() { sl } else { 1.0 - (1.0 - sum(&|r| r[1] * r[0]).min(0.98)).powf(1.0 + ZONE_CLOSE * zone) };
         let floor = sage > 0.5 && h_m < FLOOR_M;
-        if !SAGE_ON && floor {
+        if !sage_on && floor {
             return None;
         }
-        if SAGE_ON && (s < SAGE_COVER * sage || floor) {
+        if sage_on && (s < SAGE_COVER * sage || floor) {
             // open sagebrush steppe: measured cover below the community's
             return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
         }
