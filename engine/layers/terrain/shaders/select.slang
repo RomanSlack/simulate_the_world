@@ -62,6 +62,12 @@ static const float NOISE_GRAD_MAX = 3.5; // select::NOISE_GRAD_MAX
 // surface near the eye mixes in the Wasatch). The vertex shader keeps such a tile below
 // the eye (terrain.slang FALLBACK_BIT).
 static const uint FALLBACK_BIT = 0x80000000u;
+// Also in the instance's slot word (terrain.slang reads the first two): bits 0 .. 16 the slot,
+// 29 and 30 the pair of skirt sides that face the eye, 17 .. 23 the distance bucket.
+static const uint SLOT_MASK = 0x1ffffu;
+static const uint SIDES_SHIFT = 29u;
+static const uint BUCKET_SHIFT = 17u;
+static const uint BUCKETS = 128u;  // of the distance to the tile, five per octave from 0.25 m
 
 // counters[] layout (u32). 0 .. 31: list sizes per level.
 static const uint C_REQ = 32u;        // cluster requests
@@ -78,6 +84,7 @@ static const uint C_MISSING = 43u;    // visible nodes without a resident cluste
 static const uint C_CAPPED = 44u;     // nodes that would split but sit at this frame's dispatch cap
 static const uint C_NEAR_MISSING = 45u;  // terrain-0020: visible missing nodes within NEAR_M of the eye
 static const uint C_NEAR_FALLBACK = 46u; // terrain-0020: stand-in tiles (fallback or coarser data) within NEAR_M of the eye
+static const uint C_BUCKET = 64u;        // .. 64 + BUCKETS: drawn tiles per distance bucket, then its next free place
 static const float NEAR_M = 50.0;
 
 struct SelParams
@@ -89,7 +96,7 @@ struct SelParams
     float4 p;             // (px per rad, target px, h_ref of the face anchors, dh^2)
     uint4 q;              // (max level, frame, page table mask, edit count)
     uint4 l6a;            // level-6 page slot of faces 0 .. 3
-    uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
+    uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w: 1 near tiles first, two skirt sides
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
     uint4 ls;             // terrain LayerSeed state (refinement noise, terrain-0019)
     float4 ring;          // (RING_M, k, g_min, preload splits): terrain-0020 ring radius around the eye, metres; geology-0014 incidence split
@@ -138,6 +145,7 @@ struct Edit
 [[vk::binding(20, 0)]] StructuredBuffer<uint> root_slots; // 384 level-3 cluster slots, face-major, j-major
 [[vk::binding(21, 0)]] StructuredBuffer<uint> bounds_list; // page slots whose tables to build
 [[vk::binding(22, 0)]] RWStructuredBuffer<uint> preq_seen; // frame stamp per hashed wanted page (PREQ_SEEN entries)
+[[vk::binding(23, 0)]] RWStructuredBuffer<float4> sorted;    // `instances`, near buckets first
 
 // ---------------------------------------------------------------- pages
 
@@ -250,8 +258,12 @@ void cs_reset(uint3 gid : SV_DispatchThreadID)
         args_w2[t * 4u + 2u] = 1u;
         args_w2[t * 4u + 3u] = 0u;
     }
+    if (t >= C_BUCKET && t < C_BUCKET + BUCKETS)
+        counters[t] = 0u;
+    // index count and first index: the grid with all four skirt sides, or with the two that
+    // face the eye (gpu.rs cluster_indices, near_indices)
     if (t < 5u)
-        draw_args[t] = (t == 0u) ? 576u : 0u;
+        draw_args[t] = (t == 0u) ? (sp.l6b.w != 0u ? 480u : 576u) : ((t == 2u && sp.l6b.w != 0u) ? 576u : 0u);
     if (t < 96u)
     {
         // virtual level-2 nodes (4 x 4 per face): not drawable, cluster slot unused
@@ -657,7 +669,8 @@ void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
     uint s = 32u - level;
     uint half = 1u << (s - 1u);
     float href = asfloat(slot_meta[slot].x);
-    float3 v = place(face, (i << s) + half, (j << s) + half, href - sp.p.z);
+    float3 v, v1;
+    place2(face, i << s, half, j << s, half, href - sp.p.z, href - sp.p.z + 1000.0, v, v1);
     float3 e = sp.basis[0].xyz * v.x + sp.basis[1].xyz * v.y + sp.basis[2].xyz * v.z;
     // terrain-0020: a stand-in tile reaching within NEAR_M of the eye is flagged; the
     // vertex shader keeps it below the eye
@@ -667,10 +680,24 @@ void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
         float3 corner = place(face, i << s, j << s, href - sp.p.z);
         near = length(v) - length(corner - v) < NEAR_M;
     }
+    // The skirt side at i faces the eye if the eye lies beyond the upright plane through that
+    // edge, so of two opposite sides at most one does: the one on the eye's half of the tile.
+    // Sides in the order of terrain.slang edge_vertex: j = 0, i = 8, j = 8, i = 0.
+    float3 to_i = place(face, i << s, (j << s) + half, href - sp.p.z) - v;
+    float3 to_j = place(face, (i << s) + half, j << s, href - sp.p.z) - v;
+    float3 ni = cross(to_j, v1 - v), nj = cross(to_i, v1 - v);
+    bool eye_i = (dot(ni, to_i) > 0.0) == (dot(ni, v) < 0.0);
+    bool eye_j = (dot(nj, to_j) > 0.0) == (dot(nj, v) < 0.0);
+    uint sides = eye_j ? (eye_i ? 3u : 0u) : (eye_i ? 2u : 1u);
+    float d = max(length(v) - length(to_i) - length(to_j), 0.0);
+    uint bucket = uint(clamp(5.0 * log2(4.0 * d + 1.0), 0.0, float(BUCKETS - 1u)));
     uint k;
     InterlockedAdd(draw_args[1], 1u, k);
     if (k < sp.caps.x)
-        instances[k] = float4(e, asfloat(slot | (near ? FALLBACK_BIT : 0u)));
+    {
+        instances[k] = float4(e, asfloat(slot | (bucket << BUCKET_SHIFT) | (sides << SIDES_SHIFT) | (near ? FALLBACK_BIT : 0u)));
+        InterlockedAdd(counters[C_BUCKET + bucket], 1u);
+    }
     InterlockedAdd(counters[C_DRAWN], 1u);
     if (near)
         InterlockedAdd(counters[C_NEAR_FALLBACK], 1u);
@@ -966,4 +993,38 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         if (k % NODES_PER_GROUP == 0u)
             InterlockedMax(args_w[H * 4u], k / NODES_PER_GROUP + 1u);
     }
+}
+
+// ---------------------------------------------------------------- draw order
+
+// The traversal emits coarse, far tiles first: every pixel was shaded once per ridge behind it.
+// A counting sort by distance bucket puts near tiles first (order inside a bucket is free, as
+// the emission order always was).
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void cs_order()
+{
+    uint at = 0u;
+    for (uint b = 0u; b < BUCKETS; b++)
+    {
+        uint n = counters[C_BUCKET + b];
+        counters[C_BUCKET + b] = at;
+        at += n;
+    }
+    draw_args[1] = at;
+    draw_args[8] = (at + 63u) / 64u; // cs_scatter's workgroups
+    draw_args[9] = 1u;
+    draw_args[10] = 1u;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_scatter(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= min(counters[C_DRAWN], sp.caps.x))
+        return;
+    float4 inst = instances[id.x];
+    uint at;
+    InterlockedAdd(counters[C_BUCKET + ((asuint(inst.w) >> BUCKET_SHIFT) & (BUCKETS - 1u))], 1u, at);
+    sorted[at] = inst;
 }

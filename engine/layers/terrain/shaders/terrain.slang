@@ -456,6 +456,7 @@ struct DrawUniforms
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
 // terrain-0020: set on stand-in tiles within 50 m of the eye (select.slang emit_draw)
 static const uint FALLBACK_BIT = 0x80000000u;
+static const uint SLOT_MASK = 0x1ffffu; // the word's other bits: select.slang
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rverts;
 [[vk::binding(4, 0)]] Texture2D<float4> albedo_atlas; // Rgba8UnormSrgb: rgb linear albedo, a land coverage
 [[vk::binding(5, 0)]] SamplerState albedo_sampler;
@@ -555,13 +556,20 @@ float cell_len(float x, float y, uint level)
 VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
 {
     float4 inst = instances[iid];
-    uint slot = asuint(inst.w) & ~FALLBACK_BIT;
+    uint slot = asuint(inst.w) & SLOT_MASK;
     bool fallback = (asuint(inst.w) & FALLBACK_BIT) != 0u;
     SlotInfo si = slots[slot];
     uint2 ab;
     float lower = 0.0;
     if (vid < 81u) ab = uint2(vid % 9u, vid / 9u);
-    else { ab = edge_vertex(vid - 81u); lower = si.misc.x * du.tint.y; }
+    else if (vid < 113u) { ab = edge_vertex(vid - 81u); lower = si.misc.x * du.tint.y; }
+    else
+    {
+        // the two skirt sides facing the eye: 17 edge vertices, then the same lowered
+        uint k = vid - 113u;
+        ab = edge_vertex((((asuint(inst.w) >> 29u) & 3u) * 8u + k % 17u) & 31u);
+        lower = k >= 17u ? si.misc.x * du.tint.y : 0.0;
+    }
     uint o = (slot * 81u + ab.y * 9u + ab.x) * 3u;
     float h = asfloat(rverts[o]);
     uint w1 = rverts[o + 1u], w2 = rverts[o + 2u];
@@ -777,6 +785,8 @@ float4 fs_color(VsOut i, float3 n)
     float H = du.haze.y;
     float hc = du.haze.z, hp = i.h_ortho;
     float dh = hc - hp;
+    if (du.haze.x <= 0.0)
+        return float4(lit, 1.0);
     float col = (abs(dh) > 1.0) ? H * (exp(-min(hp, hc) / H) - exp(-max(hp, hc) / H)) / abs(dh) : exp(-hc / H);
     float tau = du.haze.x * d * col;
     float k = exp(-tau);

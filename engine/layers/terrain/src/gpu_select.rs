@@ -51,7 +51,7 @@ use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::CellKey;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
-use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_META, TerrainGpu, make_job, set_fine};
+use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, INSTANCES_SORTED, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_MASK, SLOT_META, TerrainGpu, make_job, near_first, set_fine};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader};
 use crate::pages::{PageKey, PageStore};
@@ -683,7 +683,9 @@ impl GpuSelect {
         gpu.queue.write_buffer(&child, 0, bytemuck::cast_slice(&vec![INVALID; vertex_slots as usize * 4]));
         graph.import_buffer(CHILD, child);
         graph.import_buffer(LISTS, storage(gpu, "terrain.sel_lists", 2 * LIST_CAP * 16, none));
-        graph.import_buffer(COUNTERS, storage(gpu, "terrain.sel_counters", 256, none));
+        graph.import_buffer(COUNTERS, storage(gpu, "terrain.sel_counters", 256 + 128 * 4, none));
+        assert!(vertex_slots <= SLOT_MASK + 1, "instances hold 17 bits of slot");
+        graph.import_buffer(INSTANCES_SORTED, storage(gpu, "terrain.instances_sorted", vertex_slots as u64 * 16, none));
         graph.import_buffer(ARGS_A, storage(gpu, "terrain.sel_args_even", 32 * 16, wgpu::BufferUsages::INDIRECT));
         graph.import_buffer(ARGS_B, storage(gpu, "terrain.sel_args_odd", 32 * 16, wgpu::BufferUsages::INDIRECT));
         graph.import_buffer(REQUESTS, storage(gpu, "terrain.requests", REQ_CAP as u64 * 16, none));
@@ -1282,7 +1284,7 @@ impl TerrainGpu {
             p: [view.ppr as f32, params.target_px as f32, h_cam as f32, (view.dh * view.dh) as f32],
             q: [cap, frame as u32, gs.pt.mask, gs.edits.len() as u32],
             l6a: [l6[0], l6[1], l6[2], l6[3]],
-            l6b: [l6[4], l6[5], params.max_level as u32, 0],
+            l6b: [l6[4], l6[5], params.max_level as u32, near_first() as u32],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
             ls: t.ls.state,
             ring: { let (k, g) = crate::select::incidence(); [ring_m(), k as f32, g as f32, preload_splits()] },
@@ -1407,7 +1409,7 @@ impl TerrainGpu {
         let o = 256 + LEAF_CAP as usize * 16;
         let inst: &[[f32; 4]] = bytemuck::cast_slice(&data[o..o + ni * 16]);
         let gs = self.gsel();
-        let drawn = inst.iter().map(|i| gs.slot_key[(i[3].to_bits() & 0x7fff_ffff) as usize].expect("drawn slot has a key")).collect();
+        let drawn = inst.iter().map(|i| gs.slot_key[(i[3].to_bits() & SLOT_MASK) as usize].expect("drawn slot has a key")).collect();
         drop(data);
         dst.unmap();
         (leaves, drawn, c)
@@ -1509,9 +1511,13 @@ impl Pass for BoundsPass {
 struct SelectPass {
     reset: wgpu::ComputePipeline,
     expand: wgpu::ComputePipeline,
+    order: wgpu::ComputePipeline,
+    scatter: wgpu::ComputePipeline,
     reset_bgl: wgpu::BindGroupLayout,
     expand_bgl: wgpu::BindGroupLayout,
-    binds: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>)>,
+    order_bgl: wgpu::BindGroupLayout,
+    scatter_bgl: wgpu::BindGroupLayout,
+    binds: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>, [wgpu::BindGroup; 2])>,
     shared: Rc<RefCell<Shared>>,
 }
 
@@ -1545,7 +1551,13 @@ impl SelectPass {
                 (22, B::W),
             ],
         );
+        let order_bgl = layout(gpu, "terrain.select.order", &[(9, B::W), (13, B::W)]);
+        let scatter_bgl = layout(gpu, "terrain.select.scatter", &[(0, B::U(sp)), (9, B::W), (12, B::W), (23, B::W)]);
         SelectPass {
+            order: pipeline(gpu, m, &order_bgl, "cs_order"),
+            scatter: pipeline(gpu, m, &scatter_bgl, "cs_scatter"),
+            order_bgl,
+            scatter_bgl,
             reset: pipeline(gpu, m, &reset_bgl, "cs_reset"),
             expand: pipeline(gpu, m, &expand_bgl, "cs_expand"),
             reset_bgl,
@@ -1562,8 +1574,8 @@ impl Pass for SelectPass {
             name: "terrain.select",
             kind: PassKind::Compute,
             reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
-            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
-            max_dispatches: 32,
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, INSTANCES_SORTED, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
+            max_dispatches: 34,
         }
     }
     fn record(&mut self, ctx: &mut PassContext) {
@@ -1613,20 +1625,41 @@ impl Pass for SelectPass {
                     })
                 })
                 .collect();
-            self.binds = Some((ctx.generation, reset, levels));
+            let order = [
+                d.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("terrain.select.order"),
+                    layout: &self.order_bgl,
+                    entries: &[e(9, COUNTERS), e(13, DRAW_ARGS)],
+                }),
+                d.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("terrain.select.scatter"),
+                    layout: &self.scatter_bgl,
+                    entries: &[e(0, SEL_PARAMS), e(9, COUNTERS), e(12, INSTANCES), e(23, INSTANCES_SORTED)],
+                }),
+            ];
+            self.binds = Some((ctx.generation, reset, levels, order));
         }
-        let (_, reset_bg, level_bgs) = self.binds.as_ref().unwrap();
+        let (_, reset_bg, level_bgs, order_bgs) = self.binds.as_ref().unwrap();
         let args_a = r.buffer(ARGS_A);
         let args_b = r.buffer(ARGS_B);
+        let draw_args = r.buffer(DRAW_ARGS);
         let mut c = ctx.compute();
         c.set_pipeline(&self.reset);
         c.set_bind_group(0, reset_bg, &[]);
-        c.dispatch_workgroups(edits.div_ceil(64).max(2), 1, 1);
+        c.dispatch_workgroups(edits.div_ceil(64).max(3), 1, 1);
         c.set_pipeline(&self.expand);
         // one dispatch per three levels (descendants of list L down to L + 3, writes list L + 3)
         for l in (2..max_level).step_by(3) {
             c.set_bind_group(0, &level_bgs[l as usize], &[]);
             c.dispatch_workgroups_indirect(if args_of(l as u64) == ARGS_A { args_a } else { args_b }, l as u64 * 16);
+        }
+        if near_first() {
+            c.set_pipeline(&self.order);
+            c.set_bind_group(0, &order_bgs[0], &[]);
+            c.dispatch_workgroups(1, 1, 1);
+            c.set_pipeline(&self.scatter);
+            c.set_bind_group(0, &order_bgs[1], &[]);
+            c.dispatch_workgroups_indirect(draw_args, 32);
         }
     }
 }

@@ -42,6 +42,10 @@ pub const SLOTS: ResourceId = ResourceId::Shared("terrain.slots");
 pub const SLOT_META: ResourceId = ResourceId::Shared("terrain.slot_meta");
 pub const DRAW_ARGS: ResourceId = ResourceId::Shared("terrain.draw_args");
 pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
+/// `INSTANCES`, near tiles first (GPU-driven selection, `near_first`).
+pub const INSTANCES_SORTED: ResourceId = ResourceId::Shared("terrain.instances_sorted");
+/// Bits of an instance's last word that hold its cluster slot (the rest: `shaders/select.slang`).
+pub(crate) const SLOT_MASK: u32 = 0x1_ffff;
 /// terrain-0026: shading cell target, pixels (`STW_TERRAIN_FINE_PX` overrides).
 pub const FINE_PX: f32 = 1.0;
 /// terrain-0026: per-cluster normal tiles (Rg8Unorm, `NTILE_COLS` x `NTILE_COLS` tiles of
@@ -285,7 +289,7 @@ impl TerrainGpu {
         );
         graph.import_buffer(SLOTS, storage(gpu, "terrain.slots", vertex_slots as u64 * std::mem::size_of::<SlotInfo>() as u64, wgpu::BufferUsages::empty()));
         graph.import_buffer(SLOT_META, storage(gpu, "terrain.slot_meta", vertex_slots as u64 * 8, wgpu::BufferUsages::empty()));
-        graph.import_buffer(DRAW_ARGS, storage(gpu, "terrain.draw_args", 32, wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC));
+        graph.import_buffer(DRAW_ARGS, storage(gpu, "terrain.draw_args", 64, wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC));
         graph.import_buffer(INSTANCES, storage(gpu, "terrain.instances", vertex_slots as u64 * 16, wgpu::BufferUsages::COPY_SRC));
         // terrain-0026: normal tiles (only GPU-driven selection assigns them)
         let nside = if gpu_driven { NTILE_COLS * NTILE_SIDE } else { NTILE_SIDE };
@@ -961,6 +965,24 @@ pub fn cluster_indices() -> Vec<u16> {
     ix
 }
 
+/// After `cluster_indices` in the index buffer: the grid and the two skirt sides that face the
+/// eye (vertices 113 .. 130 on the edge, 130 .. 147 lowered; the instance names the sides).
+pub fn near_indices() -> Vec<u16> {
+    let mut ix = cluster_indices();
+    ix.truncate(384);
+    for k in 113..129u16 {
+        ix.extend_from_slice(&[k, k + 17, k + 1, k + 1, k + 17, k + 18]);
+    }
+    ix
+}
+
+/// Draw near tiles first, without back faces and without the skirt sides that face away
+/// (GPU-driven selection). `STW_TERRAIN_NEAR_FIRST=0`: everything, in the order it was selected.
+pub(crate) fn near_first() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("STW_TERRAIN_NEAR_FIRST").map_or(true, |v| v != "0"))
+}
+
 struct DrawPass {
     pipeline: wgpu::RenderPipeline,
     index: wgpu::Buffer,
@@ -979,7 +1001,7 @@ impl DrawPass {
             label: Some("terrain.draw_forward"),
             layout: None,
             vertex: wgpu::VertexState { module: m, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            primitive: wgpu::PrimitiveState { cull_mode: (indirect && near_first()).then_some(wgpu::Face::Back), ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(true),
@@ -1002,7 +1024,7 @@ impl DrawPass {
         });
         let index = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("terrain.indices"),
-            contents: bytemuck::cast_slice(&cluster_indices()),
+            contents: bytemuck::cast_slice(&[cluster_indices(), near_indices()].concat()),
             usage: wgpu::BufferUsages::INDEX,
         });
         // One pass per renderer and process: leaking the target list gives the
@@ -1026,7 +1048,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, INSTANCES_SORTED, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -1044,7 +1066,7 @@ impl Pass for DrawPass {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: r.binding(DRAW_UNIFORMS) },
                     wgpu::BindGroupEntry { binding: 1, resource: r.binding(SLOTS) },
-                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(INSTANCES) },
+                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(if self.indirect && near_first() { INSTANCES_SORTED } else { INSTANCES }) },
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(VERTICES) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
@@ -1071,7 +1093,36 @@ impl Pass for DrawPass {
 
 #[cfg(test)]
 mod tests {
-    use super::{Clock, fallback_clearance};
+    use super::{Clock, cluster_indices, fallback_clearance, near_indices};
+
+    /// The two-sided skirts (vs_main's vertices 113 .. 147, for each pair of sides) are the same
+    /// triangles, wound the same way, as those sides of the full skirt.
+    #[test]
+    fn near_skirts_are_two_sides_of_the_full_skirt() {
+        let edge = |k: u16| match k % 32 {
+            k @ 0..8 => k,
+            k @ 8..16 => (k - 8) * 9 + 8,
+            k @ 16..24 => 80 - (k - 16),
+            k => (32 - k) * 9,
+        };
+        let (full, near) = (cluster_indices(), near_indices());
+        assert_eq!((full.len(), near.len()), (576, 480));
+        assert_eq!(full[..384], near[..384]);
+        // a skirt vertex as (edge vertex, lowered), a triangle from its smallest vertex on
+        let tri = |t: [(u16, bool); 3]| (0..3).map(|r| [t[r], t[(r + 1) % 3], t[(r + 2) % 3]]).min().unwrap();
+        for sides in 0..4u16 {
+            let old = |v: u16| if v < 81 { (v, false) } else { (edge(v - 81), true) };
+            let new = |v: u16| (edge(sides * 8 + (v - 113) % 17), v - 113 >= 17);
+            let mut a: Vec<_> = (0..2)
+                .flat_map(|s| full[384 + 48 * ((sides + s) % 4) as usize..][..48].chunks(3))
+                .map(|t| tri([old(t[0]), old(t[1]), old(t[2])]))
+                .collect();
+            let mut b: Vec<_> = near[384..].chunks(3).map(|t| tri([new(t[0]), new(t[1]), new(t[2])])).collect();
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "sides {sides}");
+        }
+    }
 
     #[test]
     fn fallback_plane_does_not_sink_ground_under_a_low_eye() {
