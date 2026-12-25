@@ -94,6 +94,7 @@ struct Args {
     clock_rate: f64,
     time_lapse: Option<TimeLapse>,
     orbit_ev: Option<f64>,
+    exif: bool,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
@@ -218,17 +219,18 @@ fn repeated_flag(a: &[String]) -> Option<&str> {
 }
 
 /// The first flag nothing reads: a typo, or a flag of another branch. It would change nothing,
-/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of this
-/// file, the only one that reads the command line, so a new flag needs no second list.
+/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of the
+/// files that read the command line, so a new flag needs no second list.
 fn unknown_flag(a: &[String]) -> Option<&str> {
-    let known: Vec<&str> = include_str!("main.rs").split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
+    let read_in = concat!(include_str!("main.rs"), "\"", include_str!("engine.rs"));
+    let known: Vec<&str> = read_in.split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
     a.iter().skip(1).map(String::as_str).find(|x| x.starts_with("--") && !known.contains(x))
 }
 
 /// A flag that only acts together with another one that is missing.
 fn idle_flag(a: &[String]) -> Option<(&'static str, &'static str)> {
     let has = |f: &str| a.iter().any(|x| x == f);
-    [("--at", "--date"), ("--look-wb", "--look")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
+    [("--at", "--date"), ("--look-wb", "--look"), ("--eye", "--stand")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
 }
 
 /// The clock rate without `--clock-rate`: real time in a window, so the owner sees water and
@@ -305,6 +307,7 @@ fn parse_args() -> Args {
             assert!(end > start && seconds.is_finite() && seconds > 0.0);
             TimeLapse { start, end, seconds }
         }),
+        exif: has("--exif"),
         orbit_ev: val("--orbit-ev").map(|ev| {
             assert!(!has("--exif"), "--orbit-ev needs auto exposure below orbit");
             ev.parse().expect("--orbit-ev EV100")
@@ -690,6 +693,12 @@ impl Run {
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
         }
+        if let Some(t) = &mut engine.talus {
+            t.deterministic = !args.live();
+        }
+        if let Some(f) = &mut engine.forest {
+            f.deterministic = !args.live(); // same rule as trees
+        }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
@@ -832,7 +841,7 @@ impl Run {
         // Settle the first view before playback or a live walk. Both start
         // at the first path pose, before input advances the camera. Keep the path,
         // world and presentation clocks stationary during loading.
-        if (ctl.realtime || args.record.is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+        if (ctl.realtime || args.record.is_some() || std::env::var_os("STW_MOTION_DUMP").is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
             let start = Instant::now();
             let (w, h) = args.size;
             let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -949,14 +958,12 @@ impl Run {
             let pre = job.join().expect("season loader");
             if key == season_key(&self.args, self.clock.utc()) {
                 let t0 = Instant::now();
-                let overlay = self.engine.overlay_on.get();
                 // the old engine is dropped after the new one exists: peak memory is two engines
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
                         engine.set_utc(self.clock.utc()).ok();
-                        engine.weather = self.engine.weather;
+                        engine.carry_on(&mut self.engine);
                         self.engine = engine;
-                        self.engine.overlay_on.set(overlay);
                         self.surface = TerrainSurface(terrain);
                     }
                     // e.g. no snow field for the new date: keep drawing the old data
@@ -1090,8 +1097,8 @@ impl Run {
                 self.engine.clock_rate = (self.clock.t - previous) / sim_dt;
             }
         }
-        if let Some(ev) = self.args.orbit_ev {
-            self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
+        if !self.args.exif {
+            self.engine.meter_orbit(self.args.orbit_ev, cs.position, cs.d_raw_m);
         }
         self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
@@ -1419,7 +1426,17 @@ impl Run {
         self.engine.finish(gpu);
         let t = self.engine.drain_timings();
         self.all_gpu.extend(t);
-        let s = self.summary();
+        let mut s = self.summary();
+        if let Some(m) = stw_render_core::memory::MemoryReport::new(&gpu.device) {
+            s["gpu_mem_mb"] = serde_json::json!({"allocated": m.allocated >> 20, "reserved": m.reserved >> 20});
+            // STW_GPU_MEM=N: the table by layer and the N largest allocations
+            if let Some(n) = std::env::var("STW_GPU_MEM").ok().and_then(|v| v.parse().ok()) {
+                eprintln!("stw: {}", m.table(n));
+            }
+            if m.over_budget() {
+                eprintln!("stw: WARNING GPU memory over budget: {} MB reserved", m.reserved >> 20);
+            }
+        }
         eprintln!("stw: summary {}", serde_json::to_string_pretty(&s).unwrap());
         if let Some(p) = &self.args.stats {
             let _ = std::fs::write(p.with_extension("summary.json"), serde_json::to_string_pretty(&s).unwrap());
@@ -2006,8 +2023,28 @@ fn headless(args: Args) -> Result<(), String> {
             return Err("--warm 0 renders nothing".into());
         }
         run.ctl.looping = true;
+        // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
+        // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
+        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
+        let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
+            run.args.shots.iter().map(|&f| (None, f)).collect()
+        } else {
+            poses.iter().flat_map(|&p| run.args.shots.iter().map(move |&f| (Some(p), f))).collect()
+        };
         let start_t = run.clock.t;
-        for f in run.args.shots.clone() {
+        for (pose, f) in stills {
+            let mut name = String::new();
+            if let Some(p) = pose {
+                let v: Vec<&str> = p.split(':').collect();
+                let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
+                let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
+                let path = stand_path((at[0], at[1], at[2], at[3]), eye, fov, &run.surface);
+                let end = path.frame_count();
+                run.ctl = Controller::new(path, 0, end, run.args.step, true);
+                name = format!("{}-", v[0]);
+            }
+            run.ctl.looping = true;
             run.ctl.path_frame = f;
             run.clock.t = start_t;
             // without this the next still keeps the last one's exposure (0.24 s of adaptation in
@@ -2017,7 +2054,7 @@ fn headless(args: Args) -> Result<(), String> {
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
             // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
-            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
+            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse::<u32>().expect("STW_DUMP_LIGHT frames")).min(run.args.warm);
             let mut sun_acc = vec![0f32; (w * h) as usize];
             let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
@@ -2054,7 +2091,7 @@ fn headless(args: Args) -> Result<(), String> {
                 }
             }
             if dump_k > 0 {
-                let stem = run.args.shots_dir.join(format!("shot-{f:05}"));
+                let stem = run.args.shots_dir.join(format!("{name}shot-{f:05}"));
                 let res = run.engine.graph.resources();
                 let sv: Vec<u8> = sun_acc.iter().flat_map(|v| v.to_le_bytes()).collect();
                 std::fs::write(stem.with_extension("sunvis.f32"), sv).unwrap();
@@ -2071,7 +2108,7 @@ fn headless(args: Args) -> Result<(), String> {
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
-            let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
+            let p = run.args.shots_dir.join(format!("{name}shot-{f:05}.ppm"));
             let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
             write!(out, "P6\n{w} {h}\n255\n").unwrap();
             for px in pixels.chunks(4) {
@@ -2090,6 +2127,11 @@ fn headless(args: Args) -> Result<(), String> {
     let mut pixels_b = vec![0u8; (w * h * 4) as usize];
     let ref_spp: u64 = std::env::var("STW_REF_SPP").map_or(0, |v| v.parse().expect("STW_REF_SPP samples"));
     run.engine.ref_spp = ref_spp;
+    // STW_MOTION_DUMP=PREFIX (bench/motion): every frame's luma (u8), half-resolution
+    // `vis.depth` (f32) and unjittered camera, for motion-compensated pop and shimmer checks.
+    let mut motion = std::env::var("STW_MOTION_DUMP").ok().map(|p| {
+        ["luma", "depth", "jsonl"].map(|e| std::io::BufWriter::new(std::fs::File::create(format!("{p}.{e}")).expect("motion dump")))
+    });
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
         let prev_pos = run.last_cs.as_ref().map(|c| c.position);
@@ -2157,6 +2199,25 @@ fn headless(args: Args) -> Result<(), String> {
                 }
             }
             ff.stdin.as_mut().unwrap().write_all(&pixels).expect("ffmpeg stdin");
+        }
+        if let Some([luma, depth, pose]) = motion.as_mut() {
+            read(&mut pixels);
+            let l: Vec<u8> = pixels.chunks(4).map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32 + 0.5) as u8).collect();
+            luma.write_all(&l).expect("motion dump");
+            let (rw, rh) = run.args.size;
+            let d = dump_texture(&gpu, run.engine.graph.resources().texture(stw_render_core::vis::VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly);
+            for y in (0..rh as usize).step_by(2) {
+                for x in (0..rw as usize).step_by(2) {
+                    let o = (y * rw as usize + x) * 4;
+                    depth.write_all(&d[o..o + 4]).expect("motion dump");
+                }
+            }
+            let (cam, vp, _) = run.engine.last_view;
+            let vp = run.engine.taa_prev.map_or(vp, |(v, _, _)| v);
+            let i = &run.last_info;
+            let j = serde_json::json!({"path_frame": pf, "size": [rw, rh], "cam": cam.to_array(), "vp_cols": vp.to_cols_array(), "d_m": run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m),
+                "fallback": i.sel.fallback, "near_fallback": i.sel.near_fallback, "missing": i.sel.missing, "near_missing": i.sel.near_missing, "stale": i.sel.stale, "generated": i.terrain.generated, "ev100": i.ev100});
+            writeln!(pose, "{j}").expect("motion dump");
         }
         if run.frames.is_multiple_of(200) {
             eprintln!("stw: frame {} path frame {}", run.frames, run.ctl.path_frame);
@@ -2259,12 +2320,14 @@ mod tests {
     #[test]
     fn orbit_exposure_releases_the_meter() {
         let mut camera = super::engine::Exposure::new(3000.0);
-        camera.meter_orbit(14.8, 4.0e6);
+        camera.meter_orbit(14.8, 4.0e6, 1.0);
         assert!((camera.fixed.unwrap().ev100() - 14.8).abs() < 1e-8);
         let normal = camera.program.settings_for(3000.0).ev100();
-        camera.meter_orbit(14.8, 2.0e6);
+        camera.meter_orbit(14.8, (1.5e5f64 * 3.0e6).sqrt(), 1.0);
         assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
-        camera.meter_orbit(14.8, 1.0e6);
+        camera.meter_orbit(14.8, 1.5e5, 1.0);
+        assert!(camera.fixed.is_none());
+        camera.meter_orbit(14.8, 4.0e6, 0.0); // night side: metered
         assert!(camera.fixed.is_none());
     }
 
@@ -2287,6 +2350,7 @@ mod tests {
         assert_eq!(unknown_flag(&v(&["stw", "--grass", &typo])), Some(typo.as_str()));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
+        assert_eq!(idle_flag(&v(&["stw", "--eye", "3"])), Some(("--eye", "--stand")));
     }
 
     #[test]

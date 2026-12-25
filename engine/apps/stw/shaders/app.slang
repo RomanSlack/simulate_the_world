@@ -95,6 +95,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, b (1 - r) x the canopy's direct share, a canopy coverage
 #include "rock_unmix.slang"
+#include "terrain_shade.slang"
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
@@ -467,7 +468,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
-    if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5)
+    // (sky_w.w: the blocks are terrain-micro's talus, shaded by the rock material below)
+    if (rp.block_sun[3][3] != 0.0 && rp.sky_w.w < 0.5 && rp.scale.w < 1.5)
     {
         float4 stone = stone_material.Load(int3(px, 0));
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
@@ -522,6 +524,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
     float4 rock_nm = float4(0.0, 0.0, 0.0, 0.0); // the rock's material normal, w 1 where evaluated
+    float rock_sun = 1.0;                      // direct sun past the rock's own block steps (geology.rock_normal.w)
     if (rp.rock.x > 0.5)
     {
         float4 rk = geology_rock.Load(int3(px, 0));
@@ -530,8 +533,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             nn = -nn;
         nn = shading_normal(px, nn); // the normal terrain shaded c with (ADR 0028)
         float3 up = normalize(p + rp.camera.xyz);
-        float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-        float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
+        float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, nn, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
         float3 rho = max(c / max(den, 1e-6), 1e-4);
         if (rp.block_local.w > 0. && rp.substrate.w == 0.)
         {
@@ -592,6 +594,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
+            // Where the stand hands over to real trees, the canopy end member is no ground:
+            // the pockets between the rocks hold duff and dry grass.
+            // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
+            mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -611,7 +617,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (ra.w > 0.5)
             {
                 c_rock *= lerp(ra.rgb, 1.0, .86 * slab);
-                rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
+                rock_nm = rock_normal.Load(int3(px, 0));
+                rock_sun = rock_nm.w;
+                rock_nm.w = 1.0;
             }
             if (!mean_cover)
                 c *= lerp(clamp(mix.a_rest / rho, 0.0, 4.0), float3(1.0), saturate(gb.r));
@@ -733,10 +741,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             n = -n;
         float3 ns = shading_normal(px, n);
         float3 up = normalize(p + rp.camera.xyz);
-        // floor: a quarter of flat ground's shading (the depth-derivative normal is
-        // garbage across silhouettes, and dividing by it there drew a bright fringe)
-        float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-        float3 den = max(rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)), 0.25 * flat);
+        float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, ns, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
         // ground normal and albedo ratio: terrain-micro's grain where it drew one, then
         // materials' detail on top (it was evaluated on the same surface)
         float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : ns;
@@ -979,27 +984,36 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 n0 = -n0;
             n0 = shading_normal(px, n0); // the denominator matches terrain's shade (ADR 0028)
             float3 up = normalize(p + rp.camera.xyz);
-            float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-            float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
+            float3 den = terrain_shade(rp.sun_w.rgb, rp.sky_w.rgb, rp.sun.xyz, n0, up, terrain_normal.Load(int3(px, 0)).w >= 0.5);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
             if (mineral)
-                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * bare;
-            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + slope_sky(nr, up) * skf) / max(den, 1e-6);
+                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * rock_sun * bare;
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)
         {
-            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over rock
-            // filling the pixel (the stand solved them for the whole pixel's albedo):
-            // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
+            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over the ground,
+            // lerp(T, S, a). The ground T is rock where the outcrop's own edge says so and soil
+            // and brush in its pockets: rock filling every class 1 cell ended in 38 m squares.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
+            outc = lerp(lerp(outc, c_rock * f_rock + snow_out + rock_spec, rock_m), st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
+    }
+    if (rp.trees.z > 0.5)
+    {
+        // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
+        // class 1 their shadows darken whatever stands there (alpha -1 - share).
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a < -3.5)
+            outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
+        else if (st.a < -1.0 && !on_rock1)
+            outc *= 1.0 - saturate(-1.0 - st.a) * (1.0 - saturate(gb.r));
     }
     if (rp.substrate.w > 0.0)
     {

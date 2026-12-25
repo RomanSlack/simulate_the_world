@@ -327,6 +327,7 @@ pub struct Lakes {
     terrain: Option<Arc<stw_terrain::Terrain>>,
     mirror: std::cell::Cell<Option<(Anchor, DVec3)>>,
     mirror_pending: std::cell::RefCell<Option<MirrorPending>>,
+    mirror_started: std::cell::Cell<bool>,
 }
 
 /// Per-term radiance dump for the lod-pair diagnosis (`STW_LAKES_TERMS=WxH,DIR`, W x H the
@@ -960,7 +961,7 @@ impl Lakes {
             graph.declare_transient(SCENE, desc);
             graph.add_pass(Box::new(LakeScene));
         }
-        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg), terrain: None, mirror: Default::default(), mirror_pending: Default::default() })
+        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg), terrain: None, mirror: Default::default(), mirror_pending: Default::default(), mirror_started: Default::default() })
     }
 
     /// The terrain lakes mirror where the screen does not show it (src/mirror.rs).
@@ -1153,6 +1154,7 @@ impl Lakes {
     /// drawing the old one (parallax-corrected) until the new one arrives.
     fn set_mirror(&self, gpu: &GpuContext, f: &LakeFrameInput, u: &mut LakeFrame) {
         let Some(t) = self.terrain.as_ref().filter(|_| self.shared.scene) else { return };
+        let first = !self.mirror_started.replace(true);
         let mut pending = self.mirror_pending.borrow_mut();
         if let Some((key, rx)) = pending.as_ref()
             && let Ok((texels, shore)) = rx.try_recv()
@@ -1180,11 +1182,13 @@ impl Lakes {
         {
             let (t, sun) = (t.clone(), f.sun_dir);
             let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
+            let build = move || {
                 let up = stw_planet_shape::normal_from_geodetic(a.lat, a.lon);
                 let east = DVec3::new(-a.lon.sin(), a.lon.cos(), 0.0);
                 let _ = tx.send((mirror::build(&t, &a, [sun.dot(east), sun.dot(up.cross(east)), sun.dot(up)]), mirror::shore(&t, &a)));
-            });
+            };
+            // At start-up in place, so a still never depends on how busy the machine is.
+            if first { build() } else { std::thread::spawn(build); }
             *pending = Some(((a, sun), rx));
         }
         if let Some((a, _)) = self.mirror.get() {
@@ -1422,6 +1426,20 @@ mod tests {
                 println!("{hour:>4} {:<24} n {:>7}  p5 {:.3}  p50 {:.3}  p95 {:.3}", b.name, v.len(), q(0.05), q(0.5), q(0.95));
                 assert!((q(0.5) - 1.0).abs() < 0.02, "{}: median ratio {}", b.name, q(0.5));
             }
+        }
+    }
+
+    /// f32 twin of the latitude in `fs_lakes`: within a metre from the salt lake to the tarns.
+    #[test]
+    fn shader_latitude_holds_at_height() {
+        for (lat, h) in [(41.0f64, 1262.0), (40.2, 1350.0), (40.606, 2720.0), (5.0, 4000.0), (70.0, 2000.0)] {
+            let p = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), -1.95, h).as_vec3();
+            let (r, rxy) = (p.length(), p.truncate().length());
+            let s = p.z / r;
+            let h_ell = r - 6_378_137.0 * (1.0 - 0.003_352_81 * s * s);
+            let got = p.z.atan2(rxy * (0.993_305_6 + 0.006_694_38 * h_ell / 6_387_000.0));
+            let north_m = (f64::from(got) - lat.to_radians()) * 6.36e6;
+            assert!(north_m.abs() < 1.0, "{lat} deg, {h} m: {north_m:.2} m north");
         }
     }
 }

@@ -193,6 +193,13 @@ pub struct Prefetch {
     r: Option<i64>,
 }
 
+/// The finest-lattice cell under ECEF point `p`. Cells are addressed by the ellipsoid's normal:
+/// the direction from the Earth's centre is up to 0.19 deg off it, 21 km on the ground.
+fn key_under(p: DVec3) -> stw_planet_shape::CellKey {
+    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(p);
+    stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32).0
+}
+
 impl Prefetch {
     pub(crate) fn update(&mut self, loader: &mut PageLoader, store: &PageStore, pos: DVec3) {
         let r = *self.r.get_or_insert_with(prefetch_r);
@@ -211,7 +218,7 @@ impl Prefetch {
         }
         let ahead = pos + vel * PREDICT_S;
         for (pt, p) in [(0u8, pos), (1u8, ahead)] {
-            let (k, _) = stw_planet_shape::normal_to_key(p.normalize(), 32);
+            let k = key_under(p);
             for &level in store.levels.keys() {
                 let sh = 32 - level as u32 + 6;
                 let n = 1i64 << (level - 6);
@@ -878,6 +885,18 @@ impl GpuSelect {
     }
 }
 
+/// Threads for the frame's own parallel loop. Tree placement, grass windows and the lake
+/// mirror run on rayon's global pool, in pieces of up to tenths of a second, and a worker
+/// takes a job from outside the pool only when it has none of its own left: on the global
+/// pool the frame waited for such a piece to end (terrain-0048).
+fn frame_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = (rayon::current_num_threads() / 2).clamp(1, 4);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("terrain-frame-{i}")).build().expect("frame threads")
+    })
+}
+
 impl TerrainGpu {
     fn gsel(&mut self) -> &mut GpuSelect {
         self.gsel.as_mut().expect("TerrainGpu::new_gpu_driven")
@@ -1200,7 +1219,7 @@ impl TerrainGpu {
         // (the order, and so the job list, is unchanged)
         {
             use rayon::prelude::*;
-            let built: Vec<_> = pending
+            let built: Vec<_> = frame_pool().install(|| pending
                 .par_iter()
                 .map(|&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from)| {
                     let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
@@ -1211,7 +1230,7 @@ impl TerrainGpu {
                     job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
                     job
                 })
-                .collect();
+                .collect());
             self.jobs.extend(built);
         }
         out.generated = self.jobs.len() as u32;
@@ -1655,6 +1674,18 @@ impl Pass for ReadbackPass {
 mod tests {
     use super::*;
 
+    /// The page prefetch is centred on the ground below the eye, not on the point the Earth's
+    /// centre lines up with it (21 km south at Olympus).
+    #[test]
+    fn key_under_is_the_cell_below_the_eye() {
+        let (lat, lon) = (40.656f64.to_radians(), (-111.79f64).to_radians());
+        let k = key_under(stw_planet_shape::geodetic_to_ecef(lat, lon, 3000.0));
+        let (t, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
+        assert_eq!(k.face, t.face);
+        let off = (k.i as i64 - t.i as i64).abs().max((k.j as i64 - t.j as i64).abs());
+        assert!(off < 1 << 9, "{off} finest units off"); // a level-23 cell
+    }
+
     /// terrain-0029: the resident table agrees with a hash map through a churn of inserts
     /// and removals in a small table (long runs, wrap-around), keys at every level.
     #[test]
@@ -1693,6 +1724,33 @@ mod tests {
                 assert_eq!(t.get(&gone), m.get(&gone).copied());
             }
         }
+    }
+
+    /// The frame's loop finishes while background work holds every worker of the global pool
+    /// (on the global pool it would never return here).
+    #[test]
+    fn frame_loop_runs_while_the_global_pool_is_full() {
+        use rayon::prelude::*;
+        use std::sync::mpsc::channel;
+        let wait = std::time::Duration::from_secs(30);
+        let (started, on) = channel();
+        let (off, hold) = channel::<()>();
+        let hold = std::sync::Arc::new(std::sync::Mutex::new(hold));
+        let n = rayon::current_num_threads();
+        for _ in 0..n {
+            let (started, hold) = (started.clone(), hold.clone());
+            rayon::spawn(move || {
+                started.send(()).unwrap();
+                let _ = hold.lock().unwrap().recv(); // until the test drops `off`
+            });
+        }
+        for _ in 0..n {
+            on.recv_timeout(wait).expect("global pool busy");
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(frame_pool().install(|| (0..10_000u64).into_par_iter().sum::<u64>())));
+        assert_eq!(rx.recv_timeout(wait).expect("the frame waited for background work"), 49_995_000);
+        drop(off);
     }
 
     /// The GPU page walk relies on nesting: every page has its parent page (level

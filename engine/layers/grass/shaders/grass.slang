@@ -99,6 +99,7 @@ struct Clump
 [[vk::binding(7, 0)]] StructuredBuffer<Species> species;
 [[vk::binding(8, 0)]] StructuredBuffer<Profile> profiles;
 [[vk::binding(9, 0)]] StructuredBuffer<Clump> clumps_ro;
+[[vk::binding(17, 0)]] StructuredBuffer<uint> clump_order; // far to near within a bucket (order.slang)
 [[vk::binding(10, 0)]] Texture2D<float> depth_tex;
 // grass.emergent (ADR 0038 amendment 1): EMERGENT_N^2 cells of EMERGENT_CELL_M in anchor-local
 // (east, north) metres, centred on the anchor; per cell the tallest emergent tuft packed as
@@ -858,7 +859,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     uint seg = min(level, segs - 1u);
     uint2 cs = uint2(rest & 1u, level - seg); // (side, level within the segment)
 
-    Clump c = clumps_ro[bucket * CAPACITY + inst];
+    Clump c = clumps_ro[bucket * CAPACITY + clump_order[bucket * CAPACITY + inst]];
     uint sp = c.info.x & 0xffu;
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
