@@ -295,3 +295,79 @@ fn depth_ladder_orders_every_decade_and_detects_the_fault() {
     eprintln!("conventional depth, near 1e-6 d: {errors} wrong-order px over {} decades", bad.len());
     assert!(bad.iter().all(|r| r.wrong_order_px > 0), "{bad:?}");
 }
+
+/// `color.hdr` holds radiance x pre_exposure: when the exposure doubles between two frames of a
+/// still image the history has to follow, or the picture lags the exposure.
+#[test]
+fn taau_history_follows_the_exposure() {
+    use stw_render_core::taau::{Taau, TaauParams};
+    use wgpu::TextureUsages as U;
+    const N: u32 = 32; // 256-byte rows
+    const COLOR: ResourceId = ResourceId::Shared("test.color");
+    let gpu = GpuContext::headless().unwrap();
+    let size = wgpu::Extent3d { width: N, height: N, depth_or_array_layers: 1 };
+    let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(N * 8), rows_per_image: None };
+    let run = |ratio: f32, clip: f32| -> f32 {
+        let mut g = FrameGraph::new(&gpu, 8);
+        vis::create_resources(&mut g, &gpu, N, N); // vis.depth stays 0: sky
+        stw_render_core::taau::import_motion(&mut g, &gpu, N, N);
+        g.import_texture(
+            COLOR,
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: U::COPY_DST | U::COPY_SRC | U::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        );
+        let taau = Taau::new(&gpu, COLOR, N, N);
+        let params = taau.params.clone();
+        register_pass(&mut g, Box::new(taau));
+        let vp = glam::DMat4::perspective_infinite_reverse_rh(1.0, 1.0, 0.1);
+        let (v, iv) = (vp.as_mat4().to_cols_array_2d(), vp.inverse().as_mat4().to_cols_array_2d());
+        // Mean output after a frame showing a noisy image with levels `lo` and `hi` (f16 bits).
+        let mut frame = |lo: u16, hi: u16, reset: f32, ratio: f32| -> f32 {
+            let tp = TaauParams {
+                inv_vp: iv,
+                vp: v,
+                vp_jit: v,
+                inv_vp_jit: iv,
+                vp_prev: v,
+                delta: [0.0; 4],
+                params: [0.1, reset, N as f32, N as f32],
+                tune: [clip, 8.0, 0.0, ratio],
+                rest: [0.0; 4],
+            };
+            gpu.queue.write_buffer(&params, 0, bytemuck::bytes_of(&tp));
+            let px: Vec<[u16; 4]> = (0..N * N).map(|i| if i.wrapping_mul(2_654_435_761) >> 31 == 0 { [lo; 4] } else { [hi; 4] }).collect();
+            let image = g.resources().texture(COLOR).clone();
+            gpu.queue.write_texture(image.as_image_copy(), bytemuck::cast_slice(&px), layout, size);
+            g.run_frame(&gpu).unwrap();
+            g.finish(&gpu);
+            let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: (N * N * 8) as u64,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            enc.copy_texture_to_buffer(image.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &dst, layout }, size);
+            gpu.queue.submit([enc.finish()]);
+            dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            let out: Vec<[u16; 4]> = bytemuck::cast_slice(&dst.slice(..).get_mapped_range().unwrap()).to_vec();
+            // f16 to f32 for the positive normal values this image holds
+            let f = |h: u16| 2f32.powi((h >> 10) as i32 - 15) * (1.0 + (h & 1023) as f32 / 1024.0);
+            out.iter().map(|p| f(p[1])).sum::<f32>() / out.len() as f32
+        };
+        let first = frame(0x3000, 0x3800, 1.0, 1.0); // 0.125 and 0.5
+        frame(0x3400, 0x3c00, 0.0, ratio) / first // both doubled
+    };
+    eprintln!("mean after the exposure doubles: {:.3} with the ratio, {:.3} without (clip 1.25 sigma: {:.3})", run(2.0, 100.0), run(1.0, 100.0), run(1.0, 1.25));
+    assert!((run(2.0, 100.0) - 2.0).abs() < 0.01);
+}
