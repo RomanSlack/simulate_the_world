@@ -13,6 +13,8 @@
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 pub mod niche;
+pub mod talus;
+pub use talus::{TALUS_PASS, Talus};
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
 use std::path::{Path, PathBuf};
