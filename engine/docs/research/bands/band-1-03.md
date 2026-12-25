@@ -51,3 +51,37 @@ RMS height per octave of wavelength, mm. Lidar: 0.5 m survey of 2013, 28 to 40 w
   is many of them with steps between, which is why the lidar shows ten times more.
 
 **So:** the noise has the right height on slopes. What is missing is form. Soil is the emptiest ground: real stones of this size are not there at all.
+
+## 3. The fix: stones that lie in soil
+
+`layers/terrain-micro/src/fieldstones.rs`: chance per lattice cell for `talus.rs` classes 4 and 5 (b axis 0.29 to 1.15 m) from the survey's stoniness.
+Cover 2.3% and 0.95% of the ground at stoniness 0.62 (D: the survey's 3.3% split along its falling curve), about half sunk, standing 0.3 of the b axis (E).
+
+RMS height, mm, on a foothill slope of 0.40 with average colluvium (stoniness 0.45). A CPU model, not the engine. Margin 3 dB (research 05's amplitude tolerance), set before the first run.
+
+| Wavelength | target | terrain noise | + soil branch and cobbles of band-30-10cm | + field stones | miss |
+|---|---|---|---|---|---|
+| 0.25 to 0.5 m | 5.9 | 4.1 | 6.3 | 7.6 | +2.2 dB |
+| 0.5 to 1 m | 10.4 | 8.7 | 9.5 | 13.4 | +2.2 dB |
+| 1 to 2 m | 18.2 (M) | 18.0 | 18.6 | 22.0 | +1.6 dB |
+
+- On **stony** colluvium (0.62) it is 8.7, 14.9 and 24.2 mm: +3.4, +3.1 and +2.5 dB. **That misses the margin**, though the target is for average ground, so stonier ground should lie above it.
+- Stones, cobbles and the soil's own noise alone, without terrain's, give 6.4, 10.3 and 12.4 mm: exactly the target below 1 m. **Terrain's 0.6 and 0.3 m lattices
+  were standing in for stones.** Where stones and soil relief are drawn, those two could go; the 1.2 m lattice must stay. Terrain does not know the ground, so this is not done.
+- Mean height rises by 3 to 4 mm (margin 5). Mean colour: quartzite stones on stony colluvium make the ground 3.2% brighter, over the 3% margin; `between()` takes it back to 0.
+- Not double: joint blocks on rock (painted) and the noise (14 mm) under them; talus blocks (100 to 300 mm RMS below 1.5 m, scout-talusfans) and the noise.
+
+## 4. Shared numbers with the neighbours
+
+Soil on a 22 degree slope, mm per octave: 1 to 2 m **18.2**, 0.5 to 1 m **10.4**, 0.25 to 0.5 m **5.9**, 12.5 to 25 cm **3.4**. Steep rock and soil together: 30.6, 15.5, 7.9, 4.0.
+band-3-1 owns 1 to 2 m, this lane 0.25 to 1 m, band-30-10cm stones up to 0.25 m.
+
+## Tried
+
+- 2026-12-25: idea that the noise is 4 dB too quiet, because lattice noise has its power at 1 to 2 cells (65%) and `octave_amp` takes the cell for the wavelength. **Wrong on slopes**: laid on real
+  ground the engine has 0.97 to 1.06 of the lidar at 1 to 2 m. The higher factor (1.65) would overshoot foothills by 70%. Kept as it is.
+- Tussock mounds (3 to 7 cm) under grass clumps: not started. The clumps live on the cube lattice, the soil relief on a plane lattice; it needs one shared address first.
+
+## Best next step
+
+Wire `with_soil` to the soil branch's `SoilMap` (0 on water and off the map) and look at a foothill at 10 to 60 m. Then rock: 44 mm of real relief at 0.5 to 1 m is only painted; the `cliffs` lane has geometry for it.
