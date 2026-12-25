@@ -23,7 +23,7 @@ const SIDE: u32 = 1 << BLOCK_BITS;
 /// Cells a group may reach beyond its block.
 const REACH: u32 = 2;
 /// Share of the crowns' own area a group covers (crowns overlap).
-const PACK: f32 = 0.75;
+const PACK: f32 = 0.6;
 
 /// The cells of a group around the corner (1, 1): the four that share it, their neighbours, the
 /// outer corners.
@@ -143,9 +143,9 @@ impl NearPlacement {
                     let mut site = self.site(&ground, &axes, face, origin, [x as u32, y as u32])?;
                     let mut top = 0.0;
                     if let Some((c, t)) = field.and_then(|f| f.at(face, origin[0] + x as u32, origin[1] + y as u32)) {
-                        // Canopy lower than about 5 m is mostly mahogany, oak and maple; steps of
+                        // Canopy lower than about 4 m is mostly mahogany, oak and maple; steps of
                         // a cliff read as canopy too.
-                        site.cover = c * smoothstep(3.0, 5.5, t) * (1.0 - 0.5 * smoothstep(0.5, 1.5, site.steep));
+                        site.cover = c * smoothstep(2.5, 4.5, t) * (1.0 - 0.5 * smoothstep(0.5, 1.5, site.steep));
                         top = t.max(0.25);
                     }
                     Some(Cell { cover: (site.cover * 256.0) as i64, suit: (site.suit.clamp(-8.0, 8.0) * 256.0) as i32, site, top })
@@ -252,6 +252,7 @@ impl NearPlacement {
                 let over = if cell.top > 3.0 { cell.top.min(tallest * 1.1) } else { tallest };
                 let height = match k {
                     0 => tallest,
+                    _ if cell.top > 3.0 => over * (0.7 + 0.32 * u),
                     1..4 => over * (0.55 + 0.42 * u),
                     _ if unit(h[2]) < 0.45 => over * (0.25 + 0.4 * u),
                     _ => over * (0.5 + 0.45 * u),

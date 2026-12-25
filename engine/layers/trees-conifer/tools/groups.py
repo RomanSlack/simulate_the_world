@@ -67,7 +67,7 @@ if __name__ == "__main__":
         z = np.load(D + n + ".npz")
         x0, y1 = int(z["ux0"]), int(z["uy1"])
         print(n)
-        ref = stats("lidar", np.nan_to_num(z["can"][:M, :M]))
+        ref = stats("lidar", np.nan_to_num(z["can"][:M, :M].astype(np.float32)))
         for f, t in zip(sys.argv[1:], trees):
             k = (t[0] > x0 - 6) & (t[0] < x0 + M + 6) & (t[1] < y1 + 6) & (t[1] > y1 - M - 6)
             stats(os.path.basename(f)[:9], draw([v[k] for v in t], x0, y1), ref)
