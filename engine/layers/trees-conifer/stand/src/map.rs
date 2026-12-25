@@ -17,7 +17,8 @@ use std::sync::Arc;
 use glam::{DMat3, DVec2, DVec3, Vec2};
 use stw_ecology::field::W_WATER;
 use stw_planet_shape::ellipsoid::enu_basis;
-use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
+use stw_planet_shape::cube::face_xyz_to_uv;
+use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key, quadratic_uv_to_st};
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
@@ -104,6 +105,12 @@ fn centre(c: u32) -> u64 {
     ((c as u64) << SH) + (1 << (SH - 1))
 }
 
+/// Centre of the cell `x` from `c`, in finest units. Past the cube face's edge it is the edge
+/// cell's: a wrapped index is ground on the other side of the face.
+fn centre_on_face(c: u32, x: i64) -> u64 {
+    centre((c as i64 + x).clamp(0, (1 << TREE_LEVEL) - 1) as u32)
+}
+
 /// Runs `f(row)` for every row on a few threads and returns the rows in order.
 fn rows<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6usize).clamp(1, 16);
@@ -140,7 +147,7 @@ struct Ground {
 impl Ground {
     fn new(height: &HeightKeyFn, face: u8, i0: u32, j0: u32, n: usize) -> Self {
         let w = n + 2 * PAD;
-        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, centre(i0 + x as u32 - PAD as u32), centre(j0 + y as u32 - PAD as u32)) as f32).collect::<Vec<_>>()).concat();
+        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, centre_on_face(i0, x as i64 - PAD as i64), centre_on_face(j0, y as i64 - PAD as i64)) as f32).collect::<Vec<_>>()).concat();
         let mut sum = vec![0i64; (w + 1) * (w + 1)];
         for y in 0..w {
             let mut row = 0;
@@ -196,6 +203,10 @@ impl NearPlacement {
         let trees = rows(n, |y| {
             let mut out = Vec::new();
             for x in 0..n {
+                // The next face has its own cells.
+                if (i0 + x as u32).max(j0 + y as u32) >> TREE_LEVEL != 0 {
+                    continue;
+                }
                 let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
                 let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
                 if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
@@ -373,6 +384,8 @@ pub struct GpuMap {
     pub count: usize,
     /// Anchor's height.
     pub h0: f64,
+    /// Where the map was asked for (ECEF at the anchor's height): not the anchor by a face's edge.
+    pub asked: DVec3,
 }
 
 /// Lowest base height a cell can store (m).
@@ -411,17 +424,17 @@ impl NearPlacement {
         let anchor = geodetic_to_ecef(la, lo, h0);
         let enu = enu_basis(normal_from_geodetic(la, lo));
         let cell = |e: f64, n: f64| -> DVec2 {
+            // This face's coordinates run on smoothly past its edge.
             let (a, b, _) = ecef_to_geodetic(anchor + enu.x_axis * e + enu.y_axis * n);
-            let (q, sub) = normal_to_key(normal_from_geodetic(a, b), 32);
-            let s = (1u64 << SH) as f64;
-            DVec2::new((q.i as f64 + sub.x) / s - o(k.i) as f64, (q.j as f64 + sub.y) / s - o(k.j) as f64)
+            let uv = face_xyz_to_uv(k.face, normal_from_geodetic(a, b));
+            DVec2::new(quadratic_uv_to_st(uv.x), quadratic_uv_to_st(uv.y)) * (1u64 << TREE_LEVEL) as f64 - DVec2::new(o(k.i) as f64, o(k.j) as f64)
         };
         const D: f64 = 3_000.0;
         let c = cell(0.0, 0.0);
         let (e1, e0, n1, n0) = (cell(D, 0.0), cell(-D, 0.0), cell(0.0, D), cell(0.0, -D));
         let en = (cell(D, D) - cell(D, -D) - cell(-D, D) + cell(-D, -D)) / (4.0 * D * D);
         let terms = [c, (e1 - e0) / (2.0 * D), (n1 - n0) / (2.0 * D), (e1 + e0 - 2.0 * c) / (2.0 * D * D), en, (n1 + n0 - 2.0 * c) / (2.0 * D * D)];
-        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len(), h0 }
+        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len(), h0, asked: geodetic_to_ecef(lat, lon, h0) }
     }
 }
 
@@ -444,30 +457,39 @@ mod tests {
         assert_eq!(rows(100, |k| k * k), (0..100).map(|k| k * k).collect::<Vec<_>>());
     }
 
-    #[test]
-    fn overlapping_windows_hold_the_same_trees() {
+    const FACE: u8 = 2;
+
+    /// Trees over community 0 without a form, carried by the rock field. Ecology pages cover the
+    /// cells from `at` - 64 to `at` + 700.
+    fn placement(at: [u32; 2], height: impl Fn(u64, u64) -> f64 + Send + Sync + 'static) -> NearPlacement {
         use stw_ecology::pages::PageSet;
-        const FACE: u8 = 2;
-        const O: u32 = 1_300_000; // a level-21 cell
-        // Community 0 without a form everywhere; the rock field carries the trees.
-        let page = |c: u32| c / 2 / 64;
-        let keys: Vec<_> = (page(O - 64)..=page(O + 700)).flat_map(|i| (page(O - 64)..=page(O + 700)).map(move |j| (FACE as u32, i, j))).collect();
+        let pages = |c: u32| (c - 64) / 2 / 64..=(c + 700).min((1 << TREE_LEVEL) - 1) / 2 / 64;
+        let keys: Vec<_> = pages(at[0]).flat_map(|i| pages(at[1]).map(move |j| (FACE as u32, i, j))).collect();
         let state = PageSet { level: 20, words: 1, data: vec![0; keys.len() * 64 * 64], keys };
         let field = stw_ecology::CommunityField { state: [(20, state)].into(), cover: Default::default(), cover_table: Vec::new() };
         let (octaves, crown_seed) = crate::pass::seeds();
-        let p = NearPlacement {
+        NearPlacement {
             field: Arc::new(field),
             forms: Vec::new(),
             octaves,
             crown_seed,
-            height_key: Arc::new(|_, i, j| {
-                let (x, y) = ((i >> SH) as f64 - O as f64, (j >> SH) as f64 - O as f64);
-                2_300.0 + 1.7 * x + 40.0 * (y / 23.0).sin() + 6.0 * (x / 5.0 + y / 9.0).sin()
-            }),
+            height_key: Arc::new(move |_, i, j| height(i, j)),
             albedo: Arc::new(|_| None),
             rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.3), margin: Some(-2.0) }))),
             taken: None,
-        };
+        }
+    }
+
+    const O: u32 = 1_300_000; // a level-21 cell
+
+    fn hills(i: u64, j: u64) -> f64 {
+        let (x, y) = ((i >> SH) as f64 - O as f64, (j >> SH) as f64 - O as f64);
+        2_300.0 + 1.7 * x + 40.0 * (y / 23.0).sin() + 6.0 * (x / 5.0 + y / 9.0).sin()
+    }
+
+    #[test]
+    fn overlapping_windows_hold_the_same_trees() {
+        let p = placement([O, O], hills);
         let words = |i0: u32, j0: u32, n: usize| -> std::collections::BTreeMap<(u32, u32), [u32; 2]> {
             p.trees(FACE, i0, j0, n).trees.iter().map(|t| ((i0 + t.ci, j0 + t.cj), pack(t))).collect()
         };
@@ -476,5 +498,36 @@ mod tests {
         big.retain(|k, _| (O + 301..O + 501).contains(&k.0) && (O + 77..O + 277).contains(&k.1));
         assert!(small.len() > 2_000, "{} trees", small.len());
         assert_eq!(small, big);
+    }
+
+    /// A window may run past the cube face's edge. It asks for no ground there (a wrapped cell is
+    /// on the far side of the face) and plants nothing, and the map's frame still finds its cells.
+    #[test]
+    fn windows_end_at_the_faces_edge() {
+        const END: u32 = 1 << TREE_LEVEL;
+        let height = |i: u64, j: u64| {
+            assert!(i >> 32 == 0 && j >> 32 == 0, "ground asked past the face: {i} {j}");
+            // Steady across the edge; wrapped cells would show as a cliff.
+            1_500.0 + 0.5 * ((i >> SH) as f64 - END as f64)
+        };
+        let w = placement([END - 200, O], height).trees(FACE, END - 150, O, 300);
+        assert!(w.trees.len() > 500, "{} trees", w.trees.len());
+        assert!(w.trees.iter().all(|t| t.ci < 150));
+        // No pages here: no trees, only the ground and the frame.
+        let p = placement([O, O], height);
+        let (c, j) = (END - 40, O + 5_000);
+        let (la, lo) = geodetic_from_normal(finest_to_normal(FACE, centre(c), centre(j)));
+        let m = p.gpu_map(la, lo);
+        let place = |i: u32, j: u32| {
+            let (la, lo) = geodetic_from_normal(finest_to_normal(FACE, centre(i), centre(j)));
+            m.enu.transpose() * (geodetic_to_ecef(la, lo, m.h0) - m.anchor)
+        };
+        let o = |c: u32| (c - MAP_N as u32 / 2) & !(BLOCK as u32 - 1);
+        for (i, jj) in [(c, j), (c - 700, j + 300), (END - 1, j - 500)] {
+            let q = place(i, jj);
+            let at = |k: &[f32; 6]| k[0] as f64 + k[1] as f64 * q.x + k[2] as f64 * q.y + k[3] as f64 * q.x * q.x + k[4] as f64 * q.x * q.y + k[5] as f64 * q.y * q.y;
+            let want = [i - o(c), jj - o(j)].map(|v| v as f64 + 0.5);
+            assert!((at(&m.cell_i) - want[0]).abs() < 0.3 && (at(&m.cell_j) - want[1]).abs() < 0.3, "{i} {jj}: {} {} for {want:?}", at(&m.cell_i), at(&m.cell_j));
+        }
     }
 }

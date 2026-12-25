@@ -176,6 +176,8 @@ struct MapFrame {
     anchor: DVec3,
     enu: DMat3,
     h0: f64,
+    /// [`GpuMap::asked`]
+    asked: DVec3,
     cell_i: [f32; 6],
     cell_j: [f32; 6],
 }
@@ -463,7 +465,7 @@ impl Stand {
         self.frame += 1;
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(camera);
         let far = |m: &MapFrame| {
-            let d = m.enu.transpose() * (camera - m.anchor);
+            let d = m.enu.transpose() * (camera - m.asked);
             d.x.hypot(d.y) > MAP_SHIFT_M
         };
         let mut chunk = 0;
@@ -514,7 +516,7 @@ impl Stand {
             if self.map.is_some() {
                 eprintln!("trees-conifer: tree map of {} trees swapped in at frame {}", m.count, self.frame);
             }
-            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
+            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, asked: m.asked, cell_i: m.cell_i, cell_j: m.cell_j });
         }
     }
 

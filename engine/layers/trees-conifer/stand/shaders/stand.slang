@@ -845,7 +845,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (own_shape)
                     {
                         f0r = reference_fractions(id0, c_in, z0);
-                        if (t1 > 0.0)
+                        if (t1 > 0.0 && id1 < ECO_W_WATER) // water has no rows in the table
                             f0r = lerp_fr(f0r, reference_fractions(id1, c_in, z0), t1);
                     }
                     else
