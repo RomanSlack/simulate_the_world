@@ -37,6 +37,9 @@
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
 - `weather-04-canyon-mist-final.jpg`: live engine, the kept mist, which settles to a level in the canyons.
+- `night-04-dusk-to-night.jpg`: live engine, owner pose looking to the mountains, June 26 2012, sun 5.7, 9.5 and 15.3 deg below the horizon. Before (swarm base) the camera ran out of shutter and the night was black. ADR 0108, Proposed.
+- `night-05-last-light.jpg`: the same place from sun -0.4 to -0.9 deg: the valley floor loses the sun first, the crests keep it a few minutes longer.
+- `night-06-sunset-to-night-west.jpg`: one evening towards the sunset, sun +2 to -15 deg, one exposure program.
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.

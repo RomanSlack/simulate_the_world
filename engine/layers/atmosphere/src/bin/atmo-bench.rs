@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use stw_atmosphere::lut_pass::{self, LutPass, MULTISCATTER_LUT, TRANSMITTANCE_LUT, import_luts, read_lut, shared_state};
+use stw_atmosphere::lut_pass::{self, LutPass, MULTISCATTER_LUT, TRANSMITTANCE_LUT, import_luts, read_lut, read_multiscatter, shared_state};
 use stw_atmosphere::model::{Luts, Model, dot, sky_radiance, sky_radiance_parts};
 use stw_atmosphere::AtmosphereParams;
 use stw_render_core::testing::BusyPass;
@@ -244,8 +244,8 @@ fn gpu_luts(gpu: &GpuContext, p: AtmosphereParams) -> Luts {
     assert!(errs.is_empty(), "{errs:?}");
     Luts {
         transmittance: read_lut(gpu, g.resources().texture(TRANSMITTANCE_LUT)),
-        multiscatter: read_lut(gpu, g.resources().texture(MULTISCATTER_LUT)),
-        multiscatter_albedo: lut_pass::read_lut_layer(gpu, g.resources().texture(MULTISCATTER_LUT), 1),
+        multiscatter: read_multiscatter(gpu, g.resources().texture(MULTISCATTER_LUT), 0),
+        multiscatter_albedo: read_multiscatter(gpu, g.resources().texture(MULTISCATTER_LUT), 1),
     }
 }
 
