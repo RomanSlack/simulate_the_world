@@ -46,3 +46,4 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
+- `plant-shadows-02-dapple.jpg`: before and after on the merged swarm (live engine, 100% crops, RTX PRO 4500): leaf shadows and sun flecks under a cottonwood, dapple inside scrub oak, and the valley trees as a check that nothing far changed (ADR 0135).

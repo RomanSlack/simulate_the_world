@@ -79,3 +79,15 @@ A sun image under a crown at height h should measure 0.0093 h / sin(elevation)
 across. The mean light under a crown must not change where one map hands over
 to the next (rings of 5 m, step under 5 percent). Reject if either fails, or if
 the fine map costs more than 0.5 ms on the reference machine.
+
+## Measured against these limits (2026-12-25)
+
+RTX PRO 4500, shared card, indicative, median of 120 frames; not yet on the reference machine.
+
+- Step between the maps (mean light, fine over 25 cm map, exposure taken out): owner-ground
+  -1.0%, 5 m from a cottonwood +0.7%, straight under its crown +13.7%. **Fails** the 5 percent
+  under a crown: the 25 cm map's 42 cm leaves close gaps that the fine map leaves open.
+- Fine map cost: 0.42 and 0.77 ms at a cottonwood, 1.17 ms inside scrub oak, 1.56 ms among firs
+  and oaks (twigs 1.07, shrubs 0.49). **Over** the 0.5 ms, unless the reference machine is two
+  to three times faster. Next: cull casters behind the camera (fast-sunmaps).
+- Resolve: +0.19 ms at owner-ground, +0.19 to +0.22 ms at trees and oak, +0.02 to +0.03 ms from the air.
