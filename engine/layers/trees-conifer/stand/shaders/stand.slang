@@ -659,7 +659,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 {
                     asp = aspen_far(key, asp_share, foot, F.crowns_v.z);
                     asp.grove *= smoothstep(0.74, 0.79, dot(n, up)); // to 40 degrees, as place.rs
-                    alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
+                    // ADR 0189 keeps the measured colour: ASPEN_JUNE loses 31% of the green (agree-broadleaf).
+                    alb = lerp(alb, ASPEN_JUNE, F.map_tau.w > 0.5 ? 0.0 : 0.8 * asp.grove);
                 }
                 float4 f0 = forms[id0 * FORM_STRIDE];
                 float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
