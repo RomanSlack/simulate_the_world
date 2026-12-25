@@ -606,7 +606,11 @@ fn clouds_snapshot_for(args: &Args, world: clock::Utc) -> Option<String> {
     (0..5).filter(|_| valley).find_map(|back| {
         let (y, mo, d, h, _, _) = clock::from_seconds(t - 3600.0 * f64::from(back));
         let id = format!("era5-{y:04}-{mo:02}-{d:02}T{h:02}-blcu");
-        data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists().then_some(id)
+        let found = data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists();
+        if found && back > 0 {
+            eprintln!("stw: no cloud snapshot of the world hour; using {id}, {back} h older");
+        }
+        found.then_some(id)
     })
 }
 
