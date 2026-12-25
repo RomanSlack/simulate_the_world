@@ -127,6 +127,21 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
 
+// The traced share of the sun (ADR 0163). Its noise is even over 3 x 3 pixels, so their mean on
+// one surface is smooth.
+float near_tree_sun(int2 px, float depth)
+{
+    float sum = 0.0, weight = 0.0;
+    [unroll] for (int k = 0; k < 9; k++)
+    {
+        int3 q = int3(px + int2(k % 3 - 1, k / 3 - 1), 0);
+        float w = k == 4 ? 1.0 : saturate(2.0 - 100.0 * abs(vis_depth.Load(q) / depth - 1.0));
+        sum += w * tree_rays.Load(q);
+        weight += w;
+    }
+    return sum / weight;
+}
+
 float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, bool contact, out float high_cover)
 {
     high_cover = 0.0;
@@ -439,7 +454,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 1.5)
-        sunlight *= tree_rays.Load(int3(px, 0));
+        sunlight *= near_tree_sun(px, depth);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis

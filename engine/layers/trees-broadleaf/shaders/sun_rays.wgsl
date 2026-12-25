@@ -67,14 +67,15 @@ fn sun_rays_fs(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     let l = u.sun.xyz;
     let a = normalize(cross(l, select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(l.z) > 0.9)));
     let b = cross(l, a);
-    let shift = 5.588238 * f32(u.info.y & 63u);
-    let n0 = gradient_noise(pos.xy + shift);
-    let n1 = gradient_noise(pos.yx + vec2<f32>(47.0, 17.0) + shift);
+    // Each pixel walks one even sequence over the frames (Roberts, R2). Neighbours start apart.
+    let n0 = gradient_noise(pos.xy);
+    let n1 = gradient_noise(pos.yx + vec2<f32>(47.0, 17.0));
+    let first = (u.info.y & 1023u) * u.info.x;
     var seen = 0.0;
     for (var i = 0u; i < u.info.x; i++) {
-        // Even samples of the disc (Roberts' R2 sequence).
-        let r = sqrt((f32(i) + n0) / f32(u.info.x)) * u.sun.w;
-        let t = 6.2831853 * fract(n1 + 0.6180340 * f32(i));
+        let k = f32(first + i);
+        let r = sqrt(fract(n0 + 0.7548777 * k)) * u.sun.w;
+        let t = 6.2831853 * fract(n1 + 0.5698403 * k);
         let d = normalize(l + (a * cos(t) + b * sin(t)) * r);
         var hit = false;
         if (wood) {
@@ -85,7 +86,7 @@ fn sun_rays_fs(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
                 hit = blocked(o, d, u.tune.y, u.tune.x, LEAVES, FIRST_HIT);
             }
         } else {
-            let near = select(u.tune.y, mix(u.tune.z, u.tune.w, fract(n0 + 0.7548777 * f32(i))), on_plant);
+            let near = select(u.tune.y, mix(u.tune.z, u.tune.w, fract(n0 + n1 + 0.6180340 * k)), on_plant);
             hit = blocked(o, d, near, u.tune.x, WOOD | LEAVES, FIRST_HIT);
         }
         seen += select(1.0, 0.0, hit);
