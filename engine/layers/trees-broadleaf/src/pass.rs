@@ -18,7 +18,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DMat3, DMat4, DVec3, DVec4};
+use glam::{DMat3, DMat4, DVec3, DVec4, Vec3};
 use stw_ecology::CommunityField;
 use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
@@ -307,6 +307,8 @@ struct State {
     placed: Option<Placed>,
     /// The placed set changed since the far shadow last took it.
     replaced: bool,
+    /// Counts the placements drawn so far.
+    placement: u64,
     far: Option<FarShadow>,
     /// Largest instance count logged, and whether an overflow was reported.
     peak: usize,
@@ -686,7 +688,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, placement: 0, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -744,6 +746,21 @@ impl TreesBroadleaf {
         }
     }
 
+    /// This layer's crowns when they are not placement `seen` (ADR 0170): centre (ECEF), horizontal
+    /// and vertical radius (m), extinction per metre in summer leaf.
+    pub fn crowns(&self, seen: &mut u64) -> Option<Vec<(DVec3, f32, f32, f32)>> {
+        let s = self.shared.state.borrow();
+        let p = s.placed.as_ref().filter(|_| s.placement != *seen)?;
+        *seen = s.placement;
+        let own = s.leaves.len();
+        Some(p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, _)| {
+            let a = &s.lib[arch as usize];
+            let c = a.crown_c * scale;
+            let at = DVec3::from(b) + Vec3::new(c.x * rot[0] - c.y * rot[1], c.x * rot[1] + c.y * rot[0], c.z).as_dvec3();
+            (p.anchor + p.enu * at, a.crown_r.x * scale, a.crown_r.z * scale, a.k_ext / scale)
+        }).collect())
+    }
+
     pub fn stats(&self) -> TreeStats {
         let s = self.shared.state.borrow();
         TreeStats { placed: s.placed_count, drawn: s.drawn }
@@ -779,6 +796,7 @@ impl TreesBroadleaf {
             st.placed_count = trees.len() + ext.len();
             st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
             st.replaced = true;
+            st.placement += 1;
             st.pending = None;
             st.placed_cell = st.pending_cell;
             st.full = st.pending_full;
@@ -826,6 +844,7 @@ impl TreesBroadleaf {
                 st.placed_count = trees.len() + ext.len();
                 st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
                 st.replaced = true;
+                st.placement += 1;
                 st.placed_cell = cell;
                 st.full = false;
             } else {

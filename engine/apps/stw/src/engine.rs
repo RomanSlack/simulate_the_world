@@ -713,6 +713,9 @@ pub struct Engine {
     /// Show one `lighting.sun` term as grey instead of the shaded terrain
     /// (`--sun-vis-debug combined|contact|horizon`).
     pub sun_vis_debug: Option<SunDebugTerm>,
+    /// Long shadow field on (ADR 0170), and the tree placement it holds.
+    long_shadows: bool,
+    long_seen: u64,
     /// clouds-0006 state when `--clouds`; seconds since the weather snapshot (advects
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
@@ -1151,6 +1154,15 @@ impl Engine {
                 }),
             },
         );
+        // Long shadows at low sun (ADR 0170; `STW_LONG=0` for A/B).
+        let long_shadows = std::env::var("STW_LONG").as_deref() != Ok("0");
+        if long_shadows {
+            let t = terrain.clone();
+            lighting.set_long_shadows(lighting_gi::long_shadow::LongShadows::new(gpu, Arc::new(move |lat, lon, cell: f64| {
+                // terrain's level with cells of about this size (9.8 m at level 20)
+                t.height_at(lat, lon, (20.0 - (cell / 9.8).log2()).round().clamp(10.0, 22.0) as u8).0
+            })));
+        }
         let horizon = HorizonFeed::new(gpu);
         graph.import_buffer(LIGHT_HORIZON_PAGES, horizon.borrow().hz.out.clone());
 
@@ -1428,6 +1440,8 @@ impl Engine {
             sky_bounce: true,
             sky_vis_debug: false,
             sun_vis_debug: None,
+            long_shadows,
+            long_seen: 0,
             clouds,
             snowfall,
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(stw_wind::parse).transpose()?,
@@ -1871,6 +1885,13 @@ impl Engine {
             });
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
+        if self.long_shadows {
+            let leaf = if stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)) { 0.15 } else { 1.0 };
+            let crowns = self.trees.as_ref().and_then(|t| t.crowns(&mut self.long_seen)).map(|v| {
+                v.into_iter().map(|(centre, radius, half_height, ext)| lighting_gi::long_shadow::Crown { centre, radius, half_height, ext: ext * leaf }).collect()
+            });
+            self.lighting.update_long_shadows(gpu, cam.pos, crowns);
+        }
         self.lighting.write_sun(
             gpu,
             &SunFrame {
@@ -1895,6 +1916,7 @@ impl Engine {
                     let plane = cam.pos + up * (depth / weight.max(1e-6) - h);
                     Some(project_cloud_map(map, up, sun, plane))
                 }),
+                tree_map: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
@@ -1995,7 +2017,9 @@ impl Engine {
                 s.set_frame(gpu, &frame, t);
             }
             rp.roots = t.root_contacts();
-            rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
+            if !self.long_shadows {
+                rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
+            }
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }

@@ -565,6 +565,7 @@ impl Rig {
                 caster_count: f.candidates.len() as u32,
                 horizon_pages: f.horizon,
                 cloud: f.cloud,
+                tree_map: None,
                 frame_index: f.frame,
                 debug: f.debug,
             },

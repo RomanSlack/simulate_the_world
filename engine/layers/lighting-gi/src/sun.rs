@@ -267,6 +267,8 @@ pub enum SunDebugTerm {
     Cloud = 4,
     /// The near-terrain march alone (lighting-gi-0010).
     Near = 5,
+    /// The long shadow march alone (ADR 0170).
+    Long = 6,
 }
 
 /// Per-frame CPU input of `lighting.sun`.
@@ -287,6 +289,9 @@ pub struct SunFrame<'a> {
     pub caster_count: u32,
     pub horizon_pages: &'a [HorizonPageDesc],
     pub cloud: Option<CloudMapping>,
+    /// The trees' sun map (camera-relative ECEF to clip): inside it the long shadow march
+    /// leaves the crowns' shadows to the map.
+    pub tree_map: Option<glam::DMat4>,
     pub frame_index: u32,
     pub debug: SunDebugTerm,
 }
@@ -771,6 +776,9 @@ pub(crate) struct SunShared {
     pub horizon_descs: wgpu::Buffer,
     /// lighting-gi-0002's data page pool for the near-terrain march (`None`: off).
     pub height_pool: Option<HeightPool>,
+    /// The long shadow field (ADR 0170; `None`: off).
+    pub long: Option<crate::long_shadow::LongShadows>,
+    pub long_uniform: wgpu::Buffer,
     /// Bumped when `height_pool` changes (the pass rebuilds its bind group).
     pub pool_gen: u64,
     pub sampler: wgpu::Sampler,
@@ -796,6 +804,7 @@ const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_RESOLVED_SCALE, clear: Some(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) },
     // the far-field part of `lighting.sky` (lighting-gi-0010); open sky where not written
     ColorTarget { id: LIGHT_SKY_VIS, clear: Some(wgpu::Color { r: 0.5, g: 0.5, b: 1.0, a: 0.0 }) },
+    ColorTarget { id: LIGHT_FAR_CROWNS, clear: Some(wgpu::Color::WHITE) },
 ];
 
 const READS_WITH_CASCADES: &[ResourceId] = &[
@@ -1103,6 +1112,9 @@ impl SunPass {
                 storage_entry(12, f, true),
                 storage_entry(13, f, true),
                 storage_entry(14, f, true),
+                uniform_entry(15, f, false),
+                storage_entry(16, f, true),
+                storage_entry(17, f, true),
             ],
         });
         let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1125,6 +1137,7 @@ impl SunPass {
                     Some(wgpu::TextureFormat::R16Float.into()),
                     Some(wgpu::TextureFormat::R16Float.into()),
                     Some(wgpu::TextureFormat::Rgba8Unorm.into()),
+                    Some(wgpu::TextureFormat::R8Unorm.into()),
                 ],
             }),
             multiview_mask: None,
@@ -1184,6 +1197,9 @@ impl Pass for SunPass {
                     wgpu::BindGroupEntry { binding: 12, resource: hp(|h| &h.pages) },
                     wgpu::BindGroupEntry { binding: 13, resource: hp(|h| &h.dir) },
                     wgpu::BindGroupEntry { binding: 14, resource: hp(|h| &h.table) },
+                    wgpu::BindGroupEntry { binding: 15, resource: s.long_uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 16, resource: s.long.as_ref().map_or(dummy.clone(), |l| l.heights.as_entire_binding()) },
+                    wgpu::BindGroupEntry { binding: 17, resource: s.long.as_ref().map_or(dummy.clone(), |l| l.plants.as_entire_binding()) },
                 ],
             });
             self.bind = Some((key, bg));
@@ -1242,6 +1258,8 @@ pub(crate) fn create(
             U::STORAGE | U::COPY_DST,
         ),
         height_pool: None,
+        long: None,
+        long_uniform: buf("lighting.long_shadow uniform", size_of::<crate::long_shadow::LongUniform>() as u64, U::UNIFORM | U::COPY_DST),
         pool_gen: 0,
         sampler: d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lighting.sun cloud"),
@@ -1441,6 +1459,8 @@ impl SunShared {
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+        let long = self.long.as_ref().map_or(Zeroable::zeroed(), |l| l.uniform(f.camera, sun, f.tree_map));
+        q.write_buffer(&self.long_uniform, 0, bytemuck::bytes_of(&long));
         self.plan.clone()
     }
 }

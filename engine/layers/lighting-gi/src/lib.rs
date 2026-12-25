@@ -18,6 +18,7 @@
 pub mod atomics;
 pub mod horizon;
 pub mod horizon_gpu;
+pub mod long_shadow;
 pub mod samples;
 pub mod sun;
 pub mod sun_scenes;
@@ -52,6 +53,9 @@ pub mod resources {
     pub const LIGHT_KEY: ResourceId = ResourceId::Shared("light.key");
     /// `R16Float`: visibility of the key body's disc, two-sided. Per frame.
     pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+    /// `R8Unorm`: the distant crowns' part of `light.sun_vis`, already in it (ADR 0170). For a
+    /// consumer that looks for the lit surface among a pixel's neighbours: this part is no noise.
+    pub const LIGHT_FAR_CROWNS: ResourceId = ResourceId::Transient("light.far_crowns");
     /// `Rgba8Unorm`: xy bent normal (octahedral), z sky visibility, w specular cone (cos half angle).
     pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
     /// `R16Float`: metres; occluders larger than this are this layer's, smaller the material's.
@@ -240,6 +244,7 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
     for (id, format) in [
         (LIGHT_SUN_VIS, wgpu::TextureFormat::R16Float),
+        (LIGHT_FAR_CROWNS, wgpu::TextureFormat::R8Unorm),
         (LIGHT_SKY_VIS, wgpu::TextureFormat::Rgba8Unorm),
         (LIGHT_RESOLVED_SCALE, wgpu::TextureFormat::R16Float),
         (LIGHT_REFLECTION, wgpu::TextureFormat::Rgba16Float),
@@ -346,6 +351,25 @@ impl Lighting {
         let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
         s.height_pool = Some(pool);
         s.pool_gen += 1;
+    }
+
+    /// The long shadow field (ADR 0170); `lighting.sun` marches it from the next frame on.
+    pub fn set_long_shadows(&self, field: long_shadow::LongShadows) {
+        let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
+        s.long = Some(field);
+        s.pool_gen += 1;
+    }
+
+    /// Moves the long shadow field after the camera; `crowns` when the trees changed.
+    pub fn update_long_shadows(&self, gpu: &GpuContext, camera: glam::DVec3, crowns: Option<Vec<long_shadow::Crown>>) {
+        if let Some(s) = &self.sun
+            && let Some(f) = s.borrow_mut().long.as_mut()
+        {
+            if let Some(c) = crowns {
+                f.set_crowns(c);
+            }
+            f.update(gpu, camera);
+        }
     }
 
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).

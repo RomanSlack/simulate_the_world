@@ -75,6 +75,7 @@ float3 sun_height_k(float3 p)
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
 [[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
 [[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
+[[vk::binding(37, 0)]] Texture2D<float> far_crowns;  // light.far_crowns: the distant crowns' part of it (ADR 0170)
 [[vk::binding(8, 0)]] Texture2D<float4> micro_surface;  // terrain_micro.surface: xyz normal (ECEF axes)
 [[vk::binding(9, 0)]] Texture2D<float4> micro_material; // terrain_micro.material: albedo ratio, sun factor (< 0: none)
 [[vk::binding(10, 0)]] Texture2D<float4> snow_surface;  // snow_ice.surface: cover x albedo x terrain weights, cover
@@ -396,17 +397,22 @@ float3 sun_share(float g)
 // fraction of the neighbourhood. Cloud and terrain shadows are smooth here and come through.
 float blade_sun(int2 px, float own, float dist)
 {
+    // The shadow of a distant tree is thinner than this neighbourhood on flat ground: it stays
+    // the pixel's own.
+    float crowns = far_crowns.Load(int3(px, 0));
+    own /= max(crowns, 0.02);
     float sum = 0.0, best = own;
     [unroll] for (int i = 0; i < 8; i++)
     {
         float a = 2.4 * i + .6;
-        float s = saturate(sun_vis.Load(int3(px + int2(round(float2(cos(a), sin(a)) * (1.6 + .5 * i))), 0)).x);
+        float s = saturate(sun_vis.Load(int3(px + int2(round(float2(cos(a), sin(a)) * (1.6 + .5 * i))), 0)).x
+                         / max(far_crowns.Load(int3(px + int2(round(float2(cos(a), sin(a)) * (1.6 + .5 * i))), 0)), 0.02));
         sum += s;
         best = max(best, s);
     }
     // Far tufts are several pixels of one flat strip that shadows itself: only a shadow that
     // covers the whole neighbourhood is real there.
-    return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
+    return saturate(lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist))) * crowns;
 }
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0

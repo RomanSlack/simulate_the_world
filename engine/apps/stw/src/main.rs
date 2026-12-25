@@ -349,6 +349,7 @@ fn parse_args() -> Args {
                 "contact" => T::Contact,
                 "horizon" => T::Horizon,
                 "near" => T::Near,
+                "long" => T::Long,
                 "cloud" => T::Cloud,
                 x => panic!("--sun-vis-debug combined|contact|horizon|near|cloud, not {x}"),
             }

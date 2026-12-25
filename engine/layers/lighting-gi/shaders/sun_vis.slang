@@ -110,6 +110,7 @@ struct FsOut
     float sun_vis : SV_Target0;
     float resolved_scale : SV_Target1;
     float4 sky_vis : SV_Target2; // light.sky_vis (lighting-gi-0010: far-field sky from the horizons)
+    float far_crowns : SV_Target3; // light.far_crowns (long_shadow.slang)
 };
 
 float disc_fraction(float y)
@@ -121,6 +122,8 @@ float disc_fraction(float y)
     float b = su.disc[(i + 1u) >> 2u][(i + 1u) & 3u];
     return lerp(a, b, f);
 }
+
+#include "long_shadow.slang"
 
 // ---- contact shadows ---------------------------------------------------------------
 
@@ -872,6 +875,7 @@ FsOut fs_sun(VsOut i)
     if (depth <= 0.0)
     {
         o.sun_vis = 1.0;
+        o.far_crowns = 1.0;
         o.resolved_scale = 0.0;
         o.sky_vis = float4(0.5, 1.0, 1.0, 0.0);
         return o;
@@ -964,7 +968,15 @@ FsOut fs_sun(VsOut i)
     o.sky_vis.y = vcloud;
     o.sky_vis.w *= vcloud;
 
-    float v = min(vc, min(vm, vh)) * vcloud;
+    // Long shadows (ADR 0170). Inside the trees' sun map the crowns' shadow is the map's.
+    float2 far = long_march(p, footprint);
+    if (any(lu.map_x != 0.0))
+    {
+        float2 m = abs(float2(dot(p, lu.map_x.xyz) + lu.map_x.w, dot(p, lu.map_y.xyz) + lu.map_y.w));
+        far.y = lerp(1.0, far.y, smoothstep(0.84, 0.998, max(m.x, m.y)));
+    }
+    vh = min(vh, far.x);
+    float v = min(vc, min(vm, vh)) * vcloud * far.y;
     switch (su.flags.w)
     {
     case 1u: v = vc; break;
@@ -972,9 +984,11 @@ FsOut fs_sun(VsOut i)
     case 3u: v = vh; break;
     case 4u: v = vcloud; break;
     case 5u: v = vnear; break;
+    case 6u: v = far.x * far.y; break;
     default: break;
     }
     o.sun_vis = v;
+    o.far_crowns = far.y;
     o.resolved_scale = min(scale, 65504.0);
     return o;
 }
