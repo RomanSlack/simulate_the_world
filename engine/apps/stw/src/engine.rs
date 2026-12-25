@@ -1954,7 +1954,7 @@ impl Engine {
         // Preserve the horizontal match to Lighting::new. Only the
         // atmospheric SH component has a known directional distribution.
         // 0.6 + 0.4 n.up has neither the bright side of the sky nor the sunlit ground below the
-        // horizon: 0.47 of the light on a face turned from a high sun (ADR 0300). Clouds hide the
+        // horizon: 0.38 to 0.56 of the light on steep faces (ADR 0300). Clouds hide the
         // clear lobe by the share of the beam they stop.
         let cloud_beam = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
             f64::from(crate::snowfall::sun_beam(col, &state.lock().unwrap().params, info.ground_m, sun.dot(up)))
@@ -1970,21 +1970,20 @@ impl Engine {
         if directional > 0. && let Some((sh, _)) = self.sky_sh {
             let ground = self.ground_albedo(up, cs.d_raw_m).unwrap_or(stw_atmosphere::params::DEFAULT_GROUND_ALBEDO);
             let sh_level = stw_atmosphere::sh9::irradiance(&sh, up.to_array());
-            sky_lobe[6][3] = cloud_beam as f32;
             for c in 0..3 {
                 let gain = light.sky[c] as f64 / e_sky[c].max(1e-12);
                 sky_rest[c] = (gain * (e_sky[c] - directional * e_sky_clear[c] * sky_ratio[c] as f64)) as f32;
-                // Level ground gets the level irradiance from the lobe.
-                let fit = e_sky_clear[c] / sh_level[c].max(1e-12);
                 for i in 0..9 {
-                    sky_lobe[i][c] = (gain * fit * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
+                    sky_lobe[i][c] = (gain * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
                 }
-                // Reflectance of the sunlit plain inside the lobe: as the lobe holds it, and as it is.
                 if old_slopes { continue; }
+                // Reflectance of the sunlit plain inside the lobe: as the lobe holds it, and as it is.
                 sky_lobe[c][3] = directional as f32 * sky_ratio[c] * ground[c];
                 sky_lobe[3 + c][3] = directional as f32 * ground[c];
+                // What SH9 lacks on level ground: the next band's zonal term, P4(n.up).
+                sky_lobe[6 + c][3] = (gain * directional * (e_sky_clear[c] - sh_level[c])) as f32 * sky_ratio[c];
             }
-            sky_rest[3] = 1.0;
+            sky_rest[3] = 1.0 + cloud_beam as f32;
         }
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],

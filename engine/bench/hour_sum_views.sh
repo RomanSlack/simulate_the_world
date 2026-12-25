@@ -2,7 +2,7 @@
 # lane hour-sum, on the pod: views before (STW_SLOPE_SKY=0) and after ADR 0300, one binary, one
 # render at a time. hour_sum_views.sh OUT [names...]
 set -uo pipefail
-OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"; WANT=" ${*:-vv014 olympus-0800 olympus-1300 owner valley-trees olympus-air blanche} "
+OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"; WANT=" ${*:-vv014 vv009 owner owner-lowsun valley-trees olympus-0800 olympus-air blanche} "
 BIN=$CARGO_TARGET_DIR/release/stw
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"
 one() { # name, flags...
@@ -27,8 +27,12 @@ p.paste(a.resize((w, h)), (0, 0)); p.paste(b.resize((w, h)), (0, h + 6)); p.save
 PY
   rm -f "$OUT/$n-0/"*.ppm "$OUT/$n-1/"*.ppm
 }
+photo() { python3 -c "
+import json; v = json.load(open('bench/mountains/views.json'))['$1']; p = v['pose']; W, H = v['size']
+print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s' % (p['lat'], p['lon'], p['heading_true'], p['pitch'], p['hag'], p['fov_v_deg'], W, H, v['utc']) + (' --aod %s' % v['aod550'] if 'aod550' in v else ''))"; }
 P=40.701214,-111.858794; A="--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45"
-one vv014 --stand 40.684627,-111.797970,145.630,14.640 --eye 5 --fov 16.2 --utc 2008-06-12T00:52 --materials analytic --trees --forest --rock --shrubs
+for v in vv014 vv009; do one $v $(photo $v) --materials analytic --trees --forest --rock --shrubs; done
+one owner-lowsun --stand $P,120,4 --utc 2012-06-26T01:45 --clouds $FULL
 one olympus-0800 $A --utc 2026-07-15T14:00 $FULL
 one olympus-1300 $A --utc 2026-07-15T19:00 $FULL
 one owner --stand $P,156,2 --utc 2012-06-25T21:00 --clouds $FULL
