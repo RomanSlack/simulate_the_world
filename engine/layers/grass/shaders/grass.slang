@@ -2040,6 +2040,9 @@ float4 canopy_main(FsIn i, out float share)
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
+    // ADR 0104: past the tufts, slopes keep terrain's slope cover (the same weight, slope_weight in
+    // slope_cover.slang); this canopy is one pigment per community and painted them flat.
+    fade *= 1.0 - smoothstep(0.010, 0.030, 1.0 - dot(gn, up)) * smoothstep(70.0, 200.0, d);
     return float4(c, opacity * fade * support);
 }
 
