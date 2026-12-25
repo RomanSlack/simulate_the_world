@@ -21,6 +21,12 @@ pub fn enabled() -> bool {
     std::env::var("STW_ALPINE").as_deref() != Ok("0")
 }
 
+/// `STW_ALPINE_CUTS=0`: every pixel reads the field and its textures have full size from the
+/// start, to compare picture and time in one build.
+fn cuts() -> bool {
+    std::env::var("STW_ALPINE_CUTS").as_deref() != Ok("0")
+}
+
 /// The shader's `AlpineFrame` (layers/ecology/shaders/alpine.slang).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -52,7 +58,7 @@ struct Ring {
     n: usize,
     lattice_deg: f64,
     bake: BakeFn,
-    /// One texel until there is alpine ground near (`STW_ALPINE_LAZY=0`: full size at once).
+    /// One texel until there is alpine ground near (`STW_ALPINE_CUTS=0`: full size at once).
     texture: wgpu::Texture,
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
@@ -65,9 +71,12 @@ pub struct Alpine {
     /// Wait for the worker (headless): which field a frame shows must not depend on how fast it
     /// was baked.
     pub wait: bool,
+    /// A run whose pictures must not depend on timing: it also waits for the first distant ring.
+    pub still: bool,
     near: Ring,
     far: Ring,
     views: Views,
+    cuts: bool,
     /// Day of year of the last frame.
     day: Arc<AtomicU32>,
 }
@@ -115,7 +124,7 @@ impl Alpine {
         let near = Ring::new(gpu, "app.alpine_field", N, alpine::ANCHOR_DEG, field);
         let far = Ring::new(gpu, "app.alpine_far", FAR_N, FAR_ANCHOR_DEG, far_field);
         let views = Arc::new(Mutex::new((0, [near.view(), far.view()])));
-        Self { terrain, lakes, wait: false, near, far, views, day: Default::default() }
+        Self { terrain, lakes, wait: false, still: false, near, far, views, cuts: cuts(), day: Default::default() }
     }
 
     pub fn views(&self) -> Views {
@@ -129,8 +138,8 @@ impl Alpine {
         // Both bakes start before either is waited for. Grass and trees need the near field in the
         // first frame anyway, so that frame waits for it.
         [&mut self.near, &mut self.far].map(|r| r.start(&self.terrain, self.lakes.as_ref(), lat, lon));
-        let first = self.near.held.is_none();
-        let new = [self.near.take(gpu, self.wait || first), self.far.take(gpu, self.wait)];
+        let (first, first_far) = (self.near.held.is_none(), self.still && self.far.held.is_none());
+        let new = [self.near.take(gpu, self.wait || first), self.far.take(gpu, self.wait || first_far)];
         if new.contains(&true) {
             let mut v = self.views.lock().unwrap();
             *v = (v.0 + 1, [self.near.view(), self.far.view()]);
@@ -176,14 +185,14 @@ impl Alpine {
             plane,
             flow,
             far,
-            up: v(stw_planet_shape::normal_from_geodetic(la, lo), h - alpine::ICE_FLOOR_M.0 as f64),
+            up: v(stw_planet_shape::normal_from_geodetic(la, lo), if self.cuts { h - alpine::ICE_FLOOR_M.0 as f64 } else { 1e9 }),
         }
     }
 }
 
 impl Ring {
     fn new(gpu: &GpuContext, label: &'static str, n: usize, lattice_deg: f64, bake: BakeFn) -> Self {
-        let side = if std::env::var("STW_ALPINE_LAZY").as_deref() == Ok("0") { n } else { 1 };
+        let side = if cuts() { 1 } else { n };
         Self { label, n, lattice_deg, bake, texture: Self::texture(gpu, label, side), held: None, work: None }
     }
 

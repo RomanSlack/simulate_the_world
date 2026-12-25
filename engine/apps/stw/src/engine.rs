@@ -1982,6 +1982,7 @@ impl Engine {
         // From higher up the 8 km field is a small part of the view, and the Dive would bake one
         // (seconds) every other frame.
         self.alpine.wait = self.deterministic && cs.d_raw_m < 50_000.0;
+        self.alpine.still = self.deterministic;
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
