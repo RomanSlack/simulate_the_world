@@ -365,8 +365,9 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
-[shader("fragment")]
-float4 resolve_fs(VsOut i) : SV_Target0
+static float resolved_sun = 1.0; // the pixel's sun visibility, for ambient_share
+
+float4 resolve_surface(VsOut i)
 {
     int2 px = int2(i.pos.xy);
     uint2 size;
@@ -387,6 +388,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float high_cover, unused;
     float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    resolved_sun = sunlight;
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -1059,6 +1061,47 @@ float4 resolve_fs(VsOut i) : SV_Target0
         outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed, relief);
     }
     return float4(outc * rp.scale.rgb, 1.0);
+}
+
+// ADR 0115: the ambient share of the pixel's luminance for lighting.local, + 2 where blades,
+// leaves or wood cover it.
+float ambient_share(int2 px, float3 p)
+{
+    float v = rp.scale.w > 0.5 ? resolved_sun : 1.0;
+    float plant = 0.0, lit = 0.5;
+    float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
+    float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0);
+    if (tr.a >= 1.0)
+    {
+        plant = 1.0;
+        lit = tr.a - 1.0;
+    }
+    else
+    {
+        float3 yw = float3(.2126, .7152, .0722);
+        float3 up = normalize(p + rp.camera.xyz);
+        float3 n = shading_normal(px, up);
+        float s = dot(rp.sun_w.rgb, yw) * max(dot(n, rp.sun.xyz), 0.0);
+        float k = dot(rp.sky_w.rgb, yw) * (0.6 + 0.4 * dot(n, up));
+        lit = s / max(s + k, 1e-6);
+        lit = lerp(lit, saturate(gb.b / max(1.0 - gb.r, 1e-3)), gb.a);
+        lit = lerp(lit, saturate(gb.g / max(gb.r, 1e-3)), gb.r);
+        plant = gb.r > 0.5 ? 1.0 : 0.0;
+    }
+    return 2.0 * plant + (1.0 - lit) / max(1.0 - lit + lit * v, 1e-4);
+}
+
+[shader("fragment")]
+float4 resolve_fs(VsOut i) : SV_Target0
+{
+    float4 c = resolve_surface(i);
+    int2 px = int2(i.pos.xy);
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(rp.inv_view_proj, float4(ndc, max(vis_depth.Load(int3(px, 0)), 1e-30), 1.0));
+    c.a = ambient_share(px, wp.xyz / wp.w);
+    return c;
 }
 
 // ---- app.present: color.display scaled to the target, plus the overlay text ----

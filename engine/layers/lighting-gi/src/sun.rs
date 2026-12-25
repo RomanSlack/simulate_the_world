@@ -138,6 +138,8 @@ pub struct SunParams {
     /// March start offset along the normal and depth tolerance, in pixel footprints.
     pub contact_start_px: f32,
     pub contact_eps_px: f32,
+    /// March step in pixels (the step count adapts, up to `live_taps[2]`).
+    pub contact_step_px: f32,
     /// Width of the cascade 0 -> 1 blend band, fraction of the window half-width.
     pub fade_fraction: f32,
     /// Live tap counts (PCF, blocker, contact steps, contact rays). Live contact uses one
@@ -170,15 +172,16 @@ impl Default for SunParams {
             depth_bias_texels: 0.5,
             max_kernel_texels: 16.0,
             blocker_search_m: 2000.0,
-            contact_max_m: 2.0,
-            contact_max_px: 40.0,
+            contact_max_m: 3.0,
+            contact_max_px: 240.0,
             contact_min_thickness_m: 0.005,
             contact_thickness_per_m: 0.02,
             contact_thickness_px: 2.0,
             contact_start_px: 1.5,
             contact_eps_px: 1.0,
+            contact_step_px: 5.0,
             fade_fraction: 0.15,
-            live_taps: [12, 8, 16, 1],
+            live_taps: [12, 8, 48, 1],
             history_free_taps: [48, 16, 48, 16],
             near_steps: 24,
             near_max_levels: 4,
@@ -1420,7 +1423,7 @@ impl SunShared {
             flags: [self.planner.is_some() as u32, self.planner.is_some() as u32, f.cloud.is_some() as u32, f.debug as u32],
             bias: [p.normal_offset_texels, p.depth_bias_texels, p.max_kernel_texels, p.blocker_search_m],
             contact: [p.contact_min_thickness_m, p.contact_thickness_per_m, p.contact_start_px, p.contact_eps_px],
-            contact2: [p.contact_thickness_px, taps[3].max(1) as f32, 0.0, 0.0],
+            contact2: [p.contact_thickness_px, taps[3].max(1) as f32, p.contact_step_px, 0.0],
             casc,
             cloud_u,
             cloud_v,
