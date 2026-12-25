@@ -81,8 +81,8 @@ struct ShrubFrame
 [[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_patch;
 [[vk::binding(11, 0)]] Texture2D<float4> patch_tiles;
 [[vk::binding(12, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
-static const int PATCH_TILE = 4;        // src/pass.rs PATCH_TILE
-static const float PATCH_REACH_M = 3.0; // a tile serves a walk station this close to its point
+static const int PATCH_TILE = 2;        // src/pass.rs PATCH_TILE
+static const float PATCH_REACH_M = 1.5; // a tile serves a walk station this close to its point
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"

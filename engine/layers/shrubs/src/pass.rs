@@ -31,7 +31,7 @@ pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const MAX_OCT: usize = 8;
 /// Pixels per side of a patch noise tile (shrubs.slang PATCH_TILE).
-const PATCH_TILE: u32 = 4;
+const PATCH_TILE: u32 = 2;
 /// Depth-difference span for the shading normal (px), as the stand and snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
 
