@@ -34,7 +34,7 @@ pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
 /// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.44;
+const BAND_COVER: f32 = 0.37;
 /// Share of the cells of a fully stocked band that hold a tree.
 const BAND_FILL: f32 = 0.97;
 /// Tallest tree the map stores (m).

@@ -1118,7 +1118,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // Meltwater darkens recently uncovered soil. Preserve snow radiance.
     if (rp.snow.z > 0.0)
-        outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * (1.0-saturate(gb.r)));
+    {
+        float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
+    }
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
