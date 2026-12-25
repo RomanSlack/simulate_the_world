@@ -490,10 +490,12 @@ struct Run {
     /// lake month, snow date, cloud snapshot); a date step that changes the key rebuilds the
     /// engine for the new date once the keys have been quiet for `SEASON_SETTLE_S`.
     clock: clock::WorldClock,
-    season: String,
+    season: SeasonKey,
     season_pending: Option<Instant>,
+    /// The key whose data could not be loaded in full, so it is not tried again every hour.
+    season_failed: Option<SeasonKey>,
     /// Worker loading the season data for (key, instant).
-    season_job: Option<(String, clock::Utc, Instant, std::thread::JoinHandle<SeasonPreload>)>,
+    season_job: Option<(SeasonKey, clock::Utc, Instant, std::thread::JoinHandle<SeasonLoad>)>,
     target_format: wgpu::TextureFormat,
     ctl: Controller,
     surface: TerrainSurface,
@@ -608,19 +610,64 @@ struct SeasonPreload {
     clouds: Option<Arc<stw_clouds::Snapshot>>,
 }
 
-impl SeasonPreload {
-    fn load(args: &Args, world: clock::Utc) -> std::thread::JoinHandle<SeasonPreload> {
+/// What the worker hands over for a new season key.
+enum SeasonLoad {
+    /// The changed parts, for the engine that runs (ADR 0200).
+    Swap(engine::SeasonSwap),
+    /// Data for a new engine.
+    Rebuild(SeasonPreload),
+}
+
+impl SeasonLoad {
+    fn start(gpu: &GpuContext, args: &Args, old: &SeasonKey, new: &SeasonKey, world: clock::Utc) -> std::thread::JoinHandle<Self> {
         let snapshot = args.clouds.then(|| clouds_snapshot_for(args, world));
-        std::thread::spawn(move || SeasonPreload {
-            terrain: open_terrain(world),
-            clouds: snapshot.and_then(|id| match engine::load_cloud_snapshot(id.as_deref()) {
-                Ok(s) => Some(Arc::new(s)),
-                Err(e) => {
-                    eprintln!("stw: {e} (the reload reads it again)");
-                    None
-                }
-            }),
+        if !new.needs_new_engine(old) {
+            let gpu = gpu.clone();
+            let clouds = snapshot.filter(|_| new.clouds != old.clouds);
+            let snow = (new.snow != old.snow).then_some((world.0, world.1, world.2, world.3, world.4));
+            return std::thread::spawn(move || Self::Swap(engine::SeasonSwap::load(&gpu, clouds, snow)));
+        }
+        std::thread::spawn(move || {
+            Self::Rebuild(SeasonPreload {
+                terrain: open_terrain(world),
+                clouds: snapshot.and_then(|id| match engine::load_cloud_snapshot(id.as_deref()) {
+                    Ok(s) => Some(Arc::new(s)),
+                    Err(e) => {
+                        eprintln!("stw: {e} (the reload reads it again)");
+                        None
+                    }
+                }),
+            })
         })
+    }
+}
+
+/// Which built data a world instant selects, by part.
+#[derive(Clone, Debug, PartialEq)]
+struct SeasonKey {
+    albedo: String,
+    lakes: u32,
+    snow: String,
+    clouds: String,
+}
+
+impl SeasonKey {
+    /// Clouds and snow change in the running engine. The land albedo and the lake month are still
+    /// built into the stand, the shores and the plants (ADR 0200, steps 2 and 3).
+    fn needs_new_engine(&self, old: &Self) -> bool {
+        (&self.albedo, self.lakes) != (&old.albedo, old.lakes)
+    }
+
+    /// The key of the data in the engine after a swap from `old` to this one, where a part that
+    /// could not be loaded keeps its old data (and so is asked for again on the way back).
+    fn loaded(self, old: &Self, clouds: bool, snow: bool) -> Self {
+        Self { clouds: if clouds { self.clouds } else { old.clouds.clone() }, snow: if snow { self.snow } else { old.snow.clone() }, ..self }
+    }
+}
+
+impl std::fmt::Display for SeasonKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "albedo {}  lakes m{:02}  snow {}  clouds {}", self.albedo, self.lakes, self.snow, self.clouds)
     }
 }
 
@@ -628,17 +675,20 @@ impl SeasonPreload {
 /// the lake month, the selected snow field and the cloud snapshot. Equal keys mean the
 /// loaded data is already right; time of day alone never changes it (except the hourly
 /// cloud snapshots where they are built).
-fn season_key(args: &Args, w: clock::Utc) -> String {
+fn season_key(args: &Args, w: clock::Utc) -> SeasonKey {
     let doy = day_of_year(w.0, w.1, w.2);
     let albedo = stw_terrain::albedo::AlbedoStore::dir_for_day(doy).map_or("default".into(), |(_, n, _)| n.to_string());
-    let lakes = if std::env::args().any(|a| a == "--no-lakes") { 0 } else { w.1 };
+    // The raster, not the month: the level follows the month in every frame. Only the opt-in
+    // inlets and runoff are built for the level of the month.
+    let monthly = ["STW_INLETS", "STW_RUNOFF"].iter().any(|v| std::env::var_os(v).is_some());
+    let lakes = if std::env::args().any(|a| a == "--no-lakes") { 0 } else if monthly { w.1 } else { engine::lake_raster(w.1).unwrap_or(0) };
     let snow = if args.snow {
         stw_snow_ice::SnowField::path_for_instant((w.0, w.1, w.2, w.3, w.4), engine::SNOW_FIELD_MAX_MINUTES)
             .map(|(p, _)| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
             .unwrap_or_else(|_| "missing".into())
     } else { "off".into() };
     let clouds = if args.clouds { clouds_snapshot_for(args, w).unwrap_or_else(|| "default".into()) } else { "off".into() };
-    format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
+    SeasonKey { albedo, lakes, snow, clouds }
 }
 
 impl Run {
@@ -903,6 +953,7 @@ impl Run {
             clock,
             season,
             season_pending: None,
+            season_failed: None,
             season_job: None,
             target_format,
             ctl,
@@ -960,9 +1011,12 @@ impl Run {
             // The finest dataset time key is hourly. Avoid filesystem probes
             // for every simulated minute when accelerating through a day.
             if (u.0, u.1, u.2, u.3) != (last.0, last.1, last.2, last.3)
-                && self.season_pending.is_none() && season_key(&self.args, u) != self.season
+                && self.season_pending.is_none()
             {
-                self.season_pending = Some(Instant::now());
+                let key = season_key(&self.args, u);
+                if key != self.season && self.season_failed.as_ref() != Some(&key) {
+                    self.season_pending = Some(Instant::now());
+                }
             }
         }
         // clouds drift with the world clock when it runs faster than real time
@@ -977,16 +1031,32 @@ impl Run {
             if key != self.season && self.season_job.as_ref().is_none_or(|j| j.0 != key) {
                 eprintln!("stw: season data {} -> {} for {}-{:02}-{:02}: loading", self.season, key, u.0, u.1, u.2);
                 // a job for an older key finishes on its own and is dropped
-                self.season_job = Some((key, u, Instant::now(), SeasonPreload::load(&self.args, u)));
+                self.season_job = Some((key.clone(), u, Instant::now(), SeasonLoad::start(gpu, &self.args, &self.season, &key, u)));
             }
         }
-        // The worker's data is in: build the engine for it on this thread (the hitch). Playback
-        // waits for it, so the frame that switches does not depend on how fast the disk is.
+        // The worker's data is in: put it into the engine, or build a new one on this thread (the
+        // hitch). Playback waits for it, so the frame that switches does not depend on how fast
+        // the disk is.
         if self.season_job.as_ref().is_some_and(|j| !live || j.3.is_finished()) {
             let (key, at, started, job) = self.season_job.take().unwrap();
-            let pre = job.join().expect("season loader");
+            let load = job.join().expect("season loader");
             if key == season_key(&self.args, self.clock.utc()) {
                 let t0 = Instant::now();
+                let pre = match load {
+                    SeasonLoad::Rebuild(pre) => pre,
+                    SeasonLoad::Swap(new) => {
+                        let got = key.clone().loaded(&self.season, new.clouds.is_some(), new.snow.is_some());
+                        self.engine.swap_season(new);
+                        self.season_failed = (got != key).then_some(key);
+                        self.season = got;
+                        eprintln!(
+                            "stw: season data swapped: loaded on a worker in {:.1} s, main thread {:.2} ms",
+                            (t0 - started).as_secs_f64(),
+                            t0.elapsed().as_secs_f64() * 1e3
+                        );
+                        return;
+                    }
+                };
                 // the old engine is dropped after the new one exists: peak memory is two engines
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
@@ -994,11 +1064,15 @@ impl Run {
                         engine.carry_on(&mut self.engine);
                         self.engine = engine;
                         self.surface = TerrainSurface(terrain);
+                        self.season = key;
+                        self.season_failed = None;
                     }
                     // e.g. no snow field for the new date: keep drawing the old data
-                    Err(e) => eprintln!("stw: season data for {}-{:02}-{:02} not loaded, keeping the old: {e}", at.0, at.1, at.2),
+                    Err(e) => {
+                        eprintln!("stw: season data for {}-{:02}-{:02} not loaded, keeping the old: {e}", at.0, at.1, at.2);
+                        self.season_failed = Some(key);
+                    }
                 }
-                self.season = key;
                 eprintln!(
                     "stw: season data reloaded: loaded on a worker in {:.1} s, main-thread build {:.2} s",
                     (t0 - started).as_secs_f64(),
@@ -1356,7 +1430,7 @@ impl Run {
                 lt.0, lt.1, lt.2, lt.3, lt.4, i.sun_el_deg, i.sun_az_deg, moon_el, moon_lit * 100.0, if i.moon_key { " (THE LIGHT)" } else { "" }, i.e_sun_g, i.e_sky_g
             ),
         );
-        h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() || self.season_job.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
+        h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_string().to_uppercase(), if self.season_pending.is_some() || self.season_job.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
         h.line(Tone::Grey, &format!("WEATHER {}  {KEY_HELP}", engine::WEATHER[self.engine.weather.preset]));
         let yn = |b: bool| if b { "YES" } else { "NO" };
         h.line(
@@ -2297,7 +2371,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_clock_rate, repeated_flag};
+    use super::{SeasonKey, SeasonLoad, default_clock_rate, repeated_flag};
 
     #[test]
     fn time_lapse_stops_at_arrival() {
@@ -2340,6 +2414,27 @@ mod tests {
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
         assert_eq!(idle_flag(&v(&["stw", "--eye", "3"])), Some(("--eye", "--stand")));
+    }
+
+    #[test]
+    fn a_new_hour_or_snow_day_keeps_the_engine() {
+        let key = |albedo: &str, lakes, snow: &str, clouds: &str| SeasonKey { albedo: albedo.into(), lakes, snow: snow.into(), clouds: clouds.into() };
+        let june = key("v5-june", 6, "off", "default");
+        assert!(!key("v5-june", 6, "off", "era5-2012-06-25T18-blcu").needs_new_engine(&june));
+        assert!(!key("v5-june", 6, "20130201T1800", "default").needs_new_engine(&june));
+        assert!(key("v5-june", 7, "off", "default").needs_new_engine(&june));
+        assert!(key("v5-july", 6, "off", "default").needs_new_engine(&june));
+        // the worker makes GPU objects for the thread that draws
+        fn sent<T: Send>() {}
+        sent::<SeasonLoad>();
+    }
+
+    #[test]
+    fn a_part_that_failed_to_load_keeps_its_old_key() {
+        let old = SeasonKey { albedo: "v1".into(), lakes: 12, snow: "a".into(), clouds: "x".into() };
+        let new = SeasonKey { snow: "missing".into(), clouds: "y".into(), ..old.clone() };
+        assert_eq!(new.clone().loaded(&old, true, false), SeasonKey { clouds: "y".into(), ..old.clone() });
+        assert_eq!(new.clone().loaded(&old, false, false), old);
     }
 
     #[test]

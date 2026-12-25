@@ -267,20 +267,34 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
+/// The built lake raster nearest to a world month.
+fn nearest_month(built: impl Iterator<Item = u32>, month: u32) -> Option<u32> {
+    built.min_by_key(|&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) })
+}
+
+/// Month of the lake raster that world month `month` draws; `None` without any.
+pub fn lake_raster(month: u32) -> Option<u32> {
+    let root = stw_water_lakes::default_dir();
+    nearest_month((1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()), month)
+}
+
 fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
-    let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
-    let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
+    let Some(m) = lake_raster(month) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
     stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
 }
 
-/// Lake level by place for the layers that only ask where the water stands.
-fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
-    let r = open_region(month)?;
-    Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
+/// Month of high water in the mountain lakes: what grows on a shore roots above it in every month.
+const HIGH_WATER_MONTH: u32 = 6;
+
+/// High water by place, for the layers that place plants and stones along shores. Not the level
+/// of the world month: shrubs do not walk down the shore as the lake falls (ADR 0200).
+fn lake_level() -> Option<crate::alpine::LakeLevelFn> {
+    let r = open_region(HIGH_WATER_MONTH)?;
+    Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, HIGH_WATER_MONTH))))
 }
 
 fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
@@ -1002,7 +1016,7 @@ impl Engine {
             }
             _ => None,
         };
-        let level = d.lakes.and_then(lake_level);
+        let level = d.lakes.and_then(|_| lake_level());
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;
@@ -1603,6 +1617,18 @@ impl Engine {
         self.debug_levels = old.debug_levels;
         self.ref_spp = old.ref_spp;
         self.overlay_on.set(old.overlay_on.get());
+    }
+
+    /// Puts the data of another date into the running engine, between two frames (ADR 0200).
+    pub fn swap_season(&mut self, new: SeasonSwap) {
+        if let (Some(state), Some((snapshot, field))) = (&self.clouds, new.clouds) {
+            state.lock().unwrap().set_field(field);
+            self.cloud_columns = Some(snapshot);
+        }
+        if let (Some(snow), Some(field)) = (&mut self.snow, new.snow) {
+            snow.set_field(field);
+            self.albedo_cache = None;
+        }
     }
 
     /// Everything that carries over from earlier frames back to its state at startup, so each
@@ -2451,6 +2477,30 @@ pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapsho
     Ok(snap)
 }
 
+/// The parts of a season that change without a new engine, read and uploaded on a worker thread
+/// (ADR 0200). `None`: that part stays, or could not be loaded.
+#[derive(Default)]
+pub struct SeasonSwap {
+    pub clouds: Option<(Arc<stw_clouds::Snapshot>, stw_clouds::field::CloudField)>,
+    pub snow: Option<stw_snow_ice::FieldGpu>,
+}
+
+impl SeasonSwap {
+    /// `clouds`: snapshot id as in `EngineDesc::clouds_snapshot`; `snow`: the world instant.
+    pub fn load(gpu: &GpuContext, clouds: Option<Option<String>>, snow: Option<(i32, u32, u32, u32, u32)>) -> Self {
+        let clouds = clouds.map(|id| {
+            let s = Arc::new(load_cloud_snapshot(id.as_deref())?);
+            let field = stw_clouds::field::CloudField::new(gpu, &s, &cloud_noise());
+            Ok::<_, String>((s, field))
+        });
+        let snow = snow.map(|utc| SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES).map(|(f, _)| stw_snow_ice::FieldGpu::new(gpu, f)));
+        fn or_old<T>(part: Option<Result<T, String>>) -> Option<T> {
+            part?.map_err(|e| eprintln!("stw: season data not loaded, keeping the old: {e}")).ok()
+        }
+        Self { clouds: or_old(clouds), snow: or_old(snow) }
+    }
+}
+
 fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snap: &stw_clouds::Snapshot) -> Result<(SharedCloudState, Box<dyn stw_render_core::Pass>), String> {
     use stw_clouds::{CloudParams, field::CloudField};
     let t0 = Instant::now();
@@ -2492,6 +2542,13 @@ fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn most_month_steps_keep_the_lake_raster() {
+        let raster: Vec<u32> = (1..=12).map(|m| nearest_month([1, 6, 10].into_iter(), m).unwrap()).collect();
+        assert_eq!(raster, [1, 1, 1, 6, 6, 6, 6, 6, 10, 10, 10, 1]);
+        assert_eq!(nearest_month(std::iter::empty(), 6), None);
+    }
 
     #[test]
     fn placement_keeps_the_same_calibration_after_a_season_swap() {
