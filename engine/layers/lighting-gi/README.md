@@ -171,6 +171,7 @@ ARCHITECTURE.md section 6 gives "Lighting / GI / shadows" **2.0 ms**. Kept, spli
 | **Total** | | **2.00** (M2 spend 1.50) |
 
 - Above 10 km camera distance (B0, B1) cascades and contact shadows are off: about 0.4 ms total, which leaves room in the frame where `clouds` takes its full 1.5 ms.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `lighting.sun`: olympus-air 0.79 / 0.80, vv001 0.72 / 0.73, vv014 0.64 / 0.64, owner 0.37 / 0.38, Dive at 88 m 0.19 / 0.19. Horizon pages ran no job (still camera). Before sky train S6, so without `lighting.local` and the longer contact rays. The RTX 4070 SUPER has not been timed on this build.
 - **The 0.80 ms sun line is the risk.** Two cascades re-rasterize every caster in them. Raster cost on this GPU: 0.33 ms for 2.45 M triangles (render-core metrics). B4 content will have several times that, and wind animation defeats page caching (UE docs: World Position Offset "always invalidates cached pages every frame"). S11 measured: two uncached cascades 2.5 to 3.2 ms p99; the cached scrolling proxy 0.36 to 0.50 ms p99 on segments without a full redraw and about 3 ms on redraw frames. Time-slicing the redraw is estimated at 0.8 to 1.2 ms on redraw frames, not yet measured; if it measures over 0.80, S11's fallback request is about 1.2 ms (sun 0.80 plus 0.40 from other lighting slices). Cached cascades with swaying trees are not measured.
 - **CPU:** at most 0.15 ms per frame (cascade fits, horizon page bookkeeping, at most 12 dispatches and draws). The RT path must also fit this, including TLAS upload.
 - **VRAM:** 128 MB on the raster path: cascades 2 x 16.8 MB (D32), horizon cache 64 MB (512 pages of 64^2 texels x 32 B), light buffers about 20 MB, history about 8 MB, panorama 2 MB. The RT path may add up to 256 MB of acceleration structures (S11 must measure).
@@ -284,6 +285,39 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
 4. Consumers multiply direct sun radiance by `light.sun_vis` (R16Float, 0..1, already includes the cloud term) and read `light.resolved_scale` for statistical sub-scale shadowing.
 5. Cascades (trees, rocks, any mesh caster) need casters in render-core's cluster pools and `cull.candidates`; then set `cascades: Some(CascadeDesc::default())` and `caster_count` to the candidate count. That is a render-core / terrain-0009 request, not something this layer can do.
 
+## Local light (ADR 0115)
+
+Three parts tie plants, stones and ground together at the scale of a tuft:
+
+1. **`lighting.local`** (`src/local.rs`, `shaders/local_light.slang`), after the surface resolve. Per pixel 2 slices x 2 sides x 6 depth samples mark a 32-bit visibility mask (thin blades let light pass behind them), and the lit colour of each newly covered sector is one bounce. A 4 x 4 depth-aware mean follows, then the factor multiplies the ambient share of `color.hdr`. Reach 0.12 of the distance, 0.25 to 6 m, at most 160 px.
+2. **Contact rays** in `lighting.sun`: up to 240 px or 3 m, one step per 5 px, at most 48 steps. One ray per pixel over the sun's disc, so the penumbra widens with distance. A receiver lit from behind (a leaf with the sun on its far side) ignores hits near its own plane. In `lighting.local` a plant pixel ignores samples near its own leaf's plane too (a leaf is lit from both sides).
+3. **`foliage_light.slang`** (include only): `foliage_sun(h, mu)`, `foliage_sky(h)` and `foliage_gain(omega, soil, h)`, the mean light at height h of a stand and the light scattered more than once. Fitted to `examples/canopy-ref.rs`.
+
+**Contracts it relies on.** `grass.surface.b` = (1 - r) x the canopy's sun share; `light.sky_vis.y` = cloud transmittance, already multiplied into `w`; `color.hdr.a` between the resolve and `lighting.local` = ambient share of luminance, + 2 on plants (`lighting.local` sets it back to 1).
+
+**Against Monte Carlo** (`tests/local_gpu.rs`, one run, RTX PRO 4500, 32 frames averaged, 24 steps instead of the live 6, 1,024 rays per point):
+
+| Scene | Pass, mean rgb | Truth, mean rgb | Mean abs error |
+|---|---|---|---|
+| Gully, 45 degree walls, one lit red | 0.844 0.810 0.788 | 0.815 0.773 0.745 | 0.038 |
+| Ground within 1.2 m of a lit ball | 0.892 0.830 0.789 | 0.919 0.858 0.817 | 0.028 |
+
+The same test file holds a lone leaf in open sky: factor 0.999 (0.85 0.74 0.67 before leaves ignored their own plane).
+
+**Limits.** Occluders off screen or hidden behind others are missed. Contact rays treat leaves as opaque. Part 1 is off by default until thin blades stop casting as walls (owner foreground 1.6 times too dark); `STW_LOCAL_LIGHT=1` turns it on.
+
+**Cost.** Indicative only: p50 over 150 frames at 1920x1080 on an RTX 4090 shared with other jobs, not the reference machine and not an exclusive run.
+
+| View | `lighting.sun` before | after | `lighting.local` (new) |
+|---|---|---|---|
+| owner | 0.313 ms | 0.447 | 0.415 |
+| mid | 0.325 | 0.511 | 0.590 |
+| low | 0.398 | 0.517 | 0.393 |
+| air | 0.629 | 0.630 | 0.365 |
+| ground (pitch -35, close) | none | 0.566 | 0.906 |
+
+**Known gaps.** The deepest tuft shade is about a fifth too heavy and low sun straw a little too orange (blind critic, 2026-12-24). Conifers, shrubs and snow use the terrain normal's light split in `ambient_share`. The older per-layer shade (duff, `root_sky`, the near sky march) was not A/B tested against this pass. Shimmer in motion was not checked.
+
 ## Spike S11 (the riskiest choice)
 
 [tasks/spikes/s11-sun-visibility-rt-vs-raster.md](../../tasks/spikes/s11-sun-visibility-rt-vs-raster.md): sun visibility from 1 km down to a grass blade on live-generated, wind-animated cluster geometry, **ray query vs two raster cascades plus contact shadows**, within 0.80 ms p99 including acceleration-structure maintenance at 447 m/s. It decides the upgrade path of Decision 1, and with it whether DDGI-style probes could ever share the same acceleration structures.
@@ -385,3 +419,7 @@ in one write into a buffer of their own, with only the table entries that change
 Horizons made from a refilled pool equal those from a fresh one bit for bit (RTX 3090,
 `tests/horizon_pool_gpu.rs`). A new table buffer holds zeros, which the shaders read as entries, so
 the first flush sends all of it (reviewer 3 found that; ff8748d38 alone lacks it).
+
+### 2026-12-24. Local light (swarm lane gi, ADR 0115)
+
+See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468bd66), blind critic: `mid` new clearly, `owner` new modestly, `low` tie. The first version blackened broad leaves (0.13 to 0.31 of their former light). The contact ray was suspected first and was innocent; the plant branch of `lighting.local` let a leaf hide its own sky. Attempts in `experiments.jsonl`.
