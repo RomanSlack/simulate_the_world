@@ -15,6 +15,7 @@ static const float3 RB_SHAPE = float3(1.0, 1.2, 0.62); // block edges over the l
 static const float RB_JITTER = 0.72;                   // spread of a joint's position, in cells
 static const float RB_TOP = 11.0;                      // size of the largest blocks (m), each level a third of the last
 static const float RB_AMP = 0.30;                      // spread of the blocks' offsets over the level's size
+static const float RB_ROOF = 1.7;                      // no block reaches further out, over the amplitude (rb_offset is under 1.67)
 static const float RB_TURN = 0.22;                     // turn of a block's own joints against its parent's
 static const float RB_LEVEL_TONE = 0.982;              // mean darkening of one level's joints
 static const float RB_TONE_MEAN = 0.913;               // of all five
@@ -87,7 +88,10 @@ RbHit rb_walk(float3 v, float3 dv, float t, float eps, float3 slope, float h0, f
     r.c = rb_locate(v + dv * (t + eps), seed);
     float3 inv = 1.0 / float3(abs(dv.x) < 1e-6 ? 1e-6 : dv.x, abs(dv.y) < 1e-6 ? 1e-6 : dv.y, abs(dv.z) < 1e-6 ? 1e-6 : dv.z);
     r.hit = h0 + dot(slope, 0.5 * (r.c.lo + r.c.hi)) < amp * rb_offset(r.c.k, seed);
-    for (uint i = 1u; i < steps && !r.hit; ++i)
+    // a climbing ray above every possible block has left the rock (RB_ROOF: the largest offset)
+    float rise = dot(slope, dv);
+    float roof = RB_ROOF * amp + 0.5 * (1.0 + RB_JITTER) * dot(al, float3(1.0)) - h0 - dot(slope, v);
+    for (uint i = 1u; i < steps && !r.hit && !(rise > 0.0 && rise * r.t > roof); ++i)
     {
         float3 te = max((select(dv > 0.0, r.c.hi, r.c.lo) - v) * inv, r.t);
         r.axis = te.x < te.y ? (te.x < te.z ? 0u : 2u) : (te.y < te.z ? 1u : 2u);
@@ -158,7 +162,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
             float h0 = -dot(slope, v);
             float vn = dot(e, nf);
             float3 d = -normalize(vn < 0.3 ? e + nf * (0.3 - vn) : e);
-            float top = 1.7 * amp + 0.5 * (1.0 + RB_JITTER) * dot(abs(slope), float3(1.0));
+            float top = RB_ROOF * amp + 0.5 * (1.0 + RB_JITTER) * dot(abs(slope), float3(1.0));
             float3 dv = mul(M, d) * inv;
             float eps = 1e-3 * S;
             RbHit r = rb_walk(v, dv, top / dot(d, nf), eps, slope, h0, amp, seed, RB_EYE_STEPS);

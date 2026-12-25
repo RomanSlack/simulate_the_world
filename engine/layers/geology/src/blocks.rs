@@ -11,7 +11,7 @@ fn shape(s: f32) -> Vec3 {
 const JITTER: f32 = 0.72;
 pub const TOP: f32 = 11.0;
 pub const AMP: f32 = 0.30;
-const TURN: f32 = 0.22;
+const ROOF: f32 = 1.7;
 
 fn hash(a: u32, b: u32, c: u32, s: u32) -> u32 {
     let mut h = a.wrapping_mul(0x8da6_b343) ^ b.wrapping_mul(0xd816_3841) ^ c.wrapping_mul(0xcb1a_b31f) ^ s;
@@ -73,6 +73,8 @@ pub struct Level {
     pub s: f32,
     pub amp: f32,
     pub seed: u32,
+    /// Height of the origin over the surface.
+    pub h0: f32,
     slope: Vec3,
     edges: Mat3,
 }
@@ -85,7 +87,7 @@ impl Level {
 
     pub fn new(joints: Mat3, s: f32, amp: f32, seed: u32, n: Vec3) -> Self {
         let edges = joints.inverse();
-        Level { joints, s, amp, seed, slope: edges.transpose() * n * s * shape(s), edges }
+        Level { joints, s, amp, seed, h0: 0.0, slope: edges.transpose() * n * s * shape(s), edges }
     }
 
     /// Area of each set's faces per area of surface, signed by the side they face.
@@ -93,16 +95,23 @@ impl Level {
         self.slope / (self.s * shape(self.s))
     }
 
+    pub fn solid(&self, c: &Cell) -> bool {
+        self.h0 + self.slope.dot(0.5 * (c.lo + c.hi)) < self.amp * offset(c.k, self.seed)
+    }
+
     pub fn walk(&self, x: Vec3, d: Vec3, t0: f32, steps: usize) -> Hit {
         let inv = 1.0 / (self.s * shape(self.s));
         let (v, dv) = (self.joints * x * inv, self.joints * d * inv);
         let eps = 1e-3 * self.s;
-        let solid = |c: &Cell| self.slope.dot(0.5 * (c.lo + c.hi)) < self.amp * offset(c.k, self.seed);
+        let solid = |c: &Cell| self.solid(c);
         let axis = self.slope.abs().max_position();
         let cell = locate(v + dv * (t0 + eps), self.seed);
         let mut r = Hit { hit: solid(&cell), t: t0, axis, cell };
+        // a climbing ray above every possible block has left the rock
+        let rise = self.slope.dot(dv);
+        let roof = self.top() - self.h0 - self.slope.dot(v);
         for _ in 1..steps {
-            if r.hit {
+            if r.hit || rise > 0.0 && rise * r.t > roof {
                 break;
             }
             let side = Vec3::select(dv.cmpgt(Vec3::ZERO), r.cell.hi, r.cell.lo);
@@ -117,7 +126,7 @@ impl Level {
 
     /// Height over the surface no block reaches above.
     pub fn top(&self) -> f32 {
-        1.7 * self.amp + 0.5 * (1.0 + JITTER) * self.slope.abs().element_sum()
+        ROOF * self.amp + 0.5 * (1.0 + JITTER) * self.slope.abs().element_sum()
     }
 
     /// The block hash that seeds the smaller blocks, and its corner (m).
@@ -134,8 +143,6 @@ pub fn mean_light(l: &Level, e: Vec3, s: Vec3) -> f32 {
     let lit = (sg * (l.joints * s)).max(Vec3::ZERO);
     (seen.dot(lit) / seen.element_sum().max(1e-3) / a.abs().dot(lit).max(1e-3)).clamp(0.3, 1.7)
 }
-
-pub const TURN_RANGE: f32 = TURN;
 
 #[cfg(test)]
 mod tests {
@@ -191,7 +198,7 @@ mod tests {
             let mean = sum / count as f64;
             eprintln!("n {n:?}: mean {mean:.3} m, largest {worst:.2} m of bound {:.2}, missed {miss}", l.top());
             assert_eq!(miss, 0);
-            assert!(worst <= 2.0 * l.top());
+            assert!(worst <= l.top() * 1.001);
             assert!(mean.abs() < 0.12 * TOP as f64, "mean height {mean} m at {n:?}");
         }
     }
@@ -216,7 +223,29 @@ mod tests {
                 }
             }
             let near = sum / count as f32 / n.dot(s);
-            eprintln!("n {n:?}: walked {near:.3}, analytic {:.3}", mean_light(&l, e, s));
+            let far = mean_light(&l, e, s);
+            eprintln!("n {n:?}: walked {near:.3}, analytic {far:.3}");
+            assert!((near - far).abs() < 0.1, "light {near} walked, {far} from afar at {n:?}");
+        }
+    }
+
+    /// Every pixel decides with its own tangent plane. On a curved face two neighbours must still
+    /// agree on a block, or its edge sparkles.
+    #[test]
+    fn neighbours_agree_on_a_block_where_the_face_curves() {
+        for r in [30.0f32, 60.0] {
+            let (mut differ, count) = (0, 20_000u32);
+            for i in 0..count {
+                let at = |a: f32, b: f32| Vec3::new(a, b, 1.0).normalize();
+                let (a, b) = (0.8 * unit(hash(i, 1, 1, 1)) - 0.4, 0.8 * unit(hash(i, 2, 2, 2)) - 0.4);
+                let plane = |n: Vec3| Level { h0: -r, ..level(n) }; // the sphere |x| = r
+                let (n1, n2) = (at(a, b), at(a + 0.2 / r, b));
+                let (l1, l2) = (plane(n1), plane(n2));
+                let h = l1.walk(n1 * (r + l1.top()), -n1, 0.0, 12);
+                differ += (h.hit && !l2.solid(&h.cell)) as u32;
+            }
+            eprintln!("radius {r} m: {differ} of {count} blocks exist for one of two pixels 0.2 m apart only");
+            assert!(differ * 50 < count);
         }
     }
 }
