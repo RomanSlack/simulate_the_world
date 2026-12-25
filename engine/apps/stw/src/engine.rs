@@ -359,6 +359,16 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
     metered_luminance(hist, 0.05, 0.95)
 }
 
+/// Least metered luminance from space: keeps the bright tenth of the lit part two stops above
+/// the meter at most. A sunset limb is a thin band between black sky and black Earth, and the
+/// plain meter burned it to white where photographs show blue, white and orange layers.
+pub fn limb_floor(hist: &[u32]) -> Option<f64> {
+    let mut lit = hist.to_vec();
+    lit[..hist_bin(SPACE_LUMINANCE)].fill(0);
+    let (all, some) = (hist.iter().map(|&c| c as f64).sum::<f64>(), lit.iter().map(|&c| c as f64).sum::<f64>());
+    (some >= SPACE_METER_MIN_SHARE * all).then(|| metered_luminance(&lit, 0.90, 0.99))?.map(|l| 0.25 * l)
+}
+
 /// Exposure of a daylit Earth from orbit. Metering a clear disc against space opens up
 /// until the ocean (6% reflectance with the air above it) turns pale grey; a photographer
 /// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
@@ -396,6 +406,10 @@ pub struct Exposure {
     pub observer: Observer,
     pub tau_s: f64,
     protect_highlights: bool,
+    /// 0 below 150 km, 1 above 400 km ([`limb_floor`]).
+    space: f64,
+    /// The Moon lights the scene.
+    pub moonlit: bool,
     /// Camera response curve (`--response`; atmosphere-0013).
     pub response: CameraResponse,
     /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
@@ -444,6 +458,8 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
+            space: 0.0,
+            moonlit: false,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
             vignetting: true,
@@ -461,6 +477,7 @@ impl Exposure {
     /// distance (the frame fills with haze-lit ground by degrees). `day` 0 keeps the meter.
     pub fn meter_orbit(&mut self, ev: f64, distance_m: f64, day: f64) {
         let u = ((distance_m / 1.5e5).ln() / 20f64.ln()).clamp(0.0, 1.0);
+        self.space = (distance_m / 1.5e5).ln().clamp(0.0, 1.0);
         let u = u * u * (3.0 - 2.0 * u) * day;
         self.fixed = (u > 0.0).then(|| {
             let metered = self.program.settings_for(self.log_l.exp()).ev100();
@@ -476,6 +493,13 @@ impl Exposure {
                 // field fills with shade. Discount small specular glints.
                 m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
             } else { m };
+            if self.space > 0.0 && let Some(floor) = limb_floor(h) {
+                self.metered = self.metered.max(floor);
+            }
+            if self.moonlit {
+                // Moonlit clouds stay grey: one stop under the meter, as crews expose them.
+                self.metered *= self.space.exp2();
+            }
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
@@ -501,7 +525,9 @@ impl Exposure {
             self.observer = Observer::Eye(EyeObserver::new(self.eye));
             return;
         }
-        let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
+        // The Moon's light is redder than the Sun's; photographs of the night Earth are balanced to it.
+        let balance = if self.awb { 1.0 } else if self.moonlit { self.space } else { 0.0 };
+        let white_balance = self.white_balance.map(|g| g.powf(balance));
         self.observer =
             Observer::Camera(CameraObserver {
                 response: self.response,
@@ -1706,6 +1732,7 @@ impl Engine {
                 self.meter_after = None;
             }
         }
+        self.exposure.moonlit = self.moon_key;
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;

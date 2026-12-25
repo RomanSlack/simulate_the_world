@@ -2367,6 +2367,19 @@ mod tests {
     }
 
     #[test]
+    fn a_thin_bright_limb_stays_within_two_stops_of_the_meter() {
+        use stw_camera_optics::exposure::hist_bin;
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(1e-6)] = 9000; // black sky and Earth
+        h[hist_bin(1.0)] = 700; // faint upper air
+        assert!(super::engine::limb_floor(&h).unwrap() < super::engine::meter(&h).unwrap());
+        h[hist_bin(4000.0)] = 300; // the bright band
+        let floor = super::engine::limb_floor(&h).unwrap();
+        assert!((900.0..1100.0).contains(&floor), "{floor}");
+        assert_eq!(super::engine::limb_floor(&[&[5000u32][..], &vec![0; h.len() - 1]].concat()), None);
+    }
+
+    #[test]
     fn orbit_exposure_releases_the_meter() {
         let mut camera = super::engine::Exposure::new(3000.0);
         camera.meter_orbit(14.8, 4.0e6, 1.0);

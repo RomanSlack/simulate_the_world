@@ -265,14 +265,14 @@ float chord(float radius, float impact2, float along)
 
 // Airglow of a clear night, per unit zenith brightness: the thin limit is the van Rhijn factor.
 // Two emitting layers whose zenith colours sum to (.91, 1.06, .68): hydroxyl and sodium at 83 to
-// 91 km (orange), and the 557.7 nm oxygen line with the molecular oxygen bands at 92 to 100 km
-// (green to blue). From orbit they part into the amber band with a green rim above the limb.
+// 91 km (orange), and the 557.7 nm oxygen line at 92 to 100 km
+// (green). From orbit they part into the amber band with a green rim above the limb.
 float3 airglow(float impact2, float along)
 {
     float g = atmo.radii.x;
     float low = chord(g+91.,impact2,along) - chord(g+83.,impact2,along);
     float high = chord(g+100.,impact2,along) - chord(g+92.,impact2,along);
-    return low / 8. * float3(.77,.60,.22) + high / 8. * float3(.14,.46,.46);
+    return low / 8. * float3(.89,.60,.34) + high / 8. * float3(.02,.46,.34);
 }
 
 [shader("fragment")]
