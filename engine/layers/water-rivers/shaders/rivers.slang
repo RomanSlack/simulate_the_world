@@ -560,23 +560,27 @@ float4 fs_rivers(VsOut i) : SV_Target0
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
     }
-    // 2. Short waves and boils advected with the flow, two octaves (0.6 m and 0.18 m) sharing
-    // the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.7 / 0.3.
+    // 2. Short waves and boils advected with the flow, three octaves (0.6, 0.18 and 0.054 m)
+    // sharing the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.5 / 0.25 / 0.25.
+    // Without the last one each sun glint is a hand-sized white blob instead of a sparkle.
     float2 eddy = 0.0;
     float boil = 0.0;
     float smallPacket = 0.;
     float lam_t = 0.6;
     [ForceUnroll]
-    for (uint o = 0; o < 2; o++)
+    for (uint o = 0; o < 3; o++)
     {
         float keep = saturate((lam_t / max(foot, 1e-3) - 2.0) * 0.5);
-        float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.7 : 0.3)) * saturate(speed / 0.5);
+        float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.5 : 0.25)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
         float3 packet = keep > 0.0 ? keep * flow_wave(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
         if (o == 1u) smallPacket = packet.x;
         float2 wave = packet.yz;
-        boil += packet.x * (o == 0u ? 1.0 : 0.48);
-        eddy += (o == 0u ? 0.073 : 0.019) * wave;
+        if (o < 2u)
+        {
+            boil += packet.x * (o == 0u ? 1.0 : 0.48);
+            eddy += (o == 0u ? 0.073 : 0.019) * wave;
+        }
         slope += amp * wave * (1.0 + 1.25 * agitation);
         resolved += keep * 0.25 * amp * amp;
         lam_t *= 0.3;
