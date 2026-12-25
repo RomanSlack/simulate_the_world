@@ -136,8 +136,8 @@ void sf_straw(float2 u, uint2 origin, uint shift, uint salt, float share, float 
     float2 x = f - .5 - (.47 - len) * (2.0 * float2(hashf(g.x), hashf(g.y)) - 1.0);
     float along = dot(x, a) / len;
     if (abs(along) > 1.0) return;
-    float y = (dot(x, b) - (hashf(g.z) - .5) * .16 * (1.0 - along * along)) * span;       // units
-    float w = lerp(.20, .85, pow(hashf(g.w), 3.0)) * saturate(6.0 * (1.0 - abs(along)));  // half width, units
+    float y = (dot(x, b) - (pow(hashf(g.z), 3.0) * .20 - .04) * (1.0 - along * along)) * span;       // units
+    float w = lerp(.16, .80, pow(hashf(g.w), 4.0)) * saturate(6.0 * (1.0 - abs(along)));  // half width, units
     float m = saturate((min(y + .5 * fu, w) - max(y - .5 * fu, -w)) / fu);
     float ys = y + dot(sun, b) * 1.1;
     float shade = saturate((min(ys + .5 * fu + .3, w) - max(ys - .5 * fu - .3, -w)) / (fu + .6));
@@ -200,10 +200,11 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     if (near > 0.0)
     {
         float grey = .35 + .5 * thatch;
+        float drift = smoothstep(-.75, .45, lump + .6 * patch + .8 * thatch); // straw gathers in hollows and lees
         [unroll] for (uint k = 0u; k < 4u; ++k)
-            sf_straw(u, origin, 4u, 31u + k, near * litter, fu, grey, sun, s);
+            sf_straw(u, origin, 4u, 31u + k, near * litter * drift, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 6u; ++k)
-            sf_straw(u, origin, 5u, 41u + k, near * litter, fu, grey, sun, s);
+            sf_straw(u, origin, 5u, 41u + k, near * litter * drift, fu, grey, sun, s);
         [unroll] for (uint k = 0u; k < 4u; ++k)
             sf_straw(u, origin, 6u, 51u + k, near * litter * (.6 + .4 * thatch), fu, grey, sun, s);
     }
