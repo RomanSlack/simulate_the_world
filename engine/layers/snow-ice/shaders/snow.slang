@@ -502,9 +502,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float lost = 0.0;
         // On faces the pattern runs level, four times longer than high: ledges. The height is
         // planet-fixed to centimetres (the anchor's tangent plane plus the sphere's drop).
-        // Both patterns blend over steep 0.4 to 0.6: no line at the foot of a cliff.
+        // Rock faces only (a stretched pattern smears on a snow slope), blended in.
         LatticePoint3 lf = lp;
-        float ledge = smoothstep(0.4, 0.6, steep);
+        float ledge = smoothstep(0.6, 0.9, steep);
         float mix_rms = rsqrt(ledge * ledge + (1.0 - ledge) * (1.0 - ledge));
         if (ledge > 0.0)
         {
