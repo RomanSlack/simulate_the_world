@@ -372,7 +372,7 @@ impl NearPlacement {
             variant,
             fade: (h2[0] >> 8) as u8,
             hash: h[1] ^ h2[2],
-            ground: g.within(x, y, jit),
+            ground: g.within(c[0] as i64, c[1] as i64, jit),
         })
     }
 
