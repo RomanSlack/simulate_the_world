@@ -186,6 +186,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     // away; the stored depth then adds only the neighbouring twigs.
     float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
     float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
+    if (uint(a.crown_r.w) >= SP_FERN)
+        mapped = 0.0; // a herb is smaller than the map's detail: its fronds shade each other here
     float clear = exp(-depth * lerp(1.0, 0.15, mapped));
     // Sun flecks: twig-sized patches are lit or shaded, single leaves vary within them.
     float fleck = 0.65 * cell_hash(lp * scale * 3.1, iseed) + 0.35 * h01(id + 3u);

@@ -439,7 +439,7 @@ fn pack(species: u8, variant: u32, h: f32, (c, crown_r): (Vec3, Vec3), shoot_len
             bark,
             leaves: Default::default(),
             crown_c: c,
-            crown_r: crown_r,
+            crown_r,
             k_ext: 0.5 * 0.7 * leaf_area / volume,
             cards: blades,
             leaf_area_m2: leaf_area,
