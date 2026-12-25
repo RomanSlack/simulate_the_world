@@ -112,8 +112,6 @@ pub fn patch(src: &str, from: &str, to: &str) -> String {
 }
 
 fn run(c: &mut Command) {
-    let t = std::time::Instant::now();
     let out = c.output().unwrap_or_else(|e| panic!("{c:?}: {e}"));
     assert!(out.status.success(), "{c:?}\n{}", String::from_utf8_lossy(&out.stderr));
-    if t.elapsed().as_secs_f32() > 1.0 { eprintln!("{:.1} s: {:?}", t.elapsed().as_secs_f32(), c.get_program()); }
 }

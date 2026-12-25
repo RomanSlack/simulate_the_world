@@ -42,7 +42,8 @@ void ff_leaves(float2 u, uint2 origin, uint shift, uint salt, float chance, floa
     s.rho = lerp(s.rho, lerp(.5 * (lo + hi), rho, keep), cover);
     s.slope = lerp(s.slope, slope, seen * keep);
     // what lies between and under the leaves stays shaded when they are too small to draw
-    s.open = lerp(s.open * .65, 1.0, cover);
+    // (.25: measured, keeps the mean of colour times light within 8 %)
+    s.open = lerp(s.open * (1.0 - lerp(.25, .35, keep)), 1.0, cover);
 }
 
 SteppeFloor forest_floor(float2 u, uint2 origin, float fu)

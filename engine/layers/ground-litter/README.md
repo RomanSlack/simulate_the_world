@@ -181,4 +181,4 @@ the similarity of adjacent tufts still stand out in direct sun.
 
 ## Forest floor held by tests, 2026-12-25
 
-`layers/grass/tests/forest_floor.rs` runs `forest_floor.slang` and `stand_density.slang` on the CPU. Fixed: leaf shade faded with the footprint, so sunlit floor returned 1.67 (red) and 1.41 (green) of its near light from 92 mm per pixel on.
+`layers/grass/tests/forest_floor.rs` runs `forest_floor.slang` and `stand_density.slang` on the CPU. Fixed: leaf shade faded with the footprint, so sunlit floor returned 1.67 (red) and 1.41 (green) of its near light from 92 mm per pixel on; now 1.08 and 0.93. A plain constant .65 overshot (0.91, 0.79).
