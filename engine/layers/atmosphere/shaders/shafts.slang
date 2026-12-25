@@ -31,7 +31,7 @@ struct ShaftFrame
 [[vk::binding(6, 0)]] Texture2D<float> scene_depth;
 [[vk::binding(7, 0)]] Texture2D<float> cloud_depth;  // mean distance of the cloud on this ray (m)
 [[vk::binding(8, 0)]] Texture2D<float4> cloud_rad;   // a: cloud transmittance of this ray
-[[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> loss_out;  // rgb: light to remove, a: log2 of the ray's end (m)
+[[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> loss_out;  // rgb: light to remove over the aerosol phase, a: log2 of the ray's end (m)
 [[vk::binding(10, 0)]] Texture2D<float4> loss_in;
 
 static const float EARTH_R = 6371000.0;
@@ -176,7 +176,8 @@ void march_main(uint3 id : SV_DispatchThreadID)
     float3 far_haze = aerial_inscatter_scaled(uv, dir, stop * 1e-3);
     float3 near_haze = cd < stop ? min(aerial_inscatter_scaled(uv, dir, cd * 1e-3), far_haze) : far_haze;
     float3 loss = near_haze * (lost[0] / all[0]) + ct * (far_haze - near_haze) * (lost[1] / all[1]);
-    loss_out.Store(id.xy, float4(loss * sf.grid.z, log2(end)));
+    // Stored without the aerosol phase: beside the sun it changes too much within a block to average.
+    loss_out.Store(id.xy, float4(loss * sf.grid.z / ph_m, log2(end)));
 }
 
 // ---- over the scene: color - loss ----
@@ -226,5 +227,6 @@ float4 shafts_fs(VsOut i) : SV_Target0
             near_v = v.rgb;
         }
     }
-    return float4(total > 1e-3 ? sum / total : near_v, 0.0);
+    float3 ph_m = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, dot(dir, atmo_frame.sun.xyz));
+    return float4((total > 1e-3 ? sum / total : near_v) * ph_m, 0.0);
 }

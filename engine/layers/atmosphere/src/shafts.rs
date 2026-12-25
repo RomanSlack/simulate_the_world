@@ -183,6 +183,7 @@ impl Shafts {
             entry(9, cs, storage),
         ]);
         let atmo_layout = sky_pass::consumer_layout(d);
+        let over_atmo = atmo_layout.clone();
         let mut reads = sky_pass::CONSUMER_READS.to_vec();
         reads.push(VIS_DEPTH);
         if let Some(c) = clouds {
@@ -201,13 +202,14 @@ impl Shafts {
         }));
 
         let over_layout = layout(COMPOSITE_PASS, &[entry(0, fs, uniform), entry(2, fs, filter), entry(6, fs, sampled(false)), entry(8, fs, sampled(true)), entry(10, fs, sampled(false))]);
-        let mut over_reads = vec![LOSS, VIS_DEPTH];
+        let mut over_reads = sky_pass::CONSUMER_READS.to_vec();
+        over_reads.extend([LOSS, VIS_DEPTH]);
         over_reads.extend(clouds.map(|c| c.radiance));
         let blend = |src, dst, operation| wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation };
         use wgpu::{BlendFactor::{One, Zero}, BlendOperation::{Add, ReverseSubtract}};
         let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(COMPOSITE_PASS),
-            layout: Some(&pipe_layout(COMPOSITE_PASS, &[&over_layout])),
+            layout: Some(&pipe_layout(COMPOSITE_PASS, &[&over_layout, &over_atmo])),
             vertex: wgpu::VertexState { module: &module, entry_point: Some("shafts_vs"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: None,
@@ -225,7 +227,7 @@ impl Shafts {
             multiview_mask: None,
             cache: None,
         });
-        graph.add_pass(Box::new(OverPass { pipeline, layout: over_layout, clouds, reads: Box::leak(over_reads.into_boxed_slice()), s: s.clone(), bind: None }));
+        graph.add_pass(Box::new(OverPass { pipeline, layout: over_layout, atmo_layout: over_atmo, clouds, reads: Box::leak(over_reads.into_boxed_slice()), s: s.clone(), bind: None }));
         for p in [MARCH_PASS, COMPOSITE_PASS] {
             graph.set_timing_group(p, MARCH_PASS);
         }
@@ -378,10 +380,11 @@ impl Pass for MarchPass {
 struct OverPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    atmo_layout: wgpu::BindGroupLayout,
     clouds: Option<CloudInputs>,
     reads: &'static [ResourceId],
     s: Rc<RefCell<Shared>>,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    bind: Option<(u64, [wgpu::BindGroup; 2])>,
 }
 
 impl Pass for OverPass {
@@ -410,11 +413,14 @@ impl Pass for OverPass {
                 (8, TextureView(cloud)),
                 (10, TextureView(&view(&s.loss))),
             ]);
-            self.bind = Some((ctx.generation, g));
+            let atmo = sky_pass::consumer_bind_group(ctx.gpu, ctx.resources, &self.atmo_layout);
+            self.bind = Some((ctx.generation, [g, atmo]));
         }
         let mut r = ctx.raster();
         r.set_pipeline(&self.pipeline);
-        r.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        let [own, atmo] = &self.bind.as_ref().unwrap().1;
+        r.set_bind_group(0, own, &[]);
+        r.set_bind_group(1, atmo, &[]);
         r.draw(0..3, 0..1);
     }
 }

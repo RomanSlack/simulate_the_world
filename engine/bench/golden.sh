@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
-declare -A F=([sun]=0 [away]=200 [side]=400 [creek]=600 [olympus]=800 [edge]=1000)
+declare -A F=([sun]=0 [away]=200 [side]=400 [creek]=600 [olympus]=800 [edge]=1000 [tip]=1200)
 shots=$(for v in $VIEWS; do printf '%s,' "${F[$v]}"; done)
 # The flags --stand turns on by itself, spelled out for a path.
 STAND="${CLOUDS+} ${CLOUDS---clouds-profile valley-view} --taa on --near-shadows --sky-vis --aod 0.050 --response dorf --no-vignetting --wb scene"

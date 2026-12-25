@@ -259,7 +259,16 @@ float4 composite_add_fs(VsOut i) : SV_Target0
     float d_km;
     float3 dir = pixel_dir(i.pos.xy, z, d_km);
     if (z <= 0.0)
+    {
+        // Land lower than the ground under the camera leaves sky pixels below the model
+        // sphere's horizon: they see the sky at that horizon, not the sphere's ground.
+        float h = atmo_frame.cam.x, r = atmo.radii.x + h;
+        float mu = dot(dir, atmo_frame.up.xyz);
+        float mu_h = 1e-4 - sqrt(max(h, 0.0) * (2.0 * atmo.radii.x + h)) / r;
+        if (h < 14.0 && mu < mu_h && mu > mu_h - 0.035)
+            dir = normalize(dir + atmo_frame.up.xyz * (mu_h - mu));
         return float4(sky_radiance_scaled(dir), 0.0);
+    }
     float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
     float3 light = aerial_inscatter_scaled(uv, dir, d_km);
     return float4(light, 0.0);
