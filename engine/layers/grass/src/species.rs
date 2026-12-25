@@ -76,7 +76,7 @@ const STRAW: [f32; 3] = [0.33, 0.235, 0.112];
 
 /// Bleached leaves of earlier years held in the crown, and their mean share (the shader's
 /// `WEATHERED` and the mean of `weathered_share`).
-const WEATHERED: [f32; 3] = [0.195, 0.155, 0.112];
+pub(crate) const WEATHERED: [f32; 3] = [0.195, 0.155, 0.112];
 const WEATHERED_SHARE: f32 = 0.20;
 
 pub const SPECIES: &[Species] = &[

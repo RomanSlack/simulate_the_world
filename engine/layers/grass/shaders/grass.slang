@@ -798,11 +798,11 @@ uint forb_kind(uint seed)
 }
 
 // One wisp of a far tuft: a single tapered quad, four leaf fans and two stalk bundles per tuft.
-// Cheatgrass takes the driest patches and cures pinkish rust (measured G/R .68, darker than
-// bunchgrass straw). Blades, far tufts and canopy tint by the same planet-fixed cured patches.
+// No tint: it stood for rust cheatgrass, an introduced plant the baseline does not have (ADR 0004),
+// and drew a red strip where the blades hand over to the canopy. Dry patches keep their cured share.
 float3 drift_tint(float cure_bias)
 {
-    return lerp(float3(1.0), float3(.90, .78, .77), smoothstep(.0, .32, cure_bias));
+    return float3(1.0);
 }
 
 BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)

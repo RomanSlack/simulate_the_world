@@ -13,6 +13,8 @@ pub enum Form {
     Columbine,
     Geranium,
     Umbel,
+    /// Fronds from a crown or a creeping stem.
+    Fern,
 }
 
 /// Material slots of a plant's vertices.
@@ -164,6 +166,24 @@ pub fn bloom(s: &Species, doy: f32, elev_m: f32) -> f32 {
     smoothstep(s.bloom[0], s.bloom[1], d) * (1.0 - smoothstep(s.bloom[2], s.bloom[3], d))
 }
 
+/// Leaves above ground, days of year at [`REF_ELEV_M`]: first, full, half withered, gone. A forb
+/// stands with its leaves long before and after its flowers.
+pub fn leafy_days(s: &Species) -> [f32; 4] {
+    let b = s.bloom;
+    [b[0] - 35.0, b[0] - 8.0, b[3] + 5.0, b[3] + 40.0]
+}
+
+/// Share of a species' plants that stand in leaf on day `doy` at elevation `elev_m`.
+pub fn leafy(s: &Species, doy: f32, elev_m: f32) -> f32 {
+    let (d, l) = (doy - (elev_m - REF_ELEV_M) / 100.0 * DAYS_PER_100M, leafy_days(s));
+    smoothstep(l[0], l[1], d) * (1.0 - smoothstep(l[2], l[3], d))
+}
+
+/// Share of the standing plants that are in flower.
+pub fn flowering(s: &Species, doy: f32, elev_m: f32) -> f32 {
+    (bloom(s, doy, elev_m) / leafy(s, doy, elev_m).max(1e-3)).min(1.0)
+}
+
 /// Elevation suitability.
 pub fn elevation(s: &Species, elev_m: f32) -> f32 {
     smoothstep(s.elev[0], s.elev[1], elev_m) * (1.0 - smoothstep(s.elev[2], s.elev[3], elev_m))
@@ -180,7 +200,12 @@ mod tests {
         assert!(bloom(b, 176., 1500.) < 0.01);
         assert!(bloom(b, 160., 2300.) > 0.9);
         for s in SPECIES {
-            assert_eq!(bloom(s, 15., 1500.), 0.0, "{}", s.code);
+            assert_eq!(leafy(s, 15., 1500.), 0.0, "{}", s.code);
+            // no flower without its plant
+            for d in 60..300 {
+                let (b, l) = (bloom(s, d as f32, 1500.), leafy(s, d as f32, 1500.));
+                assert!(b <= l + 0.02, "{} day {d}: {b} in flower, {l} in leaf", s.code);
+            }
         }
     }
 

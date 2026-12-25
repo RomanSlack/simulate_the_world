@@ -14,9 +14,9 @@
 #include "../../plant-motion/shaders/sway.slang"
 
 static const uint SLOTS = 5u;
-static const uint MAX_SPECIES = 16u;
+static const uint MAX_SPECIES = 20u;
 static const uint LODS = 4u;
-static const uint VARIANTS = 3u;
+static const uint VARIANTS = 4u; // the last without flowers
 static const float PI = 3.14159265;
 static const uint CAP[4] = { 256u, 2048u, 8192u, 32768u };
 static const uint CAP_AT[4] = { 0u, 256u, 2304u, 10496u };
@@ -37,7 +37,7 @@ struct Frame
     int4 window;       // bloom window: texels, shift, first dI, first dJ
     uint4 cell0;       // anchor finest i, j; plants; species
     float4 lod;        // plants whole inside x, none beyond y (m); drifts fade z to w (m)
-    float4 wind;       // xyz unused, w debug view
+    float4 wind;       // x day of year, yz unused, w debug view
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
@@ -47,6 +47,8 @@ struct Species
     float4 drift;    // plants per m^2 in a drift, noise threshold, edge half width, form
     float4 flower;   // projected flower area per plant at 10, 35, 80 deg elevation (m^2), stem height
     float4 green;    // same for leaves and stems, salt
+    float4 bloom;    // days of year at 1,500 m: first flower, peak from, peak to, last
+    float4 leafy;    // the same for the leaves
 };
 
 struct Plant
@@ -456,9 +458,12 @@ Targets drift_fs(FsIn i)
     float clump = kc > 0.0 ? lerp(1.0, 0.25 + 1.5 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc) : 1.0;
     float tf = 0.0, tg = 0.0, lai = 0.0;
     float3 cf = float3(0.0, 0.0, 0.0), cg = float3(0.0, 0.0, 0.0);
-    float4 w[4];
-    for (uint k = 0u; k < 4u; k++)
+    float4 w[5];
+    for (uint k = 0u; k < 5u; k++)
         w[k] = bloom_tex.SampleLevel(lin, float3(uv, float(k)), 0.0);
+    // the day this elevation has reached (species.rs `bloom`, place.rs ELEV0_M, ELEV_SPAN_M)
+    float high = 1200.0 + 2550.0 * bloom_tex.SampleLevel(lin, float3(uv, 5.0), 0.0).x;
+    float day = F.wind.x - (high - 1500.0) * 0.033;
     uint n = min(F.cell0.w, MAX_SPECIES);
     for (uint s = 0u; s < n; s++)
     {
@@ -486,7 +491,9 @@ Targets drift_fs(FsIn i)
             float g = el < 0.574 ? lerp(S.green.x, S.green.y, saturate((el - 0.174) / 0.4)) : lerp(S.green.y, S.green.z, saturate((el - 0.574) / 0.411));
             float2 below = saturate(1.0 - S.flower.w * float2(1.0, 0.6) / GRASS_TIP); // flowers, leaves
             float2 seen = exp(-GRASS_SIDE * below * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / sin_e);
-            a *= seen.x;
+            float2 out2 = smoothstep(float2(S.bloom.x, S.leafy.x), float2(S.bloom.y, S.leafy.y), float2(day, day))
+                        * (1.0 - smoothstep(float2(S.bloom.z, S.leafy.z), float2(S.bloom.w, S.leafy.w), float2(day, day)));
+            a *= seen.x * saturate(out2.x / max(out2.y, 1e-3)); // the share in flower
             g *= seen.y;
             float3 pet = S.rgbt[1].rgb;
             uint form = uint(S.drift.w);

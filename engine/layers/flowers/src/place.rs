@@ -10,13 +10,16 @@ use stw_procgen_core::{noise::LatticePoint, pcg4d};
 use stw_terrain::Terrain;
 use stw_water_lakes::Region;
 
-use crate::mesh::VARIANTS;
-use crate::species::{NUM_HABITATS, SPECIES, bloom, elevation, habitat};
+use crate::mesh::FLOWERING;
+use crate::species::{NUM_HABITATS, SPECIES, elevation, flowering, habitat, leafy};
 
 /// Bloom window: texels per side and finest-unit shift (35 m texels, about 9 km across).
 pub const WINDOW: u32 = 256;
 pub const WINDOW_SHIFT: u32 = 14;
-pub const WINDOW_LAYERS: usize = 4;
+pub const WINDOW_LAYERS: usize = 5;
+/// One more layer holds the ground's elevation in r: 0 to 1 from here over [`ELEV_SPAN_M`].
+pub const ELEV0_M: f32 = 1200.0;
+pub const ELEV_SPAN_M: f32 = 2550.0;
 /// Placement cell, finest units (power of two).
 pub const CELL: i64 = 128;
 /// Height grid around the anchor: texels per side, finest units per texel (0.55 m).
@@ -71,19 +74,21 @@ pub fn drift(species: usize, i: u32, j: u32, thresh: f32) -> f32 {
     crate::species::smoothstep(thresh - EDGE, thresh + EDGE, x)
 }
 
-/// Today's share of the drift density per species (elevation x habitat x bloom), 35 m texels.
+/// Today's share of the drift density per species (elevation x habitat x leaves out), 35 m texels,
+/// then the elevation layer.
 pub struct Window {
     pub face: u8,
     /// First texel (level 32 - [`WINDOW_SHIFT`] cells).
     pub ci: i64,
     pub cj: i64,
     pub texels: Vec<[u8; 4]>,
+    pub doy: f32,
 }
 
 pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj): (u8, i64, i64)) -> Window {
     let hab: Vec<Option<usize>> = stw_ecology::communities().iter().map(|c| habitat(&c.name).map(|h| h as usize)).collect();
     let n = (WINDOW * WINDOW) as usize;
-    let rows: Vec<[u8; 4 * WINDOW_LAYERS]> = (0..n)
+    let rows: Vec<([u8; 4 * WINDOW_LAYERS], u8)> = (0..n)
         .into_par_iter()
         .map(|k| {
             let half = 1i64 << (WINDOW_SHIFT - 1);
@@ -98,21 +103,30 @@ pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj
                 }
             }
             let mut out = [0u8; 4 * WINDOW_LAYERS];
+            let h = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).0.round() as f32;
+            let high = ((h - ELEV0_M) / ELEV_SPAN_M * 255.0).round().clamp(0.0, 255.0) as u8;
             if share.iter().any(|&s| s > 0.0) {
-                let h = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).0.round() as f32;
                 for (s, o) in SPECIES.iter().zip(&mut out) {
                     let w: f32 = share.iter().zip(&s.habitat).map(|(a, b)| a * b).sum();
-                    *o = (255.0 * w * elevation(s, h) * bloom(s, doy, h)).round().min(255.0) as u8;
+                    *o = (255.0 * w * elevation(s, h) * leafy(s, doy, h)).round().min(255.0) as u8;
                 }
             }
-            out
+            (out, high)
         })
         .collect();
-    let texels = (0..WINDOW_LAYERS).flat_map(|l| rows.iter().map(move |r| [r[l * 4], r[l * 4 + 1], r[l * 4 + 2], r[l * 4 + 3]])).collect();
-    Window { face, ci, cj, texels }
+    let texels = (0..WINDOW_LAYERS)
+        .flat_map(|l| rows.iter().map(move |(r, _)| [r[l * 4], r[l * 4 + 1], r[l * 4 + 2], r[l * 4 + 3]]))
+        .chain(rows.iter().map(|(_, h)| [*h, 0, 0, 0]))
+        .collect();
+    Window { face, ci, cj, texels, doy }
 }
 
 impl Window {
+    /// Nothing stands anywhere in it.
+    pub fn empty(&self) -> bool {
+        self.texels[..WINDOW_LAYERS * (WINDOW * WINDOW) as usize].iter().all(|t| *t == [0; 4])
+    }
+
     /// Bilinear density share of every species at a finest-unit address.
     fn at(&self, i: i64, j: i64) -> [f32; 4 * WINDOW_LAYERS] {
         let s = (1i64 << WINDOW_SHIFT) as f32;
@@ -142,7 +156,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let off = OffsetAnchor::enu(face, i0, j0, h_ref);
     let u2l = unit_to_local(&off);
-    if win.at(i0 as i64, j0 as i64).iter().all(|&w| w == 0.0) && win.texels.iter().all(|t| *t == [0; 4]) {
+    if win.at(i0 as i64, j0 as i64).iter().all(|&w| w == 0.0) && win.empty() {
         return (off, Vec::new());
     }
     // the height grid lies on multiples of its own step, whatever the anchor
@@ -229,7 +243,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 Some(Plant {
                     pos: [l.x as f32, l.y as f32, (z - h_ref) as f32 - 0.012, scale],
                     pose: [r(g[1]) * std::f32::consts::TAU, (r(g[2]) - 0.5) * 0.35, (r(g[3]) - 0.5) * 0.35, 0.0],
-                    info: [k as u32, h[3] % VARIANTS as u32, g[0] ^ g[3], 0],
+                    info: [k as u32, if r(h[0] ^ g[1]) < flowering(&SPECIES[k], win.doy, z as f32) { h[3] % FLOWERING as u32 } else { FLOWERING as u32 }, g[0] ^ g[3], 0],
                 })
             })
         })
@@ -252,7 +266,7 @@ mod tests {
         let (k, _) = stw_planet_shape::cube::normal_to_key(n, 32);
         let c = |x: u32| (x as i64 >> WINDOW_SHIFT) - WINDOW as i64 / 2;
         let texels = (0..WINDOW * WINDOW * WINDOW_LAYERS as u32).map(|q| pcg4d([q, 5, 6, 7]).map(|h| h as u8)).collect();
-        let win = Window { face: k.face, ci: c(k.i), cj: c(k.j), texels };
+        let win = Window { face: k.face, ci: c(k.i), cj: c(k.j), texels, doy: 176.0 };
         let set = |di: u64, dj: u64| {
             let (i0, j0) = (k.i as u64 + di * CELL as u64, k.j as u64 + dj * CELL as u64);
             let (off, plants) = place(&t, &win, None, (k.face, i0, j0), 30.0);

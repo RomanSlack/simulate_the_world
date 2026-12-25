@@ -10,7 +10,9 @@ use stw_procgen_core::pcg4d;
 
 use crate::species::{ACCENT, CENTRE, Form, LEAF, PETAL, SPECIES, STEM, Species};
 
-pub const VARIANTS: usize = 3;
+/// Variants in flower, and all of them: the last is the first without its flowers.
+pub const FLOWERING: usize = 3;
+pub const VARIANTS: usize = FLOWERING + 1;
 pub const LODS: usize = 4;
 
 #[repr(C)]
@@ -307,6 +309,12 @@ fn lerp3(p: [Vec3; 3], v: f32) -> Vec3 {
 /// The plant. Coarser levels are sized so their flower and leaf areas seen from 35 degrees
 /// match the finest level's: a hillside keeps its colour through every hand-off (rule 4).
 pub fn build(species: usize, variant: usize, lod: usize) -> Mesh {
+    if variant == FLOWERING {
+        let mut m = build(species, 0, lod);
+        let leafy = |i: u32| !matches!(m.vtx[i as usize].mat & 255, PETAL | CENTRE | ACCENT);
+        m.idx = m.idx.chunks_exact(3).filter(|t| leafy(t[0])).flatten().copied().collect();
+        return m;
+    }
     let mut gain = [1.0; 2];
     if lod > 0 {
         let el = 35f32.to_radians();
@@ -333,6 +341,7 @@ fn build_with(species: usize, variant: usize, lod: usize, gain: [f32; 2]) -> Mes
         Form::Columbine => columbine(&mut b, s),
         Form::Geranium => geranium(&mut b, s),
         Form::Umbel => umbel(&mut b, s),
+        Form::Fern => fern(&mut b, s),
     }
     b.m
 }
@@ -725,6 +734,65 @@ fn umbel(b: &mut B, s: &Species) {
                 }
             } else {
                 dome(b, o, up, r * 0.18, 5);
+            }
+        }
+    }
+}
+
+/// Half width of a frond at `v` (0 base, 1 tip), as a share of its widest: bracken is a triangle,
+/// the crown ferns are lances.
+fn frond_outline(code: &str, v: f32) -> f32 {
+    if code == "PTAQ" { (0.55 + 3.0 * v).min(1.0) * (1.0 - v).powf(0.8) } else { oval(v, 0.42).max(0.25 * (1.0 - v)) }
+}
+
+/// Ferns: fronds (`leaves`) from a crown, each a bare stalk (`head_m`) and a blade (`leaf_m`) of
+/// `parts` pairs of toothed leaflets.
+fn fern(b: &mut B, s: &Species) {
+    let single = s.leaves <= 2;
+    for k in 0..s.leaves as usize {
+        let az = k as f32 * 2.399 + b.r.range(-0.4, 0.4);
+        let grow = b.r.range(0.68, 1.12);
+        let (stalk, len, half) = (s.head_m * grow, s.leaf_m[0] * grow, s.leaf_m[1] * 0.5 * b.r.range(0.85, 1.1));
+        // an even arc from the root; inner fronds stand, outer ones lean out
+        let (rise, bend) = if single { (b.r.range(1.35, 1.55), b.r.range(0.7, 1.2)) } else { (b.r.range(1.0, 1.45), b.r.range(0.7, 1.25)) };
+        let all = stalk + len;
+        let out = polar(az, 0.0);
+        let at = |d: f32| {
+            let a = rise - bend * d / all;
+            let p = out * ((a.sin() * -1.0 + rise.sin()) * all / bend) + UP * ((a.cos() - rise.cos()) * all / bend);
+            (out * 0.015 + p, out * a.cos() + UP * a.sin())
+        };
+        if b.lod < 3 {
+            for (d0, d1, r) in [(0.0, stalk, 0.0026), (stalk, all, 0.0016)] {
+                let (p0, p2) = (at(d0).0, at(d1).0);
+                b.tube([p0, at((d0 + d1) * 0.5).0 * 2.0 - (p0 + p2) * 0.5, p2], r * grow, r * 0.55 * grow, STEM, [0.45, 0.85]);
+            }
+        }
+        if b.lod == 3 {
+            let (o, t) = at(stalk);
+            let up = UP - t * t.dot(UP);
+            let bl = Blade { len, hw: half * 0.75, droop: bend * len / all, fold: 0.1, ao: [0.6, 1.0], ..Default::default() };
+            b.blade(Frame::new(o, t, up), bl, 1, 2, |v| frond_outline(s.code, v));
+            continue;
+        }
+        let pairs = b.pick([s.parts as usize, s.parts as usize, (s.parts as usize / 2).max(4), 0]);
+        let step = len / pairs as f32;
+        for i in 0..pairs {
+            let v = (i as f32 + 0.35) / pairs as f32;
+            let (o, t) = at(stalk + len * v);
+            let up = (UP - t * t.dot(UP)).normalize_or(out);
+            let side = t.cross(up);
+            for sgn in [-1.0f32, 1.0] {
+                let l = half * frond_outline(s.code, v) * b.r.range(0.88, 1.08);
+                let el = 0.30 + 0.45 * v;
+                let dir = side * (sgn * el.cos()) + t * el.sin() + up * 0.12;
+                let bl = Blade { len: l, hw: (step * 0.56).min(l * 0.42), droop: 0.45, fold: 0.18, wave: 0.04, ao: [0.6, 0.95], ..Default::default() };
+                let (nu, nv) = b.pick([(4, 26), (2, 7), (1, 1), (1, 1)]);
+                let teeth = b.lod == 0;
+                b.blade(Frame::new(o, dir, up), bl, nu, nv, move |v| {
+                    let cut = if teeth { 0.52 + 0.55 * (v * PI * 11.0).sin().abs().powf(0.6) } else { 0.90 };
+                    (0.55 + 1.5 * v).min(1.0) * (1.0 - v.powi(2)).max(0.02).powf(0.7) * cut
+                });
             }
         }
     }
