@@ -91,8 +91,22 @@ fn pos(order: &[&str], name: &str) -> usize {
     order.iter().position(|n| *n == name).unwrap_or_else(|| panic!("{name} missing from {order:?}"))
 }
 
+/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
+fn skip_gpu() -> bool {
+    use std::io::Write;
+    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
+    if skip {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
+    }
+    skip
+}
+
 #[test]
 fn frame_order_light_inputs_before_materials_reflect_before_water() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = GpuContext::headless().expect("reference device");
     let mut g = FrameGraph::new(&gpu, 32);
     import_color_hdr(&mut g, &gpu);
@@ -122,6 +136,9 @@ fn read_only_reflect_is_a_cycle_in_render_core_v0() {
     // Render-core's three-phase rule puts readers of color.hdr after its read-writers
     // (water.surface), but water needs light.reflection: a cycle. ADR 0011 asks for an
     // explicit ordering edge; until then lighting.reflect declares color.hdr read-write.
+    if skip_gpu() {
+        return;
+    }
     let gpu = GpuContext::headless().expect("reference device");
     let mut g = FrameGraph::new(&gpu, 8);
     g.add_pass(material_stub());
@@ -273,6 +290,9 @@ fn fnv1a(words: &[u32]) -> u64 {
 
 #[test]
 fn slang_samples_match_rust_and_inputs_reach_materials() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = GpuContext::headless().expect("reference device");
     let out = run_probe_frame(&gpu);
     let ls = samples::layer_seed(WORLD_SEED);
@@ -307,12 +327,18 @@ fn determinism_child_hash() {
     if std::env::var_os(CHILD_ENV).is_none() {
         return;
     }
+    if skip_gpu() {
+        return;
+    }
     let gpu = GpuContext::headless().expect("reference device");
     println!("LIGHTING_HASH={:016x}", fnv1a(&run_probe_frame(&gpu)));
 }
 
 #[test]
 fn determinism_history_free_hash_across_runs_and_processes() {
+    if skip_gpu() {
+        return;
+    }
     let gpu = GpuContext::headless().expect("reference device");
     let a = fnv1a(&run_probe_frame(&gpu));
     let b = fnv1a(&run_probe_frame(&gpu));

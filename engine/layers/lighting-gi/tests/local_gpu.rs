@@ -211,6 +211,8 @@ fn read(gpu: &GpuContext, t: &wgpu::Texture) -> Vec<[f32; 3]> {
 #[test]
 fn matches_monte_carlo_where_the_scene_is_visible() {
     if std::env::var_os("STW_SKIP_GPU").is_some() {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (matches_monte_carlo_where_the_scene_is_visible)\n");
         return;
     }
     let gpu = GpuContext::headless().expect("reference device");
@@ -229,6 +231,8 @@ fn matches_monte_carlo_where_the_scene_is_visible() {
 #[test]
 fn a_leaf_does_not_shade_itself() {
     if std::env::var_os("STW_SKIP_GPU").is_some() {
+        // Not eprintln: the test harness hides that when a test passes.
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (a_leaf_does_not_shade_itself)\n");
         return;
     }
     let gpu = GpuContext::headless().expect("reference device");
