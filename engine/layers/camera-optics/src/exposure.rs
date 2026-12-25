@@ -86,19 +86,23 @@ pub fn incident_luminance(beam_normal_lux: f64, sky_lux: f64) -> f64 {
 }
 
 /// Share of the frame meter's departure from the light that the exposure follows inside
-/// [`STEADY_RANGE_STOPS`].
+/// [`STEADY_RANGE_STOPS`] when the frame is the brighter (sky and cloud: hold still).
 pub const STEADY_FOLLOW: f64 = 0.4;
+/// The same when the frame is the darker: it is filled with shaded or dark land, and a camera
+/// pointed at shade opens up for it.
+pub const SHADE_FOLLOW: f64 = 0.8;
 /// Departure (stops) up to which the frame counts as the same place seen another way.
 pub const STEADY_RANGE_STOPS: f64 = 1.5;
 
 /// Metered luminance that stays put while the camera looks around: the light on the scene sets
-/// it, and the frame's own average moves it by [`STEADY_FOLLOW`] of the difference within
-/// [`STEADY_RANGE_STOPS`]. Beyond that (under a canopy, in a gorge) the rest is followed in full.
+/// it, and the frame's own average moves it by [`STEADY_FOLLOW`] or [`SHADE_FOLLOW`] of the
+/// difference within [`STEADY_RANGE_STOPS`]. Beyond that (under a canopy, in a gorge) the rest is followed in full.
 /// `light_share` 1 = this rule, 0 = the frame's average alone (night, space).
 pub fn steady_metered(light: f64, frame: f64, light_share: f64) -> f64 {
     let d = (frame / light).log2();
     let inside = d.clamp(-STEADY_RANGE_STOPS, STEADY_RANGE_STOPS);
-    frame * (-light_share * (1.0 - STEADY_FOLLOW) * inside).exp2()
+    let follow = if d > 0.0 { STEADY_FOLLOW } else { SHADE_FOLLOW };
+    frame * (-light_share * (1.0 - follow) * inside).exp2()
 }
 
 /// Number of log2-luminance bins of the GPU meter histogram.
@@ -178,12 +182,12 @@ mod tests {
         let l = incident_luminance(100_000.0, 15_000.0);
         let ev = ExposureProgram::handheld().settings_for(l).ev100();
         assert!((14.0..15.0).contains(&ev), "{ev}");
-        // Looking from dark grass to bright cloud (2 stops) moves the exposure by 0.8 of one.
+        // Looking from dark grass to bright cloud (2 stops) moves the exposure by 1.2.
         let swing = (steady_metered(l, 2.0 * l, 1.0) / steady_metered(l, 0.5 * l, 1.0)).log2();
-        assert!((swing - 0.8).abs() < 1e-9, "{swing}");
+        assert!((swing - 1.2).abs() < 1e-9, "{swing}");
         // Five stops down (a cave of trees) is followed but for the steady range.
         let deep = (steady_metered(l, l / 32.0, 1.0) / l).log2();
-        assert!((deep + 5.0 - 0.6 * STEADY_RANGE_STOPS).abs() < 1e-9, "{deep}");
+        assert!((deep + 5.0 - 0.2 * STEADY_RANGE_STOPS).abs() < 1e-9, "{deep}");
         assert_eq!(steady_metered(l, 3.0, 0.0), 3.0);
     }
 
