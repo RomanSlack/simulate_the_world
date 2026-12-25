@@ -55,7 +55,10 @@ pub mod resources {
     pub const LIGHT_KEY: ResourceId = ResourceId::Shared("light.key");
     /// `R16Float`: visibility of the key body's disc, two-sided. Per frame.
     pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
-    /// `Rgba8Unorm`: xy bent normal (octahedral), z sky visibility, w specular cone (cos half angle).
+    /// `Rgba8Unorm`, read with `shaders/one_light.slang`: x cosine-weighted sky a level receiver
+    /// sees over the terrain (plants, water), y sun reaching the ground around the pixel (cloud
+    /// and terrain shadow), z the same as x for the pixel's own normal (ground), w mean sun
+    /// cosine of the terrain that hides the sky.
     pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
     /// `R16Float`: metres; occluders larger than this are this layer's, smaller the material's.
     pub const LIGHT_RESOLVED_SCALE: ResourceId = ResourceId::Transient("light.resolved_scale");
@@ -471,9 +474,8 @@ const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_SUN_VIS, clear: clear(1.0, 0.0, 0.0, 0.0) },
     ColorTarget { id: LIGHT_RESOLVED_SCALE, clear: clear(0.0, 0.0, 0.0, 0.0) },
 ];
-// Bent normal (0.5, 0.5) is the octahedral centre (unused while visibility is 1),
-// visibility 1, cone cos 0 (open hemisphere).
-const SKY_TARGETS: &[ColorTarget] = &[ColorTarget { id: LIGHT_SKY_VIS, clear: clear(0.5, 0.5, 1.0, 0.0) }];
+// Open sky for a level receiver and for the pixel's own normal, no occluders.
+const SKY_TARGETS: &[ColorTarget] = &[ColorTarget { id: LIGHT_SKY_VIS, clear: clear(1.0, 0.5, 1.0, 0.0) }];
 const REFLECT_TARGETS: &[ColorTarget] = &[ColorTarget { id: LIGHT_REFLECTION, clear: clear(0.0, 0.0, 0.0, 0.0) }];
 
 /// The pass declarations. Frame order follows from them (ADR 0011):

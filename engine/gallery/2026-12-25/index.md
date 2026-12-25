@@ -83,3 +83,7 @@
 - `night-11-moonrise.jpg`: live engine, moonrise in full darkness on November 1 2012, 01:36 to 02:16 UTC. The Moon now lights the clouds and crests from 3 deg below the horizon on; before, it was switched on at 0 deg.
 - `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
 - `night-13-final-series-lake-snow-dusk.jpg`: live engine, Great Salt Lake and fresh snow just after sunset, and the owner pose from sun +2 to -15 deg.
+- `one-light-01-gully-olympus.jpg`: a shaded gully on Olympus (vv014), before and after. The pale trees took the whole open sky; now they take what the mountain leaves them (ADR 0145, Proposed). Live engine, RTX PRO 4500.
+- `one-light-02-canyon-water.jpg`: canyon bottom in the morning and evening, canyon foot in the evening, before and after. Foam and water no longer glow under the cliffs. `--rivers` is off by default; plants drowned in white water are an open fault. Live engine, RTX PRO 4500.
+- `one-light-03-brush-albedo.jpg`: shrubs above Lake Blanche, before and after the stand and shrubs read terrain's own normal: the pale dots are gone. Rendered before the foliage trains. Live engine, RTX PRO 4500.
+- `one-light-04-lake-evening.jpg`: Lake Blanche in the evening with the land's sun on the water: no visible change. Live engine, RTX PRO 4500.

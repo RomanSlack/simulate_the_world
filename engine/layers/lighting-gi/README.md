@@ -120,7 +120,7 @@ GPU resources:
 |---|---|---|---|
 | `light.key` | uniform | key body (Sun or Moon), camera-relative direction, angular radius, secondary body direction and irradiance | `lighting.sun` |
 | `light.sun_vis` | `R16Float` | visibility of the key body's disc from the pixel's surface point: min(contact, cascade, horizon) x cloud transmittance. Two-sided (no n.l) | `lighting.sun` |
-| `light.sky_vis` | `Rgba8Unorm` | xy: bent normal (octahedral), z: cosine-weighted sky visibility, w: specular occlusion cone (cos of half angle) | `lighting.sky` |
+| `light.sky_vis` | `Rgba8Unorm` | x: sky a level receiver sees over the terrain (no normal enters it: for plants, foam and water; 1 without a horizon page), y: sun reaching the ground around the pixel (cloud and terrain shadow), z: cosine-weighted sky visibility for the pixel's normal, w: mean sun cosine of the terrain that hides the sky, times cloud, for bounce. Read it through `shaders/one_light.slang` (ADR 0145) | `lighting.sun` |
 | `light.resolved_scale` | `R16Float` | metres: occluders larger than this are shadowed by this layer; smaller ones belong to the material's statistical term (Decision 4) | `lighting.sun` |
 | `light.env` | cube 6 x 64^2 `Rgba16Float`, 7 mips | GGX-prefiltered sky and cloud radiance at the camera | `lighting.env` |
 | `light.reflection` | `Rgba16Float`, water pixels only | radiance reflected by water: screen-space reflection of the opaque frame, falling back to the horizon panorama, then `light.env` | `lighting.reflect` |
@@ -416,3 +416,4 @@ See "Local light". Same-pod before and after (RTX 4090, base f1fabe8b, lane f468
 ### 2026-12-24, sunset by height (time-slider-0006, ADR 0108, swarm night)
 
 `light.sun_vis`, `light.sky_vis.y` and `.w` carry the visible share of the setting sun at the pixel's height (`Lighting::set_sunset`, 16 heights). It is 1 while the sun is above 0.5 deg. `body_view` gives the shadow maps the body that lights the frame: between sun -0.83 and -6 deg they used the Moon while the Sun was the light.
+- 2026-12-25: one-light (swarm one-light, ADR 0145 Proposed). `shaders/one_light.slang` holds the light all surfaces at a point share; `light.sky_vis.x` is the sky a level receiver sees over the terrain. Plants and water in gorges no longer take the open sky (canyon creek view: 83% of pixels changed by over 8 codes, foam no longer glows). Measured and small: water's sun colour, plants' sun by height, and contact shadow times tree map (0.3% of pixels at most, so the product stays). Numbers in `experiments.jsonl`.

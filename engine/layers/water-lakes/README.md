@@ -490,3 +490,4 @@ of the light always hit whatever stood on the horizon: a low island became a tal
 area, Fresnel and slope, within 0.01 of the integral (test `land_share_matches_the_facet_integral`).
 The skyline comes from the off-screen mirror by bisection. The mirrored land's snow share now comes
 from the snow field around the camera instead of a fit to the screen.
+- 2026-12-25, swarm one-light (ADR 0145). Diffuse light takes the terrain-cut sky (`light.sky_vis`, binding 18) and the land's own sun table. No visible change at Lake Blanche. The mirrored mountains are still lit without the cloud's shadow.

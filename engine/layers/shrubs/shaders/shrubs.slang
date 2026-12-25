@@ -81,6 +81,9 @@ struct ShrubFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
+[[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with, w 1
+
+#include "../../lighting-gi/shaders/one_light.slang"
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
@@ -92,12 +95,7 @@ float3 sky_factor(int2 px, float nu, float3 rho)
 {
     if (F.sky_w.w < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float4 sv = sky_vis.Load(int3(px, 0));
-    float v0 = max(0.5 * (1.0 + nu), 0.05);
-    float3 b = float3(0.0, 0.0, 0.0);
-    if (F.sky_w.w > 1.5)
-        b = clamp(rho, 0.02, 0.8) * (F.sun_w.rgb * sv.w + 0.5 * F.sky_w.rgb) / max(F.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
+    return sky_on_ground(sky_vis.Load(int3(px, 0)), nu, rho, F.sun_w.rgb, F.sky_w.rgb, F.sky_w.w > 1.5);
 }
 
 float3 rel_at(int2 px, uint2 size)
@@ -635,8 +633,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 float3 l = F.sun.xyz;
                 float sky_n = 0.6 + 0.4 * dot(n, up);
                 float ndl = max(dot(n, l), 0.0);
-                float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
-                float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
+                float4 tn = terrain_normal.Load(int3(px, 0));
+                bool stored = tn.w >= 0.5;
+                float3 den = terrain_shade(F.sun_w.rgb, F.sky_w.rgb, l, stored ? normalize(tn.xyz * 2.0 - 1.0) : n, up, stored);
                 float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
                 // Where the steppe's weight in the resolve is exactly 0: past its end on flat ground, and
                 // under the grass canopy.
