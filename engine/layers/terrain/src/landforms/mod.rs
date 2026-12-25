@@ -50,28 +50,33 @@ pub struct Generator {
     pub weight: Weight,
 }
 
-/// Generators whose lane reports a passed test of its own file. Three kinds of evidence, kept apart
-/// (2026-12-25 01:27): `own` = the lane's test against lidar windows, often seen while tuning; `numbers` = the
-/// independent judge check-forms; `picture` = the blind sheets of check-looks (recognised: told from lidar at once). Own tests are not a proof.
+/// Generators whose lane reports a passed test of its own file. EDITED AFTER THE LAST COMPILE (2026-12-25 01:33):
+/// this table and `ALL` were not built or run together in this state. Three kinds of evidence, kept apart: `own` =
+/// the lane's test against lidar windows, often seen while tuning; `numbers` = check-forms 73a98ea18, medians of
+/// eight drawn windows against four margins; `picture` = check-looks d961092ef, blind sheets (told apart: at a glance).
 ///
-/// | landform | own | numbers | picture | |
-/// |---|---|---|---|---|
-/// | moraines | passed | medians inside all four margins | recognised | round pits evenly spread, like craters |
-/// | ribs | passed | medians inside all four margins | recognised | parallel dashes strewn evenly |
-/// | taluscones | passed | half to 0.6 of the lidar's relief, combed | close | the best by picture; halve the rimmed furrows |
-/// | cirques | passed | about twice the lidar's relief | recognised | fish scales; a rock band ends on a straight line |
-/// | fans | passed | half to 0.6 of the lidar's relief, combed | recognised | even braided threads, no trunk |
-/// | chutes | passed | half to 0.6 of the lidar's relief, combed | none yet | |
-/// | crests | passed | none yet | recognised (older version) | a 25 m strip of fuzz |
-/// | debrisflows | passed | 1.4 times the relief at 1 to 4 m, combed down the fall | none yet | |
-/// | the rest of `ALL` | passed | none yet | none yet | misses are in docs/research/landforms |
-/// | gullies | passed | none yet | rejected | 00:56, older version: combed streaks, gullies on open spurs, pinched ends |
-/// | ledges | passed | none yet | none yet | its lane: not ready as default, 1.6 times too strong on unseen ground |
-/// | slabs | fails at 4, 8 and 16 m | none yet | none yet | |
-/// | deltas, karst, landslides | not reported | none yet | none yet | |
+/// | landform | own | numbers | picture |
+/// |---|---|---|---|
+/// | moraines | passed | inside all four margins | told apart: round pits evenly spread, no ridge |
+/// | cirques 4e711adad | passed | relief fits, direction and tails outside | older version told apart: fish scales |
+/// | taluscones | passed | relief 0.53 to 0.59 of the lidar, direction outside | close twice, the best so far |
+/// | creep | passed | none | close twice |
+/// | debrisflows | passed | relief 1.4 times at 1 to 4 m, combed | close on a fan, told apart on open slopes |
+/// | fans | passed | relief 0.56 to 0.64, combed | told apart: even braided threads, no trunk |
+/// | chutes | passed | relief 0.48 to 0.58, combed | told apart: ruffles on a lake shore |
+/// | washes | passed | none | told apart: pieces begin and end on level ground |
+/// | scree | passed | none | told apart: bald areas |
+/// | crests | passed | none | told apart (older version): a strip of fuzz |
+/// | benches, dunes, flatirons, nivation, playa, rivers, rockglaciers, tors | passed | none | none |
+/// | waiting: ribs | passed | inside all four margins | told apart outside Olympus; bind-drainage cefca8189: makes pits, rises downhill |
+/// | waiting: gullies | passed | none | rejected: combed streaks, gullies on open spurs, pinched ends; newer d1e862ccd better, still told apart |
+/// | waiting: ledges | passed | none | told apart; its lane: not ready as default, 1.6 times too strong on unseen ground |
+/// | waiting: slabs | fails at 4, 8 and 16 m | none | told apart: paving |
+/// | waiting: deltas, karst, landslides | not reported | none | none |
 ///
-/// Built into the weights below: a chute is smooth, so fans give way to it; along the beds ribs give way to flatirons.
-/// Gullies, when they come back, must give way to chutes too.
+/// Pits at 30 to 40 degrees with ribs in: 0.5 % of the ground (limit 0.2 %), 4.0 per hectare, without ribs 0.3 (bind-drainage).
+/// Built into the weights: a chute is smooth, so fans give way to it (gullies must too, when they come back); along
+/// the beds ribs give way to flatirons.
 pub const ALL: &[Generator] = &[
     Generator { name: "benches", raw: benches::raw, weight: benches::weight },
     Generator { name: "chutes", raw: chutes::raw, weight: chutes::weight },
@@ -85,7 +90,6 @@ pub const ALL: &[Generator] = &[
     Generator { name: "moraines", raw: moraines::raw, weight: moraines::weight },
     Generator { name: "nivation", raw: nivation::raw, weight: nivation::weight },
     Generator { name: "playa", raw: playa::raw, weight: playa::weight },
-    Generator { name: "ribs", raw: ribs::raw, weight: |s| ribs::weight(s) * (1.0 - flatirons_on_quartzite(s)) },
     Generator { name: "rivers", raw: rivers::raw, weight: rivers::weight },
     Generator { name: "rockglaciers", raw: rockglaciers::raw, weight: rockglaciers::weight },
     Generator { name: "scree", raw: scree::raw, weight: scree::weight },
@@ -104,6 +108,7 @@ pub const WAITING: &[Generator] = &[
     Generator { name: "karst", raw: karst::raw, weight: karst::weight },
     Generator { name: "landslides", raw: landslides::raw, weight: landslides::weight },
     Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
+    Generator { name: "ribs", raw: ribs::raw, weight: |s| ribs::weight(s) * (1.0 - flatirons_on_quartzite(s)) },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
 ];
 
