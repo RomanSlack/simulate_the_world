@@ -126,6 +126,7 @@ Guarantees: (1) the water surface of a body is exactly level in its vertical dat
 ## Budgets
 
 - **GPU time:** inside the shared `pass.water` <= 0.4 ms (ocean spec, proposed as a sub-line of Material resolve). Lake share on the golden paths: about 0.05 ms on `dive-orbit-to-grass` (lakes are a few hundred pixels from orbit and a small part of the frame at landing), up to the whole 0.4 ms on `valley-flyover` frames where the lake fills the screen (land material cost is then near zero, which is the argument for the shared line). Explicit-wave cascades for lakes are counted in `water.waves`, about 0.05 to 0.1 ms, only when explicit-wave water is within about 17 km.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `water.surface` with waves: Dive at 148 km 0.20 / 0.21, 31 km 0.12 / 0.14, owner 0.02 / 0.03. The two scene copies add 0.03 / 0.03. No view stands at a lake. The RTX 4070 SUPER has not been timed on this build.
 - **VRAM:** budget 32 MB: Great Salt Lake fetch pages (5,500 km^2 at 200 m is 138,000 samples x 32 B = 4.4 MB), resident body and coverage pages around the camera (about 8 MB), IOP and spectrum tables (under 1 MB), margin.
 - **Disk:** budget 0.5 GB: water body, coverage, fetch and lakebed-class pages for the Salt Lake showcase region and global natural lakes at coarse levels.
 

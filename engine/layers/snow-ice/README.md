@@ -85,6 +85,7 @@ Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materi
 ## Budgets
 
 - GPU time: **0.15 ms proposed** (from the material resolve line, 1.5 ms shared, ADR 0017), worst point the ground. Measured on the RTX 4070 SUPER (below): 0.23 ms p50, 0.51 ms p99 at the ground; 0.62 ms p99 at 10 to 100 km. **Over budget**, so `--snow` is off by default.
+- Measured 2026-12-24 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 0b4e29da): 0.36 / 0.37 in the `fresh-snow` scene. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: about 35 MB: region 1.4 MB and global 17 MB with mips, plus `snow_ice.surface` 16.6 MB at 1080p.
 - Disk: SNODAS raw 14 MB per day (900 MB for Oct to Dec 2026 plus 2 months of 2012), field 14 MB per instant.
 - CPU: field load 0.2 s at startup; regional albedo when the nadir moves (288 samples).

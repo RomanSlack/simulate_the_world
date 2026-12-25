@@ -165,6 +165,8 @@ Lines from ARCHITECTURE.md section 6, at the worst point of The Dive:
 | Upscaling (TAAU) | 0.3 of the 0.7 post line | render-core; `camera-optics` keeps 0.4 |
 | Frame graph overhead (timestamps, transient clears) | 0.05 | render-core, taken from headroom (0.3) |
 
+Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `render.taau`: 0.09 / 0.09 in the review views; off on the Dive. The RTX 4070 SUPER has not been timed on this build.
+
 - CPU (main thread): <= 1.0 ms per frame to record and submit all passes. At S2's 0.5 to 2.9 us per dispatch that allows about 300 dispatches and draws in the worst case; the target is under 64 per frame.
 - VRAM: about 75 MB of fixed frame resources at 1080p (visibility buffer 16.6 MB, depth 8.3, HDR 16.6, motion 8.3, TAA history 16.6, material id 4.1, Hi-Z pyramid 5.5) plus a 256 MB transient pool. Cluster pools are `streaming`'s budget.
 - Disk: 0 (Slang SPIR-V caches only, under 50 MB).

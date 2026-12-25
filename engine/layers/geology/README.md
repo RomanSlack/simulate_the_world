@@ -36,6 +36,7 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 ## Budgets
 
 - GPU (L40S, p50, shared lock, not timing runs, 2026-12-12): `geology.rock` 0.068 ms and `geology.rock_material` 0.123 ms at vv014 (1920 x 1285); 0.059 and 0.191 ms at the west-face stand (1920 x 1080). Lines on the 4070 SUPER (lead 2026-12-12; measured ratio to the L40S about 1.5): placement 0.15 ms (ADR 0025), rock material 0.20 ms (ADR 0017 amendment 1, proposed, until the page bake, materials-0008). vv014: about 0.10 and 0.18, inside. West-face stand: material about 0.29, over until the bake. Timing groups `geology` and `geology.material`.
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at 40c8a450), `geology.rock` and `geology.rock_material`: vv014 0.10 / 0.10 and 0.18 / 0.18, olympus-air 0.15 / 0.15 and 0.22 / 0.23, Dive at 88 m 0.18 / 0.19 and 0.32 / 0.33, summit 0.21 / 0.22 and 0.06 / 0.06. The RTX 4070 SUPER has not been timed on this build.
 - VRAM: field 15 MB (level 18 box, 1920 x 1920 cells x 4 B, plus coarser levels).
 - Disk: 16 MB per field version.
 
