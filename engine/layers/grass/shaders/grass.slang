@@ -33,7 +33,7 @@ struct Frame
     float4 basis_e;       // anchor ENU basis columns in ECEF (w unused)
     float4 basis_n;
     float4 basis_u;
-    float4 cam_local;     // camera in the anchor basis (m); w unused
+    float4 cam_local;     // camera in the anchor basis (m); w: 1 = standing sward (ADR 0181)
     int4 window;          // (camera cell i - anchor cell i, same j, half window in cells, cell units log2)
     float4 sun;           // xyz: unit sun (ECEF); w: 1 if blades get the sun
     float4 sun_w;         // rgb: terrain's direct weight S (sun_intensity x tint)
@@ -292,7 +292,7 @@ float patch_f(float2 f, float foot_units, uint salt)
 void place_cs(uint3 tid : SV_DispatchThreadID)
 {
     int half = fr.window.z;
-    if (int(tid.x) > 2 * half || int(tid.y) > 2 * half)
+    if (fr.debug.x > 6.5 || int(tid.x) > 2 * half || int(tid.y) > 2 * half)
         return;
     // cell offset from the anchor cell (level-26 cells)
     int ci = fr.window.x - half + int(tid.x);
@@ -592,6 +592,7 @@ static const float FAR_R0 = 180.0; // wisps start to fade
 static const float FAR_R1 = 285.0;
 static const int FAR_UNITS = 2048; // finest units per far_ground texel (4.7 m)
 static const int FAR_N = 128;
+static const float SWARD_WISPS = 0.25; // share of the far tufts still drawn over the standing layer
 
 // Coverage of the far tuft of rank `rank` in [0, 1): all of them to 75 m, then 75 / d of them.
 // A sixth of the ranks fade at once; their band starts past the last rank, so 75 m has no seam.
@@ -610,7 +611,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     int2 cam = int2(fr.window.x >> 2, fr.window.y >> 2);
     int2 c = cam - half + int2(tid.xy);
     float2 dc = float2(c - cam) * cell_m;
-    if (int(tid.x) > 2 * half || int(tid.y) > 2 * half || length(dc) > FAR_R1 || length(dc) < fr.lod.x - 2.0 || fr.snow.x > 0.0)
+    if (fr.debug.x > 6.5 || int(tid.x) > 2 * half || int(tid.y) > 2 * half || length(dc) > FAR_R1 || length(dc) < fr.lod.x - 2.0 || fr.snow.x > 0.0)
         return;
     uint2 cell = uint2(int2(fr.cell0.yz >> 2u) + c);
     uint4 h = hash4(cell.x, cell.y, fr.cell0.x, 0x8f1bbcdcu);
@@ -637,6 +638,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
+    if (fr.cam_local.w > 0.5) fade *= saturate((SWARD_WISPS - rank) * 8.0); // the standing layer carries the rest
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
@@ -1854,18 +1856,21 @@ float3 tuft_foot(float2 at, float3 sun_l)
     return float3(lerp(.24, 1.0, exp(-.9 * depth)), max(sky, .42), thatch);
 }
 
-float4 canopy_main(FsIn i, out float share)
+// Mean light of the grass at a point, for the standing layer (include/sward.slang).
+struct SwardMean
+{
+    float3 lit;    // shade of the visible grass
+    float3 sun;    // its direct part
+    float height;  // m, mean of the profiles there
+    float radius;
+    float density; // clumps per m^2 times their fill, 0 where nothing grows
+    float cure;    // cured share over the mean
+};
+
+float4 canopy_at(float3 p, out float share, out SwardMean sward)
 {
     share = 0.0;
-    int2 px = int2(i.pos.xy);
-    float depth = depth_tex.Load(int3(px, 0));
-    if (depth <= 0.0)
-        return float4(0.0, 0.0, 0.0, 0.0); // sky: blended out (alpha 0 keeps the destination)
-    uint2 size;
-    depth_tex.GetDimensions(size.x, size.y);
-    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
-    float4 wp = mul(fr.inv_view_proj, float4(ndc, depth, 1.0));
-    float3 p = wp.xyz / wp.w;           // camera-relative ECEF
+    sward = (SwardMean)0;
     float3 loc = to_local(p - fr.anchor_rel.xyz); // anchor basis
     float3 rel_l = loc - fr.cam_local.xyz;
     float d = length(rel_l);
@@ -2089,6 +2094,9 @@ float4 canopy_main(FsIn i, out float share)
             canopy_sun += wq * cq * ms / max(wsum, 1e-4);
             cover += wq * cq;
             tau += wq * lam * A;
+            sward.height += wq * hh;
+            sward.radius += wq * r;
+            sward.density += wq * grass_share * P.ground.w * (1.0 + patch) * P.canopy.w;
             ground += wq * P.ground.rgb;
         }
     }
@@ -2172,6 +2180,10 @@ float4 canopy_main(FsIn i, out float share)
         // Placement samples ecology per tuft. Apply that probability to
         // density before projection. Only uncovered soil mixes by land share.
         opacity = hit + f0 * grass_share;
+        sward.lit = grass_col;
+        sward.sun = canopy_sun / max(cover, 1e-4);
+        sward.density *= support;
+        sward.cure = cure_bias;
         c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
         // Shrub shadows (S) hide the sun only.
         float3 direct = (f0 * grass_share * ground_sun + fg * canopy_sun / max(cover, 1e-4)) * (1.0 - S)
@@ -2197,12 +2209,35 @@ float4 canopy_main(FsIn i, out float share)
     return float4(c, opacity * fade * support);
 }
 
+#include "include/sward.slang"
+
 [shader("fragment")]
 GrassTargets canopy_fs(FsIn i)
 {
     GrassTargets o;
+    o.ldr = float4(0.0);
+    o.surf = float4(0.0);
+    int2 px = int2(i.pos.xy);
+    float depth = depth_tex.Load(int3(px, 0));
+    if (depth <= 0.0)
+        return o; // sky: blended out (alpha 0 keeps the destination)
+    uint2 size;
+    depth_tex.GetDimensions(size.x, size.y);
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(fr.inv_view_proj, float4(ndc, depth, 1.0));
+    float3 p = wp.xyz / wp.w;           // camera-relative ECEF
     float share;
-    o.ldr = canopy_main(i, share);
+    SwardMean mean;
+    o.ldr = canopy_at(p, share, mean);
     o.surf = float4(0.0, 0.0, share, o.ldr.a);
+    if (fr.debug.x > 6.5) // 7: distance in 10 m bands, one bit per channel, no blades (tools/bands.py)
+    {
+        uint band = uint(length(p) * .1);
+        o.ldr = float4(float3(uint3(band, band >> 1u, band >> 2u) & 1u) * 1.5 + .02, 1.0);
+        o.surf = float4(1.0, 0.0, 0.0, 1.0);
+        return o;
+    }
+    if (fr.cam_local.w > 0.5 && fr.snow.x <= 0.0 && fr.debug.x < 0.5)
+        sward_over(p, mean, o);
     return o;
 }

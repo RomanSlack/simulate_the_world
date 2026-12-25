@@ -246,6 +246,8 @@ struct Shared {
     /// STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
+    /// Standing layer past the blades (ADR 0181), STW_SWARD=1.
+    sward: bool,
     forest_floor: bool,
     ppr_scale: f32,
     sampler: wgpu::Sampler,
@@ -435,6 +437,7 @@ impl Grass {
             norm_at: None,
             debug_mode: 0.0,
             forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
+            sward: std::env::var("STW_SWARD").is_ok_and(|v| v == "1"),
             legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
@@ -606,7 +609,7 @@ impl Grass {
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
             basis_u: col(basis.z_axis),
-            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, 0.0],
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, s.sward as u32 as f32],
             window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
             sun: col(f.sun),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
@@ -1068,7 +1071,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12, 15, 16]),
             });
             self.bind = Some((ctx.generation, bg));
         }

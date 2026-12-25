@@ -13,6 +13,7 @@ fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("shaders");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=shaders");
+    println!("cargo:rerun-if-changed=shaders/include/sward.slang");
     println!("cargo:rerun-if-changed=../weather/shaders/shelter.slang");
     println!("cargo:rerun-if-changed=../wind/shaders/wind.slang");
     println!("cargo:rerun-if-changed=../plant-motion/shaders/sway.slang");
