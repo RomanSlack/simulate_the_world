@@ -71,9 +71,9 @@ fn height(src: &Pages, n: DVec3) -> f64 {
 }
 
 /// Share of the shade in use at a sun elevation (deg): full to 30, none from 40 up, where a
-/// 35 deg slope casts none.
+/// 35 deg slope casts none. Fades out from 1 to 2 deg below the horizon.
 pub fn strength(el_deg: f64) -> f64 {
-    if el_deg < -2.0 { 0.0 } else { ((40.0 - el_deg) / 10.0).clamp(0.0, 1.0) }
+    ((40.0 - el_deg) / 10.0).clamp(0.0, 1.0) * (el_deg + 2.0).clamp(0.0, 1.0)
 }
 
 #[derive(Default)]
@@ -90,7 +90,7 @@ impl AirShadeFeed {
     /// ellipsoid, `h_atmo` above the atmosphere's ground (m).
     pub fn update(&mut self, store: &PageStore, camera: DVec3, sun: DVec3, h: f64, h_atmo: f64) -> Option<(TerrainPlace, Option<Vec<[u16; 2]>>)> {
         self.frame += 1;
-        let el = sun.dot(camera.normalize()).asin();
+        let el = sun.dot(camera.normalize()).clamp(-1.0, 1.0).asin();
         let strength = strength(el.to_degrees());
         if strength <= 0.0 || h_atmo > 15_000.0 {
             return None;
@@ -104,7 +104,11 @@ impl AirShadeFeed {
             self.next = Some(Grid::new(&src, camera));
         }
         if let Some(g) = &mut self.next {
+            let t = std::time::Instant::now();
             g.read_rows(&src, if self.ready.is_none() { N } else { ROWS_PER_FRAME });
+            if self.ready.is_none() {
+                eprintln!("stw: terrain shade of the air: first grid read in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+            }
         }
         if self.next.as_ref().is_some_and(|g| g.rows == N) {
             self.ready = self.next.take();
@@ -114,7 +118,7 @@ impl AirShadeFeed {
         let axes = |sun: DVec3| {
             let (e, n) = (sun.dot(g.east), sun.dot(g.north));
             let l = e.hypot(n).max(1e-9);
-            ([e / l, n / l], sun.dot(g.up).asin())
+            ([e / l, n / l], sun.dot(g.up).clamp(-1.0, 1.0).asin())
         };
         let mut upload = None;
         if self.swept.is_none_or(|(s, f)| s.angle_between(sun) > SUN_STEP_RAD && self.frame >= f + SWEEP_FRAMES) {
@@ -138,5 +142,6 @@ mod tests {
         assert_eq!(super::strength(72.0), 0.0);
         assert_eq!(super::strength(5.0), 1.0);
         assert_eq!(super::strength(-5.0), 0.0);
+        assert!((super::strength(-1.5) - 0.5).abs() < 1e-9);
     }
 }
