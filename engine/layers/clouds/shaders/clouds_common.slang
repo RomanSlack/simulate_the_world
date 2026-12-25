@@ -74,8 +74,9 @@ static const float CL_CU_BILLOW_AMP = 0.2;
 static const float3 CL_PUFF_AMP0 = float3(420.0, 330.0, 170.0);
 static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
 static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
-static const float CL_PUFF_MAX = 460.0;
+static const float CL_PUFF_MAX = 482.0;
 static const float CL_CIRRUS_TAU = 0.35;
+static const float CL_FIBRE_VARIANCE = 0.35;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
 struct CloudSample
@@ -398,16 +399,32 @@ float cl_sheet_sigma(float e, float lift_m, float h, float z0, float z1, float f
     return tau * mask * cl_smoothstep(0.0, ramp, half_t - abs(h - center)) / (2.0 * half_t - ramp);
 }
 
+// density.rs cirrus_share: mean optical depth of broken high cloud close up over the layer's own.
+float cl_cirrus_share(float cover, float tau)
+{
+    float thin = 1.0 - cl_smoothstep(0.5, 0.9, cover);
+    float path = CL_CIRRUS_TAU * (1.0 - exp(-tau / CL_CIRRUS_TAU)) / tau;
+    return lerp(1.0, path, thin) * lerp(1.0, 0.254 + 0.545 * cover, thin);
+}
+
+// density.rs fibre_lost: the mean the unresolved erosion octaves would add to the squared fibres.
+float cl_fibre_lost(float fp)
+{
+    float3 w = float3(cl_weight(800.0, fp), cl_weight(400.0, fp), cl_weight(200.0, fp));
+    return CL_FIBRE_VARIANCE * dot(float3(0.16, 0.0625, 0.0225), 1.0 - w * w);
+}
+
 // The ice sheets up close are at most 2 km deep. Without the same bound the unresolved form
 // fills the whole ice layer (often 4 to 8 km) and stands as walls on the horizon. Wider
 // footprints keep a depth their march steps can find. Same optical depth.
+// Broken cover: the share of the layer's path that the thin fibrous form draws close up.
 ClLayer cl_bound_ice(ClLayer L, uint l, float fp)
 {
     if (l != 2u || L.cu <= 0.0 || L.sigma_l <= 0.0) return L;
     float deep = L.z1 - L.z0;
     float d = min(deep, max(2000.0, 2.0 * fp));
     L.z1 = L.z0 + d;
-    L.sigma_l *= deep / d;
+    L.sigma_l *= deep / d * cl_cirrus_share(L.cc, L.tau);
     return L;
 }
 
@@ -509,15 +526,15 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 float3 air = o - shift - normalize(cl_pf3(0u) + o) * (h - center);
                 float streak = cl_erosion(l, air, fp) - 1.0;
                 float fibre = saturate(0.42 + 2.6 * streak);
-                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * fibre * fibre, thin);
+                cu *= lerp(clamp(1.0 + 5.0 * streak, 0.03, 1.97), 3.4 * (fibre * fibre + cl_fibre_lost(fp)), thin);
             }
         }
         else
         {
             float2 e = cl_cumulus_excess(l, dcov_geom - shift, L.cc, L.off);
             float ex = e.x;
-            // Below the largest puff push.
-            if (ex > -0.16)
+            // Puffs push nothing outward from 120 m outside the outline (cl_cumulus_sigma).
+            if (ex > -120.0 * CL_CU_GRAD)
             {
                 // Where the 8 + 4 km field barely makes a cloud, it stays low.
                 float dome = lerp(CL_CU_S0_SMALL, CL_CU_S0, cl_smoothstep(0.0, CL_CU_BODY, e.y));

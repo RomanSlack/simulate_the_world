@@ -296,7 +296,7 @@ float col_full_sigma(CloudCol c, float h, float fp, out float tc)
         if (L.sigma_l > 0.0 && h > L.z0 && h < L.z1)
         {
             sf += L.sigma_l;
-            tc += L.tau;
+            tc += L.sigma_l * (L.z1 - L.z0) * CL_PROFILE_INTEGRAL;
         }
     }
     return sf;

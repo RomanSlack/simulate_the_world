@@ -10,7 +10,7 @@ fn sheet(u: f64, v: f64, footprint: f64) -> (f64, f64, f64) {
     let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
     let mut col = CloudColumn::default();
     col.layers[2] = LayerColumn {
-        cover: 0.95, cover_lod0: 0.95, base_m: 9000.0, top_m: 11000.0,
+        cover: 0.35, cover_lod0: 0.35, base_m: 9000.0, top_m: 11000.0,
         water_path_g_m2: 25.0, ice_fraction: 1.0, wind_u: u, wind_v: v,
         ..Default::default()
     };
@@ -147,5 +147,40 @@ fn deep_ice_layers_keep_sheet_depth_far_away() {
     }
     for t in &path {
         assert!((t / path[0] - 1.0).abs() < 0.12, "optical depth by footprint {path:?}");
+    }
+}
+
+/// Broken high cloud is drawn thinner than its water path close up (ADR 0098). The unresolved form
+/// must be as thin: at cover 0.35 it was 9 times thicker. Columns all over the globe, the same at
+/// every footprint.
+#[test]
+fn cirrus_keeps_its_optical_depth_with_distance() {
+    let noise = common::noise();
+    let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
+    for cover in [0.1, 0.2, 0.35, 0.5, 0.6, 0.7, 0.8, 0.95] {
+        for path in [6.0, 25.0] {
+            let mut col = CloudColumn::default();
+            col.layers[2] = LayerColumn {
+                cover, cover_lod0: cover, base_m: 9000.0, top_m: 11000.0,
+                water_path_g_m2: path, ice_fraction: 1.0, ..Default::default()
+            };
+            let tau = [20.0, 120.0, 250.0, 350.0, 500.0, 1000.0, 4000.0].map(|footprint| {
+                let mut rng = common::Rng::new(7);
+                let mut sum = 0.0;
+                for _ in 0..6000 {
+                    let (lat, lon, z0) = (0.2 + 0.6 * rng.f64(), 6.0 * rng.f64(), rng.f64());
+                    for z in 0..40 {
+                        let h = 9000.0 + (f64::from(z) + z0) * 50.0;
+                        let s = density_at(geodetic_to_ecef(lat, lon, h), lat, lon, h, &col, 0.0, footprint, &p, noise);
+                        sum += f64::from(s.sigma_t_per_m) * 50.0 / 6000.0;
+                    }
+                }
+                sum
+            });
+            println!("cover {cover}, {path} g/m2: mean optical depth by footprint {tau:.4?}");
+            for t in &tau {
+                assert!((t / tau[0] - 1.0).abs() < 0.12, "cover {cover}, {path} g/m2: {tau:.4?}");
+            }
+        }
     }
 }

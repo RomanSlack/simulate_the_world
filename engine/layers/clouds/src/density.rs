@@ -202,6 +202,8 @@ pub const SHEET_T_M: f64 = 500.0;
 
 /// Largest optical depth of broken high cloud (ADR 0098): cirrus stays translucent.
 pub const CIRRUS_TAU: f64 = 0.35;
+/// Variance of the fibre term per squared amplitude of an erosion octave (2.6^2 times the noise's).
+const FIBRE_VARIANCE: f64 = 0.35;
 
 /// A tapered ice lens inside the lowest 2 km of the high layer. Both
 /// smooth ramps together remove one ramp width from the path integral.
@@ -217,6 +219,24 @@ pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: 
     let ramp = (1.5 * fp).max(100.0).min(half);
     let mask = smoothstep(-0.05, 0.05, e);
     tau * mask * smoothstep(0.0, ramp, half - (h - center).abs()) / (2.0 * half - ramp)
+}
+
+/// Mean optical depth of broken high cloud close up, as a share of the layer's own (ADR 0098): its
+/// thin path times the mean of the slow rise from the margin and of the fibres, which grows with
+/// cover (measured, within 6% from 0.05 to 0.95). The unresolved form takes the same share, or cirrus
+/// thickens with distance: 9 times at cover 0.35 (tests/shear.rs).
+pub fn cirrus_share(cover: f64, tau: f64) -> f64 {
+    let thin = 1.0 - smoothstep(0.5, 0.9, cover);
+    let path = CIRRUS_TAU * (1.0 - (-tau / CIRRUS_TAU).exp()) / tau;
+    (1.0 + (path - 1.0) * thin) * (1.0 + (0.254 + 0.545 * cover - 1.0) * thin)
+}
+
+/// Mean of the squared fibre term that the erosion octaves no longer resolved at footprint `fp`
+/// would add: without it cirrus thins by a quarter before the unresolved form takes over.
+fn fibre_lost(fp: f64) -> f64 {
+    use crate::noise::{EROSION_AMP, EROSION_LAMBDA_M, octave_weight};
+    let lost = |j: usize| EROSION_AMP[j].powi(2) * (1.0 - octave_weight(EROSION_LAMBDA_M[j], fp).powi(2));
+    FIBRE_VARIANCE * (lost(0) + lost(1) + lost(2))
 }
 
 /// Layer optical depth of a fully cloudy column.
@@ -369,7 +389,8 @@ pub fn density_at(
             DVec3::ZERO
         };
         let mut strat = 0.0;
-        let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
+        let share = if l == 2 && p.fine_shapes { cirrus_share(c.cover, tau) } else { 1.0 };
+        let sigma_l = share * tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
         if wcu < 1.0 && cold < 1.0 {
             let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, noise_offset, footprint_m);
             if cov > 0.0 {
@@ -411,12 +432,12 @@ pub fn density_at(
                     let streak = noise.erosion(l, air.to_array(), footprint_m) - 1.0;
                     let fibre = (0.42 + 2.6 * streak).clamp(0.0, 1.0);
                     let sheet = (1.0 + 5.0 * streak).clamp(0.03, 1.97);
-                    cu *= sheet + (3.4 * fibre * fibre - sheet) * thin;
+                    cu *= sheet + (3.4 * (fibre * fibre + fibre_lost(footprint_m)) - sheet) * thin;
                 }
             } else {
                 let (ex, body) = noise.cumulus_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
-                // Below the largest puff push (0.156 in e).
-                if ex > -0.16 {
+                // Puffs push nothing outward from 120 m outside the outline (cumulus_sigma).
+                if ex > -120.0 * CU_GRAD {
                     let dome = CU_S0_SMALL_M + (CU_S0_M - CU_S0_SMALL_M) * smoothstep(0.0, CU_BODY, body);
                     let (s0, hz) = (ex / CU_GRAD, h - c.base_m);
                     let reach = cumulus_reach(s0, hz, c.top_m - c.base_m, dome);
