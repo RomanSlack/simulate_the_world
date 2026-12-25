@@ -343,3 +343,8 @@ and vanishes at 16 km observer altitude. The catalogue probe disables
 the modulation. This is a visual approximation, without a measured
 turbulence profile. See [Principles of Stellar Interferometry](https://ecommons.cornell.edu/bitstream/1813/41240/3/Principles-of-Stellar-Interferometry.pdf)
 for physical context. Replay sky-09 in real time to inspect it.
+
+2026-12-25, fast-celestial: by day the pass still ran the vertex shader for all 45,585 stars, because Sirius
+alone passes the visibility rule at noon. The stars are now stored brightest first and the draw stops at the
+last one that reaches the threshold: 15 at noon with a 40 degree lens (8,000 cd/m2), 378 at 500 cd/m2, all of
+them from about 1 cd/m2 down. `STW_STAR_CUT=0` is the old draw. Counted from the catalogue; not timed.

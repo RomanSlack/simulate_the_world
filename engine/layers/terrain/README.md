@@ -461,3 +461,8 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+2026-12-25, fast-celestial: the albedo pages are mapped, not read whole. The v6 sets are 451 MB each and a fall
+day opens June as well (tree placement), so 902 MB were read, converted and kept in memory. The atlas bytes come
+from a table of the 65,536 possible samples and go to the card in 111 writes instead of 12,189. The atlas itself
+is as large as before (225 MB for v6).
