@@ -6,8 +6,8 @@ Species agent `sp-aster-yarrow`, 2026-12-25. Code: `layers/flowers/src/forms/ast
 ## What matters most
 
 1. **Three of the four are missing.** The engine has goldeneye only. In aspen stands of the region yarrow is in 56%, Engelmann aster in 18%, showy fleabane in 13%, goldeneye in 3% [M]. So the late summer meadow and aspen floor are all yellow, where a visitor sees white and lavender daisies and flat white yarrow too.
-2. **Goldeneye is far too common under aspen.** Entry in `col-herbs`: 5.0 x 0.38 x 0.45 = 0.86 plants per m2. Regional mean cover 0.06% [M] is 0.023 per m2 of my form: about 38 times fewer. (The swarm tip has 0.76.)
-3. **Goldeneye blooms three to five weeks early low on the mountain.** The engine moves every species 3.3 days per 100 m. The records of goldeneye show no such move (0.0): from 1,300 to 2,900 m it peaks in late August. At 1,900 m the `col-herbs` entry is in full flower from 30 June; records reach 10% on 12 July and the middle on 30 August. `place-meadow` is right that it must be out by 20 July at 2,850 m. No single window satisfies both: it needs its own slope (`DAYS_PER_100M`).
+2. **Goldeneye is far too common under aspen.** Entry in `col-herbs`: 5.0 x 0.38 x 0.45 = 0.86 plants per m2. Regional mean cover 0.06% [M] is 0.023 per m2 of my form: about 37 times fewer. (The swarm tip has 0.76.)
+3. **Goldeneye blooms two to six weeks early below 2,300 m.** The engine moves every species 3.3 days per 100 m. The records of goldeneye show no such move (0.0): from 1,300 to 2,900 m it peaks in late August. At 1,900 m the `col-herbs` entry is in full flower from 30 June; records reach 10% on 12 July and the middle on 30 August. `place-meadow` is right that it must be out by 20 July at 2,850 m. No single window satisfies both: it needs its own slope (`DAYS_PER_100M`).
 4. **The daisy shader would stain white and lavender rays orange** at the disc (`flowers.slang`, COMPOSITE slot 1: `float3(0.86, 0.58, 0.5)`, and `pet *= float3(0.90, 0.82, 0.8)`). Right for yellow heads only.
 
 ## Sizes
@@ -92,6 +92,11 @@ No spectrum of any of the four was found. Leaves lie inside the measured leaf ra
 6. Yarrow must **not** go through `umbel()` as it is: that draws cow parsnip's broad three-part leaves on 0.2 m stalks. It needs its own leaf: a 11 x 2.2 cm blade cut by `feather(v, u)` (18 segments a side, 55% filled; far levels: a plain blade at 0.55 of the width), 10 at the foot and 7 on each stem. The flat head can reuse `umbel()`'s dome loop with `parts` 18 and a rise of 0.1 instead of 0.33.
 
 Until 4 and 6 are done, ACMI2 should stay out; EUEN and ERSP4 can go in with 1 and 3.
+
+## Tests and far means
+
+Std-only tests on the pod: 6 of 6 pass (2,000 plants for sizes, 1,000 for ground hidden). Seen to fail first on a wrong yarrow bloom day, wrong crown radii, a too short leaf and missing far means.
+Mean colour of a plant in bloom from above, no shadows: HEMU3 0.412 / 0.299 / 0.028, EUEN 0.354 / 0.354 / 0.283, ERSP4 0.341 / 0.272 / 0.318, ACMI2 0.320 / 0.331 / 0.248. Cover at one plant per m2: 0.026, 0.039, 0.037, 0.027.
 
 ## Sources (all opened, except where noted)
 
