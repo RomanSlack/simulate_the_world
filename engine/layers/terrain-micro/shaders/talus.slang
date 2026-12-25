@@ -26,9 +26,8 @@ struct TalusVertex { float4 p; float4 n; };
 
 static const uint PAGE = 64u;                 // pass.rs PAGE
 static const uint STRIDE = 3u * (3200u + 560u + 84u + 44u); // block_shape.rs LOD_TRIS
-// A block shrinks into the ground between these sizes on screen (px)
-static const float PX_GONE = 2.5;
-static const float PX_FULL = 5.0;
+// A block shrinks into the ground between this size on screen (px) and twice it
+float px_gone(float b) { return b >= 0.57 ? 1.3 : 2.5; } // b axis (m); talus_pass.rs px_gone
 
 struct TalusOut
 {
@@ -46,7 +45,8 @@ float4 place(uint vid, uint iid, out TalusBlock b, out float3 n, out float2 face
     b = blocks[iid];
     float3 c = b.p + pages[iid / PAGE].xyz;
     float px = 2.0 * b.half.y / (max(length(c), 1e-3) * F.up.w);
-    float s = smoothstep(PX_GONE, PX_FULL, px);
+    float gone = px_gone(2.0 * b.half.y);
+    float s = smoothstep(gone, 2.0 * gone, px);
     n = float3(0.0, 0.0, 1.0);
     face = 0.0;
     if (s <= 0.0)
@@ -102,7 +102,7 @@ TalusPixel fs_talus(TalusOut i)
     // break, then iron stain, varnish, lichen crust. Every face of a block differs; old faces
     // turned to the sky have grown over.
     float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
-    past = past * lerp(0.45, 1.0, i.tint.w) + 0.18 * i.tint.w * saturate(dot(n, F.up.xyz));
+    past = past * lerp(0.45, 1.0, i.tint.w) + 0.36 * i.tint.w * saturate(dot(n, F.up.xyz));
     past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
     TalusPixel o;
     o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past));
