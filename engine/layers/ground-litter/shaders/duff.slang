@@ -73,7 +73,7 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
         tilt += (u*bend.x + v*bend.y) * k;
     }
     float3 n = normalize(ns + tilt - ns * dot(tilt,ns));
-    float3 sky = slope_sky(n,up) * access * access * sky_term_factor(px, dot(ns,up), rho);
+    float3 sky = slope_sky(n,up) * access * access * sky_term_factor(px, ns, up, rho);
     float3 direct = rho * saturate(dot(n,rp.sun.xyz));
     if (rp.sun.w > .5)
         direct += mineral_sun(n,normalize(-p),rough,rho);

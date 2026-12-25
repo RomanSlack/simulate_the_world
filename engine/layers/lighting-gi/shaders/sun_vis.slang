@@ -873,7 +873,11 @@ float3 near_normal(int2 px, float3 p, float depth, float3 fallback)
         int2 o = a == 0 ? int2(1, 0) : int2(0, 1);
         int2 q0 = max(px - o, int2(0, 0)), q1 = min(px + o, int2(su.size.xy) - 1);
         float z0 = vis_depth.Load(int3(q0, 0)), z1 = vis_depth.Load(int3(q1, 0));
-        bool fwd = abs(z1 - depth) < abs(z0 - depth);
+        // Never the pixel itself (border of the picture) nor the sky (depth 0, 1e29 m away).
+        bool ok0 = z0 > 0.0 && any(q0 != px), ok1 = z1 > 0.0 && any(q1 != px);
+        if (!ok0 && !ok1)
+            return fallback;
+        bool fwd = ok1 && (!ok0 || abs(z1 - depth) < abs(z0 - depth));
         int2 q = fwd ? q1 : q0;
         float2 ndc = float2((float(q.x) + 0.5) / float(su.size.x) * 2.0 - 1.0, 1.0 - (float(q.y) + 0.5) / float(su.size.y) * 2.0);
         float4 w = mul(su.inv_view_proj, float4(ndc, max(fwd ? z1 : z0, 1e-30), 1.0));
