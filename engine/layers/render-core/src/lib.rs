@@ -8,6 +8,7 @@
 //!   reference rasterizer the bench checks it against.
 //! - [`cull`]: GPU frustum and two-pass Hi-Z occlusion culling in front of the
 //!   visibility buffer.
+//! - [`skyline`]: what the ground hides from the eye, for layers that pick instances on the CPU.
 //! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
 //! Spec and contract: `layers/render-core/README.md`.
@@ -19,6 +20,7 @@ mod timer;
 pub mod cull;
 pub mod ladder;
 pub mod scene;
+pub mod skyline;
 pub mod taau;
 pub mod testing;
 pub mod vis;
