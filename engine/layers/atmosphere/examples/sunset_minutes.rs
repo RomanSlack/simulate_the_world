@@ -1,7 +1,7 @@
 //! The last minutes of sunlight at the valley floor, step by step (lane hour-2045): sun height
 //! with refraction (`celestial`), direct beam by height, sky light, sky colours and the disc,
 //! every `STEP` seconds, with the step of the light between neighbours in stops.
-//! `cargo run --release -p stw-atmosphere --example sunset_minutes [step_s]`
+//! `cargo run --release -p stw-atmosphere --example sunset_minutes [step_s] [aod550]`
 use rayon::prelude::*;
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS};
@@ -27,7 +27,8 @@ fn hue(c: [f64; 3]) -> String {
 
 fn main() {
     let step: f64 = std::env::args().nth(1).map_or(10.0, |s| s.parse().unwrap());
-    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let aod = std::env::args().nth(2).map_or(stw_atmosphere::params::CLEAN_SUMMER_AOD550, |s| s.parse().unwrap());
+    let p = AtmosphereParams { scattering_band: AtmosphereParams::natural_present_slc_clean_summer().scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod) };
     let m = Model::new(&p);
     let t = build_transmittance_lut(&p, 512, 128, 500);
     let [mw, mh] = MULTISCATTER_SIZE;
@@ -50,17 +51,15 @@ fn main() {
         (sky, az.to_degrees(), el.to_degrees(), app.to_degrees(), r.to_degrees(), (limb(r) - limb(-r)) / (2.0 * r))
     };
     println!("# MDT     az     el_geo  el_app  flat | disc mono / band transmittance at the centre: luminance Mcd/m2, r/g b/g");
-    for s in (0..=1200).step_by(60) {
-        let (sky, az, el, app, _, flat) = at(s as f64);
-        let toa = sky.sun_irradiance_toa;
+    for s in (0..=960).step_by(60) {
+        let (_, az, el, app, _, flat) = at(s as f64);
         let l = solar::sun_disc_radiance(1.0);
         let a = app.max(-0.15).to_radians();
         let mono = f(transmittance(obs, [a.cos(), 0.0, a.sin()], &p));
         let e = el.to_radians();
         let band = f(sun_band_transmittance(obs, [e.cos(), 0.0, e.sin()], &p));
         let d = |t: [f64; 3]| std::array::from_fn::<f64, 3, _>(|c| t[c] * f64::from(l[c]));
-        let _ = toa;
-        println!("20:{:02}:00 {az:7.2} {el:7.3} {app:7.3} {flat:5.3} | {:9.3} {} | {:9.3} {}", 40 + s / 60, y(d(mono)) / 1e6, hue(d(mono)), y(d(band)) / 1e6, hue(d(band)));
+        println!("{:02}:{:02} {az:7.2} {el:7.3} {app:7.3} {flat:5.3} | {:9.3} {} | {:9.3} {}", 20 + (40 + s / 60) / 60, (40 + s / 60) % 60, y(d(mono)) / 1e6, hue(d(mono)), y(d(band)) / 1e6, hue(d(band)));
     }
 
     let sky_l = |sun: [f64; 3], toa: [f64; 3], az: f64, el: f64| {
