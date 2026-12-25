@@ -30,11 +30,11 @@ for v in $VIEWS; do
     summit) at summit 40.6563,-111.7722,60,-8 1.7 55 "$@" & ;;
     gully) at gully 40.6575,-111.7765,100,5 120 45 "$@" & ;;
     # on the talus under the Olympus north cliffs, at eye level and at arm's length
-    talus) at talus 40.65918,-111.76697,235,-10 1.7 55 "$@" & ;;
-    stones) at stones 40.65918,-111.76697,235,-38 1.1 50 "$@" & ;;
+    talus) at talus 40.65909,-111.76706,235,-8 1.7 55 "$@" & ;;
+    stones) at stones 40.65909,-111.76706,235,-38 1.2 50 "$@" & ;;
     fan) at fan 40.65918,-111.76697,235,-14 40 50 "$@" & ;;
     # Devils Castle above Cecret Lake (carbonate cliff, talus at its foot; photo ab082)
-    castle) at castle 40.5695,-111.6135,172,14 1.7 50 "$@" & ;;
+    castle) at castle 40.5675,-111.6133,172,14 1.7 50 "$@" & ;;
     castle-far) at castle-far 40.5745,-111.6150,172,10 30 40 "$@" & ;;
     face) one face --stand 40.684627,-111.797970,145.63,14.64 --eye 5 --fov 16.2 --size 1920x1285 --utc 2008-06-12T00:52 --aod 0.07 $FULL "$@" & ;;
     owner) one owner --stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00 --clouds $FULL "$@" & ;;

@@ -15,7 +15,7 @@ struct TalusBlock
 {
     float3 p; uint seed;    // centre from its page's origin (m)
     float4 q;               // axes as a quaternion
-    float3 half; uint kind; // half axes (m); archetype | age << 16 | 8 bits of tone << 24
+    float3 half; uint kind; // half axes (m); archetype | lithology << 8 | age << 16 | tone << 24
 };
 struct TalusVertex { float4 p; float4 n; };
 
@@ -25,7 +25,7 @@ struct TalusVertex { float4 p; float4 n; };
 [[vk::binding(3, 0)]] StructuredBuffer<float4> pages;   // page centre - camera (m), w unused
 
 static const uint PAGE = 64u;                 // pass.rs PAGE
-static const uint STRIDE = 3u * (2400u + 280u + 84u + 44u); // block_shape.rs LOD_TRIS
+static const uint STRIDE = 3u * (3200u + 420u + 84u + 44u); // block_shape.rs LOD_TRIS
 // A block shrinks into the ground between these sizes on screen (px)
 static const float PX_GONE = 2.5;
 static const float PX_FULL = 5.0;
@@ -35,6 +35,7 @@ struct TalusOut
     float4 pos : SV_Position;
     float3 n : NORMAL;
     nointerpolation float4 tint : TINT; // tone, face hash, spall, age
+    nointerpolation uint lith : LITH;
 };
 
 float3 spin(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -62,6 +63,7 @@ TalusOut vs_talus(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     TalusBlock b;
     float2 face;
     o.pos = place(vid, iid, b, o.n, face);
+    o.lith = (b.kind >> 8u) & 255u;
     o.tint = float4(float(b.kind >> 24u) / 255.0, face, float((b.kind >> 16u) & 255u) / 255.0);
     return o;
 }
@@ -75,6 +77,15 @@ float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID
     return place(vid, iid, b, n, face);
 }
 
+// Mean reflectance of the weathered faces (the means of geology's rockface.slang palettes)
+float3 rock_mean(uint lith)
+{
+    if (lith == 5u) return float3(0.36, 0.33, 0.29);  // granite
+    if (lith == 4u) return float3(0.15, 0.12, 0.10);  // argillite, shale
+    if (lith == 3u) return float3(0.30, 0.28, 0.25);  // limestone
+    return float3(0.35, 0.27, 0.19);                  // quartzite and the rest
+}
+
 struct TalusPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
 
 [shader("fragment")]
@@ -85,8 +96,13 @@ TalusPixel fs_talus(TalusOut i)
     float tone = 0.72 + 0.56 * i.tint.x + 0.16 * (i.tint.y - 0.5);
     tone *= lerp(1.0, 1.16, i.tint.z);
     float3 light = F.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, F.sun.xyz), 0.0) + F.sky.w * F.sky.rgb * (0.6 + 0.4 * dot(n, F.up.xyz));
+    // What this face has been through, for geology's stone faces (terrain.color alpha): 0 fresh
+    // break, then iron stain, varnish, lichen crust. Every face of a block differs; old faces
+    // turned to the sky have grown over.
+    float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
+    past = i.tint.z > 0.5 ? 0.15 * past : past * lerp(0.45, 1.0, i.tint.w) + 0.18 * i.tint.w * saturate(dot(n, F.up.xyz));
     TalusPixel o;
-    o.color = float4(saturate(float3(0.24, 0.21, 0.17) * tone * light), 1.0);
+    o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past));
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }

@@ -17,7 +17,7 @@ use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geo
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
-use crate::talus::{Block, CLASSES, GroundFn, RockFn, Talus, TileKey, class_size, tile_level};
+use crate::talus::{Block, LAYERS, GroundFn, RockFn, Talus, TileKey, class_size, tile_level};
 
 pub const TALUS_PASS: &str = "terrain_micro.talus";
 pub const TALUS_SUN_PASS: &str = "terrain_micro.talus_sun";
@@ -32,7 +32,7 @@ const SHADOW_N: u32 = 2048;
 const PX_GONE: f64 = 2.5;
 const FAR_M: f64 = 3500.0;
 /// New tiles requested per frame.
-const BUDGET: usize = 48;
+const BUDGET: usize = 96;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -207,7 +207,7 @@ impl TalusGpu {
         let foot = geodetic_to_ecef(lat, lon, 0.0);
         let alt = (f.camera - foot).dot(up);
         let mut out = Vec::new();
-        for class in 0..CLASSES as u8 {
+        for class in 0..LAYERS as u8 {
             let level = tile_level(class);
             let far = (2.0 * class_size(class) / (PX_GONE * f.px_angle)).min(FAR_M);
             if f.height_m > far {
@@ -279,7 +279,7 @@ impl TalusGpu {
                     seed: b.seed,
                     q: glam::DQuat::from_mat3(&b.axes).as_quat().to_array(),
                     half: b.half.as_vec3().to_array(),
-                    kind: b.kind as u32 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
+                    kind: b.kind as u32 | (b.lith as u32) << 8 | ((b.age * 255.0) as u32) << 16 | (crate::block_shape::hash(b.seed ^ 0xa5) & 255) << 24,
                 })
                 .collect();
             gpu.queue.write_buffer(&self.blocks, slot as u64 * (PAGE * std::mem::size_of::<GpuBlock>()) as u64, bytemuck::cast_slice(&data));
@@ -381,7 +381,7 @@ impl TalusGpu {
         if std::env::var_os("STW_TALUS_LOG").is_some() && (st.frame.is_power_of_two() || st.frame.is_multiple_of(100)) {
             let n: u32 = st.draws.iter().map(|d| d.count).sum();
             let tris: u64 = st.draws.iter().map(|d| d.count as u64 * LOD_TRIS[d.lod] as u64).sum();
-            let mut per = [0u32; CLASSES];
+            let mut per = [0u32; LAYERS];
             for (k, t) in &st.tiles {
                 per[k.0 as usize] += t.as_ref().map_or(0, |t| t.pages.iter().map(|p| p.count).sum());
             }
