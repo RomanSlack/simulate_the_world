@@ -44,7 +44,7 @@ fn program() -> Option<&'static PathBuf> {
         std::fs::write(base.with_file_name("resolve_part.slang"), text("float3 sun_share(") + &text("float blade_sun(")).unwrap();
         let mut c = Command::new(slang);
         c.arg("-I").arg(env!("OUT_DIR"));
-        c.arg(layer.join("tests/contracts.slang")).args(["-target", "cpp", "-matrix-layout-column-major", "-stage", "compute"]);
+        c.arg(layer.join("tests/contracts.slang")).args(["-target", "cpp", "-matrix-layout-column-major"]);
         for i in ["shaders", "../planet-shape/shaders", "../procgen-core/shaders"] {
             c.arg("-I").arg(layer.join(i));
         }
@@ -146,8 +146,8 @@ impl Scene {
         f.l2f = [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32];
         let mut s = Self {
             f,
-            profiles: species::profiles_gpu(cx * cy * ang.sin()),
-            species: species::species_gpu(),
+            profiles: species::profiles_gpu(cx * cy * ang.sin(), 0.0),
+            species: species::species_gpu(0.0),
             opt: [layout(), 0, 0, 50],
             clumps: Vec::new(),
             tufts: Vec::new(),
