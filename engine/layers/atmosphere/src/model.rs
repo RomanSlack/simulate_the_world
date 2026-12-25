@@ -243,11 +243,11 @@ pub fn sun_irradiance_mono_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32;
 
 /// Astronomical refraction (deg) of a body at geometric elevation `el_deg`, Saemundsson (1986)
 /// inverted to geometric elevation (Meeus 16.4 with the apparent-from-true form), scaled by the
-/// pressure at height `h_m` above sea level (exp(-h / 8.4 km)) at 10 C. Zero below -1 deg.
+/// pressure at height `h_m` above sea level (exp(-h / 8.4 km)) at 10 C. Below -1 deg, where the
+/// fit ends, it keeps the value at -1 deg (as `celestial::refraction`), so a sun sinking to a
+/// mountain's low horizon does not jump by half a degree.
 pub fn refraction_deg(el_deg: f64, h_m: f64) -> f64 {
-    if el_deg < -1.0 {
-        return 0.0;
-    }
+    let el_deg = el_deg.max(-1.0);
     let r_arcmin = 1.02 / (el_deg + 10.3 / (el_deg + 5.11)).to_radians().tan();
     r_arcmin / 60.0 * (-h_m / 8400.0).exp()
 }
