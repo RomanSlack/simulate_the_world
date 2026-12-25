@@ -127,10 +127,11 @@ pub fn mean(kind: Kind, days: f32) -> Plant {
     m
 }
 
-/// Share of the grass leaves still green on 25 June that have cured by day of year `doy`:
-/// foothill bunchgrass by August, bottomland and mountain grass by mid October.
+/// Share of the grass leaves still green on 25 June that have cured by day of year `doy`. Greenness
+/// of 113 perennial grass plots at 1,300 to 2,000 m (docs/research/grass-year.md): 63% of the
+/// year's curing is done on 25 June, all of it by mid August.
 pub fn grass_cured(doy: u32) -> f32 {
-    smoothstep(200.0, 288.0, doy as f32)
+    ((smoothstep(98.0, 230.0, doy as f32) - 0.635) / 0.365).clamp(0.0, 1.0)
 }
 
 /// Shares of the seven kinds in community `id` (`data/community_ids.csv`); kind 0 is the rest.

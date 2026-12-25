@@ -46,5 +46,5 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `autumn-05-blanche-and-june.jpg`: live engine, scene blanche-golden (1 October) and photo pose vv014 (June), swarm 40c8a450 against swarm/autumn 01635a9e7. Autumn changes the first on purpose and leaves June alone.
-- `autumn-06-oak-and-maple.jpg`: live engine, in the brush at 40.7235, -111.7010, 5 and 20 October 2026, 19 UTC. Before: swarm 68338a7d. Leaves turn, thin and fall one by one. Part of the change is the shrubs lane's near leaves.
+- `autumn-06-oak-and-maple.jpg`: live engine, in the brush at 40.7235, -111.7010, 5 and 20 October 2026, 19 UTC. Before: swarm 68338a7d. Leaves turn, thin and fall one by one. Part of the change is other lanes' work since that base: near shrub leaves (shrubs) and the firs (conifer lanes).
 - `autumn-07-aspen-slopes.jpg`: live engine, 250 m above 40.6420, -111.6050 looking 170, 25 September to 20 October 2026, 19 UTC. Snow on the ridges is measured (SNODAS, MODIS, IMS).

@@ -176,7 +176,7 @@ void season_main(uint3 id : SV_DispatchThreadID)
             float far2 = max(max(dot(q0 - p, q0 - p), dot(q1 - p, q1 - p)), max(dot(q2 - p, q2 - p), dot(q3 - p, q3 - p)));
             float hollow = dot(n, 0.25 * (q0 + q1 + q2 + q3) - p) / max(sqrt(far2), 10.0); // over 0: in a draw
             hollow = far2 < 200.0 * 200.0 ? hollow : 0.0;                                   // not across a silhouette
-            float damp = clamp(6.0 * hollow - 1.1 * ns, -0.75, 0.75);
+            float damp = clamp(9.0 * hollow - 1.3 * ns, -0.80, 0.90);
             float maple = w[2] / mixed;
             maple = damp > 0.0 ? lerp(maple, 1.0, damp) : maple * (1.0 + damp);
             w[2] = mixed * maple;
