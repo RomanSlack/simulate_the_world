@@ -16,7 +16,7 @@ Gambel oak grows as clones: stems of one rhizome system, 7 to 18 m across and de
 2. **Crowns** come from a 2 m lattice (radius to 1.4 m, cut smaller by the ground). Each reads the margin at its own jittered place, so borders fray into single shrubs.
 3. **One height, brightness and tone per clone.** Heights follow the lidar's class shares of the cell through their quantile function, so nothing jumps where the shares change.
 4. **Growth.** Where the cover (shifted by drainage and aspect) falls below a clone's own hash, the clone shrinks toward its seed. It never switches off.
-5. **Drawing.** A march along the view ray, then a seven-step march to the sun with Beer's law. Within 110 to 160 m the same crowns are leaves (`shrubs.near`).
+5. **Drawing** (`STW_CLONES=1`, off by default). A march along the view ray, then a seven-step march to the sun with Beer's law. Within 110 to 160 m the same crowns are leaves (`shrubs.near`).
 6. **Past the crowns** (footprint 0.55 to 1.15 m) the domes stay geometry and the light of their crowns comes from a table of the traced split into sunlit crown, shaded crown, sunlit ground and shaded ground. These are the four components of Li and Strahler (1992, "Geometric-optical bidirectional reflectance modeling of the discrete crown vegetation canopy: effect of crown shape and mutual shadowing", IEEE TGRS 30(2), 276-292). We trace our own crown shape instead of using their spheroid overlap formula. When a clone is under about 2 px the table's whole-stand rows take over.
 
 ## How it is checked
@@ -28,3 +28,6 @@ Gambel oak grows as clones: stems of one rhizome system, 7 to 18 m across and de
 - The table (`src/clone_split.txt`) must be rebuilt with `examples/clone_split.rs` when a shape constant changes. The first test fails if it is stale.
 - The canopy does not rise above the terrain's own skyline.
 
+## What is known and what is not
+
+Known, from the CPU twin: far mean over near mean 0.983 to 1.042 at the three sun heights (share 0.65, one view height). Full growth holds 0.85 of the ground, too open. Not known: what it looks like, what it costs (up to 38 canopy samples a pixel), whether naga accepts the shader, whether the change at 110 to 160 m and at 0.55 to 1.15 m a pixel is visible. Measured oak clones cover about 110 m2 and these pieces about 395 m2 (swarm/port-brush), so a 12 m lattice should be tried first. Nobody has judged a picture: do not accept this ADR on the numbers alone.

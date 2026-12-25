@@ -20,8 +20,9 @@ pub const DOME_K: f32 = 0.8;
 /// Crowns read their clone up to half this far away: borders fray.
 pub const FRAY_M: f32 = 3.6;
 pub const CLONE_N: usize = 5;
-/// Growth for a share of the ground of 0, 1/8 .. 1. UNVERIFIED: read off four points of port-brush's C++ port
-/// (0.08, 0.31, 0.56, 0.81 of the ground at 0.05, 0.17, 0.43, 0.66); `clones_hold_their_share` prints the fit.
+/// Growth for a share of the ground of 0, 1/8 .. 1, estimated from four points of port-brush's C++ port
+/// (0.08, 0.31, 0.56, 0.81 of the ground at 0.05, 0.17, 0.43, 0.66). Measured since: it holds up to 0.06 too much or too
+/// little; the fit is [-1.20, 0.02, 0.14, 0.27, 0.39, 0.52, 0.63, 0.76, 1.00]. Change both files AND rebuild the split table.
 pub const GROW: [f32; 9] = [-0.3, 0.07, 0.13, 0.22, 0.34, 0.46, 0.57, 0.69, 1.0];
 
 /// Slabs, sun, view and azimuth nodes of the split table.
