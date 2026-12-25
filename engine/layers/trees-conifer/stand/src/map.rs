@@ -21,13 +21,15 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::near::{CONIFERS, NearPlacement, SNAG, SNAG_TOP, crown_dims};
+use crate::near::{CONIFERS, NearPlacement, SNAG, SNAG_TOP, crown_dims, shader_h01};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 
 /// Lattice level of the tree cells (ecology's leaf level).
 pub const TREE_LEVEL: u32 = 21;
 const SH: u32 = 32 - TREE_LEVEL;
+/// Cells along a cube face.
+const FACE: u32 = 1 << TREE_LEVEL;
 /// Cells per side of the map (about 11 km) and of its skip blocks.
 pub const MAP_N: usize = 2560;
 pub const BLOCK: usize = 4;
@@ -106,6 +108,11 @@ fn centre(c: u32) -> u64 {
     ((c as u64) << SH) + (1 << (SH - 1))
 }
 
+/// Finest-unit coordinate of a stem in cell `c` with jitter `j`.
+fn stem(c: u32, j: u8) -> u64 {
+    ((c as u64) << SH) + (((j as u64) * 2 + 1) << (SH - 9))
+}
+
 /// Runs `f(row)` for every row on a few threads and returns the rows in order.
 fn rows<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::env::var("RAYON_NUM_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(6usize).clamp(1, 16);
@@ -142,7 +149,9 @@ struct Ground {
 impl Ground {
     fn new(height: &HeightKeyFn, face: u8, i0: u32, j0: u32, n: usize) -> Self {
         let w = n + 2 * PAD;
-        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, centre(i0 + x as u32 - PAD as u32), centre(j0 + y as u32 - PAD as u32)) as f32).collect::<Vec<_>>()).concat();
+        // The pad stops at the face's edge: the coordinates past it wrap to the far side of the face.
+        let on = |c: u32, k: usize| centre((c + k as u32).saturating_sub(PAD as u32).min(FACE - 1));
+        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, on(i0, x), on(j0, y)) as f32).collect::<Vec<_>>()).concat();
         let mut sum = vec![0i64; (w + 1) * (w + 1)];
         for y in 0..w {
             let mut row = 0;
@@ -163,14 +172,6 @@ impl Ground {
         let (x1, y1, s) = (x0 + 2 * r as usize + 1, y0 + 2 * r as usize + 1, self.w + 1);
         ((self.sum[y1 * s + x1] - self.sum[y0 * s + x1] - self.sum[y1 * s + x0] + self.sum[y0 * s + x0]) as f64 / (1_000 * (2 * r + 1) * (2 * r + 1)) as f64) as f32
     }
-    /// Bilinear height at a position within cell (x, y).
-    fn within(&self, x: i64, y: i64, jit: [u8; 2]) -> f32 {
-        let f = jit.map(|v| (v as f32 + 0.5) / 256.0 - 0.5);
-        let (x0, y0) = (x - (f[0] < 0.0) as i64, y - (f[1] < 0.0) as i64);
-        let t = f.map(|v| if v < 0.0 { v + 1.0 } else { v });
-        let row = |yy: i64| self.at(x0, yy) + (self.at(x0 + 1, yy) - self.at(x0, yy)) * t[0];
-        row(y0) + (row(y0 + 1) - row(y0)) * t[1]
-    }
 }
 
 impl NearPlacement {
@@ -182,7 +183,8 @@ impl NearPlacement {
         // (rise per metre east, north) from height steps along them must not depend on the window.
         const TILE: u32 = 6;
         let axes = |ti: u32, tj: u32| {
-            let (ci, cj) = ((ti << TILE) + (1 << (TILE - 1)), (tj << TILE) + (1 << (TILE - 1)));
+            let mid = |t: u32| (t.min((FACE - 1) >> TILE) << TILE) + (1 << (TILE - 1));
+            let (ci, cj) = (mid(ti), mid(tj));
             let at = |di: u32, dj: u32| {
                 let (la, lo) = geodetic_from_normal(finest_to_normal(face, centre(ci + di), centre(cj + dj)));
                 geodetic_to_ecef(la, lo, 0.0)
@@ -197,7 +199,7 @@ impl NearPlacement {
         let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
         let trees = rows(n, |y| {
             let mut out = Vec::new();
-            for x in 0..n {
+            for x in (0..n).filter(|x| (i0 + *x as u32).max(j0 + y as u32) < FACE) {
                 let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
                 let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
                 if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
@@ -346,7 +348,8 @@ impl NearPlacement {
             variant,
             fade: (h2[0] >> 8) as u8,
             hash: h[1] ^ h2[2],
-            ground: g.within(x, y, jit),
+            // At the stem itself: between cell centres 4.5 m apart the ground bends.
+            ground: (self.height_key)(face, stem(ci, jit[0]), stem(cj, jit[1])) as f32,
         })
     }
 
@@ -376,8 +379,7 @@ impl NearPlacement {
         w.trees
             .iter()
             .filter_map(|t| {
-                let f = |c: u32, j: u8| ((c as u64) << SH) + (((j as u64) * 2 + 1) << (SH - 9));
-                let (la1, lo1) = geodetic_from_normal(finest_to_normal(w.face, f(w.i0 + t.ci, t.jit[0]), f(w.j0 + t.cj, t.jit[1])));
+                let (la1, lo1) = geodetic_from_normal(finest_to_normal(w.face, stem(w.i0 + t.ci, t.jit[0]), stem(w.j0 + t.cj, t.jit[1])));
                 let p = geodetic_to_ecef(la1, lo1, t.ground as f64);
                 let d = p - geodetic_to_ecef(la, lo, t.ground as f64);
                 (d.length() <= radius_m).then_some((p, *t))
@@ -397,6 +399,8 @@ pub struct GpuMap {
     /// constant, e, n, ee, en, nn).
     pub cell_i: [f32; 6],
     pub cell_j: [f32; 6],
+    /// Planet cell (level [`TREE_LEVEL`]) of the window cell (0, 0).
+    pub origin: [u32; 2],
     /// Tree count.
     pub count: usize,
     /// Anchor's height.
@@ -407,12 +411,13 @@ pub struct GpuMap {
 pub const MIN_BASE_M: f32 = -500.0;
 
 /// Packs one tree: base height (0.1 m, 16 bits), height (0.125 m), radius (0.02 m); jitter
-/// (8 + 8 bits), handover hash (8), variant (2), tint (3), species (3; 4 is a snag).
+/// (8 + 8 bits), handover hash (8), variant (2), tint (3, from the near tree's: shoots.slang `vt`),
+/// species (3; 4 is a snag).
 pub fn pack(t: &MapTree) -> [u32; 2] {
     let q = |v: f32, s: f32, m: u32| ((v / s).round().max(0.0) as u32).min(m);
     [
         q(t.ground - MIN_BASE_M, 0.1, 65_535) | q(t.height_m, 0.125, 255).max(1) << 16 | q(t.radius_m, 0.02, 255).max(1) << 24,
-        t.jit[0] as u32 | (t.jit[1] as u32) << 8 | (t.fade as u32) << 16 | (t.variant as u32 | (t.hash & 7) << 2) << 24 | (t.species as u32) << 29,
+        t.jit[0] as u32 | (t.jit[1] as u32) << 8 | (t.fade as u32) << 16 | (t.variant as u32 | ((shader_h01(t.hash ^ 0x9a21) * 8.0) as u32) << 2) << 24 | (t.species as u32) << 29,
     ]
 }
 
@@ -420,7 +425,7 @@ impl NearPlacement {
     /// The map centred on the block nearest to a point.
     pub fn gpu_map(&self, lat: f64, lon: f64) -> GpuMap {
         let (k, _) = normal_to_key(normal_from_geodetic(lat, lon), TREE_LEVEL as u8);
-        let o = |c: u32| c.saturating_sub(MAP_N as u32 / 2) & !(BLOCK as u32 - 1);
+        let o = |c: u32| c.saturating_sub(MAP_N as u32 / 2).min(FACE - MAP_N as u32) & !(BLOCK as u32 - 1);
         let w = self.trees(k.face, o(k.i), o(k.j), MAP_N);
         let nb = MAP_N / BLOCK;
         let mut words = vec![[0u32; 2]; MAP_N * MAP_N + nb * nb];
@@ -449,7 +454,7 @@ impl NearPlacement {
         let (e1, e0, n1, n0) = (cell(D, 0.0), cell(-D, 0.0), cell(0.0, D), cell(0.0, -D));
         let en = (cell(D, D) - cell(D, -D) - cell(-D, D) + cell(-D, -D)) / (4.0 * D * D);
         let terms = [c, (e1 - e0) / (2.0 * D), (n1 - n0) / (2.0 * D), (e1 + e0 - 2.0 * c) / (2.0 * D * D), en, (n1 + n0 - 2.0 * c) / (2.0 * D * D)];
-        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), count: w.trees.len(), h0 }
+        GpuMap { words, anchor, enu, cell_i: terms.map(|t| t.x as f32), cell_j: terms.map(|t| t.y as f32), origin: [o(k.i), o(k.j)], count: w.trees.len(), h0 }
     }
 }
 
@@ -465,6 +470,23 @@ mod tests {
         assert!(((w[0] >> 16 & 255) as f32 * 0.125 - t.height_m).abs() < 0.07);
         assert!(((w[0] >> 24) as f32 * 0.02 - t.radius_m).abs() < 0.011);
         assert_eq!((w[1] & 255, w[1] >> 8 & 255, w[1] >> 16 & 255, w[1] >> 29), (7, 250, 201, 3));
+    }
+
+    /// A tree is as bright as a spire as it is close by (rule 4): shoots.slang's `vt` against the
+    /// tint of the spires. They came from different bits of the hash.
+    #[test]
+    fn a_tree_keeps_its_tone() {
+        let t = MapTree { ci: 1, cj: 2, jit: [7, 250], height_m: 17.3, radius_m: 1.46, species: 3, variant: 1, fade: 201, hash: 0, ground: 2_345.67 };
+        let mut mean = 0.0;
+        for k in 0..4_000u32 {
+            let hash = pcg3d([k, 1, 2])[0];
+            let near = shader_h01(hash ^ 0x9a21);
+            let far = (pack(&MapTree { hash, ..t })[1] >> 26 & 7) as f32;
+            assert!((near * 8.0 - far - 0.5).abs() <= 0.501, "tree {hash:x}: {near} near, {far} of 8 far");
+            mean += (0.72 + 0.08 * far) / 4_000.0;
+        }
+        assert!((mean - 1.0).abs() < 0.02, "{mean}");
+        assert!(include_str!("../shaders/shoots.slang").contains("vt = h01(iseed ^ 0x9a21u)"));
     }
 
     #[test]
