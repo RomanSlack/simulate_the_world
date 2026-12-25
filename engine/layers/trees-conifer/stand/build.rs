@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../../wind/shaders/wind.slang");
     println!("cargo:rerun-if-changed=../../plant-motion/shaders/sway.slang");
+    println!("cargo:rerun-if-changed=../../materials/shaders/include/veg_aggregate.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/ecology.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/clones.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/season.slang");
@@ -27,7 +28,6 @@ fn main() {
     });
     assert!(slangc.is_file(), "stw-trees-conifer-stand: slangc not found at {} (see render-core build.rs)", slangc.display());
     println!("cargo:rerun-if-changed=../../atmosphere/shaders");
-    println!("cargo:rerun-if-changed=../../materials/shaders/include/veg_aggregate.slang");
     for name in ["stand", "shoots", "skyline"] {
         let result = Command::new(&slangc)
             .arg(root.join(format!("shaders/{name}.slang")))

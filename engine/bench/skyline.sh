@@ -20,7 +20,7 @@ d, out, n = sys.argv[1:]
 for p in glob.glob(d + "/*.ppm"):
     b = os.path.basename(p)
     m = b.split("-shot-")[0] if "-shot-" in b else n
-    Image.open(p).save(f"{out}/{m}.jpg", quality=93); os.remove(p); print("ok", m)
+    Image.open(p).save(f"{out}/{m}.jpg", quality=93); print("ok", m)
 PY
 }
 photo() { # solved photo pose from bench/mountains/views.json

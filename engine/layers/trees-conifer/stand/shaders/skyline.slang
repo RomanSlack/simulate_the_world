@@ -19,7 +19,6 @@
 
 #define SKYLINE
 #include "stand.slang"
-#include "../../../materials/shaders/include/veg_aggregate.slang"
 
 // 30 and up: stand.slang owns the numbers below in this set.
 [[vk::binding(30, 0)]] [[vk::image_format("r32ui")]] WTexture2D<uint> crest_out;
