@@ -316,7 +316,7 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
             let (g, c, twist) = form(wx, wy, m);
             let slope = g[0].hypot(g[1]);
             // Level-18 values at this level-19 cell's middle: 3/4 and 1/4 of the nearest two.
-            let near = |v: usize| (v / 2, if v % 2 == 0 { v / 2 - 1 } else { v / 2 + 1 });
+            let near = |v: usize| (v / 2, if v.is_multiple_of(2) { v / 2 - 1 } else { v / 2 + 1 });
             let four = |x: usize, y: usize| {
                 let ((a, a1), (b, b1)) = (near(x), near(y));
                 [(a, b, 0.5625f32), (a1, b, 0.1875), (a, b1, 0.1875), (a1, b1, 0.0625)]

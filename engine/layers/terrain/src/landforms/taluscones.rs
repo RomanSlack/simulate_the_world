@@ -56,7 +56,7 @@ fn d50(s: &Site) -> f32 {
         Ground::Limestone | Ground::Shale => (0.069, 0.21),
         _ => (0.13, 0.35),
     };
-    top * (toe / top as f32).powf(foot(s))
+    top * f32::powf(toe / top, foot(s))
 }
 
 /// Place along (down the fall) and across it, m, from a vector (east, north).

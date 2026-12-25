@@ -3,6 +3,7 @@
 //! They are blended here and written into ordinary height pages (levels 19 to 23), so the mesh, the
 //! normals, the sun march, the plants, the rocks, the camera and the water all read the same ground.
 
+#[allow(clippy::precedence, clippy::too_many_arguments)]
 pub mod cirques;
 pub mod crests;
 pub mod falling;
@@ -13,6 +14,7 @@ pub mod ledges;
 pub mod moraines;
 pub mod playa;
 pub mod rivers;
+#[allow(dead_code)]
 pub mod scree;
 #[allow(clippy::precedence)]
 pub mod site;
@@ -155,10 +157,10 @@ fn take_means_out(h: &mut [f32], cells: usize) {
         let (cy, wy) = (y / SUB, w(y));
         for (x, h) in h.iter_mut().enumerate() {
             let (cx, wx) = (x / SUB, w(x));
-            for b in 0..3 {
-                for a in 0..3 {
+            for (b, wy) in wy.iter().enumerate() {
+                for (a, wx) in wx.iter().enumerate() {
                     let (i, j) = ((cx + a).wrapping_sub(1), (cy + b).wrapping_sub(1));
-                    if i < cells && j < cells { *h -= wy[b] * wx[a] * k[j * cells + i]; }
+                    if i < cells && j < cells { *h -= wy * wx * k[j * cells + i]; }
                 }
             }
         }
@@ -171,16 +173,19 @@ fn half(a: &[f32], side: usize) -> Vec<f32> {
     (0..k * k).map(|c| c % k * 2 + c / k * 2 * side).map(|o| (a[o] + a[o + 1] + a[o + side] + a[o + side + 1]) / 4.0).collect()
 }
 
+/// A level and its pages: directory entry and samples.
+pub type Level = (u8, Vec<(PageDir, Vec<u16>)>);
+
 /// All pages of a region, finest level last. Without generators they hold the surface the engine
 /// draws there today: the measured page and its noise octaves. Refuses ground that has finer measured
 /// pages, unless `hide_survey` asks for the comparison of generated with measured ground.
-pub fn pages(t: &Terrain, r: Region, places: &Places, gens: &[&Generator], seed: [u32; 4], hide_survey: bool) -> Result<Vec<(u8, Vec<(PageDir, Vec<u16>)>)>, String> {
+pub fn pages(t: &Terrain, r: Region, places: &Places, gens: &[&Generator], seed: [u32; 4], hide_survey: bool) -> Result<Vec<Level>, String> {
     use rayon::prelude::*;
     let sh = 32 - u32::from(BASE);
     for pj in r.pj..r.pj + r.n {
         for pi in r.pi..r.pi + r.n {
             let at = |p: u32| u64::from(p * PAGE_CELLS) << sh;
-            let measured = (0..4u64).any(|q| t.store.levels.get(&(BASE + 1)).is_some() && {
+            let measured = (0..4u64).any(|q| {
                 let half = u64::from(PAGE_CELLS / 2) << sh;
                 t.store.deepest(r.face, at(pi) + (q & 1) * half, at(pj) + (q >> 1) * half, BASE + 1).is_some_and(|k| k.level > BASE)
             });
