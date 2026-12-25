@@ -14,6 +14,7 @@
 
 use glam::{Vec2, Vec3};
 
+use crate::exact::{atan2, cos, cube, exp, ln, powf, sin};
 use crate::grow::{Archetype, Branch, LODS, Mesh, Rng, tube};
 use crate::species::{SPECIES, Species};
 
@@ -138,14 +139,14 @@ fn masses(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> (Vec<Lobe>
         let low = i >= masses;
         let z = if lead { rng.range(0.42, 0.72) } else if low { rng.range(-0.95, -0.55) } else { rng.range(-0.6, 0.42) };
         let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
-        let side = (1.0 - z.abs().powf(e)).max(0.05).sqrt();
+        let side = (1.0 - powf(z.abs(), e)).max(0.05).sqrt();
         let r = rxy * rng.range(hb.mass_r.0, hb.mass_r.1) * if lead { 1.1 } else if low { 0.62 } else { 1.0 };
         let reach = (side * rxy - 0.8 * r).max(0.0) * if lead { rng.range(0.1, 0.6) } else { rng.range(0.75, 1.2) };
-        let reach = reach * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
+        let reach = reach * (1.0 - loss * cube(0.5 + 0.5 * cos(az - weak)));
         let rz_m = (r * hb.flat).min(0.62 * rz);
         let reach = if low { rxy * rng.range(0.3, 0.75) } else { reach };
         let zc = (c.z + z * rz).clamp(base + 0.7 * rz_m, (h - 0.95 * rz_m).max(base + 0.7 * rz_m));
-        let mass = Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc);
+        let mass = Vec3::new(c.x + reach * cos(az), c.y + reach * sin(az), zc);
         centres.push(mass);
         for _ in 0..4 + rng.u32() % 4 {
             let d = rng.unit();
@@ -173,13 +174,13 @@ fn shell(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
         let u = ((i as f32 + rng.range(-0.8, 1.8)) / n_lobes as f32).clamp(0.0, 1.0);
         let z = -0.8 + 1.72 * u;
         let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
-        let side = (1.0 - z.abs().min(1.0).powf(e)).max(0.02).sqrt();
+        let side = (1.0 - powf(z.abs().min(1.0), e)).max(0.02).sqrt();
         let az = az0 + i as f32 * 2.399_963 + rng.range(-0.5, 0.5);
         let r = rxy * rng.range(hb.mass_r.0, hb.mass_r.1) * (0.75 + 0.35 * side);
-        let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
+        let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * cube(0.5 + 0.5 * cos(az - weak)));
         let rzz = (r * hb.flat).min(0.6 * rz);
         let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
-        lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
+        lobes.push(Lobe { c: Vec3::new(c.x + reach * cos(az), c.y + reach * sin(az), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
     }
     lobes
 }
@@ -192,7 +193,8 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let base = sp.crown_base * h * rng.range(0.75, 1.35);
     let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
     let rz = 0.5 * (h - base);
-    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
+    let lean = rng.range(0.0, tau);
+    let off = Vec2::new(cos(lean), sin(lean)) * rng.range(0.0, 0.09) * h;
     let c = Vec3::new(off.x, off.y, base + rz);
 
     let e = Envelope { c, rxy, rz, base, h };
@@ -232,7 +234,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     for s in 0..stems {
         let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
         let lean = if leader { rng.range(0.0, 0.05) } else if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
-        let side = Vec3::new(az.cos(), az.sin(), 0.0);
+        let side = Vec3::new(cos(az), sin(az), 0.0);
         let rs = if stems > 1 { sp.stem_spread * rxy * rng.range(0.2, 1.0).sqrt() + 0.012 * h } else { 0.0 };
         let mut p = side * rs - Vec3::Z * 0.3;
         let mut d = (Vec3::Z + side * lean).normalize();
@@ -257,7 +259,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         for k in 0..limbs {
             let az = az1 + (k as f32 + rng.range(-0.25, 0.25)) * tau / limbs as f32;
             let ang = (sp.scaffold_deg * rng.range(0.55, 1.15)).to_radians();
-            let away = (nodes[fork_node].d * ang.cos() + Vec3::new(az.cos(), az.sin(), 0.0) * ang.sin()).normalize();
+            let away = (nodes[fork_node].d * cos(ang) + Vec3::new(cos(az), sin(az), 0.0) * sin(ang)).normalize();
             // The limb sweeps out of the trunk's line instead of leaving it at a corner.
             let mut d = (nodes[fork_node].d + away * 0.6).normalize();
             let mut parent = fork_node;
@@ -355,8 +357,8 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let r_dbh = 0.5 * sp.dbh_over_h * h / (stems as f32).sqrt();
     let r_tip = 0.0045f32.min(0.1 * r_dbh);
     let t0 = tips.iter().copied().max().unwrap() as f32;
-    let inv_n = ((r_dbh / r_tip).ln() / t0.ln()).clamp(0.36, 0.66);
-    let mut radius: Vec<f32> = tips.iter().map(|&t| r_tip * (t as f32).powf(inv_n)).collect();
+    let inv_n = (ln(r_dbh / r_tip) / ln(t0)).clamp(0.36, 0.66);
+    let mut radius: Vec<f32> = tips.iter().map(|&t| r_tip * powf(t as f32, inv_n)).collect();
     if !hb.shell {
         // A limb also carries its own length: thickness follows the way to its farthest twig.
         let mut reach = vec![0.0f32; n];
@@ -365,7 +367,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             if q != usize::MAX {
                 reach[q] = reach[q].max(reach[i] + nodes[i].p.distance(nodes[q].p));
             }
-            radius[i] = radius[i].max((LIMB_R_PER_M * reach[i].powf(1.15)).min(0.62 * r_dbh));
+            radius[i] = radius[i].max((LIMB_R_PER_M * powf(reach[i], 1.15)).min(0.62 * r_dbh));
         }
     }
     // Straighten the kinks of colonisation, most on thick wood: it cannot turn within its width.
@@ -416,7 +418,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         loop {
             pts.push(nodes[i].p);
             // Buttressed foot over the lowest metre or so.
-            let foot = if root || pts.len() > 1 && nodes[i].p.z < 0.12 * h { 0.75 * (-(nodes[i].p.z.max(0.0)) / (0.03 * h)).exp() } else { 0.0 };
+            let foot = if root || pts.len() > 1 && nodes[i].p.z < 0.12 * h { 0.75 * exp(-(nodes[i].p.z.max(0.0)) / (0.03 * h)) } else { 0.0 };
             // Wood narrows by at most a fifth of its length, so a fork has no shoulder.
             wood = radius[i].max(wood - 0.2 * pts[pts.len().max(2) - 2].distance(nodes[i].p));
             radii.push(wood * (1.0 + foot));
@@ -507,7 +509,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                 for _ in 0..if end { 5 } else { 3 } {
                     let ang = phase + id as f32 * 2.4;
                     id += 1;
-                    let side = u * ang.cos() + v * ang.sin();
+                    let side = u * cos(ang) + v * sin(ang);
                     // Blades lie on their petioles: outward from the shoot, drooping, the
                     // upper face turned up and out to the light.
                     let blade = (side * 0.8 + d * if end { 0.6 } else { 0.35 } - Vec3::Z * rng.range(0.1, 0.9) + rng.unit() * 0.3).normalize();
@@ -538,7 +540,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             let (ox, oy) = oct(nrm);
             // The decoded normal defines the frame the angle is measured in.
             let (t, b) = frame(unoct(ox, oy));
-            let ang = (blade.dot(b).atan2(blade.dot(t)) / tau).rem_euclid(1.0);
+            let ang = (atan2(blade.dot(b), blade.dot(t)) / tau).rem_euclid(1.0);
             let d = depth.at(p + rng.unit() * 0.5 * cell);
             Leaf([
                 q.x as u32 | (q.y as u32) << 16,

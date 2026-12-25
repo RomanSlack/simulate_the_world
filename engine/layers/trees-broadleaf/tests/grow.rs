@@ -58,3 +58,33 @@ fn single_leaders_have_a_bare_stem() {
         assert!(sp.scaffolds.1 > 0 || share < 0.02, "{} v{} (h {}): {:.0}% of the leaves on the stem", sp.name, a.variant, a.height_m, 100.0 * share);
     }
 }
+
+/// Prints a hash of all crowns, to compare machines. On one glibc machine,
+/// `GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA,-AVX2,-AVX2_Usable,-FMA_Usable` stands in for an older processor.
+#[test]
+#[ignore = "prints a number to compare by hand"]
+fn crown_fingerprint() {
+    let mut all = 0xcbf2_9ce4_8422_2325u64;
+    for c in library() {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let bark = c.arch.bark.iter().flat_map(|m| bytemuck::cast_slice::<_, u8>(&m.vertices).iter().chain(bytemuck::cast_slice(&m.indices)));
+        for &b in c.leaves.iter().flat_map(|l| bytemuck::cast_slice::<_, u8>(&l.0)).chain(bark) {
+            h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+        println!("{} v{} {h:016x} {} leaves", SPECIES[c.arch.species as usize].symbol, c.arch.variant, c.leaves.len());
+        all = (all ^ h).wrapping_mul(0x100_0000_01b3);
+    }
+    println!("all {all:016x}");
+}
+
+/// Growth decides on floats, so it may only use math with the same bits on every machine
+/// (src/exact.rs).
+#[test]
+fn growth_calls_no_platform_math() {
+    for (file, src) in [("crown.rs", include_str!("../src/crown.rs")), ("grow.rs", include_str!("../src/grow.rs"))] {
+        for call in ["sin", "cos", "sin_cos", "tan", "asin", "acos", "atan", "atan2", "powf", "powi", "exp", "ln", "log2", "log10", "cbrt", "hypot", "mul_add"] {
+            assert!(!src.contains(&format!(".{call}(")), "{file} calls .{call}(): use crate::exact");
+        }
+        assert!(!src.contains("from_angle") && !src.contains("from_axis_angle"), "{file}: glam's rotations call the platform");
+    }
+}

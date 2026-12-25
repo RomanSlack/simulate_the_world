@@ -16,6 +16,8 @@
 
 use glam::Vec3;
 
+use crate::exact::{cos, sin};
+
 /// Mean opaque fraction of a leaf card at full detail. Measured: mean alpha of the shader's leaf mask inside its round window, 0.29 to 0.35
 /// over the species (2026-12-11, Python twin of `leaf_mask`; without the window it was 0.58 to 0.65, so stage 1
 /// carried about 20% more leaf area than its LAI). The far-field blob has the same area.
@@ -100,7 +102,7 @@ impl Rng {
         let z = self.range(-1.0, 1.0);
         let a = self.range(0.0, std::f32::consts::TAU);
         let r = (1.0 - z * z).max(0.0).sqrt();
-        Vec3::new(r * a.cos(), r * a.sin(), z)
+        Vec3::new(r * cos(a), r * sin(a), z)
     }
 }
 
@@ -143,7 +145,7 @@ pub(crate) fn tube(m: &mut Mesh, b: &Branch, min_r: f32, lod: usize) {
         let r = b.radii[k].max(0.002);
         for s in 0..=sides {
             let a = s as f32 / sides as f32 * std::f32::consts::TAU;
-            let n = side * a.cos() + up * a.sin();
+            let n = side * cos(a) + up * sin(a);
             verts.push(Vertex { pos: (*p + n * r).to_array(), nrm: n.to_array(), uv: [s as f32 / sides as f32, along], meta: (r * 1000.0) as u32 });
         }
     }

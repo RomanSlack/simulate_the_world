@@ -10,6 +10,7 @@
 //!   `trees_broadleaf.surface`, which the material resolve turns into radiance).
 
 pub mod crown;
+mod exact;
 pub mod far_shadow;
 pub mod grow;
 pub mod pass;

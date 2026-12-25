@@ -14,8 +14,7 @@
 //! PLACEHOLDERS until ecology-0006 publishes the class constants and `t24` pages: the
 //! class's placement seed (ecology layer id, stream [`TREE_STREAM`], version 1), the
 //! Poisson inversion without the jittered-grid correction table, and `t24` computed in
-//! f64 here (CPU only, so deterministic on one machine; a libm ulp could flip a candidate
-//! at p's boundary on another).
+//! f64 here (CPU only; `+ - * / sqrt` and the pure Rust `libm`, the same bits on every machine).
 
 use glam::DVec3;
 use rayon::prelude::*;
@@ -140,7 +139,7 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
             let clonal = mix.iter().all(|&(s, _)| SPECIES[s as usize].stem_spread > 0.0);
             let cover = if clonal { (cover / genet_share(cell_area_m2)).min(GENET_MAX_COVER) } else { cover };
             let threshold = |cover: f64| {
-                let lambda = -(1.0 - cover).ln() / ea;
+                let lambda = -libm::log(1.0 - cover) / ea;
                 q24((lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0))
             };
             let aspen = mix[0].0 == QUAKING_ASPEN;
@@ -170,7 +169,7 @@ pub fn genet_share(tree_cell_area_m2: f64) -> f64 {
     let a18 = tree_cell_area_m2 * 256.0; // 16 x 16 level-22 cells
     let (r0, r1) = GENET_R_M;
     let er2 = (r1.powi(3) - r0.powi(3)) / (3.0 * (r1 - r0));
-    1.0 - (-GENET_P * std::f64::consts::PI * er2 / a18).exp()
+    1.0 - libm::exp(-GENET_P * std::f64::consts::PI * er2 / a18)
 }
 
 /// Genets near a finest-lattice point: is (i, j) inside one? Integer test on the lattice
