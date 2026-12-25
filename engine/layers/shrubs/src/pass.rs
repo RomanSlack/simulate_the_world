@@ -216,7 +216,8 @@ impl Shrubs {
         });
         let px = px.unwrap_or(CROWN_RESOLVE_PX);
         u.crown = [CROWN_CELL_M, (CROWN_CELL_M * 256.0).log2().floor(), px[0], px[1]];
-        u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
+        // w: shadows walked crown by crown (ADR 0185; `STW_PLANT_SUN=0` off, A/B)
+        u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], (std::env::var("STW_PLANT_SUN").as_deref() != Ok("0")) as u32];
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         u.clump = [EDGE_HALF_WIDTH, 1.0 / GNOISE3_RMS, THICKET_COVER_IN, crown_radius_cells(THICKET_COVER_IN)];
         u.topo = [env("STW_SHRUBS_CONC").unwrap_or(TOPO_CONCAVITY), env("STW_SHRUBS_ASPECT").unwrap_or(TOPO_ASPECT), CONCAVITY_SPACING_M, env("STW_SHRUBS_OFF").unwrap_or(0.0)];

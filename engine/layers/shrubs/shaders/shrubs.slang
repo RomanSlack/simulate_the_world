@@ -228,6 +228,8 @@ struct Hit
     float3 nrm;  // outward normal at the hit
     float3 tint; // rgb factor: clone tone (oak to maple) and crown brightness
     float hk;    // crown height (m)
+    float z;     // height of the hit on the crown, -1 foot to 1 top
+    uint3 id;    // the crown's hash
 };
 
 struct Patch
@@ -317,6 +319,8 @@ float3 wind_shear(float3 x, float3 n)
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }
 
+#include "crown_walk.slang"
+
 // First crown along the ray x + d t, t <= 0 (d points down into the ground plane through x).
 // (P, sub) is the lattice position of p0; the crowns stand on the plane through p0 with normal n.
 // Per crown: height class by hash against the cumulative class shares `cum` (xyz), shared by
@@ -331,6 +335,8 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     h.nrm = n;
     h.tint = float3(1.0, 1.0, 1.0);
     h.hk = hbar;
+    h.z = 0.0;
+    h.id = uint3(0u, 0u, 0u);
     float dn = min(dot(ray, n), -0.03);
     float3 dt = (ray - n * dot(ray, n)) / -dn; // lateral run per metre of height
     int sh = int(F.crown.y);
@@ -372,30 +378,15 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                 float hc = dot(off + (float3(dd) + 0.5) * cell - p0, n);
                 if (abs(hc) < 1.37 * cell)
                 {
-                    uint3 hs = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
-                    uint3 h2 = pcg3d(hs ^ F.crown_seed.zxy);
-                    float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
-                    float3 q = off + (float3(dd) + j) * cell; // lattice point, camera-relative
-                    float hn = dot(q - p0, n);
-                    float3 base = q - n * hn;
-                    float pp = patch_prob(pa, base - (away ? cs : p0));
+                    Crown c1;
+                    bool grows = crown_of(cc, off + float3(dd) * cell, p0, n, r, cum, hbar, pa, away ? cs : p0, sage, c1);
+                    float3 base = c1.base;
+                    uint3 hs = c1.hs, h2 = c1.h2, cl = c1.cl;
                     // near crowns are drawn leaf by leaf (shrubs.near); their shadows stay here
                     bool leaves = F.grid2.w > 0u && h0 < 0.0 && float(((h2.x & 255u) << 8u) | (h2.y & 255u)) / 65536.0 < 1.0 - (sage ? smoothstep(SAGE_FADE_M.y, SAGE_FADE_M.x, length(base)) : smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(base)));
-                    if (!leaves && abs(hn) < 0.5 * cell && float(hs.x >> 8u) * (1.0 / 16777216.0) < pp)
+                    if (!leaves && grows)
                     {
-                        uint3 cl = pcg3d(asuint((cc + int3(h2 & 7u)) >> 3) ^ F.crown_seed.yzx);
-                        float uh = float(((h2.y >> 3u) & 255u) < 170u ? cl.x >> 8u : hs.z >> 8u) * (1.0 / 16777216.0);
-                        float hk = uh < cum.x ? H_CLASS.x : uh < cum.y ? H_CLASS.y : uh < cum.z ? H_CLASS.z : H_CLASS.w;
-                        hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
-                        // the thicket domes: tallest in the middle of a clone, low at its rim
-                        if (pa.zt > -9.0)
-                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
-                        float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
-                        if (sage)
-                        {
-                            hk = SAGE_H_M * (0.55 + 0.9 * float(hs.z >> 8u) * (1.0 / 16777216.0));
-                            rk = hk * (0.55 + 0.25 * (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0));
-                        }
+                        float hk = c1.h, rk = c1.r;
                         float b = 0.5 * hk;
                         float s = rk / b;
                         // ray against the spheroid in the space where it is a sphere of radius rk
@@ -421,6 +412,8 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             if (sage) // one in four is rabbitbrush
                                 h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 0.93, 0.70) : float3(lum, lum, lum);
                             h.hk = hk;
+                            h.z = clamp(pn, -1.0, 1.0);
+                            h.id = hs;
                         }
                     }
                 }
@@ -731,7 +724,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
                     float3 form = float3(max(rc, 0.2), max(0.5 * hbar, 0.1), max(0.5 * hbar, 0.1));
                     VegView at_ref = veg_view(clamp(s, 1e-3, 0.995), form, n, l_ref, n, n);
-                    float k_ref = REF_DIRECT * at_ref.kg / at_ref.gv + (1.0 - REF_DIRECT) * at_ref.dg;
+                    bool walk = F.crown_seed.w != 0u && !sagey; // ADR 0185
+                    float opaque_ = walk ? crown_opacity() : 1.0;
+                    float k_ref = REF_DIRECT * pow(max(at_ref.kg / at_ref.gv, 1e-6), opaque_) + (1.0 - REF_DIRECT) * at_ref.dg;
                     // The canopy keeps its measured hue; the cell sets its brightness only.
                     float3 a_gap, a_can;
                     float3 lumw = float3(0.2126, 0.7152, 0.0722);
@@ -769,7 +764,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float cos_v = max(dot(-v, n), 0.05);
                     float cs_v = dir_on ? 1.0 - seen.gv : cs; // gaps hide at oblique views
                     float cos_s = max(dot(n, l), 0.0);
-                    float gsun = seen.kg / max(seen.gv, 1e-6);
+                    float gsun = pow(max(seen.kg / max(seen.gv, 1e-6), 1e-6), opaque_);
                     // Patch-scale cast shadows: the ground lies in shadow where the point a shadow
                     // length toward the sun (h cot(sun elevation over the slope)) is canopy; so
                     // every thicket has its dark band downslope of the sun, and height reads at range.
@@ -783,7 +778,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float fw2 = 0.5 * length(z2.yzw) * foot;
                             float sp2 = sqrt(max(1.0 - keep2s, 0.0) + fw2 * fw2 + F.clump.x * F.clump.x * keep2s);
                             float occ2 = noise_cdf((z2.x - pa.zt) / sp2);
-                            gsun = min(gsun, 1.0 - occ2 * c_in);
+                            gsun = min(gsun, 1.0 - occ2 * c_in * opaque_);
                         }
                     }
                     float3 direct = F.sun_w.rgb * ndl * vis;
@@ -791,6 +786,11 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // reflectance, measured oak), over the same at the albedo's geometry.
                     float seen_dir = (seen.kc_dir + 0.35 * seen.kc_tr) / max(1.0 - seen.gv, 1e-4);
                     float ref_dir = (at_ref.kc_dir + 0.35 * at_ref.kc_tr) / max(1.0 - at_ref.gv, 1e-4);
+                    if (walk)
+                    {
+                        seen_dir = crown_direct(seen);
+                        ref_dir = crown_direct(at_ref);
+                    }
                     float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
                     float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
@@ -834,6 +834,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         hv.nrm = n;
                         hv.tint = float3(1.0, 1.0, 1.0);
                         hv.hk = hbar;
+                        hv.z = 0.0;
+                        hv.id = uint3(0u, 0u, 0u);
                         if (F.grid2.w == 0u || dist > (sagey ? SAGE_FADE_M.y : NEAR_FADE_M.y) - 3.0)
                         {
                             // foliage has no clean outline: bend the ray's foot by the leaf relief (to about 0.3 m)
@@ -852,7 +854,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float3 X = p + (v - shear * dot(v, n)) * hv.t;
                             float hh = max(dot(X - p, n), 0.0);
                             float lit = 0.0;
-                            if (ndl > 0.04)
+                            if (walk)
+                                lit = ndl > 0.02 ? sun_left(lp.p, lp.sub, p, X, -dsun, n, rc, cum, hbar, hmax, pa, foot, sagey, hv.id) : 0.0;
+                            else if (ndl > 0.04)
                             {
                                 Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
                                 lit = hs.hit > 0.5 ? exp(-0.65 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
@@ -867,7 +871,17 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             shp.x = saturate((dot(nc, l) + 0.3) / 1.3) * lit * cav;
                             shp.y = (0.55 + 0.45 * dot(nc, n)) * ao;
                             Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y));
+                            if (walk)
+                            {
+                                // the same terms veg_view averages, at this one point
+                                float facing = dot(nc, l);
+                                float open = crown_open(hv.z, c_in, form.x / form.y);
+                                shp.x = (lit * (max(facing, 0.0) + THROUGH * max(-facing, 0.0)) + SCATTER * (facing > 0.0 ? 1.0 - lit : 1.0) * open) * cav;
+                                shp.y = 0.5 * (1.0 + dot(nc, n)) * open * min(cav, 1.15);
+                                Le = a_can * hv.tint * (F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / ref_dir) + sky_k * sky_n * (shp.y * (1.0 - at_ref.gv) / max(at_ref.kc_sky, 1e-5)));
+                            }
                             // light that already met leaves reaches the shaded ones: a thicket's darks are 0.3 of its mean
+                            else
                             Le += a_can * hv.tint * F.sun_w.rgb * vis * (0.16 * (1.0 - lit) * ao);
                             if (load > .0)
                             {
@@ -885,10 +899,15 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         else
                         {
                             // ground: is the sun ray blocked by a crown?
-                            Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
-                            float lit = 1.0 - 0.92 * hs.hit;
+                            float hid;
+                            if (walk)
+                                hid = 1.0 - (ndl > 0.02 ? sun_left(lp.p, lp.sub, p, p, -dsun, n, rc, cum, hbar, hmax, pa, foot, sagey, uint3(0u, 0u, 0u)) : 1.0);
+                            else
+                                hid = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey).hit;
+                            float lit = 1.0 - (walk ? 1.0 : 0.92) * hid;
+                            float gap_sky = walk ? lerp(1.0, ground_open(c_in, form.x / form.y), occ) : 1.0 - 0.55 * c_in * occ;
                             // under the crowns: less sky, and the green light that came through the leaves
-                            Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.55 * c_in * occ)) + a_can * F.sun_w.rgb * vis * (0.12 * hs.hit);
+                            Le = a_gap * (direct * lit + sky_k * sky_n * gap_sky) + a_can * F.sun_w.rgb * vis * (0.12 * hid);
                             float run = hmax * sqrt(max(1.0 - cos_v * cos_v, 0.0)) / cos_v;
                             float past = saturate(1.0 - float(WALK_MAX) * WALK_STEP * F.crown.x / max(run, 1.0));
                             Le = lerp(Le, L_can, past * occ_mean * c_in);
