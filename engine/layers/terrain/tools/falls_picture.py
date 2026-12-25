@@ -46,12 +46,12 @@ def make(npz, e, n, size, out):
               np.full(len(i), 0.2), slope[i], coarse.ravel() - line, fill[i]].astype("<f4")
     v.tofile(out)
     np.savez(out + ".npz", z=z, coarse=coarse, at=[e, n, slope.mean(), slope.max(), fill.mean()])
-    print("chain", len(k), "stations, slope", slope.mean(), slope.max(), "fill", fill.min(), fill.mean(), "water falls", w[0] - w[-1])
+    print("chain", len(k), "stations, runs to", r[-1, 2:4] - r[0, 2:4], "slope", slope.mean(), slope.max(), "fill", fill.min(), fill.mean(), "water falls", w[0] - w[-1])
 
 
-def shade(h):
+def shade(h, light=(0.4, 1, 0.9)):
     gy, gx = np.gradient(h)
-    l = np.array([-1, 1, 1.1]) / np.linalg.norm([1, 1, 1.1])
+    l = np.array(light) / np.linalg.norm(light)
     return ((-gx * l[0] + gy * l[1] + l[2]) / np.sqrt(1 + gx**2 + gy**2)).clip(0, 1)
 
 

@@ -87,15 +87,24 @@ pub struct Line {
     pub wide: f32,
 }
 
+/// Share of the slope that goes at falls here, the height a group of them loses, m, and how unevenly.
 /// `half`: wavelength of which the finest page here holds half the power (band-30-10): 80 m outside the
 /// lidar, 3 m inside, where the falls are in the survey and none are added.
-pub fn line(c: &Channel, seed: [u32; 4], half: f32) -> Line {
-    let step = c.slope * c.len * GROUP as f32;
+fn plan(c: &Channel, half: f32) -> (f32, f32, f32) {
     let r = 20.0 / half;
     let share = share(c.slope) / (1.0 + r * r * r * r).sqrt();
+    (share, share * c.slope * c.len * GROUP as f32, 1.0 + UNEVEN * (1.0 - share / MOST))
+}
+
+/// The falls of the group that holds `c.cyc`, for the water: lip, toe and pool of each.
+pub fn falls_near(c: &Channel, seed: [u32; 4], half: f32) -> [Fall; 3] {
+    let (_, total, uneven) = plan(c, half);
+    falls(c.chain, (c.cyc / GROUP as f32).floor() as i32, total, uneven, c.len, c.half_width.max(0.15), seed)
+}
+
+pub fn line(c: &Channel, seed: [u32; 4], half: f32) -> Line {
+    let (share, total, uneven) = plan(c, half);
     if share <= 0.0 { return Line::default(); }
-    let total = share * step;
-    let uneven = 1.0 + UNEVEN * (1.0 - share / MOST);
     let g = (c.cyc / GROUP as f32).floor() as i32;
     let x = c.cyc - (g * GROUP) as f32;
     let mut l = Line { rise: total * (x / GROUP as f32 + MEAN), share, ..Line::default() };
@@ -127,10 +136,14 @@ const MEAN: f32 = 0.13;
 /// the slope, but the lidar shows evener water between the falls. Never more than the falls leave.
 fn steps(slope: f32) -> f32 { slope + (0.12 - slope) * smooth(0.145, 0.175, slope) }
 
-/// What form-creeks should shape its bed around: the line with the falls.
+/// What form-creeks should shape its bed around: the line with the falls. The walls follow it for a few
+/// metres only, else every fall would draw a straight spoke up the valley side.
 pub fn channel(c: &Channel, l: &Line) -> Channel {
-    Channel { slope: steps(c.slope), over: c.over - l.rise, fill: c.fill - l.rise, half_width: c.half_width + l.wide, ..*c }
+    let half_width = c.half_width + l.wide;
+    let near = l.rise * (1.0 - smooth(0.0, WALL, c.across.abs() - half_width));
+    Channel { slope: steps(c.slope), over: c.over - near, fill: c.fill - near, half_width, ..*c }
 }
+const WALL: f32 = 8.0;
 
 /// `creeks::creek` with falls. The same answer where the creek is too gentle for any.
 pub fn creek(s: &Site, c: &Channel, seed: [u32; 4], half: f32) -> Creek {
