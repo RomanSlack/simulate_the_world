@@ -9,6 +9,7 @@ use glam::{DMat3, DMat4, DVec2, DVec3, DVec4};
 use stw_render_core::{FrameGraph, GpuContext, ResourceId};
 
 use crate::pass::Inst;
+use crate::species::SPECIES;
 
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/far_shadow.spv"));
 
@@ -22,8 +23,9 @@ const N: u32 = 2048;
 const HALF_M: [f64; 2] = [921.6, 2764.8];
 /// Leaves splatted per tree, by ring.
 const SPLATS: [u32; 2] = [48, 12];
-/// Trunk width over tree height, a middle value of the species.
-const TRUNK: f32 = 0.05;
+/// Leaf optical depth of the splats over the crown's mean extinction, by ring: fitted so that a tree
+/// hides the area its leaves hide (trees-conifer/stand/tests/broadleaf_handover.rs).
+const LEAF_DEPTH: [f32; 2] = [0.97, 0.72];
 /// Redraw after the camera moved this far (m) or the sun turned this much (radians).
 const MOVE_M: f64 = 40.0;
 const TURN: f64 = 0.002;
@@ -37,6 +39,7 @@ struct FrameU {
     leaf: [f32; 4],
     rise: [f32; 4],
     fade: [f32; 4],
+    trunk: [[f32; 4]; 3],
 }
 
 /// What the rings on the GPU were drawn for.
@@ -130,7 +133,7 @@ impl FarShadow {
     }
 
     /// The trees changed. `trees` stand relative to their anchor; `seed` holds the bits of the
-    /// hand-over rank (below 0: never fades).
+    /// hand-over rank (-1: never fades, -2: nor has it leaves).
     pub(crate) fn set_trees(&mut self, gpu: &GpuContext, trees: &[Inst]) {
         self.count = trees.len() as u32;
         self.feet = fit(trees);
@@ -163,8 +166,9 @@ impl FarShadow {
                 u: v4(axes[0], -centre[0]),
                 v: v4(axes[1], -centre[1]),
                 cam: v4(cam, HALF_M[ring]),
-                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, foliage(leaf_off), TRUNK],
+                leaf: [SPLATS[ring] as f32, 0.7 * (2.0 * HALF_M[ring] / N as f64) as f32, LEAF_DEPTH[ring] * foliage(leaf_off), 0.0],
                 fade: [fade_m[0] as f32, fade_m[1] as f32, 0.0, 0.0],
+                trunk: std::array::from_fn(|i| std::array::from_fn(|k| SPECIES.get(4 * i + k).map_or(0.0, |s| s.dbh_over_h))),
             };
             gpu.queue.write_buffer(&self.frames[ring], 0, bytemuck::bytes_of(&f));
         }
@@ -230,8 +234,7 @@ fn plane(axes: [DVec3; 2], centre: [f64; 2], rise: DVec4, enu: DMat3, cam: DVec3
 
 /// Share of the summer optical depth left: bare twigs in winter.
 fn foliage(leaf_off: bool) -> f32 {
-    // The mean extinction of a crown counts clumping (0.7) that the splats show themselves.
-    (if leaf_off { 0.15 } else { 1.0 }) / 0.7
+    if leaf_off { 0.15 } else { 1.0 }
 }
 
 #[cfg(test)]

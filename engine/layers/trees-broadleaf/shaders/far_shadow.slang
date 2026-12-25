@@ -8,9 +8,10 @@ struct Frame
     float4 u;    // map plane axes in the anchor's ENU frame; w: minus the map centre (m)
     float4 v;
     float4 cam;  // camera in that frame; w: half extent of this ring (m)
-    float4 leaf; // leaves per tree, smallest splat radius (m), foliage share, trunk width over height
+    float4 leaf; // leaves per tree, smallest splat radius (m), foliage share
     float4 rise; // height over that plane (m) = dot(xyz, position) + w
     float4 fade; // outer and inner distance of the own trees' hand-over to the stand (m)
+    float4 trunk[3]; // trunk width over height by species
 };
 
 struct LeafArch
@@ -49,22 +50,29 @@ VOut splat_vs(uint vid : SV_VulkanVertexID,
 
     // Leaf optical depth times area of the whole tree, shared by its splats.
     float3 r = a.crown_r.xyz;
-    float mass = asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * fr.leaf.z;
-    float sigma = max(0.5 * r.x * ipos.w * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
+    // An aspen that stands for the thinned ones beside it is as much wider (pass.rs).
+    float wide = length(irot);
+    float mass = asfloat(a.range.w) * 4.18879 * r.x * r.y * r.z * ipos.w * ipos.w * wide * wide * fr.leaf.z;
+    float sigma = max(0.5 * r.x * ipos.w * wide * pow(fr.leaf.x, -1.0 / 3.0), fr.leaf.y);
     float tau = mass / (fr.leaf.x * 6.2831853 * sigma * sigma);
+
+    // A dead stem has no leaves.
+    float f = asfloat(ifade);
+    if (f < -1.5)
+        tau = 0.0;
 
     // The last three splats are the trunk, up into the crown.
     if (rank >= uint(fr.leaf.x))
     {
         float top = max(a.crown_c.z - 0.5 * r.z, 0.3 * a.crown_c.w) * ipos.w;
         w = ipos.xyz + float3(0.0, 0.0, top * (float(rank) - fr.leaf.x + 0.5) / 3.0);
-        sigma = max(top / 7.0, fr.leaf.y);
-        // Opaque wood (optical depth 3) as wide as the trunk.
-        tau = fr.leaf.w * a.crown_c.w * ipos.w * top / 3.0 * 3.0 / (6.2831853 * sigma * sigma);
+        sigma = max(top / 7.0, fr.leaf.y) * wide;
+        // The splats are far wider than the trunk, so its optical depth is its area over theirs.
+        uint sp = uint(a.crown_r.w);
+        tau = fr.trunk[sp / 4u][sp % 4u] * a.crown_c.w * ipos.w * top * wide * wide / (6.2831853 * sigma * sigma);
     }
 
     // The same one by one hand-over as the drawn trees.
-    float f = asfloat(ifade);
     float t = saturate((length(ipos.xyz - fr.cam.xyz) - fr.fade.x) / (fr.fade.y - fr.fade.x));
     bool gone = f >= 0.0 && f >= t * t * (3.0 - 2.0 * t);
 
