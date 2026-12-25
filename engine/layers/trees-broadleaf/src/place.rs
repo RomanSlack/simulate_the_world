@@ -387,6 +387,9 @@ pub fn place(field: &CommunityField, creeks: Option<&Streamside>, lat_deg: f64, 
             }
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
             let h = ground.height(lat.to_degrees(), lon.to_degrees());
+            if !h.is_finite() {
+                return None; // water
+            }
             if creeks.and_then(|c| c.at(surf + nrm * h)).is_some_and(|(d, water)| d < 1.5 || h - water < BANK_M) {
                 return None;
             }

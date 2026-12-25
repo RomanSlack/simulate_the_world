@@ -256,4 +256,7 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - Black specks beside stems: the depth there belongs to the blade, so sky and sun visibility were traced from a meaningless normal and applied to the ground share of the pixel.
   - Colours follow measured spectra (optics lane). Canopy and blades read the same leaf transmission.
   - `emergent_clear` runs every frame. Snow reads the same tufts as before; without snow the ground reads them for tuft shade.
-  - Open: cloud-shade brightness, canopy fill per profile against the blades at 30 to 90 degrees (audit-continuity), canopy sagebrush once the sage lane lands, flicker in motion.
+  - Second step: canopy fill per profile and the blades' own loss of sun by sun height (audit-continuity) remove the pale strip where blades end at 54 m. From 150 to 600 m the cover closes to the old 0.5, because the sparse fill let the reddish terrain albedo through on Olympus. That is a rule 4 compromise.
+  - Black dots beside stems sat at quad spacing: a pixel next to a blade shares its depth quad. The resolve tests the four neighbours.
+  - Flicker against a 16-sample reference on `tools/shimmer.path.toml` (`tools/shimmer_quick.sh`, 30 frames): tflick 1.43 before, 1.35 after.
+  - Open: light in cloud shade, canopy sagebrush once the sage lane lands, denser old tussock feet, taller closed cover, exclusive timing.

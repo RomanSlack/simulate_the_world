@@ -69,7 +69,9 @@ pub struct Species {
     pub leaf: LeafShape,
     /// Leaf length over the card edge.
     pub leaf_len: f32,
-    /// Leaf reflectance and transmittance, render channels (630, 550, 445 nm), linear.
+    /// Leaf reflectance and transmittance, linear Rec.709: medians of measured leaves
+    /// (docs/research/measured-optics.md), the reflectance less 0.02 of cuticle gloss,
+    /// which the shader adds itself.
     pub leaf_refl: [f32; 3],
     pub leaf_trans: [f32; 3],
     /// Lower side reflectance.
@@ -132,13 +134,13 @@ pub const SPECIES: [Species; 15] = [
         symbol: "POFR2",
         height_m: (15.0, 25.0),
         crown_w_over_h: 0.95,
-        crown_base: 0.25,
+        crown_base: 0.17,
         crown_top_exp: 3.0,
-        fork: 0.15,
+        fork: 0.17,
         stems: (1, 1),
         stem_spread: 0.0,
-        scaffolds: (2, 4),
-        scaffold_deg: 48.0,
+        scaffolds: (3, 5),
+        scaffold_deg: 40.0,
         child_deg: 42.0,
         children: 4,
         levels: 3,
@@ -147,8 +149,8 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 4.0,
         leaf: LeafShape::Deltoid,
         leaf_len: 0.16,
-        leaf_refl: [0.066, 0.094, 0.050],
-        leaf_trans: [0.085, 0.130, 0.022],
+        leaf_refl: [0.067, 0.101, 0.033],
+        leaf_trans: [0.072, 0.098, 0.008],
         leaf_under: [0.160, 0.195, 0.140],
         blade_m: 0.085,
         blade_w: 0.9,
@@ -179,8 +181,8 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 3.6,
         leaf: LeafShape::Lance,
         leaf_len: 0.17,
-        leaf_refl: [0.060, 0.088, 0.048],
-        leaf_trans: [0.075, 0.120, 0.022],
+        leaf_refl: [0.044, 0.062, 0.023],
+        leaf_trans: [0.052, 0.065, 0.001],
         leaf_under: [0.170, 0.200, 0.155],
         blade_m: 0.095,
         blade_w: 0.3,
@@ -201,8 +203,8 @@ pub const SPECIES: [Species; 15] = [
         fork: 0.15,
         stems: (1, 3),
         stem_spread: 0.0,
-        scaffolds: (2, 4),
-        scaffold_deg: 42.0,
+        scaffolds: (3, 4),
+        scaffold_deg: 44.0,
         child_deg: 45.0,
         children: 4,
         levels: 3,
@@ -211,8 +213,8 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 4.2,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.15,
-        leaf_refl: [0.068, 0.098, 0.050],
-        leaf_trans: [0.090, 0.140, 0.024],
+        leaf_refl: [0.059, 0.091, 0.019],
+        leaf_trans: [0.105, 0.133, 0.015],
         leaf_under: [0.120, 0.160, 0.095],
         blade_m: 0.08,
         blade_w: 0.52,
@@ -243,8 +245,8 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 3.6,
         leaf: LeafShape::Lance,
         leaf_len: 0.2,
-        leaf_refl: [0.066, 0.090, 0.056],
-        leaf_trans: [0.075, 0.112, 0.028],
+        leaf_refl: [0.071, 0.098, 0.026],
+        leaf_trans: [0.064, 0.085, 0.000],
         leaf_under: [0.185, 0.210, 0.175],
         blade_m: 0.105,
         blade_w: 0.24,
@@ -279,8 +281,8 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 4.0,
         leaf: LeafShape::Lobed,
         leaf_len: 0.24,
-        leaf_refl: [0.050, 0.072, 0.040],
-        leaf_trans: [0.055, 0.092, 0.016],
+        leaf_refl: [0.048, 0.077, 0.020],
+        leaf_trans: [0.059, 0.084, 0.002],
         leaf_under: [0.125, 0.150, 0.100],
         blade_m: 0.105,
         blade_w: 0.55,
@@ -310,8 +312,8 @@ pub const SPECIES: [Species; 15] = [
         crown_lai: 2.6,
         leaf: LeafShape::Lance,
         leaf_len: 0.2,
-        leaf_refl: [0.080, 0.102, 0.068],
-        leaf_trans: [0.065, 0.098, 0.026],
+        leaf_refl: [0.071, 0.098, 0.026],
+        leaf_trans: [0.064, 0.085, 0.000],
         leaf_under: [0.165, 0.185, 0.150],
         blade_m: 0.09,
         blade_w: 0.13,
@@ -622,17 +624,18 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
     const OAK: &[(u8, u32)] = &[(GAMBEL_OAK, 1000)];
     // Subalpine riparian (above about 2,500 m) is willow, alder and spruce: not drawn here.
     const ASPEN: &[(u8, u32)] = &[(QUAKING_ASPEN, 1000)];
-    if name.contains("Aspen Forest") {
+    let groves = stw_ecology::clones::groves_on();
+    if groves && name.contains("Aspen Forest") {
         return Some(ASPEN);
     }
     // Single maples over the thicket the shrub layer draws.
     const MAPLE: &[(u8, u32)] = &[(BIGTOOTH_MAPLE, 1000)];
-    if name.contains("Bigtooth Maple") {
+    if groves && name.contains("Bigtooth Maple") {
         return Some(MAPLE);
     }
     // Canyon streams: water birch joins the narrowleaf cottonwood (Padgett et al. 1989).
     const CANYON: &[(u8, u32)] = &[(NARROWLEAF_COTTONWOOD, 380), (WATER_BIRCH, 340), (BOX_ELDER, 130), (CHOKECHERRY, 150)];
-    if name.contains("Rocky Mountain Montane Riparian") {
+    if groves && name.contains("Rocky Mountain Montane Riparian") {
         return Some(CANYON);
     }
     if name.contains("Riparian") && !name.contains("Subalpine") {
