@@ -2231,7 +2231,6 @@ impl Engine {
                 &stw_shrubs::ShrubFrameInput {
                     doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                     plant_snow, snow_depth_m,
-                    grass_cured: stw_shrubs::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
                     wind_field,
                     shelter,
@@ -2250,6 +2249,7 @@ impl Engine {
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
+            m.doy.set(day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32);
             info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {
@@ -2264,7 +2264,7 @@ impl Engine {
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
                 wind_field, shelter,
-                cured: stw_ecology::phenology::grass_cured(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }

@@ -835,6 +835,8 @@ pub struct Materials {
     pub steppe_near: Cell<(f32, f32)>,
     /// Distances (m) over which the steppe's sagebrush fades in: past the ones `shrubs` draws.
     pub sage_near: Cell<(f32, f32)>,
+    /// Day of year, for how dry the steppe's grass is (`stw_ecology::phenology::grass_dry`).
+    pub doy: Cell<f32>,
     cover: Option<Arc<stw_ecology::landcover::LandCover>>,
     ground: RefCell<Option<GroundGrid>>,
     deterministic: Cell<bool>,
@@ -942,7 +944,7 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), doy: Cell::new(177.0), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
@@ -973,7 +975,7 @@ impl Materials {
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_deref());
-        f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
+        f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, self.doy.get(), ecef_to_geodetic(cam.pos).2 as f32];
         if let Some(g) = &*self.ground.borrow() {
             let h = ecef_to_geodetic(cam.pos).2;
             let face = f.steppe_ij[2] as u8;

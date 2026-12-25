@@ -127,12 +127,30 @@ pub fn mean(kind: Kind, days: f32) -> Plant {
     m
 }
 
-/// Share of the grass leaves still green on 25 June that have cured by day of year `doy`. Greenness
-/// of 113 perennial grass plots at 1,300 to 2,000 m (docs/research/grass-year.md): 63% of the
-/// year's curing is done on 25 June, all of it by mid August.
-pub fn grass_cured(doy: u32) -> f32 {
-    ((smoothstep(98.0, 230.0, doy as f32) - 0.635) / 0.365).clamp(0.0, 1.0)
+/// How dry the grass is (0 all green, 1 all straw) on day of year `doy` at `elevation_m`: the one
+/// curve for near blades, canopy tint, far steppe and shrub openings (twin: `shaders/grass_year.slang`).
+///
+/// Curing: greenness of 113 perennial grass plots at 1,300 to 2,000 m. Greening: a quarter of the
+/// yearly rise by day 90 at Onaqui, 80% in April. Higher ground is 2.7 days later per 100 m, measured
+/// from 1,340 to 1,780 m; above that an extrapolation (docs/research/grass-year.md).
+pub fn grass_dry(doy: f32, elevation_m: f32) -> f32 {
+    let d = doy - GRASS_DAYS_PER_M * (elevation_m.clamp(GRASS_RANGE_M[0], GRASS_RANGE_M[1]) - GRASS_LEVEL_M);
+    1.0 - smoothstep(GRASS_GREENING[0], GRASS_GREENING[1], d) * (1.0 - smoothstep(GRASS_CURING[0], GRASS_CURING[1], d))
 }
+
+/// `dry` against the owner's bench on 25 June, for which the layers' colours were tuned: the share
+/// of what is straw there that is still green, the share of what is green there that is straw.
+pub fn grass_since_june(dry: f32) -> [f32; 2] {
+    [(1.0 - dry / GRASS_JUNE).clamp(0.0, 1.0), ((dry - GRASS_JUNE) / (1.0 - GRASS_JUNE)).clamp(0.0, 1.0)]
+}
+
+pub const GRASS_GREENING: [f32; 2] = [78.0, 115.0];
+pub const GRASS_CURING: [f32; 2] = [98.0, 230.0];
+pub const GRASS_LEVEL_M: f32 = 1600.0;
+pub const GRASS_DAYS_PER_M: f32 = 0.027;
+pub const GRASS_RANGE_M: [f32; 2] = [1200.0, 3300.0];
+/// `grass_dry` at the owner's bench (1,290 m) on 25 June 2012, day 177.
+pub const GRASS_JUNE: f32 = 0.7342;
 
 /// Shares of the seven kinds in community `id` (`data/community_ids.csv`); kind 0 is the rest.
 pub fn community_kinds(id: u16) -> [f32; 7] {
@@ -214,6 +232,72 @@ mod tests {
         for k in KINDS {
             let m = mean(k, day(k, 1800.0, 234.0));
             assert!(m.canopy.iter().all(|c| (c - 1.0).abs() < 1e-3) && m.keep > 0.999, "{k:?}");
+        }
+    }
+
+    /// (day, elevation, measured dry share, tolerance), docs/research/grass-year.md (scout-grassyear):
+    /// 113 BLM perennial grass plots seen by satellite at 1,300 to 2,000 m (medians of 2022 and 2023),
+    /// and the monthly greenness of the Onaqui PhenoCam at 1,655 m (its months are normalised to May).
+    const MEASURED: [(f32, f32, f32, f32); 11] = [
+        (90.0, 1655.0, 0.75, 0.10),
+        (105.0, 1655.0, 0.20, 0.10),
+        (121.0, 1600.0, 0.08, 0.05),
+        (135.0, 1655.0, 0.00, 0.20),
+        (162.0, 1600.0, 0.50, 0.05),
+        (166.0, 1600.0, 0.50, 0.05),
+        (176.0, 1600.0, 0.63, 0.05),
+        (190.0, 1600.0, 0.80, 0.05),
+        (194.0, 1600.0, 0.80, 0.05),
+        (213.0, 1600.0, 0.95, 0.05),
+        (274.0, 1600.0, 1.00, 0.02),
+    ];
+
+    #[test]
+    fn grass_follows_the_plots_all_year() {
+        for (day, z, dry, tol) in MEASURED {
+            let e = grass_dry(day, z);
+            assert!((e - dry).abs() <= tol, "day {day} at {z} m: {e:.2}, measured {dry:.2}");
+        }
+        for z in [1200.0, 1290.0, 1600.0, 2000.0, 2700.0, 3300.0] {
+            for day in 1..=366 {
+                let next = if day == 366 { 1 } else { day + 1 };
+                let step = (grass_dry(next as f32, z) - grass_dry(day as f32, z)).abs();
+                assert!(step < 0.045, "{step:.3} from day {day} to {next} at {z} m");
+            }
+            assert_eq!((grass_dry(366.0, z), grass_dry(1.0, z)), (1.0, 1.0));
+        }
+        // half cured 2.7 days later per 100 m
+        assert!((grass_dry(164.0, 1600.0) - grass_dry(174.8, 2000.0)).abs() < 1e-3);
+        assert!((grass_dry(177.0, 1290.0) - GRASS_JUNE).abs() < 1e-3);
+        assert!(grass_since_june(GRASS_JUNE) == [0.0, 0.0] && grass_since_june(1.0) == [0.0, 1.0] && grass_since_june(0.0) == [1.0, 0.0]);
+    }
+
+    /// The shader's twin has these constants and this formula, and every place that shows grass calls it.
+    #[test]
+    fn grass_year_shader_matches() {
+        let src = include_str!("../shaders/grass_year.slang");
+        let get = |name: &str| -> Vec<f32> {
+            let line = src.lines().find(|l| l.starts_with("static const") && l.contains(&format!(" {name} = "))).unwrap_or_else(|| panic!("{name} not in grass_year.slang"));
+            let v = line.split_once('=').unwrap().1.split(';').next().unwrap();
+            v.replace("float2(", "").replace(')', "").split(',').map(|x| x.trim().parse().unwrap()).collect()
+        };
+        assert_eq!(get("GRASS_GREENING"), GRASS_GREENING);
+        assert_eq!(get("GRASS_CURING"), GRASS_CURING);
+        assert_eq!(get("GRASS_RANGE_M"), GRASS_RANGE_M);
+        assert_eq!((get("GRASS_LEVEL_M"), get("GRASS_DAYS_PER_M"), get("GRASS_JUNE")), (vec![GRASS_LEVEL_M], vec![GRASS_DAYS_PER_M], vec![GRASS_JUNE]));
+        for line in [
+            "doy - GRASS_DAYS_PER_M * (clamp(elevation_m, GRASS_RANGE_M.x, GRASS_RANGE_M.y) - GRASS_LEVEL_M)",
+            "1.0 - smoothstep(GRASS_GREENING.x, GRASS_GREENING.y, d) * (1.0 - smoothstep(GRASS_CURING.x, GRASS_CURING.y, d))",
+            "saturate(float2(1.0 - dry / GRASS_JUNE, (dry - GRASS_JUNE) / (1.0 - GRASS_JUNE)))",
+        ] {
+            assert!(src.contains(line), "{line}");
+        }
+        for (name, user, calls) in [
+            ("grass.slang: blades, far tufts, canopy", include_str!("../../grass/shaders/grass.slang"), 3),
+            ("shrubs.slang: openings", include_str!("../../shrubs/shaders/shrubs.slang"), 1),
+            ("steppe.slang: far steppe", include_str!("../../materials/shaders/include/steppe.slang"), 1),
+        ] {
+            assert!(user.contains("ecology/shaders/grass_year.slang\"") && user.matches("grass_dry(").count() == calls, "{name}");
         }
     }
 

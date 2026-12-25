@@ -13,6 +13,7 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");
+    println!("cargo:rerun-if-changed=../ecology/shaders/grass_year.slang");
     let procgen = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../procgen-core/shaders");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");

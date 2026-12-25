@@ -22,6 +22,7 @@
 #include "ecology.slang"
 #include "rock_unmix.slang"
 #include "autumn.slang"
+#include "../../ecology/shaders/grass_year.slang"
 #include "../../wind/shaders/wind.slang"
 
 static const uint MAX_OCT = 8u;
@@ -62,7 +63,7 @@ struct ShrubFrame
     uint4 crown_seed;
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
-    float4 limits;          // gap ratio min, max; cured share of the grass; free
+    float4 limits;          // gap ratio min, max; free
     float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
     float4 season;          // x day of year
@@ -788,7 +789,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         float q = yg / OPEN_Y_MAX;
                         float yn = yg * pow(1.0 + q * q * q * q, -0.25);
                         float3 straw = float3(0.099, 0.075, 0.043);
-                        a_gap = lerp(a_gap * (yn / yg), straw * (yn / dot(straw, lumw)), OPEN_STRAW * F.limits.z);
+                        a_gap = lerp(a_gap * (yn / yg), straw * (yn / dot(straw, lumw)), OPEN_STRAW * grass_dry(F.season.x, hh));
                     }
 
                     // Autumn (ADR 0130), after the summer solve: the patch's mean here, each crown's

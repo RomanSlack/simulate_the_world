@@ -93,16 +93,6 @@ pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
 pub const OPEN_Y_MAX: f32 = 0.105;
 pub const OPEN_STRAW: f32 = 0.55;
 
-/// Share of the foothill grass that is cured on a day of the year: green-up in March and April,
-/// curing from late May to early July (cheatgrass and bunchgrass, UNVERIFIED dates).
-pub fn grass_cured(day: u32) -> f32 {
-    let s = |a: f32, b: f32| {
-        let t = ((day as f32 - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    if day < 120 { 1.0 - s(75.0, 110.0) } else { s(148.0, 188.0) }
-}
-
 /// Canopy reflectance bounds relative to the measured canopy when the gap clamps.
 pub const CANOPY_RATIO: [f32; 2] = [0.5, 2.0];
 
@@ -503,12 +493,6 @@ mod tests {
         assert_eq!(get("H_CLASS"), H_CLASS);
         assert_eq!(get("OPEN_Y_MAX"), [OPEN_Y_MAX]);
         assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);
-    }
-
-    #[test]
-    fn grass_cures_once_a_year() {
-        assert_eq!((grass_cured(20), grass_cured(115), grass_cured(140), grass_cured(200), grass_cured(360)), (1.0, 0.0, 0.0, 1.0, 1.0));
-        assert!((0.1..0.4).contains(&grass_cured(163)) && (0.6..0.95).contains(&grass_cured(177)));
     }
 
     #[test]

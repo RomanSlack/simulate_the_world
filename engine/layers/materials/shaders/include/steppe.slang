@@ -463,10 +463,11 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // Reflectance over the ground's mean (terrain's measured albedo): crusted soil or salt,
     // bunchgrass cured to straw or still green where the ground is wet, grey-green sagebrush.
     float green = smoothstep(0.35, 0.95, damp);
+    float2 year = grass_since_june(grass_dry(F.steppe_sage.z, F.steppe_sage.w + dot(p, up) + dot(p, p) / 1.274e7));
     float3 soil = lerp(float3(1.22, 1.20, 1.22), float3(1.62, 1.70, 1.95), pan);
     // older, greyer and greener patches of grass, 4 to 35 m
     float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
-    float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
+    float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), max(green, year.x)) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
     float3 sage = lerp(float3(0.72, 0.84, 0.99), float3(0.68, 0.81, 0.90), green);
     // salt ground grows pale grey shadscale (an estimate: measured-optics.md has no spectrum of it)
     sage = lerp(sage, float3(0.98, 0.95, 1.05), smoothstep(0.62, 0.74, lc.z));
@@ -527,7 +528,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
             float4 q = leaf_noise(upright(seen, up), fm * length(seen)); // upright leaves
             // cured, weathered grey-brown and still green tussocks side by side
             float3 kind = lerp(float3(0.62, 0.70, 0.80), float3(1.08, 1.06, 1.0), smoothstep(0.10, 0.45, h.tone));
-            kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, h.tone) * (0.5 + 0.5 * green));
+            kind = lerp(kind, float3(0.70, 0.98, 0.72), smoothstep(0.80, 0.95, h.tone) * (0.5 + 0.5 * green) * (1.0 - year.y));
             r = straw * kind * lerp(0.50, 1.20, h.rise) * max(1.0 + 0.48 * q.x, 0.3);
             nn = normalize(h.nrm + 0.6 * up + 0.22 * q.yzw);
         }

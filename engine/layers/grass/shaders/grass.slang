@@ -17,6 +17,7 @@
 
 #include "procgen.slang"
 #include "../../plant-motion/shaders/sway.slang"
+#include "../../ecology/shaders/grass_year.slang"
 import planet_shape;
 
 static const uint BUCKETS = 4u;
@@ -37,7 +38,7 @@ struct Frame
     int4 window;          // (camera cell i - anchor cell i, same j, half window in cells, cell units log2)
     float4 sun;           // xyz: unit sun (ECEF); w: 1 if blades get the sun
     float4 sun_w;         // rgb: terrain's direct weight S (sun_intensity x tint)
-    float4 sky_w;         // rgb: terrain's sky weight K
+    float4 sky_w;         // rgb: terrain's sky weight K; w: day of year
     uint4 seed;           // placement layer seed state (ObjectKey, 5 words)
     float4 lod;           // (explicit full radius R0, explicit end R1, cell edge m, grid spacing m)
     int4 grid;            // (texels per side, finest units per texel, first texel dI, first texel dJ)
@@ -63,7 +64,7 @@ struct Species
 {
     float4 green;     // rgb: green leaf reflectance; w: green leaf transmittance (green channel scale)
     float4 cured;     // rgb: cured leaf reflectance; w: cured share of leaves (late June)
-    float4 head;      // rgb: seed head / culm reflectance; w: share of the late June green dried since
+    float4 head;      // rgb: seed head / culm reflectance
     float4 shape;     // (leaf length m, culm length m, blade width m, basal radius m)
     float4 lean;      // (lean min rad, lean max rad, tip droop factor, crown radius m)
     uint4 count;      // (leaves per clump, culms per clump, involute, seed head type)
@@ -77,7 +78,8 @@ struct Profile
     float4 ground;    // rgb: interspace ground reflectance; w: clump density per m^2
     float4 canopy;    // rgb: mean visible clump reflectance; w: clump fill (porosity factor)
     float4 geom;      // (mean crown radius m, mean height m, mean transmittance, 0)
-    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves); w: share of the late June green dried since
+    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves)
+    float4 june;      // rgb: canopy reflectance lost if the leaves cured in late June were green
 };
 
 struct Clump
@@ -218,12 +220,21 @@ static const float SNOW_EMERGE = 1.4;
 static const float SNOW_CAP_M = 0.06;
 static const float3 SNOW_CAP_ALB = float3(0.86, 0.88, 0.90);
 
-// The June steppe profiles cure later upslope. Evaluate at the root,
-// independently of camera height. Share this bias with the far field.
-float green_delay(float altitude)
+// The grass's year at a root (x still green, y dried, against the bench in late June): blades, far
+// tufts and canopy alike, independently of camera height. `up_m`: height over the anchor.
+float2 grass_year(float up_m)
 {
-    return smoothstep(1750., 2700., altitude);
+    return grass_since_june(grass_dry(fr.sky_w.w, fr.debug.w + up_m));
 }
+
+// Cured share of a species' leaves then. Forest floor plants (negative) are green in June already.
+float cured_share(float june_share, float2 year)
+{
+    return june_share + (1.0 - june_share) * year.y - (june_share < 0.0 ? 0.55 : june_share) * year.x;
+}
+
+// Dry and green patches show most in late June, less while all is green or all is straw.
+float patch_contrast(float2 year) { return 1.0 - 0.9 * max(year.x, year.y); }
 
 float explicit_weight(float d)
 {
@@ -868,9 +879,10 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     o.n = normalize(cross(axis, across));
     o.t = axis;
     float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE;
-    float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
+    float2 year = grass_year(dot(c.pos.xyz - fr.anchor_rel.xyz, up));
+    float delay = year.x;
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
-    float cured = saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55 * delay);
+    float cured = saturate(cured_share(S.cured.w, year) + (cure_bias + tussock_cure(tone)) * patch_contrast(year));
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25) * drift_tint(cure_bias), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12 * drift_tint(cure_bias), S.green.rgb * 1.35, .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
@@ -963,7 +975,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 refl;
     float trans;
     float tip_cure = 0.0;
-    float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz,up));
+    float2 year = grass_year(dot(c.pos.xyz - fr.anchor_rel.xyz, up));
+    float delay = year.x;
     float3 head = lerp(S.head.rgb, S.green.rgb*1.35, .79*delay);
     if (culm)
     {
@@ -985,7 +998,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         lean0 = lerp(S.lean.x, S.lean.y, r5);
         float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * PATCH_CURE; // cured vs green patches
         // Whole tussocks differ: some fully alive, some cured, some mixed (mean shift about 0).
-        bool cured = r7 < saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55*delay);
+        bool cured = r7 < saturate(cured_share(S.cured.w, year) + (cure_bias + tussock_cure(tone)) * patch_contrast(year));
         // Dead leaves of earlier years stay in the crown, bleached grey, and lie outward as a
         // skirt of thatch over the bare ground (reference photos c25124556, c67168535).
         bool dead = r9 < weathered_share(age);
@@ -1115,7 +1128,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     // Autumn (proposed ADR 0130): forbs dry brown and curl, young shrubs turn and shed.
     // Each plant and leaf has its own day; the silver mats keep their colour.
-    float dried = S.head.w;
+    float dried = year.y;
     if (forest && !twig && !(sage && forb == 2u) && dried > 0.0)
     {
         float turn = smoothstep(0.0, 0.42, dried * 1.5 - 0.72 * hashf(c.info.y ^ 0x51f15eedu) - 0.30 * r7);
@@ -2111,7 +2124,7 @@ float4 canopy_main(FsIn i, out float share)
         float keep = 1.0 - smoothstep(.25,.50,footprint/span);
         if (stand && keep > 0.0) tuft += vnoise(x,origin >> shift) * keep;
     }
-    float delay = green_delay(fr.debug.w + loc.z);
+    float2 year = grass_year(loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
     // Blades shade each other in the traced shadows; past them the canopy stands alone and was
     // lit as if every blade saw the sun, a pale strip under a low sun. Same loss, by sun height.
@@ -2152,9 +2165,9 @@ float4 canopy_main(FsIn i, out float share)
             // Strong drifts belong to the bench. Far mountain slopes keep the calmer patches: at
             // full strength they turned rust red on Olympus (b10, 2026-12-24).
             float calm = q == 0u ? smoothstep(300.0, 900.0, d) : q == 4u ? 1.0 : smoothstep(150.0, 600.0, d);
-            float cb = cure_bias * lerp(1.0, .67, calm) * (1.0 - .9 * P.cure.w);
-            float3 rho = max(P.canopy.rgb + P.cure.rgb * cb, 0.) * lerp(drift_tint(cb), float3(1.0), calm);
-            rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
+            float cb = cure_bias * lerp(1.0, .67, calm) * patch_contrast(year);
+            float3 rho = max(P.canopy.rgb + P.cure.rgb * cb + (P.cure.rgb - P.june.rgb) * year.y, 0.) * lerp(drift_tint(cb), float3(1.0), calm);
+            rho = lerp(rho, max(rho - P.june.rgb, float3(.071,.111,.052)), year.x);
             float lean = P.geom.w;
             // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
             // the cylinder's silhouette width for round ones), so a leaf turning edge-on fades
