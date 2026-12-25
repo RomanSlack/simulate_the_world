@@ -45,12 +45,14 @@ pub struct Place {
 }
 
 impl Place {
-    /// The grids around the ground under geodetic normal `n`, the finest at level `finest`.
+    /// The grids around the ground under geodetic normal `n`, the finest at level `finest` (14 or
+    /// more: a face must be wider than the coarsest grid). Near a face edge they stop at it.
     pub fn around(n: DVec3, finest: u8) -> Self {
         let (k, _) = normal_to_key(n, 32);
         let origin = std::array::from_fn(|l| {
             let sh = 32 - (finest as u32 - l as u32);
-            [k.i, k.j].map(|v| ((v as i64 >> sh) + SNAP / 2).div_euclid(SNAP) * SNAP - N as i64 / 2)
+            let last = (1i64 << (32 - sh)) - N as i64;
+            [k.i, k.j].map(|v| (((v as i64 >> sh) + SNAP / 2).div_euclid(SNAP) * SNAP - N as i64 / 2).clamp(0, last))
         });
         Self { face: k.face, finest, origin }
     }

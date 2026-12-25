@@ -86,7 +86,7 @@ struct StandFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint2> tree_map; // the tree cells and skip blocks (src/map.rs GpuMap)
 
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
-[[vk::binding(10, 0)]] Texture2D<float4> land_bounce;  // light.bounce (ADR 0171)
+[[vk::binding(13, 0)]] Texture2D<float4> land_bounce;  // light.bounce (ADR 0171)
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
 #include "spires.slang"
@@ -101,13 +101,13 @@ float3 sky_factor(int2 px, float nu, float3 rho)
         return float3(1.0, 1.0, 1.0);
     float4 sv = sky_vis.Load(int3(px, 0));
     float4 land = land_bounce.Load(int3(px, 0));
-    if (land.w > 0.5) // sky seen and light off the land, over the 0.6 + 0.4 nu the callers multiply by
-        return (sv.z + land.rgb) / (0.6 + 0.4 * nu);
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 b = float3(0.0, 0.0, 0.0);
     if (F.sky_w.w > 1.5)
         b = clamp(rho, 0.02, 0.8) * (F.sun_w.rgb * sv.w + 0.5 * F.sky_w.rgb) / max(F.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
+    float3 old = clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
+    // sky seen and light off the land, over the 0.6 + 0.4 nu the callers multiply by
+    return lerp(old, (sv.z + land.rgb) / (0.6 + 0.4 * nu), land.w);
 }
 
 float3 rel_at(int2 px, uint2 size)

@@ -406,7 +406,7 @@ impl Pass for SurfaceResolve {
                         binding: 20,
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
-                    wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_BOUNCE)) },
+                    wgpu::BindGroupEntry { binding: 44, resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_BOUNCE)) },
                     wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)) },
                     wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(sg) },
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },

@@ -105,7 +105,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(26, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
-[[vk::binding(39, 0)]] Texture2D<float4> land_bounce;   // light.bounce (ADR 0171): light off the surrounding land over open sky, w 1 = on
+[[vk::binding(44, 0)]] Texture2D<float4> land_bounce;   // light.bounce (ADR 0171): light off the surrounding land over open sky, w 1 = on
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
@@ -375,12 +375,15 @@ float3 sky_term_factor(int2 px, float3 n, float3 up, float3 rho)
     float v = sv.z;
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float4 land = land_bounce.Load(int3(px, 0));
-    if (land.w > 0.5) // relative to the slope_sky(n) the callers multiply by
-        return clamp(v / v0, 0.0, 1.25) + land.rgb * rp.sky_w.rgb / max(slope_sky(n, up), 0.15 * rp.sky_w.rgb + 1e-9);
     float3 b = float3(0.0, 0.0, 0.0);
     if (rp.micro.w > 0.5)
         b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
-    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+    float3 old = clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+    if (land.w <= 0.0)
+        return old;
+    // light off the land relative to the slope_sky(n) the callers multiply by
+    float3 now = clamp(v / v0, 0.0, 1.25) + land.rgb * rp.sky_w.rgb / max(slope_sky(n, up), 0.15 * rp.sky_w.rgb + 1e-9);
+    return lerp(old, now, land.w);
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"

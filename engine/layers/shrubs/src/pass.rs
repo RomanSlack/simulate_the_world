@@ -273,7 +273,7 @@ impl Pass for ShrubsPass {
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(SHRUBS_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
-                    tv(10, r.view(LIGHT_BOUNCE)),
+                    tv(16, r.view(LIGHT_BOUNCE)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass

@@ -277,6 +277,8 @@ pub struct BounceFrame {
     pub off: [[f32; 2]; crate::bounce::LEVELS],
     /// Beam irradiance on a card facing the sun over open-sky irradiance, both at the ground.
     pub sun_over_sky: [f32; 3],
+    /// 0 keeps the estimate from `light.sky_vis`, 1 is the probes alone.
+    pub weight: f32,
     /// Up at the camera (ECEF).
     pub up: DVec3,
 }
@@ -792,8 +794,10 @@ pub(crate) struct SunShared {
     /// Bumped when `height_pool` changes (the pass rebuilds its bind group).
     pub pool_gen: u64,
     pub sampler: wgpu::Sampler,
-    /// Landscape bounce probes (ADR 0171): `bounce::LEVELS` x 6 layers.
-    pub bounce: wgpu::Texture,
+    /// Landscape bounce probes (ADR 0171): `bounce::LEVELS` x 6 layers, the pair the pass reads
+    /// (`bounce_front`) and the one the next result is written into.
+    pub bounce: [wgpu::Texture; 2],
+    pub bounce_front: usize,
     pub width: u32,
     pub height: u32,
     pub mode: LightingMode,
@@ -1124,7 +1128,7 @@ impl SunPass {
                 storage_entry(12, f, true),
                 storage_entry(13, f, true),
                 storage_entry(14, f, true),
-                texture_entry(15, V::D2Array, true),
+                texture_entry(18, V::D2Array, true),
             ],
         });
         let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1207,7 +1211,7 @@ impl Pass for SunPass {
                     wgpu::BindGroupEntry { binding: 12, resource: hp(|h| &h.pages) },
                     wgpu::BindGroupEntry { binding: 13, resource: hp(|h| &h.dir) },
                     wgpu::BindGroupEntry { binding: 14, resource: hp(|h| &h.table) },
-                    wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&s.bounce.create_view(&Default::default())) },
+                    wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(&s.bounce[s.bounce_front].create_view(&Default::default())) },
                 ],
             });
             self.bind = Some((key, bg));
@@ -1273,7 +1277,8 @@ pub(crate) fn create(
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         }),
-        bounce: d.create_texture(&wgpu::TextureDescriptor {
+        bounce_front: 0,
+        bounce: std::array::from_fn(|_| d.create_texture(&wgpu::TextureDescriptor {
             label: Some("lighting.bounce_probes"),
             size: wgpu::Extent3d {
                 width: crate::bounce::N as u32,
@@ -1287,7 +1292,7 @@ pub(crate) fn create(
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
-        }),
+        })),
         width,
         height,
         mode,
@@ -1480,7 +1485,7 @@ impl SunShared {
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
             bounce_uv: f.bounce.map_or([[0.0; 4]; 2], |b| b.uv),
             bounce_off: f.bounce.map_or([[0.0; 4]; crate::bounce::LEVELS], |b| b.off.map(|o| [o[0], o[1], 0.0, 0.0])),
-            bounce_sun: f.bounce.map_or([0.0; 4], |b| [b.sun_over_sky[0], b.sun_over_sky[1], b.sun_over_sky[2], 1.0]),
+            bounce_sun: f.bounce.map_or([0.0; 4], |b| [b.sun_over_sky[0], b.sun_over_sky[1], b.sun_over_sky[2], b.weight]),
             bounce_up: f.bounce.map_or([0.0; 4], |b| v4(b.up, 0.0)),
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

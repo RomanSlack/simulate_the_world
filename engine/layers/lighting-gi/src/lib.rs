@@ -353,19 +353,20 @@ impl Lighting {
         s.pool_gen += 1;
     }
 
-    /// Uploads probes from [`bounce::Clip::solve`] (ADR 0171); [`sun::SunFrame::bounce`] places them.
-    pub fn set_bounce(&self, gpu: &GpuContext, probes: &[bounce::Probe]) {
+    /// Writes some levels of the probes from [`bounce::Clip::solve`] (ADR 0171) into the texture not in
+    /// use; [`Lighting::swap_bounce`] shows them and [`sun::SunFrame::bounce`] places them.
+    pub fn write_bounce(&self, gpu: &GpuContext, probes: &[bounce::Probe], levels: std::ops::Range<usize>) {
         let n = bounce::N;
         let s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow();
         let mut layer = vec![[0u16; 4]; n * n];
-        for l in 0..bounce::LEVELS {
+        for l in levels {
             for q in 0..6 {
                 for (t, p) in layer.iter_mut().zip(&probes[l * n * n..(l + 1) * n * n]) {
                     *t = p[q].map(f16_bits);
                 }
                 gpu.queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
-                        texture: &s.bounce,
+                        texture: &s.bounce[1 - s.bounce_front],
                         mip_level: 0,
                         origin: wgpu::Origin3d { x: 0, y: 0, z: (l * 6 + q) as u32 },
                         aspect: wgpu::TextureAspect::All,
@@ -376,6 +377,13 @@ impl Lighting {
                 );
             }
         }
+    }
+
+    /// Shows the probes written since the last swap.
+    pub fn swap_bounce(&self) {
+        let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
+        s.bounce_front = 1 - s.bounce_front;
+        s.pool_gen += 1;
     }
 
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).

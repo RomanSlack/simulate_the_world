@@ -4,23 +4,26 @@
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use glam::DVec3;
 use stw_lighting_gi::Lighting;
-use stw_lighting_gi::bounce::{Clip, Ground, N, Place, Probe};
+use stw_lighting_gi::bounce::{Clip, Ground, LEVELS, N, Place, Probe};
 use stw_lighting_gi::horizon::surface_height;
 use stw_lighting_gi::sun::BounceFrame;
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, normal_from_geodetic};
 use stw_snow_ice::SnowField;
 use stw_terrain::Terrain;
 
-/// Finest and coarsest choice of the finest level (19 m and 1.2 km cells).
-const FINEST: (u8, u8) = (13, 19);
+/// Coarsest and finest choice of the finest level (610 m and 19 m cells).
+const FINEST: (u8, u8) = (14, 19);
 /// No probes above this height over the ground: the land is far smaller than a pixel's error.
 const MAX_AGL_M: f64 = 60_000.0;
 /// The sun moves this far (cosine) before the light is solved again: 0.25 degrees.
 const SUN_COS: f64 = 0.999_990_5;
 const THREADS: usize = 4;
+/// Frames over which the first probes replace the estimate.
+const FADE_FRAMES: f32 = 60.0;
 
 struct Land {
     terrain: Arc<Terrain>,
@@ -53,19 +56,27 @@ struct Solved {
     land: Arc<Traced>,
     sun: DVec3,
     probes: Vec<Probe>,
+    /// Seconds for the rays (0 when kept) and for the light.
+    took: [f32; 2],
 }
 
 pub struct BounceFeed {
     land: Arc<Land>,
+    /// What the pass reads: the land and the sun it was solved for.
     now: Option<(Arc<Traced>, DVec3)>,
     job: Option<JoinHandle<Solved>>,
+    /// A finished result on its way to the GPU, and the levels written so far.
+    upload: Option<(Solved, usize)>,
+    /// Fade from the estimate of `light.sky_vis` to the first probes, 0 to 1.
+    weight: f32,
+    failed: bool,
     /// Wait for the worker (headless images must not depend on its speed).
     pub wait: bool,
 }
 
 impl BounceFeed {
     pub fn new(terrain: Arc<Terrain>, snow: Option<Arc<SnowField>>) -> Self {
-        Self { land: Arc::new(Land { terrain, snow }), now: None, job: None, wait: false }
+        Self { land: Arc::new(Land { terrain, snow }), now: None, job: None, upload: None, weight: 0.0, failed: false, wait: false }
     }
 
     /// Starts and collects work; returns the probes' place for a camera at `camera`, `agl`
@@ -76,33 +87,55 @@ impl BounceFeed {
         }
         let (lat, lon, _) = ecef_to_geodetic(camera);
         let up = normal_from_geodetic(lat, lon);
-        let reach = std::f64::consts::FRAC_PI_2 * 6.371e6 * (N / 2) as f64 / (4.0 * agl.max(1.0));
-        let place = Place::around(up, (reach.log2().floor() as i64).clamp(FINEST.0 as i64, FINEST.1 as i64) as u8);
-        if self.job.is_none() {
+        // the finest grid reaches four heights out; its level changes only 25% past a step
+        let level = (std::f64::consts::FRAC_PI_2 * 6.371e6 * (N / 2) as f64 / (4.0 * agl.max(1.0))).log2();
+        let old = self.now.as_ref().map(|(t, _)| t.clip.place.finest).filter(|&l| level > l as f64 - 0.32 && level < l as f64 + 1.32);
+        let finest = old.unwrap_or((level.floor() as i64).clamp(FINEST.0 as i64, FINEST.1 as i64) as u8);
+        let place = Place::around(up, finest);
+        if self.job.is_none() && self.upload.is_none() && !self.failed {
             let same = self.now.as_ref().filter(|(t, _)| t.clip.place == place).map(|(t, s)| (t.clone(), *s));
             if same.as_ref().is_none_or(|(_, s)| s.dot(sun) < SUN_COS) {
                 let (land, old) = (self.land.clone(), same.map(|s| s.0));
                 self.job = Some(std::thread::spawn(move || {
+                    let t = Instant::now();
                     let land = old.unwrap_or_else(|| {
                         let clip = Clip::trace(place, &*land, THREADS);
                         let rho = clip.albedo(&*land, THREADS);
                         Arc::new(Traced { clip, rho })
                     });
+                    let trace = t.elapsed().as_secs_f32();
                     let probes = land.clip.solve(sun, &land.rho, THREADS);
-                    Solved { land, sun, probes }
+                    Solved { land, sun, probes, took: [trace, t.elapsed().as_secs_f32() - trace] }
                 }));
             }
         }
         if let Some(j) = self.job.take_if(|j| self.wait || j.is_finished()) {
             match j.join() {
                 Ok(s) => {
-                    lighting.set_bounce(gpu, &s.probes);
-                    self.now = Some((s.land, s.sun));
+                    if self.wait {
+                        eprintln!("stw: bounce probes, finest level {}: rays {:.2} s, light {:.2} s", s.land.clip.place.finest, s.took[0], s.took[1]);
+                    }
+                    self.upload = Some((s, 0));
                 }
-                Err(_) => eprintln!("stw: the bounce worker failed; the last probes stay"),
+                Err(_) => {
+                    eprintln!("stw: the bounce worker failed; no more probes this run");
+                    self.failed = true;
+                }
             }
         }
+        // one level a frame (1.8 MB) into the spare texture, then swap
+        if let Some((s, done)) = &mut self.upload {
+            let end = if self.wait { LEVELS } else { *done + 1 };
+            lighting.write_bounce(gpu, &s.probes, *done..end);
+            *done = end;
+        }
+        if let Some((s, _)) = self.upload.take_if(|u| u.1 == LEVELS) {
+            lighting.swap_bounce();
+            self.now = Some((s.land, s.sun));
+        }
         let clip = &self.now.as_ref()?.0.clip;
-        Some(BounceFrame { uv: clip.uv_map(camera), off: clip.level_offsets(), sun_over_sky, up })
+        self.weight = if self.wait { 1.0 } else { (self.weight + 1.0 / FADE_FRAMES).min(1.0) };
+        let sun_over_sky = sun_over_sky.map(|x| x.clamp(0.0, 1e3));
+        Some(BounceFrame { uv: clip.uv_map(camera), off: clip.level_offsets(), sun_over_sky, weight: self.weight, up })
     }
 }

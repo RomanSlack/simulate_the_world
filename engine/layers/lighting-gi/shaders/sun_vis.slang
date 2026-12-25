@@ -71,7 +71,7 @@ struct SunUniform
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
     float4 bounce_uv[2];  // landscape bounce (ADR 0171): finest-level cells from the clipmap centre = dot(p, xyz) + w
     float4 bounce_off[7]; // xy: probe index of the centre per level
-    float4 bounce_sun;    // rgb: beam over open-sky irradiance, w: 1 on
+    float4 bounce_sun;    // rgb: beam over open-sky irradiance, w: weight, 0 off
     float4 bounce_up;     // xyz: up at the camera
 };
 
@@ -92,7 +92,7 @@ struct SunUniform
 [[vk::binding(13, 0)]] StructuredBuffer<float4> hp_dir;  // (offset, scale, interior max m, birth frame) per slot
 [[vk::binding(14, 0)]] StructuredBuffer<uint4> hp_table; // (key0, key1, slot, 0)
 
-[[vk::binding(15, 0)]] Texture2DArray<float4> bounce_probes; // 7 levels x (sun r, g, b, sky r, g, b): E(n) = x + dot(yzw, n)
+[[vk::binding(18, 0)]] Texture2DArray<float4> bounce_probes; // 7 levels x (sun r, g, b, sky r, g, b): E(n) = x + dot(yzw, n)
 
 static const uint PASS_SUN = 2u;
 static const float PI = 3.14159265;
@@ -863,6 +863,30 @@ float3 vis_normal(uint2 px, float3 nd)
     return len > 0.0 ? nd / len : su.sun.xyz;
 }
 
+// Normal from the nearer neighbour on each axis. The 2 x 2 quad derivative spans a blade and
+// the ground behind it, which gave thin leaves random normals and random self-shadows.
+float3 near_normal(int2 px, float3 p, float depth, float3 fallback)
+{
+    float3 e[2];
+    [unroll] for (int a = 0; a < 2; ++a)
+    {
+        int2 o = a == 0 ? int2(1, 0) : int2(0, 1);
+        int2 q0 = max(px - o, int2(0, 0)), q1 = min(px + o, int2(su.size.xy) - 1);
+        float z0 = vis_depth.Load(int3(q0, 0)), z1 = vis_depth.Load(int3(q1, 0));
+        bool fwd = abs(z1 - depth) < abs(z0 - depth);
+        int2 q = fwd ? q1 : q0;
+        float2 ndc = float2((float(q.x) + 0.5) / float(su.size.x) * 2.0 - 1.0, 1.0 - (float(q.y) + 0.5) / float(su.size.y) * 2.0);
+        float4 w = mul(su.inv_view_proj, float4(ndc, max(fwd ? z1 : z0, 1e-30), 1.0));
+        e[a] = (w.xyz / w.w - p) * (fwd ? 1.0 : -1.0);
+    }
+    float3 n = cross(e[0], e[1]);
+    float len = length(n);
+    if (!(len > 0.0))
+        return fallback;
+    n /= len;
+    return dot(n, p) > 0.0 ? -n : n; // towards the camera
+}
+
 // ---- landscape bounce (ADR 0171) ---------------------------------------------------------
 
 float3 bounce_level(uint l, float2 c, float3 n, float beam)
@@ -967,8 +991,8 @@ FsOut fs_sun(VsOut i)
         o.sky_vis = float4(0.5, 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
 
     o.bounce = float4(0.0, 0.0, 0.0, 0.0);
-    if (su.bounce_sun.w > 0.5)
-        o.bounce = float4(land_bounce(p, n_cam), 1.0);
+    if (su.bounce_sun.w > 0.0)
+        o.bounce = float4(land_bounce(p, near_normal(int2(px), p, depth, su.bounce_up.xyz)), su.bounce_sun.w);
 
     float vc = contact_vis(p, n, footprint, jitter, jitter2, rot);
 
