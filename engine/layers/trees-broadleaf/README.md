@@ -355,3 +355,12 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+### 2026-12-25, crowns grown from the light (proposed [ADR 0179](../../docs/decisions/0179-crowns-grown-from-the-light.md))
+
+Fremont and narrowleaf cottonwood, box elder and peachleaf willow (`src/light.rs`), 7 shapes each. The other species keep the crowns of ADR 0094. `STW_LIGHT_TREES=0` brings the old ones back.
+
+- Points of light are split into nested clusters five times, and every cluster gets one branch from the branch of the cluster around it. One cloud of points colonised at one step length (ADR 0094) gave limb, wire, leaf cloud. More points would not have added the middle orders.
+- With the measured trunk diameter the pipe exponent solves to 2.05 to 2.07 for Fremont cottonwood and 2.40 to 2.45 for the other three.
+- `tests/light.rs`: every sampled leaf stalk ends on a twig, every shoot starts on wood, each branch order has more branches than the one before, and no doubling of the wood's radius is empty.
+- Review pairs on the pod: `tools/light_ab.sh OUT "side near15 backlit tele bare creek"` (a: ADR 0094, b: this).
