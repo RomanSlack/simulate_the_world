@@ -108,6 +108,15 @@ AutumnPlant autumn_mean(uint kind, float days, float spread, float u, float w)
     return a;
 }
 
+// Grass and forbs between the plants, of summer reflectance `summer`: what was green in July cures.
+float3 autumn_floor(float3 summer, float doy, float elevation_m)
+{
+    if (doy < AUT_WINDOW.x || doy > AUT_WINDOW.y)
+        return summer;
+    AutumnPlant m = autumn_mean(AUT_HERB, doy - autumn_turn_day(AUT_HERB, elevation_m, 0.0, 0.0), AUT_SPREAD, 0.5, 1.0);
+    return lerp(summer, autumn_over(summer, m.rest, m.green), 1.0 - smoothstep(1.12, 1.42, summer.r / max(summer.g, 1e-5)));
+}
+
 // Broadleaf share of the evergreen part of a mixed mountain forest. The 30 m community map says "mixed
 // conifer" where the July albedo shows either; aspen is about twice as bright as fir and spruce.
 float autumn_aspen_share(float3 july, float elevation_m)

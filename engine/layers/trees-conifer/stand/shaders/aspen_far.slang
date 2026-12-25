@@ -25,7 +25,9 @@ AspenFar aspen_far(uint3 key, float share, float foot, float doy, float elevatio
     // A canopy of coloured leaves is darker than one leaf: gaps, shade and bark. The satellite
     // sees full gold at about 0.09, 0.05, 0.015 (autumn.slang, AUT_HUE0 and AUT_HUE1).
     float3 leaf = lerp(ASPEN_JUNE * lerp(float3(1.0, 1.0, 1.0), float3(1.15, 1.25, 0.95), s.fresh), s.refl * float3(0.21, 0.19, 0.90), s.turned);
-    float3 now = lerp(float3(0.150, 0.138, 0.118), leaf, s.keep);
+    // Bare crowns in autumn stand over their own bright litter, as the satellite sees them; later pale bark.
+    float3 bare = lerp(AUT_BARE[AUT_ASPEN], float3(0.150, 0.138, 0.118), doy < 200.0 ? 1.0 : smoothstep(315.0, AUT_WINDOW.y, doy));
+    float3 now = lerp(bare, leaf, s.keep);
     // Light and dark clones.
     now *= 0.88 + 0.24 * float((c.x >> 24u) & 255u) / 255.0;
     // Crowns and the shade between them (about 4 and 12 m), gone once they are under a pixel.

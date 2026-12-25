@@ -214,8 +214,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float3 hp = rnd3(seed, 91u), hl = rnd3(seed + e, 14u);
         if (kind == 0u)
         {
-            // the season (ADR 0130); sunny outer boughs lead
-            AutumnLeaf fall = autumn_leaf(tint.w > 0.1 ? AUT_MAPLE : AUT_OAK, F.wind.w, elevation, hp.x, hp.y, 0.5 * zr + 0.3 * inside - 0.4, hl);
+            // the season (ADR 0130); the crown's top leads
+            AutumnLeaf fall = autumn_leaf(tint.w > 0.1 ? AUT_MAPLE : AUT_OAK, F.wind.w, elevation, hp.x, hp.y, 0.7 * q.z - 0.35, hl); // q: the leaf's centre, one answer for all its corners
             o.refl = lerp(o.refl, fall.refl * (0.85 + 0.3 * h2.z), fall.turned);
             o.trans = lerp(o.trans, fall.trans, fall.turned);
             gone = gone || !fall.on;

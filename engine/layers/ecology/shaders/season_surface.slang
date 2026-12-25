@@ -222,7 +222,9 @@ void season_main(uint3 id : SV_DispatchThreadID)
             // Ground between and under the plants: cured herbs, then this year's leaves.
             // Terrain by itself, where no plant layer draws: the whole community from above.
             float total = max(w[0] + wood + w[6], 1e-3);
-            float4 whole = (float4(0.0, 0.0, 0.0, w[0]) + wood * canopy + w[6] * herb) / total;
+            // Crowns are dark in July; a bright pixel is the grass between them, whatever the 30 m map says.
+            float crowns = wood * (1.0 - smoothstep(0.060, 0.095, dot(july, float3(0.2126, 0.7152, 0.0722))));
+            float4 whole = (float4(0.0, 0.0, 0.0, w[0]) + crowns * canopy + (w[6] + wood - crowns) * herb) / total;
             // Only what was green in July turns: brown slopes, rock and roofs keep their colour.
             float green = 1.0 - smoothstep(1.12, 1.42, july.r / max(july.g, 1e-5));
             float far = 1.0 - smoothstep(FADE_M.x, FADE_M.y, foot);

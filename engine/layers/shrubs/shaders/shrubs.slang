@@ -744,7 +744,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Autumn (ADR 0130), after the summer solve: the patch's mean here, each crown's
                     // own days and hue in crowns_along. Sagebrush stays; its rabbitbrush flowers.
                     float4 season = season_canopy.Load(int3(px, 0));
-                    float4 season_g = season_ground.Load(int3(px, 0));
                     float3 a_summer = a_can;
                     if (sagey)
                     {
@@ -753,9 +752,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         season = bloom_season(0.25);
                     }
                     else
-                        g_kind = autumn_unpack(season_g.a, g_days);
+                        g_kind = autumn_unpack(season_ground.Load(int3(px, 0)).a, g_days);
                     a_can = autumn_over(a_can, season.rgb, season.a);
-                    a_gap *= season_g.rgb;
+                    a_gap = autumn_floor(a_gap, F.season.x, hh);
 
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's

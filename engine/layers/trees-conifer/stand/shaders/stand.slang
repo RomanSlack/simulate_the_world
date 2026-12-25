@@ -912,11 +912,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         rho_c = lerp(rho_c, autumn_over(rho_c, season.rgb, season.a), other);
                         tau_c = lerp(tau_c, autumn_over(tau_c, season.rgb, season.a) * keep, other);
                         aut_mean = rho_c;
-                        // The ground takes the turned terrain's hue at its own brightness: the
-                        // per-channel solve above can leave a gap far greener than the terrain.
+                        // The ground takes the terrain's hue at its own brightness: the per-channel
+                        // solve above can leave a gap far greener than the terrain.
                         float3 lum = float3(0.2126, 0.7152, 0.0722);
-                        float3 turned_g = alb * season_g.rgb * (dot(rg, lum) / max(dot(alb, lum), 1e-5));
-                        rg = lerp(lerp(rg * season_g.rgb, turned_g, 1.0 - season.a), rg, asp.grove);
+                        rg = lerp(rg, alb * (dot(rg, lum) / max(dot(alb, lum), 1e-5)), (1.0 - season.a) * (1.0 - asp.grove));
+                        rg = autumn_floor(rg, F.crown_sway.w, hh);
                         tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
                         tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
                         lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
@@ -1046,6 +1046,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                     float u = (tv.tint - 0.85) / 0.3;
                                     AutumnPlant a = autumn_plant(aut_kind, aut_days + (u - 0.5) * 12.0, frac(u * 7.0));
                                     own = autumn_over(aut_summer, a.rest, a.green) * min((1.0 - (1.0 - dec) * dark) / dec, 1.6);
+                                    // The satellite's canopy colour holds the soil, shade and conifers between
+                                    // the crowns; a crown by itself is purer (an estimate).
+                                    own *= lerp(float3(1.0, 1.0, 1.0), float3(1.20, 1.12, 0.55), a.turned * a.keep);
                                 }
                                 lp *= lerp(own / max(aut_mean, float3(1e-4, 1e-4, 1e-4)), float3(1.0, 1.0, 1.0), asp.grove);
                             }
