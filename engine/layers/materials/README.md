@@ -49,6 +49,7 @@ Ground on The Dive's final 1 km is talus, soil and outcrop of the Big Cottonwood
 - `vis.depth` (render-core): the surface drawn this frame; the pass rebuilds the camera-relative point and the depth-derivative normal from it.
 - `terrain.normal` (terrain, terrain-0025, ADR 0028 Proposed): the normal terrain shaded with, the base normal under the detail where terrain drew (the depth normal showed terrain's level-32 faces at 2 cm; the resolve divides by the shade at this normal).
 - `terrain_micro.surface` (optional): grain normal and displacement along the view ray; with it, detail is evaluated on the grain's surface. Contract request to `terrain-micro`: the hit grain's lithology id in a spare channel (materials-0005).
+- `landcover::LandCover` (ecology, ADR 0103 Proposed): shrub cover, moisture, salt and steppe share per 35 m cell for the standing steppe. Today `load_cover` opens ecology's page file and the river bake itself; tasks ecology-0011 and materials-0011 end that.
 - Per frame (CPU): camera (`core-coords`), camera lattice point (f64 to integer units), pixel angle, sun direction (for the shading-compensation term only).
 - Later: `vis.material_id` (render-core, ARCHITECTURE section 6), `geology` lithology and `soil` class per map cell, `moss-lichen` cover.
 
