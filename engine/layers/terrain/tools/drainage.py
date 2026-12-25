@@ -433,8 +433,8 @@ def keep_falling(h, fl, reach=2.0):
 def forms(a, ws, threads):
     """One row per window, set and way to take the mean out: each generator alone, the blend, the blend without each."""
     work = pathlib.Path(a.work)
-    a.names = build(a.names, pathlib.Path(a.src), pathlib.Path(a.site), work)
-    al, lock = list(range(len(a.names))), threading.Lock()
+    a.names = a.names if a.built else build(a.names, pathlib.Path(a.src), pathlib.Path(a.site), work)
+    al, lock = list(range(a.blend)), threading.Lock()
 
     def run(w):
         co = Coarse(w["m"])
@@ -457,10 +457,16 @@ def forms(a, ws, threads):
         else:
             fl = fields(co, w, "rule")
             raw, wt = lay(al, w, fl, work)
+            at = {x: wt[..., k] for k, x in enumerate(a.names[:a.blend])}  # as the table ALL in landforms/mod.rs weighs them
+            if "flatirons" in at:
+                at["flatirons"] *= fl[..., 9] == 0
+            for x, y in (("fans", "chutes"), ("ribs", "flatirons")):
+                if x in at and y in at:
+                    at[x] *= 1 - at[y]
             wr, s = raw * wt, wt.sum(-1)
             row("ALL", wr.sum(-1), s, a.mean, fl)
-            for k, x in enumerate(a.names):
-                if len(al) > 1 and wt[..., k].mean() > .01:
+            for k, x in enumerate(a.names[:a.blend]):
+                if len(al) > 1 and wt[..., k].mean() > .1:
                     row(f"-{x}", wr.sum(-1) - wr[..., k], s - wt[..., k], a.mean[:1], fl)
                     res[-1]["share"] = float(wt[..., k].mean())
         with lock, open(a.out + "l", "a") as f:  # each window is saved the moment it is done
@@ -497,7 +503,8 @@ if __name__ == "__main__":
     ap.add_argument("--site", default=str(FORMS_DIR / "site.rs"))
     ap.add_argument("--work", default="/root/l6/bind-drainage/work")
     ap.add_argument("--mean", nargs="+", choices=["none", "bump", "spline", "banks", "falling"], default=["spline"])
-    ap.add_argument("--blend", action="store_true", help="only the whole blend and the blend without each form")
+    ap.add_argument("--blend", type=int, default=0, help="blend the first so many names, and leave each out in turn; 0: every form alone")
+    ap.add_argument("--built", action="store_true", help="the program in --work is already built from these names")
     ap.add_argument("--split", default="test")
     ap.add_argument("--classes", nargs="+", type=int, default=list(range(len(CLASSES))), help="slope classes, 0 is flattest")
     ap.add_argument("--count", type=int, default=4, help="forms: windows per slope class")
