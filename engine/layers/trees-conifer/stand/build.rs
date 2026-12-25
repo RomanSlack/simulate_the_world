@@ -13,6 +13,7 @@ fn main() {
     let layers = root.parent().unwrap().parent().unwrap();
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../../weather/shaders/crown.slang");
+    println!("cargo:rerun-if-changed=../../materials/shaders/include/veg_aggregate.slang");
     println!("cargo:rerun-if-changed=../../ecology/shaders/ecology.slang");
     println!("cargo:rerun-if-changed=../../procgen-core/shaders/procgen.slang");
     println!("cargo:rerun-if-changed=../../geology/shaders/rock_unmix.slang");

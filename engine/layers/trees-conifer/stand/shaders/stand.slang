@@ -35,6 +35,7 @@ static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
 #include "../../../weather/shaders/crown.slang"
+#include "../../../materials/shaders/include/veg_aggregate.slang"
 
 struct StandFrame
 {
@@ -62,7 +63,7 @@ struct StandFrame
     float4 plant_snow;
     float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
     float4 crown_gust[2];
-    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
+    float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot, z edge softness (pixels)
     // The tree map (ADR 0090, spires.slang)
     float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
     float4 map_e;  // east axis; w: the anchor's height
@@ -159,19 +160,9 @@ struct Fr
     float kc_dir; // crowns, direct (per unit normal irradiance)
     float kc_sky; // crowns, sky
     float dg;     // sky visibility of visible ground
-    float mutual; // share of a visible crown point lit through the other crowns
     float kc_fill; // crowns, canopy fill (surroundings that are canopy and ground, not sky)
     float kc_tr;  // crowns, sun transmitted to the far side (per unit normal irradiance)
 };
-
-float ex1(float x) { return x < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x; }
-
-// CPU twin: `mutual_lit` in src/lib.rs.
-float mutual_lit(float la, float sv, float sl, float o)
-{
-    float joint = la * max(sv + sl - o, sv);
-    return min(ex1(joint) / ex1(la * sv), 1.0);
-}
 
 // CPU twin: `surface_cover` in src/lib.rs. Cover per unit of sloped surface from the map-view
 // cover c (Boolean model: the crown count per horizontal area is kept, cos_slope = n.up,
@@ -185,46 +176,14 @@ float surface_cover(float c, float cos_slope)
 Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float3 up)
 {
     Fr o;
-    float s = form.x / form.y;
-    float3 v2 = normalize(v + up * (dot(v, up) * (s - 1.0)));
-    float3 l2 = normalize(l + up * (dot(l, up) * (s - 1.0)));
-    float3 n2 = normalize(n + up * (dot(n, up) * (1.0 / s - 1.0)));
-    float ndz = max(dot(n, up), 0.2);
-    float la = -log(1.0 - min(cover, 0.999)) * max(dot(n2, up), 0.05) / ndz;
-    float cv = max(dot(v2, n2), 0.05);
-    float cl = dot(l2, n2);
-    o.gv = exp(-la / cv);
-    float kg = 0.0;
-    float sec_l = 20.0;
-    float ov = 0.0;
-    if (cl > 0.0)
-    {
-        cl = max(cl, 0.05);
-        float sv = 1.0 / cv, sl = 1.0 / cl;
-        float tv = sqrt(max(sv * sv - 1.0, 0.0)), tl = sqrt(max(sl * sl - 1.0, 0.0));
-        float sin_prod = sqrt(max((1.0 - cv * cv) * (1.0 - cl * cl), 1e-12));
-        float cphi = clamp((dot(v2, l2) - cv * cl) / sin_prod, -1.0, 1.0);
-        float sphi = sqrt(max(1.0 - cphi * cphi, 0.0));
-        float d2 = max(tv * tv + tl * tl - 2.0 * tv * tl * cphi, 0.0);
-        float h_r = form.z / form.y * max(dot(n2, up), 0.05);
-        float tts = tv * tl * sphi;
-        float ct = clamp(h_r * sqrt(d2 + tts * tts) / (sv + sl), -1.0, 1.0);
-        float t = acos(ct);
-        ov = (t - sin(t) * ct) * (sv + sl) / PI;
-        kg = exp(-la * (sv + sl - ov));
-        sec_l = sl;
-    }
-    float xi = acos(clamp(dot(v, l), -1.0, 1.0));
-    float phase = (sin(xi) + (PI - xi) * cos(xi)) / PI;
-    float mutual = mutual_lit(la, 1.0 / cv, sec_l, ov);
-    o.mutual = mutual;
-    o.kc_dir = (1.0 - o.gv) * mutual * (2.0 / 3.0) * phase;
-    o.kc_sky = (1.0 - o.gv) * F.shape.w * exp(-0.5 * la);
-    o.kc_fill = (1.0 - o.gv) * (1.0 - F.shape.w * exp(-0.5 * la));
-    float xt = PI - xi;
-    o.kc_tr = cl > 0.0 ? (1.0 - o.gv) * mutual * (2.0 / 3.0) * (sin(xt) + (PI - xt) * cos(xt)) / PI : 0.0;
-    o.dg = exp(-1.6 * la);
-    o.kg = min(kg, o.gv);
+    VegView w = veg_view(cover, form.xyz, v, l, n, up);
+    o.gv = w.gv;
+    o.kg = w.kg;
+    o.dg = w.dg;
+    o.kc_dir = w.kc_dir;
+    o.kc_tr = w.kc_tr;
+    o.kc_sky = w.kc_sky;
+    o.kc_fill = w.kc_fill;
     return o;
 }
 
@@ -977,39 +936,41 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = exp(-CROWN_EXT * tree_trace(P, sub, o_s, l, n, axis, form, dec_c, pe, tm, -foot).len);
                             }
                         }
-                        float3 lp;
+                        // A pixel wider than the way in from the crown's edge sees the ground beside
+                        // it too: the edge is a chord c = 2 sqrt(2 R e) deep at e metres in.
+                        float edge = tv.hit * saturate(tv.inside * tv.inside / (8.0 * Rb) / (F.crowns_v.z * foot));
                         crown_px = tv.hit;
+                        // The stand's ground keeps the shadows of the whole statistical canopy. Beside a
+                        // crown (not traced) half of it is taken as shaded.
+                        float lit_g = lit * (1.0 - 0.5 * tv.hit);
+                        float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit_g + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                        // Thinning is not linear in the drawn cover (Boolean model): the ground
+                        // takes up the difference so the pixel mean stays the clump blend's
+                        // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
+                        // drawn_share, member_ground).
+                        float s1 = drawn_share(pe, rv, cva, 1.0);
+                        float sm = drawn_share(pe, rv, cva, tm);
+                        float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
+                        // Luminance only: the ground keeps its colour (per channel, sparse ground
+                        // turned magenta).
+                        float3 Y = float3(0.2126, 0.7152, 0.0722);
+                        float wg = occ * (1.0 - s1);
+                        float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
+                        float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
+                        gk = target / max(dot(base, Y), 1e-6);
+                        float3 lp = base * clamp(gk, 0.25, 1.2);
+                        // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
+                        a_exp = 1.0 - (lit_g * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
+                        lp_rock = occ * fill_g;
+                        dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         if (tv.hit > 0.5)
                         {
                             dbg_cls = lit > 0.3 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             float up_open = F.crowns_v.y + (1.0 - F.crowns_v.y) * 2.0 * tv.zrel; // sky and fill reach the tops
-                            lp = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
-                            lp_rock = lp;
-                            a_exp = 1.0;
-                        }
-                        else
-                        {
-                            // The stand's ground keeps the shadows of the whole statistical canopy.
-                            float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
-                            // Thinning is not linear in the drawn cover (Boolean model): the ground
-                            // takes up the difference so the pixel mean stays the clump blend's
-                            // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
-                            // drawn_share, member_ground).
-                            float s1 = drawn_share(pe, rv, cva, 1.0);
-                            float sm = drawn_share(pe, rv, cva, tm);
-                            float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
-                            // Luminance only: the ground keeps its colour (per channel, sparse ground
-                            // turned magenta).
-                            float3 Y = float3(0.2126, 0.7152, 0.0722);
-                            float wg = occ * (1.0 - s1);
-                            float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
-                            float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
-                            gk = target / max(dot(base, Y), 1e-6);
-                            lp = base * clamp(gk, 0.25, 1.2);
-                            // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
-                            a_exp = 1.0 - (lit * ds + lerp(1.0, fr.dg, occ) * (1.0 - ds));
-                            lp_rock = occ * fill_g;
-                            dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+                            float3 lc = tv.tint * tv.tier * (F.sun_w.rgb * vis * F.crowns_v.x * lit * (rho_c + tau_c) + up_open * rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp = lerp(lp, lc, edge);
+                            lp_rock = lerp(lp_rock, lc, edge); // a_exp already weighs the ground's fill
+                            a_exp = lerp(a_exp, 1.0, edge);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
                         L = lerp(L, lp, wc);
@@ -1099,9 +1060,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Light sinks into the crown at its tips and thins toward the stem's foot.
                     float tall = smoothstep(3.0, 11.0, float((c.w.x >> 16u) & 255u) * 0.125);
                     float depth = lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t));
-                    float3 sun = F.sun_w.rgb * vis * lit;
+                    // Shoots shade one another inside a bough, which the smooth cone does not show:
+                    // 0.82 brings its sunlit side to the photo's and to the instances' level.
+                    float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
-                              + rho * depth * (sky_k * (0.42 + 0.25 * nc.z) + fill * 0.35);
+                              + rho * sqrt(depth) * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
                     outv = float4(lc, -4.0);
                 }
                 else

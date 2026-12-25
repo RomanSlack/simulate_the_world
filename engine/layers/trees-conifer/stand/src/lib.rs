@@ -48,6 +48,7 @@ pub mod pass;
 pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};
 
 use glam::Vec3;
+use stw_materials::veg_aggregate::{VegForm, veg_view};
 
 /// ADR 0015 layer id of trees-conifer.
 pub const LAYER_ID: u16 = 27;
@@ -645,59 +646,8 @@ pub fn surface_cover(c: f32, cos_slope: f32) -> f32 {
 
 /// `cover`: per unit of the surface `n` ([`surface_cover`] of the map-view cover).
 pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> Fractions {
-    if cover <= 0.0 {
-        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0, kc_fill: 0.0, kc_tr: 0.0 };
-    }
-    // Scale the vertical by s = r / b: spheroids become spheres of radius r. Directions
-    // transform with S, normals with S^-1.
-    let s = f.r / f.b;
-    let sc = |d: Vec3, k: f32| (d + up * (d.dot(up) * (k - 1.0))).normalize();
-    let v2 = sc(v, s);
-    let l2 = sc(l, s);
-    let n2 = sc(n, 1.0 / s);
-    let ndz = n.dot(up).max(0.2);
-    let la = -(1.0 - cover.min(0.999)).ln() * n2.dot(up).max(0.05) / ndz; // lambda' A
-    let cv = v2.dot(n2).max(0.05);
-    let cl = l2.dot(n2);
-    let gv = (-la / cv).exp();
-    let (kg, sec_l, o) = if cl > 0.0 {
-        let cl = cl.max(0.05);
-        let (sv, sl) = (1.0 / cv, 1.0 / cl);
-        let (tv, tl) = ((sv * sv - 1.0).max(0.0).sqrt(), (sl * sl - 1.0).max(0.0).sqrt());
-        let sin_prod = ((1.0 - cv * cv) * (1.0 - cl * cl)).max(1e-12).sqrt();
-        let cphi = ((v2.dot(l2) - cv * cl) / sin_prod).clamp(-1.0, 1.0);
-        let sphi = (1.0 - cphi * cphi).max(0.0).sqrt();
-        let d2 = (tv * tv + tl * tl - 2.0 * tv * tl * cphi).max(0.0);
-        let h_r = f.hc / f.b * n2.dot(up).max(0.05);
-        let ct = (h_r * (d2 + (tv * tl * sphi).powi(2)).sqrt() / (sv + sl)).clamp(-1.0, 1.0);
-        let t = ct.acos();
-        let o = (t - t.sin() * ct) * (sv + sl) / std::f32::consts::PI;
-        ((-la * (sv + sl - o)).exp(), sl, o)
-    } else {
-        (0.0, 20.0, 0.0)
-    };
-    let xi = v.dot(l).clamp(-1.0, 1.0).acos();
-    let phase = (xi.sin() + (std::f32::consts::PI - xi) * xi.cos()) / std::f32::consts::PI;
-    let mutual = mutual_lit(la, 1.0 / cv, sec_l, o);
-    let kc_dir = (1.0 - gv) * mutual * (2.0 / 3.0) * phase;
-    let kc_sky = (1.0 - gv) * CROWN_SKY * (-0.5 * la).exp();
-    let kc_fill = (1.0 - gv) * (1.0 - CROWN_SKY * (-0.5 * la).exp());
-    let dg = (-1.6 * la).exp();
-    let xt = std::f32::consts::PI - xi;
-    let phase_tr = (xt.sin() + (std::f32::consts::PI - xt) * xt.cos()) / std::f32::consts::PI;
-    let kc_tr = if cl > 0.0 { (1.0 - gv) * mutual * (2.0 / 3.0) * phase_tr } else { 0.0 };
-    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg, kc_fill, kc_tr }
-}
-
-/// Chance that a visible crown point is sunlit through the other crowns: crown surface at
-/// relative depth t below the canopy top (0 to 1) is seen with probability exp(-lambda A sv t)
-/// and lit with exp(-lambda A (sv + sl - O) t) jointly (the same overlap O as the ground, so the
-/// crowns show the hotspot); the mean over the visible depth profile is the ratio of the two
-/// integrals (the layered-canopy argument of Kuusk 1985 and Li and Strahler 1992).
-pub fn mutual_lit(la: f32, sv: f32, sl: f32, o: f32) -> f32 {
-    let e = |x: f32| if x < 1e-4 { 1.0 - 0.5 * x } else { (1.0 - (-x).exp()) / x };
-    let joint = la * (sv + sl - o).max(sv);
-    (e(joint) / e(la * sv)).min(1.0)
+    let w = veg_view(cover, VegForm { r: f.r, b: f.b, hc: f.hc }, v, l, n, up);
+    Fractions { gv: w.gv, kg: w.kg, kc_dir: w.kc_dir, kc_sky: w.kc_sky, dg: w.dg, kc_fill: w.kc_fill, kc_tr: w.kc_tr }
 }
 
 /// Lighting of one channel in terrain's units: direct weight `s` (per unit normal irradiance),
@@ -772,10 +722,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     let lin = rg * tg + rho * (tc + tau_c / rho_c.max(1e-6) * tt);
     let tt0 = terrain_term(lt, l, n, up);
     let lgap = rg * tt0;
-    // Rule 4 at this geometry too: the stand's clump-mean radiance equals the bare terrain's
-    // (albedo x Lambert, what the coarser level shows), so the stand adds texture, not a
-    // directional mean shift the terrain does not have (owner view, 10 km, grazing: the crowns
-    // alone made the range 25 to 38% darker). One factor on ground and crowns.
+    // One factor on ground and crowns, 1 while VIEW_MEAN_BOUNDS is 1 to 1.
     let kv = view_mean_factor(a * tt0, phi * lin + (1.0 - phi) * lgap);
     ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, clamped)
 }
@@ -786,8 +733,10 @@ pub fn view_mean_factor(terrain: f32, stand: f32) -> f32 {
     (terrain / stand.max(1e-9)).clamp(VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1])
 }
 
-/// Bounds of [`view_mean_factor`].
-pub const VIEW_MEAN_BOUNDS: [f32; 2] = [0.25, 4.0];
+/// Bounds of [`view_mean_factor`]. 1 to 1 leaves the stand its own view and sun dependence.
+/// Pinned to Lambert it was brighter than ray traced crowns by 1.6 times at the owner's view of the
+/// range (sun beside the camera), where MODIS too reads 0.60 to 0.85 of Lambert (ADR 0036).
+pub const VIEW_MEAN_BOUNDS: [f32; 2] = [1.0, 1.0];
 
 /// Bounds of the solved ground reflectance under and between crowns (dark wet soil to bright
 /// limestone and dry grass). Bounded per channel, so where the albedo is brighter than dark
