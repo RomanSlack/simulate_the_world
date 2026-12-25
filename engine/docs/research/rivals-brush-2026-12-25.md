@@ -32,7 +32,7 @@ Code read: shrubs 74892b65, shrubs-b2 65cfa398, shrubs-b3 9fb131c8, slopes 0cc05
 | shrubs-b2, 24 m clones, own hashes only | .92 / .94 / .93 / .86 | .15 |
 | **Clones 12 m under 32 and 64 m noise (this branch)** | **.88 / .95 / .96 / .69** | **.12** |
 
-The real shader and the real `place`, run on the CPU by hold-shrubs' contract tests (`tools/field_test.sh`, first version of the field, before its far share was corrected):
+The real shader and the real `place`, run on the CPU by hold-shrubs' contract tests (`tools/field_test.sh`, first version of the field, 106c228e9 with its two typing repairs; the present one differs only in how it fades with distance and has not been compiled in the crate, no build slot came free):
 
 | Test | Noise, now | This field |
 |---|---|---|
@@ -45,6 +45,8 @@ The real shader and the real `place`, run on the CPU by hold-shrubs' contract te
 | Same crowns far and near: worst error on a slope, on knolls | .056, .027 | .045, .048 |
 
 So at 16 m a pixel and beyond the field is no better than the noise: both have faded most of the pattern out. Knolls got worse (.027 to .048), the reason is not known.
+
+That first version missed its share by up to 0.053 at 10 m a pixel (0.847 for 0.90). The present one sends what the footprint blurs to the expected share. In the C++ port it stays within 0.024 at 0 to 20 m a pixel for shares of 0.1 to 0.9, and membership moves by at most 0.0003 over 0.5 mm, so leaving out clones beyond the 27 cells makes no seam that shows. Bounding the two distances to make that exact was tried in the port and dropped: it draws 0.172 where 0.10 is asked, and a stretched bound tears.
 
 - shrubs-b2's rule agrees best with itself, but in this port it draws **0.08, 0.31, 0.56, 0.81** of the ground when asked for 0.30, 0.50, 0.70, 0.85. Its `GROW` table looks stale. b2 should run its own test `clones_hold_their_share`; I did not run it.
 - Clone size: a 12 m lattice cut by the ground gives pieces of about 100 m2. Measured clones are 110 m2 (Chalmers and Nadkarni 2015). A 24 m lattice gives about 395 m2.

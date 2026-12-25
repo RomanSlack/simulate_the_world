@@ -154,6 +154,6 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 ### 2026-12-25, one field for where a thicket ends (port-brush, `STW_SHRUBS_FIELD=1`, off by default)
 
 - `shaders/thicket.slang` and its twin `src/thicket.rs`: the cell's cover, the terrain shift and two noise octaves (32 and 64 m) decide where brush grows; clone cells of a 12 m lattice (after shrubs-b2) decide where it ends. Near placement, crown walk, far mean and cast shadow read it. No new binding; the switch is `rock.w`.
-- In the CPU contract tests the far pattern now follows the near one: correlation 1.000 and 0.983 at 2 and 8 m a pixel (noise: 0.844 and 0.749). At 16 m it is 0.678 (0.637). Run `tools/field_test.sh`; pattern statistics of all candidates: `tools/thicket_field.cpp`.
+- In the CPU contract tests the far pattern now follows the near one: correlation 1.000 and 0.983 at 2 and 8 m a pixel (noise: 0.844 and 0.749). At 16 m it is 0.678 (0.637). Those runs used the first version. The present one (share corrected at 4 to 10 m a pixel) has run only in a C++ port of the rule and is not compiled in the crate. Start with `tools/field_test.sh`; pattern statistics of all candidates: `tools/thicket_field.cpp`.
 - Not rendered and cost not measured. A clone is still drawn when it is about one pixel wide, so look for shimmer in motion.
 - Comparison of all brush and slope lanes: [rivals-brush-2026-12-25.md](../../docs/research/rivals-brush-2026-12-25.md).
