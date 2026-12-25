@@ -23,6 +23,7 @@ Prepared in the night of 2026-12-25 for the next session: merged, checked, not p
 - **audit-season with snow by terrain, no conflict mark:** the terrain rank field depends on the storm winds of the snow field, but its key held only place and season. A swap within the same 8 days kept the old winds. The winds are in the key now (`LayKey`). No test of its own.
 - **audit-season with audit-data, `engine.rs`:** audit-data's `open_region` and `lake_level` (a cut file is an error, a missing one is named) with audit-season's June high water. One rule for the nearest lake month: `data::lake_month`, and its table test moved there. Outside June the raster of the world month is opened once more, only to report a broken one.
 - **wetland, `engine.rs`:** the tip's `river_job` block (`data::optional`).
+- **The tip's sky train S8 with water-snow, `rivers.slang` and `lakes.slang`:** both changed the light on water. Order now: the sky the terrain leaves and the land's own sun (one-light), then the shade of stones and plants and the roof of leaves (water-snow). `scene_light` replaces `bank_light`. No picture yet of the two together: look at a creek under cliffs, morning and evening.
 - Logs and the gallery index: both sides, doubled lines removed.
 
 ## Rivers stay off by default
@@ -43,7 +44,14 @@ The fixes train (wetland 27ff44d9) already keeps conifers, broadleaf trees, near
 
 ## Checks
 
-@@CHECKS@@
+Pod 4 (RTX PRO 4500), `STW_SKIP_GPU=1`, one crate at a time. The merges were not tested one by one: a first run after fast-snow and one after the fu-water picks were cut off or mixed by linker crashes, so everything was repeated on the joined branch.
+- On 8bd03702 (all lanes, tip dce250f4): tests of snow-ice, water-rivers, water-lakes, wetland, flowers, shrubs and stw-app pass; `cargo check` of stw-app (all targets) and stw-bench; clippy clean for the two water crates, snow-ice and wetland.
+- render-core: its 7 unit tests pass. `tests/gpu.rs` ended without a message; it needs a graphics card and llvmpipe and ignores `STW_SKIP_GPU`. The branch changes one line there (`derive(Clone)` on `GpuContext`). Not run on the tip for comparison.
+- On c2a8f661 (terrain train T11 merged in): stw-app builds in release; tests of stw-app, trees-broadleaf and clouds (unit tests) pass; clippy clean for stw-app; stw-bench checks.
+- Nothing is missing against the tip (`git diff --diff-filter=D` is empty); both `tests/handover.rs` and `tools/handover-audit.py` are there.
+- Not run: `cargo test --workspace`, the Dive.
+@@LATE@@
+
 
 ## Looks still missing
 
