@@ -942,7 +942,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
             if (mineral)
-                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * bare;
+                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * rock_sun * bare;
             f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v * rock_sun + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)
