@@ -93,7 +93,7 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
 /// Call before any pass builds a bind group. The order is safe because every pass that writes
 /// the `terrain.*` name runs before `app.terrain_bridge` (which reads it), and every other pass
 /// that touches the shared name runs after it. Wrong as soon as a pass after the bridge reads the
-/// `terrain.*` name and expects it without what was drawn since (wetland does for the depth,
+/// `terrain.*` name and expects it without what was drawn since (rivers and wetland do for the depth,
 /// materials for the colour under grass): the caller decides. `STW_BRIDGE_ALIAS=0`: copies.
 pub fn alias_terrain_targets(graph: &mut FrameGraph, depth: bool, color: bool) {
     if std::env::var("STW_BRIDGE_ALIAS").as_deref() == Ok("0") {

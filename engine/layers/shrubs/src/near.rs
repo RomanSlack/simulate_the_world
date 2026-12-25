@@ -529,7 +529,7 @@ impl Pass for NearPass {
 
     fn idle(&self) -> bool {
         let st = self.shared.state.borrow();
-        if self.sun { st.casters.is_empty() } else { st.draws.is_empty() }
+        self.map.map_or(&st.draws, |map| &st.casters[map]).is_empty()
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
