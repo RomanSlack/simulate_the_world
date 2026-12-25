@@ -20,7 +20,7 @@ const WILDRYE_HEAD: [f32; 3] = [0.21, 0.185, 0.08];
 pub const LECI4: Species = Species { code: "LECI4", name: "basin wildrye", green: WILDRYE_GREEN, green_t: 0.10, cured: [0.295, 0.201, 0.100], cured_share: 0.20, head: WILDRYE_HEAD, leaf_m: 0.85, culm_m: 1.90, width_m: 0.012, base_r_m: 0.30, lean: [0.10, 0.42], droop: 0.7, crown_r_m: 0.48, leaves: 204, culms: 51, involute: false, head_type: 1 };
 /// One of the shoot groups that [`plant`] sets inside a wildrye island, about 11 to a mean tuft.
 pub const LECI4_PART: Species = Species { code: "LECI4P", name: "basin wildrye, part of a tuft", base_r_m: 0.06, crown_r_m: 0.24, leaves: 40, culms: 10, ..LECI4 };
-pub const DISP: Species = Species { code: "DISP", name: "saltgrass", green: [0.105, 0.130, 0.046], green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.238, 0.114], leaf_m: 0.20, culm_m: 0.24, width_m: 0.0025, base_r_m: 0.09, lean: [0.20, 1.05], droop: 0.1, crown_r_m: 0.14, leaves: 160, culms: 8, involute: false, head_type: 1 };
+pub const DISP: Species = Species { code: "DISP", name: "saltgrass", green: [0.105, 0.130, 0.046], green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.238, 0.114], leaf_m: 0.20, culm_m: 0.24, width_m: 0.0025, base_r_m: 0.09, lean: [0.20, 1.05], droop: 0.1, crown_r_m: 0.18, leaves: 220, culms: 8, involute: false, head_type: 1 };
 pub const SPAI: Species = Species { code: "SPAI", name: "alkali sacaton", green: [0.085, 0.107, 0.046], green_t: 0.08, cured: STRAW, cured_share: 0.20, head: [0.33, 0.225, 0.135], leaf_m: 0.45, culm_m: 0.80, width_m: 0.003, base_r_m: 0.11, lean: [0.15, 0.75], droop: 0.8, crown_r_m: 0.28, leaves: 130, culms: 24, involute: true, head_type: 2 };
 /// Width of an open sacaton panicle at plant size 1 (`HEAD_WIDTH[2]` in grass.slang is 0.10).
 pub const SPAI_HEAD_WIDTH_M: f32 = 0.20;
@@ -28,8 +28,12 @@ pub const SPAI_HEAD_WIDTH_M: f32 = 0.20;
 pub const LECI4_CULM_W_M: f32 = 0.0054;
 
 /// Mean plants per m^2 of [`plant`]; `fill` is fitted to its blades (test `far_cover_is_the_near_cover`).
-pub const MOIST: Profile = Profile { name: "moist bottoms: basin wildrye", slots: [("PSSP6", 0.641), ("HECO26", 0.192), ("LECI4", 0.128), ("SPAI", 0.039)], density: 3.12, ground: [0.14, 0.11, 0.065], fill: 0.30 };
-pub const SALINE: Profile = Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.755), ("POSE", 0.172), ("SPAI", 0.069), ("LECI4", 0.004)], density: 18.5, ground: [0.236, 0.186, 0.134], fill: 0.30 };
+pub const MOIST: Profile = Profile { name: "moist bottoms: basin wildrye", slots: [("PSSP6", 0.690), ("HECO26", 0.207), ("LECI4", 0.079), ("SPAI", 0.024)], density: 5.10, ground: [0.14, 0.11, 0.065], fill: 0.376 };
+pub const SALINE: Profile = Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.8855), ("POSE", 0.0797), ("SPAI", 0.0325), ("LECI4", 0.0023)], density: 30.95, ground: [0.236, 0.186, 0.134], fill: 0.165 };
+
+/// Mean reflectance of the plants of each profile on 25 June: what `canopy.rgb` should be.
+pub const MOIST_REFL: [f32; 3] = [0.189, 0.171, 0.081];
+pub const SALINE_REFL: [f32; 3] = [0.167, 0.155, 0.074];
 
 /// How a flat is planted. Counts are per m^2 of the ground they may stand on.
 #[derive(Clone, Copy, Debug)]
@@ -43,7 +47,7 @@ pub struct Stand {
     pub loose: [(&'static str, f32); 3],
 }
 pub const MOIST_STAND: Stand = Stand { tufts: 0.40, turf_from: 256, turf: 0.0, loose: [("PSSP6", 4.0), ("HECO26", 1.2), ("SPAI", 0.14)] };
-pub const SALINE_STAND: Stand = Stand { tufts: 0.07, turf_from: 124, turf: 45.0, loose: [("POSE", 6.7), ("SPAI", 2.7), ("SPAI", 0.0)] };
+pub const SALINE_STAND: Stand = Stand { tufts: 0.07, turf_from: 116, turf: 45.0, loose: [("POSE", 6.7), ("SPAI", 2.7), ("SPAI", 0.0)] };
 
 /// Shoot groups per m^2 of a wildrye tuft's foot.
 const PARTS: f32 = 36.0;
@@ -263,7 +267,7 @@ mod tests {
             edge += (t > 0 && t < 256) as u32;
         }
         let (turf, edge) = (turf / (n * n) as f64, edge as f64 / (n * n) as f64);
-        assert!((0.45..0.55).contains(&turf), "turf share {turf}");
+        assert!((0.55..0.65).contains(&turf), "turf share {turf}");
         assert!(edge < 0.12, "patches have an outline: {edge}");
     }
 
@@ -301,7 +305,6 @@ mod tests {
             for (code, share) in p.slots {
                 let n = if code == "LECI4" { s.tufts } else { count(&v, &s, code) as f32 / area };
                 total += n;
-                println!("{code} {n:.3}");
                 assert!((n - share * p.density).abs() < 0.03 * p.density.min(n * 5.0), "{} {code}: {n} against {}", p.name, share * p.density);
             }
             assert!((total / p.density - 1.0).abs() < 0.03, "{} {total}", p.name);
@@ -382,37 +385,33 @@ mod tests {
         }
         (tau.iter().map(|t| 1.0 - (-t).exp()).sum::<f32>() / (w * w) as f32, rho.map(|c| c / sum))
     }
-    /// The canopy pass: C = 1 - exp(-density (pi r^2 + 2 r h / tan elev) fill), and its colour, from
-    /// the means `profiles_gpu` forms.
-    fn far(p: &Profile, elev: f32) -> (f32, [f32; 3]) {
-        let (mut r, mut h, mut ws, mut rho) = (0.0, 0.0, 0.0, [0.0; 3]);
+    /// The canopy pass: C = 1 - exp(-density (pi r^2 + 2 r h / tan elev) fill), from the means
+    /// `profiles_gpu` forms.
+    fn far(p: &Profile, elev: f32) -> f32 {
+        let (mut r, mut h, mut ws) = (0.0, 0.0, 0.0);
         for (code, share) in p.slots {
             let s = entry(code);
             let a = share * s.crown_r_m * s.crown_r_m;
             r += share * s.crown_r_m;
             h += a * s.leaf_m * 0.8;
             ws += a;
-            let nl = s.leaves as f32 * s.leaf_m * s.width_m;
-            let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
-            for c in 0..3 {
-                let leaf = 0.8 * (s.green[c] * (1.0 - s.cured_share) + s.cured[c] * s.cured_share) + 0.2 * [0.195, 0.155, 0.112][c];
-                rho[c] += a * (leaf * nl + s.head[c] * nc) / (nl + nc);
-            }
         }
         let area = std::f32::consts::PI * r * r + 2.0 * r * (h / ws) / elev.tan();
-        (1.0 - (-p.density * area * p.fill).exp(), rho.map(|c| c / ws))
+        1.0 - (-p.density * area * p.fill).exp()
     }
 
     #[test]
     fn far_cover_is_the_near_cover() {
-        for (p, s) in [(MOIST, MOIST_STAND), (SALINE, SALINE_STAND)] {
+        for (p, s, mean) in [(MOIST, MOIST_STAND, MOIST_REFL), (SALINE, SALINE_STAND, SALINE_REFL)] {
             for deg in [10.0f32, 30.0, 90.0] {
                 let e = deg.to_radians();
                 let n: Vec<_> = (0..WINDOWS).map(|k| near(&s, e, 1500 * k)).collect();
                 let cover = n.iter().map(|n| n.0).sum::<f32>() / WINDOWS as f32;
-                let rho: [f32; 3] = std::array::from_fn(|c| n.iter().map(|n| n.1[c]).sum::<f32>() / 4.0);
-                let (fc, fr) = far(&p, e);
-                println!("{} {deg}: near {cover:.3} {rho:.3?} far {fc:.3} {fr:.3?}", p.name);
+                let rho: [f32; 3] = std::array::from_fn(|c| n.iter().map(|n| n.1[c]).sum::<f32>() / WINDOWS as f32);
+                let fc = far(&p, e);
+                println!("{} at {deg}: near {cover:.3} {rho:.3?}, far {fc:.3}", p.name);
+                assert!((cover - fc).abs() < 0.03, "{} at {deg}: near {cover}, far {fc}", p.name);
+                assert!((0..3).all(|c| (rho[c] / mean[c] - 1.0).abs() < 0.03), "{} at {deg}: {rho:.3?}", p.name);
             }
         }
     }
