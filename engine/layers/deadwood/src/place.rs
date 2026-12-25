@@ -366,16 +366,16 @@ impl Ctx<'_> {
             let away = (Vec3::new(-ahead.x, -ahead.y, 0.0).normalize_or(Vec3::X) + Vec3::Z * tilt).normalize();
             out.push(self.item(Shape::Plate, base + Vec3::Z * r * (0.50 - 0.35 * decay), 0.01, away, [r, r], e[3], decay, kind, reach(0.5 * r)));
             butt_up = 0.15 * r * (1.0 - decay);
-            // the hollow lies on the side the plate came from, flatter with age
-            let c = to(-0.75 * r);
-            if let (Some(p), Some(q)) = (self.at(c[0], c[1]), self.at(c[0] + d[1] * units(r) / 1024, c[1] - d[0] * units(r) / 1024)) {
+            // the hollow lies on the side the plate came from; older ones have filled in
+            let c = to(-0.6 * r);
+            if class < 3 && let (Some(p), Some(q)) = (self.at(c[0], c[1]), self.at(c[0] + d[1] * units(r) / 1024, c[1] - d[0] * units(r) / 1024)) {
                 let (p, across) = (p.as_vec3(), (q - p).as_vec3());
                 let n = across.cross(ahead);
                 let n = if n.z < 0.0 { -n } else { n }.normalize_or(Vec3::Z);
-                let mut it = self.item(Shape::Pit, p, 0.01, n, [0.95 * r; 2], e[1], decay, kind, 90.0);
+                let mut it = self.item(Shape::Pit, p, 0.01, n, [0.75 * r; 2], e[1], decay, kind, 90.0);
                 // the rim's high side (+up of the piece) away from the trunk
                 let side = (-ahead).cross(n).normalize_or(Vec3::X);
-                it.side = side.extend(0.95 * r).to_array();
+                it.side = side.extend(0.75 * r).to_array();
                 out.push(it);
             }
         } else if how < l.thrown + l.snapped {
@@ -413,7 +413,7 @@ impl Ctx<'_> {
                 if let (Some(pa), Some(pm), Some(pb)) = (self.at(a[0], a[1]), self.at(m[0], m[1]), self.at(b[0], b[1])) {
                     let hump = (pm.z - 0.5 * (pa.z + pb.z)).max(0.0) as f32;
                     // old wood has sunk in, young trees are propped on their boughs
-                    let sink = r[0] * (0.25 + 1.0 * decay * decay);
+                    let sink = r[0] * (0.45 + 0.9 * decay * decay);
                     let prop = if class < 2 { (0.12 + 0.45 * r01(q[2])) * (end / len) } else { 0.0 };
                     let lift = |k: usize, up: f32| Vec3::Z * (r[k] - sink * r[k] / r[0] + hump + up);
                     let qa = pa.as_vec3() + lift(0, if x == start { butt_up } else { 0.6 * prop });
@@ -453,7 +453,10 @@ impl Ctx<'_> {
 
     fn branch(&self, s: Slot, out: &mut Vec<Item>) {
         let Some((cover, kind)) = self.stand(&s) else { return };
-        if !s.there(LOADS[kind as usize].branch_m3 / (BRANCH_M2 * BRANCH_M), cover) {
+        // in heaps under the trees they fell from: 4.5 m squares with more and less (mean 1)
+        const HEAP: [f32; 8] = [0.25, 0.25, 0.5, 1.0, 1.0, 1.25, 1.75, 2.0];
+        let heap = HEAP[(pcg4d([(s.i >> 11) as u32, (s.j >> 11) as u32, 0x686561, 0])[0] >> 29) as usize];
+        if !s.there(heap * LOADS[kind as usize].branch_m3 / (BRANCH_M2 * BRANCH_M), cover) {
             return;
         }
         let g = s.more(2);

@@ -280,7 +280,7 @@ pub fn build(shape: Shape, variant: usize, lod: usize) -> Mesh {
 }
 
 /// Radius at breast height over height of the conifer snags.
-const SNAG_R: f32 = 0.0115;
+const SNAG_R: f32 = 0.0091; // half of trees-conifer's SNAG.dbh_over_h, so the far spires are as thick
 
 fn snag(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize, stage: usize) {
     let top = SNAG_TOP[variant];
@@ -579,16 +579,16 @@ fn stump(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize) {
 }
 
 fn branch(m: &mut Mesh, g: &mut Rng, lod: usize) {
-    let n = [9, 4, 2][lod];
+    let n = [18, 8, 2][lod];
     // points in radii along an axis of unknown length: bends sideways only
     let ph: [f32; 3] = std::array::from_fn(|_| g.range(0.0, TAU));
     let mid = |x: f32| [2.4 * (3.6 * x + ph[0]).sin() + 0.9 * (9.0 * x + ph[1]).sin(), 0.5 * (5.0 * x + ph[2]).sin()];
     let xs: Vec<f32> = (0..=n).map(|k| k as f32 / n as f32).collect();
-    m.stem(&StemShape { xs: &xs, sides: [6, 4, 3][lod], radius: &|_, _| 1.0, mid: &mid, flat: 1.0, foot: 1.0, ends: [Some(Break::new(g, 1.0)), Some(Break::new(g, 1.5))] });
+    m.stem(&StemShape { xs: &xs, sides: [7, 4, 3][lod], radius: &|x, _| 1.0 + 0.10 * (23.0 * x + ph[1]).sin() + 0.07 * (41.0 * x + ph[2]).sin(), mid: &mid, flat: 1.0, foot: 1.0, ends: [Some(Break::new(g, 2.2)), Some(Break::new(g, 2.6))] });
     for v in &mut m.vtx {
         v.mat = if v.mat == STEM { LIMB } else { v.mat };
     }
-    for k in 0..[7, 3, 0][lod] {
+    for k in 0..[11, 4, 0][lod] {
         let x = g.range(0.15, 0.95);
         let a = if k % 2 == 0 { g.range(-0.2, 0.6) } else { PI - g.range(-0.2, 0.6) };
         let [y, z] = mid(x);

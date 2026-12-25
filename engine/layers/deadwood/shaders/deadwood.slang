@@ -114,7 +114,7 @@ static const float3 GREY = float3(0.142, 0.105, 0.074);
 // Sun-bleached for years. A judgement, not a measurement: the silver log in the evaluation photo
 // from the Adams Falls trail (Rocky Mountain NP) is neutral as shot, but so is the brown litter
 // beside it, and scaled by that litter it would be as tan as GREY. This lies in between.
-static const float3 SILVER = float3(0.262, 0.226, 0.181);
+static const float3 SILVER = float3(0.256, 0.227, 0.184);
 static const float3 FRESH = float3(0.363, 0.204, 0.110);
 static const float3 TWIG = float3(0.157, 0.127, 0.098);
 static const float3 MOSSY = float3(0.105, 0.088, 0.063);
@@ -221,6 +221,7 @@ Lit wood_fs(VOut i)
     float decay = float(p.info.z & 255u) / 255.0;
     uint seed = hash(p.info.y);
     bool lying = shape >= LOG0 && shape < PLATE || shape == BRANCH;
+    float soft = lying || shape == STUMP ? decay : min(decay, 0.45); // cubical rot needs the damp of the ground
     float3 v = -normalize(i.wp), l = F.sun.xyz;
     float3 ng = normalize(i.n);
     ng = dot(ng, v) < 0.0 ? normalize(ng - 1.05 * v * dot(ng, v)) : ng;
@@ -250,7 +251,7 @@ Lit wood_fs(VOut i)
         {
             // the middle is the deep part; needles drift in over the years
             ao *= lerp(0.30, 1.0, smoothstep(0.05, 0.70, i.size.z));
-            rho = lerp(rho, DUFF, saturate(0.2 + decay + 0.5 * b));
+            rho = lerp(rho, DUFF, saturate(0.55 + decay + 0.4 * b));
         }
         n = normalize(ng + 0.55 * (dx * 0.0 + float3(a, b, c) * 0.6));
     }
@@ -266,7 +267,7 @@ Lit wood_fs(VOut i)
         round *= du < 0.0 ? -1.0 : 1.0;
         float2 uv = i.uv + float2(0.0, h01(seed) * 9.0);
         float detail = 1.0 - smoothstep(0.010, 0.030, fp);
-        Surf s = surface_at(uv, i.foot, left, decay, kind, seed, fp);
+        Surf s = surface_at(uv, i.foot, left, soft, kind, seed, fp);
         if (detail > 0.0 && mat != BROKEN)
         {
             float2 hit = uv;
@@ -277,19 +278,19 @@ Lit wood_fs(VOut i)
                 float level = 0.012;
                 [unroll] for (int k = 0; k < 4; ++k)
                 {
-                    level = lerp(level, surface_at(hit, i.foot, left, decay, kind, seed, fp).h, 0.65);
+                    level = lerp(level, surface_at(hit, i.foot, left, soft, kind, seed, fp).h, 0.65);
                     hit = uv + vt * (level - 0.006);
                 }
-                s = surface_at(hit, i.foot, left, decay, kind, seed, fp);
+                s = surface_at(hit, i.foot, left, soft, kind, seed, fp);
             }
             float e = max(fp, 0.0008);
-            float hx = surface_at(hit + float2(e / girth, 0.0), i.foot, left, decay, kind, seed, fp).h;
-            float hy = surface_at(hit + float2(0.0, e), i.foot, left, decay, kind, seed, fp).h;
+            float hx = surface_at(hit + float2(e / girth, 0.0), i.foot, left, soft, kind, seed, fp).h;
+            float hy = surface_at(hit + float2(0.0, e), i.foot, left, soft, kind, seed, fp).h;
             float2 slope = float2(hx - s.h, hy - s.h) / e * detail;
             slope /= 1.0 + 0.5 * length(slope);
             n = normalize(ng - round * slope.x - along * slope.y);
             float2 lt = float2(dot(l, round) / girth, dot(l, along)) / max(dot(l, ng), 0.25);
-            float over = surface_at(hit + lt * 0.004, i.foot, left, decay, kind, seed, fp).h - s.h - 0.004;
+            float over = surface_at(hit + lt * 0.004, i.foot, left, soft, kind, seed, fp).h - s.h - 0.004;
             shade = 1.0 - detail * smoothstep(0.0, 0.004, over);
         }
         float keep = lerp(0.35, s.crack, detail); // cracks average out to their share
@@ -298,9 +299,10 @@ Lit wood_fs(VOut i)
         // Wood: tan when the bark has just gone, silver after some years in the sun, brown rot.
         float up = saturate(0.5 + 0.5 * ng.z);
         float streak = vnoise(float2(i.uv.x * 5.0, i.uv.y * 1.3), 5, seed + 41u);
-        float silver = saturate(lying ? 0.45 + 0.7 * up : 0.75 + 0.35 * dot(ng, normalize(float3(0.2, -1.0, 0.3))));
-        float3 bare = lerp(GREY, SILVER, silver);
-        bare = lerp(FRESH * 0.62, bare, smoothstep(0.08, 0.30, decay + 0.10 * streak));
+        float silver = saturate(lying ? 0.45 + 0.7 * up : 0.88 + 0.22 * dot(ng, normalize(float3(0.2, -1.0, 0.3))));
+        // a standing conifer keeps the grey the conifers' own snags and far spires have
+        float3 bare = shape < 3u ? lerp(float3(0.170, 0.150, 0.130), SILVER, 0.3 * silver) : lerp(GREY, SILVER, silver);
+        bare = lerp(FRESH * 0.62, bare, smoothstep(0.03, 0.14, decay + 0.05 * streak));
         float rot = lying || shape == STUMP ? smoothstep(0.52, 0.84, decay + 0.16 * streak + 0.12 * (0.5 - up)) : 0.0;
         bare = lerp(bare, ROT, rot * 0.85);
         bare *= (1.0 + 0.20 * s.fib + 0.18 * streak) * (1.0 - 0.72 * keep * (s.bark < 0.5 ? 1.0 : 0.0)) * (1.0 - 0.5 * s.cube);
@@ -332,8 +334,8 @@ Lit wood_fs(VOut i)
     }
     rho *= tone;
     // Damp and dirty next to the ground.
-    float ground = lying ? 1.0 - smoothstep(-0.9, 0.1, ng.z) : (shape == PLATE || shape == PIT ? 0.0 : 1.0 - smoothstep(0.0, 0.22, i.size.y));
-    rho = lerp(rho, float3(0.060, 0.043, 0.030), 0.55 * ground);
+    float ground = lying ? 1.0 - smoothstep(-0.7, 0.35, ng.z + 0.15 * h01(uint(int(i.uv.y * 7.0)) ^ seed)) : (shape == PLATE || shape == PIT ? 0.0 : 1.0 - smoothstep(0.0, 0.22, i.size.y));
+    rho = lerp(rho, float3(0.060, 0.043, 0.030), 0.70 * ground);
 
     float nl = dot(n, l);
     float facing = saturate(nl) * smoothstep(-0.05, 0.12, dot(ng, l));

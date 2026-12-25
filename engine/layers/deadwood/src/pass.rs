@@ -28,6 +28,9 @@ const SNAP: u64 = 8192;
 const APPLY_AFTER_FRAMES: u64 = 4;
 /// Half a window step, and what the camera flies while the next window is placed (m).
 const FAR_M: f32 = 40.0;
+/// Lying wood casts up to here (m), give or take a fifth by piece: a log's shadow is about two
+/// pixels wide there.
+const LYING_CASTS_M: f32 = 120.0;
 /// Half the side of the trees' sun map (m).
 const SUN_MAP_M: f32 = 256.0;
 
@@ -71,6 +74,7 @@ struct Built {
     key: Key,
     off: OffsetAnchor,
     items: Vec<Item>,
+    blocks: Vec<Block>,
 }
 
 struct Shared {
@@ -95,6 +99,35 @@ pub struct Deadwood {
     shared: Rc<RefCell<Shared>>,
 }
 
+/// Pieces of one 40 m square and the ball around them.
+struct Block {
+    items: std::ops::Range<usize>,
+    mid: Vec3,
+    r: f32,
+    reach: f32,
+    /// Has standing pieces, which cast over the whole sun map.
+    stands: bool,
+}
+
+fn stands(shape: usize) -> bool {
+    shape < Shape::LogBoughs as usize || shape == Shape::SnagGnarled as usize
+}
+
+/// Radius (m) of the ball around a piece, boughs included.
+fn radius_of(it: &Item) -> f32 {
+    let (len, thick, shape) = (it.pos[3], it.axis[3].max(it.side[3]), it.shape());
+    let boughs = if shape == Shape::SnagGnarled as usize {
+        0.6 * len
+    } else if shape < Shape::LogBoughs as usize {
+        0.13 * len
+    } else if shape == Shape::LogBoughs as usize {
+        12.0 * thick
+    } else {
+        3.5 * thick
+    };
+    0.5 * len + boughs
+}
+
 fn build_at(ground: &dyn Ground, stems: &[Stem], key: Key) -> Built {
     let (off, mut items) = place(ground, stems, key.0, key.1, key.2);
     // A piece is drawn up to its own reach only; the camera is at most FAR_M from the anchor.
@@ -105,7 +138,20 @@ fn build_at(ground: &dyn Ground, stems: &[Stem], key: Key) -> Built {
         items.sort_by(|a, b| far(a).total_cmp(&far(b)));
         items.truncate(MAX_LYING);
     }
-    Built { key, off, items }
+    // Neighbours together, so that set_frame can pass over whole blocks.
+    let cell = |i: &Item| ((i.pos[1] / 40.0).floor() as i32, (i.pos[0] / 40.0).floor() as i32);
+    items.sort_by_key(cell);
+    let mut blocks = Vec::new();
+    for b in items.chunk_by(|a, b| cell(a) == cell(b)) {
+        let from = blocks.last().map_or(0, |b: &Block| b.items.end);
+        let (lo, hi) = b.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), i| {
+            let (a, r) = (Vec3::from_slice(&i.pos), radius_of(i));
+            let m = a + Vec3::from_slice(&i.axis) * 0.5 * i.pos[3];
+            (lo.min(m - r), hi.max(m + r))
+        });
+        blocks.push(Block { items: from..from + b.len(), mid: 0.5 * (lo + hi), r: 0.5 * (hi - lo).length(), reach: b.iter().map(|i| i.info[3]).max().unwrap_or(0) as f32, stands: b.iter().any(|i| stands(i.shape())) });
+    }
+    Built { key, off, items, blocks }
 }
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool) -> wgpu::RenderPipeline {
@@ -243,7 +289,7 @@ impl Deadwood {
             let axis = Vec3::from_slice(&it.axis);
             let thick = it.axis[3].max(it.side[3]);
             let shape = it.shape();
-            let snag = shape < Shape::LogBoughs as usize || shape == Shape::SnagGnarled as usize;
+            let snag = stands(shape);
             let flat = shape == Shape::Plate as usize || shape == Shape::Pit as usize;
             let mid = start + axis * 0.5 * len + anchor;
             let d = mid.length().max(0.3);
@@ -261,19 +307,25 @@ impl Deadwood {
             if !snag && !flat && (axis.z * len).max(0.0) + 1.6 * thick < snow {
                 return;
             }
-            let boughs = if shape == Shape::SnagGnarled as usize { 0.6 * len } else if snag { 0.13 * len } else if shape == Shape::LogBoughs as usize { 12.0 * thick } else { 3.5 * thick };
-            let r = 0.5 * len + boughs;
+            let r = radius_of(it);
             let size = if snag { len / 30.0 } else if flat { thick } else { 2.0 * thick } / (d - 0.5 * len).max(0.25 * d).max(0.3) / px;
             let lod = if size > 34.0 { 0 } else if size > 6.0 { 1 } else { 2 };
             if planes.iter().all(|n| n.dot(mid) >= -r) {
                 lists[0][it.info[0] as usize * LODS + lod].push(index as u32);
             }
             // the sun map has 25 cm texels: nothing thin
-            if has_sun && shape != Shape::Pit as usize && (snag || thick > 0.09) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + r / SUN_MAP_M) {
+            if has_sun && shape != Shape::Pit as usize && (snag || thick > 0.09 && d < LYING_CASTS_M * (0.8 + 0.4 * u)) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + r / SUN_MAP_M) {
                 lists[1][it.info[0] as usize * LODS + if d < 60.0 { 1 } else { 2 }].push(index as u32);
             }
         };
-        cur.items.iter().enumerate().for_each(|(k, it)| add(k, it));
+        for b in &cur.blocks {
+            let mid = b.mid + anchor;
+            let seen = planes.iter().all(|n| n.dot(mid) >= -b.r);
+            let casts = has_sun && (b.stands || mid.length() < 1.2 * LYING_CASTS_M + b.r) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + b.r / SUN_MAP_M);
+            if mid.length() < b.reach + b.r && (seen || casts) {
+                b.items.clone().for_each(|k| add(k, &cur.items[k]));
+            }
+        }
         snags.iter().enumerate().for_each(|(k, it)| add(MAX_LYING + k, it));
         let mut all: Vec<u32> = Vec::new();
         for (draws, lists) in s.draws.iter_mut().zip(&lists) {
