@@ -2014,6 +2014,15 @@ LeafMean leaf_mean(float3 gn, float3 v, float3 L, float3 up, float3 ea, float3 n
     return o;
 }
 
+// leaf_shade2's light on that mean leaf (same light, gain and units).
+float3 mean_leaf_shade(LeafMean lm, float3 R, float T, float vis_sun, float vis_sky, out float3 direct_part)
+{
+    float3 Tc = R * T * LEAF_TINT;
+    float3 gain = lerp(foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h), 1.0, 0.5 * tuft_near);
+    direct_part = fr.sun_w.rgb * vis_sun * (R * lm.sun.x + Tc * lm.sun.y + lm.sun.z) * gain;
+    return direct_part + fr.sky_w.rgb * vis_sky * (R * lm.sky.x + Tc * lm.sky.y) * gain;
+}
+
 float4 canopy_main(FsIn i, out float share)
 {
     share = 0.0;
@@ -2047,20 +2056,15 @@ float4 canopy_main(FsIn i, out float share)
         float fsz = float(fr.eco_far.x);
         float2 uvn = tn / nsz * float2(1., .5);
         float2 uvf = tf / fsz * float2(1., .5);
+        float4 sn = eco_near.SampleLevel(lin, uvn, 0.);
+        float4 sf = eco_far.SampleLevel(lin, uvf, 0.);
+        float mn = eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
+        float mf = eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
         bool in_near = all(tn > 1.0) && all(tn < nsz - 1.0);
         bool in_far = all(tf > 1.0) && all(tf < fsz - 1.0);
         float nb = in_near ? saturate(min(min(tn.x, tn.y), min(nsz - tn.x, nsz - tn.y)) / 16.0) : 0.0;
-        // each window is read only where it has a weight
-        if (nb > 0.0)
-        {
-            sh = nb * eco_near.SampleLevel(lin, uvn, 0.);
-            montane = nb * eco_near.SampleLevel(lin, uvn + float2(0.,.5), 0.).x;
-        }
-        if (in_far && nb < 1.0)
-        {
-            sh += (1.0 - nb) * eco_far.SampleLevel(lin, uvf, 0.);
-            montane += (1.0 - nb) * eco_far.SampleLevel(lin, uvf + float2(0.,.5), 0.).x;
-        }
+        montane = in_far ? lerp(mf, mn, nb) : mn * nb;
+        sh = in_far ? lerp(sf, sn, nb) : sn * nb;
     }
     float grass_share = sh.x + sh.y + sh.z + sh.w + montane;
     if (grass_share < 1.0 / 255.0)
@@ -2108,15 +2112,12 @@ float4 canopy_main(FsIn i, out float share)
             // inward, divergence < 0 over +-1 texel, 70 m) collects water: swales and
             // channels. Lattice axes are not east/north, but divergence is axis-span enough
             // for a wetness proxy.
-            if (stand) // read by the residual clumps and shrubs only
-            {
-                float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
-                float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
-                float ny1 = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0).y;
-                float ny0 = norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0).y;
-                float div = 0.5 * ((ex1 - ex0) + (ny1 - ny0));
-                wet = nw * saturate(-div * 15.0);
-            }
+            float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
+            float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
+            float ny1 = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0).y;
+            float ny0 = norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0).y;
+            float div = 0.5 * ((ex1 - ex0) + (ny1 - ny0));
+            wet = nw * saturate(-div * 15.0);
         }
     }
     if (nw <= 0.0) // outside the normal window the canopy's alpha is 0 (last line)
@@ -2247,10 +2248,7 @@ float4 canopy_main(FsIn i, out float share)
             if (cq > 0.0) // else no residual clumps here (inside the blades' full range): the mean leaf is unused
             {
                 LeafMean lm = leaf_mean(gn, v, L, up, ea, no, lean, P.t24.y != 0u);
-                float3 R = rho * CANOPY_CAL, T = R * P.geom.z * LEAF_TINT;
-                float3 gain = foliage_gain(R + T, float3(0.20, 0.16, 0.11), hv); // as in leaf_shade2; no azimuth in it
-                ms = fr.sun_w.rgb * gain * (tuft_vis_sun(hv) * shade_sun) * (R * lm.sun.x + T * lm.sun.y + lm.sun.z);
-                m = ms + fr.sky_w.rgb * gain * tuft_vis_sky(hv) * (R * lm.sky.x + T * lm.sky.y);
+                m = mean_leaf_shade(lm, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), ms);
             }
             canopy_lit += wq * cq * m;
             canopy_sun += wq * cq * ms;
