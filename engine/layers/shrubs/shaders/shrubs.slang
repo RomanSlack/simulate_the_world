@@ -79,6 +79,7 @@ struct ShrubFrame
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
 #undef WIND_GRID
+#include "../../materials/shaders/include/veg_aggregate.slang"
 
 // As the stand (lighting-gi-0010): factor on the sky terms from light.sky_vis.
 float3 sky_factor(int2 px, float nu, float3 rho)
@@ -707,8 +708,15 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float cs = occ * c_in; // canopy share of the pixel (statistics)
 
                     // Rule 4: gap ground from terrain's albedo at the reference geometry.
-                    float gs_ref = pow(1.0 - min(s, 0.995), max(1.0 / COS_REF_SUN - 1.0, 0.0));
-                    float k_ref = REF_DIRECT * gs_ref + (1.0 - REF_DIRECT) * (1.0 - 0.5 * s);
+                    float3 v = p / dist; // from the camera
+                    float3 sdir = l - n * dot(l, n);
+                    float sdl = length(sdir);
+                    sdir = sdl > 1e-4 ? sdir / sdl : normalize(dx);
+                    float3 l_ref = n * COS_REF_SUN + sdir * sqrt(1.0 - COS_REF_SUN * COS_REF_SUN);
+                    float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
+                    float3 form = float3(max(rc, 0.2), max(0.5 * hbar, 0.1), max(0.5 * hbar, 0.1));
+                    VegView at_ref = veg_view(clamp(s, 1e-3, 0.995), form, n, l_ref, n, n);
+                    float k_ref = REF_DIRECT * at_ref.kg / at_ref.gv + (1.0 - REF_DIRECT) * at_ref.dg;
                     // The canopy keeps its measured hue; the cell sets its brightness only.
                     float3 a_gap, a_can;
                     float3 lumw = float3(0.2126, 0.7152, 0.0722);
@@ -729,18 +737,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // mean shading over the disc the camera sees, relative to the albedo's
                     // reference geometry (nadir view, June noon sun), where rule 4 pins the cell
                     // mean; F.grid2.z 0 drops it (canopy Lambertian at the terrain normal, A/B).
-                    float3 v = p / dist; // from the camera
-                    float3 sdir = l - n * dot(l, n);
-                    float sdl = length(sdir);
-                    sdir = sdl > 1e-4 ? sdir / sdl : normalize(dx);
-                    float3 l_ref = n * COS_REF_SUN + sdir * sqrt(1.0 - COS_REF_SUN * COS_REF_SUN);
-                    float2 m_ref = crown_shade_mean(n, n, l_ref, c_in);
-                    float2 m_cur = crown_shade_mean(-v, n, l, c_in);
+                    float2 m_ref = crown_shade_mean(n, n, l_ref, c_in); // of the drawn crowns below
+                    VegView seen = veg_view(clamp(cs, 1e-3, 0.995), form, -v, l, n, up);
                     bool dir_on = F.grid2.z > 0u;
                     float cos_v = max(dot(-v, n), 0.05);
-                    float cs_v = dir_on ? 1.0 - pow(1.0 - min(cs, 0.995), 1.0 / max(cos_v, 0.2)) : cs; // gaps hide at oblique views
+                    float cs_v = dir_on ? 1.0 - seen.gv : cs; // gaps hide at oblique views
                     float cos_s = max(dot(n, l), 0.0);
-                    float gsun = pow(1.0 - min(cs, 0.995), max(1.0 / max(cos_s, 0.15) - 1.0, 0.0));
+                    float gsun = seen.kg / max(seen.gv, 1e-6);
                     // Patch-scale cast shadows: the ground lies in shadow where the point a shadow
                     // length toward the sun (h cot(sun elevation over the slope)) is canopy; so
                     // every thicket has its dark band downslope of the sun, and height reads at range.
@@ -758,10 +761,13 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                     float3 direct = F.sun_w.rgb * ndl * vis;
-                    float3 can_dir = dir_on ? F.sun_w.rgb * vis * (m_cur.x * COS_REF_SUN / m_ref.x) : direct;
-                    float can_sky = dir_on ? m_cur.y / m_ref.y : 1.0;
+                    // Mean sun on a visible crown, light through its leaves included (0.35 of the
+                    // reflectance, measured oak), over the same at the albedo's geometry.
+                    float seen_dir = (seen.kc_dir + 0.35 * seen.kc_tr) / max(1.0 - seen.gv, 1e-4);
+                    float ref_dir = (at_ref.kc_dir + 0.35 * at_ref.kc_tr) / max(1.0 - at_ref.gv, 1e-4);
+                    float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
+                    float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
-                    float rc = sagey ? 0.5 : crown_radius_cells(c_in) * F.crown.x;
                     float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     if (dir_on && !sagey && wc < 1.0)
                     {
@@ -773,7 +779,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         float3 clone = 1.0 + mr.w * float3(0.45, 0.25, 0.05);
                         L_can = a_can * clone * (can_dir * side + sky_k * sky_n * can_sky * (1.0 + 0.5 * mr.w));
                     }
-                    float3 L_gap = a_gap * (direct * gsun + sky_k * sky_n * (1.0 - 0.5 * cs));
+                    float3 L_gap = a_gap * (direct * gsun + sky_k * sky_n * seen.dg);
                     // In snow the ground pass owns gaps. Return canopy
                     // radiance and its projected coverage separately.
                     float load = F.plant_snow.x * (1.0 - F.plant_snow.w);
