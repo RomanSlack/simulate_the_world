@@ -790,9 +790,14 @@ float4 canopy(float3 rel, float3 q, float vis, bool ground)
     if (low <= 0.0)
         return 0.0;
     Wet s;
-    if (!field_at(q.xy, s) || s.ground - q.z > 1.0 || (q.z - s.ground > 0.7 && !ground))
+    if (!field_at(q.xy, s))
         return 0.0;
     float foot = dist * wf.east.w;
+    // Reeds stand in the water of an old loop too, which lies up to 2.5 m under the plain:
+    // without them it is their shade on dark water, a black slot from the air.
+    float base = max(carve(s, q.xy, s.ground, foot), min(s.ground, max(s.still < 0.0 ? s.still_h : -1e9, s.sd < 0.0 ? s.river : -1e9)));
+    if (base - q.z > 1.0 || (q.z - base > 0.7 && !ground))
+        return 0.0;
     float3 v = normalize(-rel);
     float mu = max(dot(v, wf.up.xyz), 0.05);
     float3 a = wave_f(q.xy, 5, 81u, foot), b = wave_f(q.xy, 7, 82u, foot), c = wave_f(q.xy, 8, 83u, foot);
