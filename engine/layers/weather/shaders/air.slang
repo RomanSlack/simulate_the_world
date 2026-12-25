@@ -95,17 +95,43 @@ float still_air(float3 l, float4 g)
     return k;
 }
 
-// Mean extinction of the cold pool over one march step, from altitude z0 to z1
-// near l. `roofed`: optical depth of its cloud over the middle of the step.
-float cold_pool(float3 l, float z0, float z1, float dt, out float roofed)
+// The cold pool's top where the ray crosses it: height of its slow swell (m) and
+// how much sunlight that slope catches. One lookup per ray, at the crossing, so
+// the surface carries no march noise. `pixel`: angle between neighbouring pixels.
+float2 pool_swell(float3 ray, float rise, float pixel)
 {
-    // Slow waves on the top, and sheets inside. Steps longer than a wave skip them.
-    float fine = saturate(1.6 - dt / 1500.0);
-    float2 broad = field(0u, l, 6.0) * fine;
-    float top = af.pool.x + 0.06 * af.pool.y * broad.y;
-    float2 mean = pool_mean(top - z0, top - z1, af.pool.y, af.band.z);
-    roofed = af.pool.w * pool_cloud_above(top - clamp(l.z, min(z0, z1), max(z0, z1)), af.band.z);
-    return af.pool.z * mean.x * (1.0 + 0.6 * broad.x) + af.pool.w * mean.y;
+    float s = (af.pool.x - af.up.w) / (abs(rise) > 1e-3 ? rise : 1e-3);
+    if (af.pool.z + af.pool.w <= 0.0 || s <= 0.0 || s > af.grid.x) return float2(0.0, 1.0);
+    float2 q = air_local(af, ray * s).xy;
+    float2 toward = float2(dot(af.sun.xyz, af.east.xyz), dot(af.sun.xyz, af.north.xyz));
+    float flat_len = max(length(toward), 1e-3);
+    float foot = s * pixel / max(abs(rise), 0.02);
+    const float3 size = float3(50.0, 24.0, 10.0);
+    float2 sum = 0.0;
+    for (uint k = 0u; k < 3u; k++)
+    {
+        float period = af.phase[k].w;
+        float seen = size[k] * (1.0 - smoothstep(0.2, 0.6, foot * 4.0 / period));
+        float apart = period / 32.0;
+        float here = field(k, float3(q, 0.0), 0.0).x;
+        float next = field(k, float3(q + toward / flat_len * apart, 0.0), 0.0).x;
+        sum += seen * float2(here, (next - here) / apart);
+    }
+    return float2(sum.x, clamp(1.0 - 0.7 * sum.y * flat_len / max(af.sun.w, 0.08), 0.35, 1.8));
+}
+
+// Mean extinction of the cold pool over one march step, from altitude z0 to z1:
+// haze (x) and cloud (y). `roofed`: optical depth of the cloud over the place in
+// the step where its light comes from, one free path behind the entry.
+float2 cold_pool(float swell, float z0, float z1, float dt, out float roofed)
+{
+    float d0 = af.pool.x + swell - z0;
+    float d1 = af.pool.x + swell - z1;
+    float enter = max(d0, 0.0);
+    float across = max(d1, 0.0) - enter;
+    float path = abs(d1 - d0) / max(dt * af.pool.w, 1e-6);
+    roofed = af.pool.w * pool_cloud_above(enter + sign(across) * min(0.5 * abs(across), path), af.band.z);
+    return af.pool.zw * pool_mean(d0, d1, af.pool.y, af.band.z);
 }
 
 // `along` is the march step on the map. Detail finer than it is averaged out.
@@ -159,6 +185,7 @@ void air_main(uint3 id : SV_DispatchThreadID)
     float3 ray = view_ray(uv);
     float rise = dot(ray, af.up.xyz);
     float bend = (1.0 - rise * rise) / (2.0 * AIR_R);
+    float2 swell = pool_swell(ray, rise, length(view_ray(uv + float2(0.0, 2.0 / af.size.y)) - ray));
     float limit = min(hit, 1.05 * af.grid.x);
     float mu = dot(ray, af.sun.xyz);
     // Forward lobe of droplets plus the broad share left by many scatterings.
@@ -192,7 +219,9 @@ void air_main(uint3 id : SV_DispatchThreadID)
             float wet = rain_at(l, g, float2(dot(ray, af.east.xyz), dot(ray, af.north.xyz)) * dt, under) * edge;
             float still = still_air(l, g) * edge;
             float roofed = 0.0;
-            if (af.pool.z + af.pool.w > 0.0) still += cold_pool(l, af.up.w + s0 * (rise + s0 * bend), af.up.w + s1 * (rise + s1 * bend), dt, roofed) * edge;
+            float2 pool = 0.0;
+            if (af.pool.z + af.pool.w > 0.0) pool = edge * cold_pool(swell.x, af.up.w + s0 * (rise + s0 * bend), af.up.w + s1 * (rise + s1 * bend), dt, roofed);
+            still += pool.x + pool.y;
             float k = wet + still;
             if (k > 1e-8)
             {
@@ -209,6 +238,13 @@ void air_main(uint3 id : SV_DispatchThreadID)
                 float3 j = fill + af.beam.rgb * sunlit * lerp(phase_rain, phase_fog, still / k);
                 // Under the pool's cloud the sun is gone and its light arrives spread out.
                 j = lerp(j, fill, 1.0 - exp(-roofed / max(af.sun.w, 0.1))) / (1.0 + 0.11 * roofed);
+                // A deep cloud over snow sends back most of what falls on it (two-stream, 0.75).
+                if (pool.y > 0.0)
+                {
+                    float3 cloud = (af.sky.rgb * open + af.beam.rgb * (sunlit * max(af.sun.w, 0.0) * swell.y)) * (0.75 / 3.14159265 / (1.0 + 0.11 * roofed))
+                                 + af.beam.rgb * (0.5 * sunlit * phase_fog * exp(-roofed / max(af.sun.w, 0.1)));
+                    j = lerp(j, cloud, pool.y / k);
+                }
                 float3 apl, apt;
                 ap_froxel(uv, t * 0.001, apl, apt);
                 apl = max(apl - air_deficit_scaled(uv, ray, t * 0.001), 0.0); // shaded air (ADR 0305)
