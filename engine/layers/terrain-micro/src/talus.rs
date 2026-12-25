@@ -47,6 +47,10 @@ pub type GroundFn = Arc<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3) + Send + Sync>;
 /// Rock share [0, 1] and lithology id around a finest-lattice point.
 pub type RockFn = Arc<dyn Fn(u8, u64, u64) -> (f64, u8) + Send + Sync>;
 
+/// Height (m) of a finest-lattice point above the water of the lake it belongs to, if any, and
+/// the lithology of the stones there.
+pub type ShoreFn = Arc<dyn Fn(u8, u64, u64) -> Option<(f64, u8)> + Send + Sync>;
+
 /// (layer, face, i, j) of a tile: `TILE` x `TILE` cells of the class's lattice.
 pub type TileKey = (u8, u8, u32, u32);
 
@@ -102,6 +106,7 @@ impl<K: Eq + Hash + Copy, V> Cache<K, V> {
 pub struct Talus {
     ground: GroundFn,
     rock: RockFn,
+    shore: Option<ShoreFn>,
     planes: Vec<Vec<(DVec3, f64)>>,
     corners: Vec<Vec<DVec3>>,
     heights: Cache<(u8, u32, u32), Heights>,
@@ -130,6 +135,18 @@ fn vnoise(face: u8, i: u64, j: u64, shift: u32, salt: u32) -> f64 {
     let (x, y) = (f(i), f(j));
     let v = |di: u32, dj: u32| unit(key3(a.wrapping_add(di), b.wrapping_add(dj), salt ^ face as u32));
     (v(0, 0) * (1.0 - x) + v(1, 0) * x) * (1.0 - y) + (v(0, 1) * (1.0 - x) + v(1, 1) * x) * y
+}
+
+/// Cover of small stones and of blocks along a mountain lake: ice and waves leave a rim of stones
+/// from about 0.6 m under the water to 0.5 m over it, dense along some stretches and nearly
+/// absent on the turf between.
+fn shore_cover(face: u8, i: u64, j: u64, above: f64) -> (f64, f64) {
+    let rim = ramp(-0.62, -0.40, above) * (1.0 - ramp(0.10, 0.55, above));
+    if rim <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let rocky = ramp(0.36, 0.66, 0.65 * vnoise(face, i, j, 14, 0x91) + 0.35 * vnoise(face, i, j, 12, 0x92));
+    (0.75 * rim * (0.12 + 0.88 * rocky), 0.42 * rim * rocky)
 }
 
 /// Storey and size class of a layer.
@@ -171,7 +188,7 @@ struct Slot {
 }
 
 impl Talus {
-    pub fn new(ground: GroundFn, rock: RockFn) -> Self {
+    pub fn new(ground: GroundFn, rock: RockFn, shore: Option<ShoreFn>) -> Self {
         let planes: Vec<Vec<(DVec3, f64)>> = (0..ARCHETYPES).map(|k| planes(k).iter().map(|p| (p.n.as_dvec3(), p.d as f64)).collect()).collect();
         let corners = (0..ARCHETYPES)
             .map(|k| {
@@ -185,7 +202,7 @@ impl Talus {
                 v
             })
             .collect();
-        Talus { ground, rock, planes, corners, heights: Cache::new(), supply: Cache::new(), tiles: Cache::new() }
+        Talus { ground, rock, shore, planes, corners, heights: Cache::new(), supply: Cache::new(), tiles: Cache::new() }
     }
 
     /// Drops cached tiles once there are many; content does not change.
@@ -334,6 +351,13 @@ impl Talus {
                     let small = (on * (small + 0.90 * field * (1.0 - small))) as f32;
                     let big = (on * big) as f32; // blocks only where a wall above can shed them
                     s.peak = s.peak.max(small).max(big);
+                    if let Some(shore) = &self.shore {
+                        let step = 1u64 << (32 - GRID);
+                        let (i, j) = ((ti as u64 * N as u64 + x as u64) * step + step / 2, (tj as u64 * N as u64 + y as u64) * step + step / 2);
+                        if shore(face, i, j).is_some_and(|(above, _)| above.abs() < 8.0) {
+                            s.peak = 1.0;
+                        }
+                    }
                     s.small.push(small);
                     s.big.push(big);
                     s.lith.push(lith);
@@ -343,8 +367,22 @@ impl Talus {
         })
     }
 
-    /// Cover of small stones and of blocks, and lithology, at a finest-lattice point (bilinear).
+    /// Cover of small stones and of blocks, and lithology, at a finest-lattice point.
     pub fn cover(&self, face: u8, i: u64, j: u64) -> (f64, f64, u8) {
+        let (small, big, lith) = self.fallen(face, i, j);
+        if let Some((above, l)) = self.shore.as_ref().and_then(|f| f(face, i, j)) {
+            let (a, b) = shore_cover(face, i, j, above);
+            if a > 0.0 {
+                // the rock type of the ground round the lake, else the caller's
+                let here = if lith >= 2 { lith } else { (self.rock)(face, i, j).1 };
+                return (small.max(a), big.max(b), if here >= 2 { here } else { l });
+            }
+        }
+        (small, big, lith)
+    }
+
+    /// The part of the cover that cliffs shed (bilinear).
+    fn fallen(&self, face: u8, i: u64, j: u64) -> (f64, f64, u8) {
         let s = (1u64 << (32 - GRID)) as f64;
         let (x, y) = (i as f64 / s - 0.5, j as f64 / s - 0.5);
         let (x0, y0) = (x.floor().max(0.0), y.floor().max(0.0));
@@ -379,7 +417,8 @@ impl Talus {
         let step = 1u64 << (32 - level);
         let pick = |c: u32, k: u32| c as u64 * step + ((0.08 + 0.84 * unit(seed ^ k)) * step as f64) as u64;
         let (i, j) = (pick(ci, 0x22), pick(cj, 0x33));
-        let (small, big, lith) = self.cover(face, i, j);
+        // waves and ice move no block over 2.3 m
+        let (small, big, lith) = if k < 7 { self.cover(face, i, j) } else { self.fallen(face, i, j) };
         if small + big < 0.01 || lith < 2 {
             return None;
         }
@@ -635,11 +674,29 @@ mod tests {
             (f(i), if n.dot(up) < 0.0 { -n } else { n })
         });
         let rock: RockFn = Arc::new(move |_, i, _| (if i < o { 1.0 } else { 0.4 }, 2));
-        Talus::new(ground, rock)
+        Talus::new(ground, rock, None)
     }
 
     fn at(m: f64) -> u64 {
         ((1u64 << 31) as f64 + m / 0.00246) as u64
+    }
+
+    #[test]
+    fn a_lake_has_a_stony_rim() {
+        // a 6 deg bank of soil into a lake: the water stands at x = 0
+        let o = 1u64 << 31;
+        let h = move |i: u64| (i as f64 - o as f64) * 0.00246 * 0.105;
+        let ground: GroundFn = Arc::new(move |face, i, j, _| (h(i), finest_to_normal(face, i, j)));
+        let shore: ShoreFn = Arc::new(move |_, i, _| Some((h(i), 2)));
+        let t = Talus::new(ground, Arc::new(|_, _, _| (0.0, 1)), Some(shore));
+        let most = |m: f64| (0..200).map(|k| { let c = t.cover(1, at(m), at(k as f64 * 5.0)); c.0 + c.1 }).fold(0.0, f64::max);
+        let least = |m: f64| (0..200).map(|k| t.cover(1, at(m), at(k as f64 * 5.0)).0).fold(1.0, f64::min);
+        assert!(most(0.0) > 0.8 && least(0.0) < 0.2, "{} {}", most(0.0), least(0.0));
+        assert_eq!((most(12.0), most(-12.0)), (0.0, 0.0));
+        let l = class_level(3);
+        let key = |m: f64| ((at(m) >> (32 - l)) as u32) / TILE;
+        let n: usize = (0..30).map(|k| t.tile((3, 1, key(0.0), key(0.0) + k)).len()).sum();
+        assert!(n > 50, "{n}");
     }
 
     #[test]
@@ -668,7 +725,7 @@ mod tests {
     #[test]
     fn no_great_blocks_on_a_crest() {
         let ground: GroundFn = Arc::new(|face, i, j, _| (2800.0, finest_to_normal(face, i, j)));
-        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)));
+        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)), None);
         let (small, big, _) = t.cover(1, at(0.0), at(0.0));
         let count = |c: u8| {
             let s = 32 - tile_level(c);
