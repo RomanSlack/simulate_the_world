@@ -698,6 +698,8 @@ pub struct Engine {
     celestial_pass: SharedCelestialState,
     lighting: lighting_gi::Lighting,
     horizon: SharedHorizon,
+    /// Terrain shade of the haze (ADR 0305).
+    air_shade: crate::air_shade::AirShadeFeed,
     /// Apply `light.sun_vis` to terrain's direct sun (`--no-sun-vis` turns it off).
     pub sun_vis: bool,
     /// Plan and upload data pages for `lighting.sun`'s near-terrain march (lighting-gi-0010;
@@ -1313,12 +1315,13 @@ impl Engine {
         let sky = sky_pass::shared_sky_state(lut.clone());
         let (sv, comp) = sky_pass::sky_passes(gpu, sky.clone());
         graph.add_pass(Box::new(sv));
+        graph.add_pass(Box::new(sky_pass::AirShadowPass::new(gpu, sky.clone())));
         // Between the sky pass and the composite: after the composite's raster pass the
         // copy's timestamps absorbed the wait for it (p99 0.33 ms for 144 bytes).
         let sh9 = Sh9Ring::new(gpu);
         graph.add_pass(Box::new(Sh9Readback(sh9.clone())));
         graph.add_pass(Box::new(comp));
-        for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::COMPOSITE_PASS] {
+        for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::AIR_SHADOW_PASS, sky_pass::COMPOSITE_PASS] {
             graph.set_timing_group(p, "atmosphere");
         }
 
@@ -1421,6 +1424,7 @@ impl Engine {
             celestial_pass,
             lighting,
             horizon,
+            air_shade: Default::default(),
             sun_vis: true,
             near_terrain: false,
             near_pool_set: false,
@@ -1871,6 +1875,34 @@ impl Engine {
             });
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
+        // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for
+        // A/B), and mean base and top of the clouds.
+        let cloud_shade = self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
+            let st = clouds.lock().unwrap();
+            let map = st.sun_map?;
+            let mut sums = [0.0; 3];
+            for l in &col.layers {
+                let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
+                for (s, x) in sums.iter_mut().zip([1.0, l.base_m, l.top_m]) {
+                    *s += opacity * x;
+                }
+            }
+            let [base, top] = [sums[1], sums[2]].map(|x| x / sums[0].max(1e-6));
+            let plane = cam.pos + up * (0.5 * (base + top) - h);
+            Some((project_cloud_map(map, up, sun, plane), [base, top]))
+        });
+        // ADR 0305: what shades the haze (`STW_AIR_SHADOW=0`: nothing).
+        {
+            let mut air = sky_pass::AirShade::default();
+            if std::env::var("STW_AIR_SHADOW").as_deref() != Ok("0") {
+                air.cloud = cloud_shade.map(|(m, z)| (sky_pass::MapPlace { centre: m.centre - cam.pos, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }, z.map(|z| z - h + ns.height_m)));
+                if let Some((place, upload)) = self.air_shade.update(&self.terrain.store, cam.pos, sun, h, ns.height_m) {
+                    air.terrain = Some(place);
+                    air.upload = upload;
+                }
+            }
+            self.sky.lock().unwrap().air = air;
+        }
         self.lighting.write_sun(
             gpu,
             &SunFrame {
@@ -1881,20 +1913,7 @@ impl Engine {
                 height_above_ground: cs.d_raw_m.max(0.0),
                 caster_count: 0,
                 horizon_pages: &descs,
-                // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
-                cloud: self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
-                    let st = clouds.lock().unwrap();
-                    let map = st.sun_map?;
-                    let mut depth = 0.0;
-                    let mut weight = 0.0;
-                    for l in &col.layers {
-                        let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
-                        depth += opacity * 0.5 * (l.top_m + l.base_m);
-                        weight += opacity;
-                    }
-                    let plane = cam.pos + up * (depth / weight.max(1e-6) - h);
-                    Some(project_cloud_map(map, up, sun, plane))
-                }),
+                cloud: cloud_shade.map(|c| c.0),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
