@@ -621,7 +621,7 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.t2 = to_ecef(face, ft2);
     uint tile = si.lat.w;
     vo.tile = float3(float2(tile % TILE_COLS, tile / TILE_COLS) * float(TILE_SIDE), si.misc.w);
-    vo.h_abs = si.misc.y + h;
+    vo.h_abs = si.misc.y + h + lower; // a skirt is shaded as the edge it hangs from
     vo.h_ortho = vo.h_abs - si.misc.z;
     vo.level = si.lat.z;
     return vo;
@@ -722,6 +722,14 @@ float sea_noise(float3 p)
     return r;
 }
 
+// Smith's masking of a wave facet (Walter et al. 2007, eq. 15) for slope variance s2 at the cosine
+// c to the vertical. Without it a sun near the horizon is reflected more than once over.
+float smith_lambda(float c, float s2)
+{
+    float a = c / sqrt(max(1.0 - c * c, 1e-6) * s2);
+    return a < 1.6 ? (1.0 - 1.259 * a + 0.396 * a * a) / (3.535 * a + 2.181 * a * a) : 0.0;
+}
+
 // ocean-0009: sun glint of a wind-roughened sea, as a factor on the sun term (pi x BRDF x
 // cos): Cox and Munk (1954) isotropic slopes, Fresnel reflection of sea water. The wind
 // (median 8 m/s) varies over 900 to 80 km, so calm streaks and rough patches break the disc up.
@@ -736,7 +744,8 @@ float sea_glint(float3 up, float3 sun, float3 v)
     float wind = 8.0 * exp2(1.1 * sea_noise(p / 900.0) + 0.7 * sea_noise(p / 270.0) + 0.45 * sea_noise(p / 80.0));
     float s2 = 0.003 + 0.00512 * min(wind, 20.0);
     float fr = 0.021 + 0.979 * pow(1.0 - saturate(dot(h, v)), 5.0);
-    return fr * exp(-(1.0 - cb2) / (cb2 * s2)) / (4.0 * s2 * max(cv, 0.1) * cb2 * cb2);
+    float seen = 1.0 / (1.0 + smith_lambda(max(dot(up, sun), 1e-3), s2) + smith_lambda(max(cv, 1e-3), s2));
+    return seen * fr * exp(-(1.0 - cb2) / (cb2 * s2)) / (4.0 * s2 * max(cv, 0.02) * cb2 * cb2);
 }
 
 float4 fs_color(VsOut i, float3 n)
@@ -760,7 +769,9 @@ float4 fs_color(VsOut i, float3 n)
         float4 a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0);
         if (i.ahave.y > 0.5)
             a = lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0), saturate(i.morph));
-        albedo = lerp(albedo, a.rgb, a.a);
+        // Land needs no coverage: cells without a sample hold the colour of the coarser level.
+        // Mixing the stand-in in there drew rows of pale dots from orbit (audit-ocean).
+        albedo = lerp(albedo, a.rgb, i.h_ortho < 0.0 ? a.a : 1.0);
     }
     if (du.tint.x > 0.5)
     {
