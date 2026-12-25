@@ -18,7 +18,7 @@ Close ground looks flat: darkest percent near code 60, brightest near 170, photo
 
 Published ranges for whole scenes: 126 outdoor scenes average 160:1 (7.3 stops), 28:1 to 780:1 (Jones and Condit 1941, as reported by McCann; the paper itself was not read). They measured the extremes with a spot photometer, so their figure is not comparable with percentiles of averaged pixels and only shows the direction.
 
-So 1.8 to 2.6 stops are missing in the **scene** at the feet, 0.7 to 0.9 in the wider views, and cloud shade explains only 0.8 of it. **The camera curve removes nothing:** DoRF puts the engine's 1.82 stops on codes 63 to 171; the median of 92 cameras would give 61 to 158.
+So 1.8 to 2.6 stops are missing in the **scene** at the feet, 0.1 to 0.9 in the wider views, and cloud shade explains only 0.8 of it. **The camera curve removes nothing:** DoRF puts the engine's 1.82 stops on codes 63 to 171; the median of 92 cameras would give 61 to 158.
 
 What real cameras do (92 daylight raw files against their own JPEGs):
 
