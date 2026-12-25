@@ -21,7 +21,7 @@ use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal,
 use stw_procgen_core::noise::pcg3d;
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
 
-use crate::near::{CONIFERS, NearPlacement, SNAG, SNAG_TOP, crown_dims};
+use crate::near::{LIMBER_PINE, NearPlacement, ROCKY_JUNIPER, SNAG_KIND, UTAH_JUNIPER, SNAG_TOP, crown_dims, kind};
 use crate::pass::FORM_STRIDE;
 use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 
@@ -69,7 +69,7 @@ pub struct MapTree {
     pub height_m: f32,
     /// Crown radius at its base (m).
     pub radius_m: f32,
-    /// Index into [`CONIFERS`]; [`CONIFERS`]`.len()` is a snag.
+    /// [`kind`]'s number.
     pub species: u8,
     pub variant: u8,
     pub fade: u8,
@@ -168,6 +168,27 @@ impl Ground {
         let t = f.map(|v| if v < 0.0 { v + 1.0 } else { v });
         let row = |yy: i64| self.at(x0, yy) + (self.at(x0 + 1, yy) - self.at(x0, yy)) * t[0];
         row(y0) + (row(y0 + 1) - row(y0)) * t[1]
+    }
+}
+
+/// Which dry-ground conifer stands here instead of a fir or spruce, if any (proposed ADR 0250).
+/// `south` and `ridge` from -1 to 1 (facing south, standing proud); `roll` 0 to 999 from a hash.
+fn dry_kind(ground: f32, south: f32, ridge: f32, on_rock: bool, roll: u32) -> Option<u8> {
+    // PLACEHOLDER shares until the species tables land.
+    let limber = 10.0 + 450.0 * smoothstep(0.15, 0.9, ridge) * smoothstep(-0.3, 0.5, south) * if on_rock { 1.0 } else { 0.4 };
+    let limber = limber * smoothstep(2_050.0, 2_350.0, ground);
+    let low = 1.0 - smoothstep(1_900.0, 2_300.0, ground);
+    let juniper = 750.0 * low * smoothstep(-0.45, 0.25, south);
+    let utah = 0.4 * juniper * (1.0 - smoothstep(1_650.0, 1_850.0, ground));
+    let r = roll as f32;
+    if r < limber {
+        Some(LIMBER_PINE)
+    } else if r < limber + utah {
+        Some(UTAH_JUNIPER)
+    } else if r < limber + juniper {
+        Some(ROCKY_JUNIPER)
+    } else {
+        None
     }
 }
 
@@ -298,7 +319,13 @@ impl NearPlacement {
         // for Douglas fir and 20% for white fir; the young trees are nearly all alive.
         let (single, patch) = if high { (0.12, 0.40) } else { (0.08, 0.28) };
         let dead = unit(h2[1].rotate_left(13)) < (single + patch * smoothstep(0.3, 1.6, noise[1])) * smoothstep(3.0, 9.0, height_m);
-        let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
+        let dry = dry_kind(ground, -shade, -conc(24, 9.0), on_rock, (pcg3d([h[2], h2[1], 0x4452_5943])[0] >> 8) % 1000);
+        let species = if dead { SNAG_KIND } else { dry.unwrap_or(2 * high as u8 + second as u8) };
+        let height_m = match species {
+            LIMBER_PINE => (0.7 * height_m).max(1.5),
+            ROCKY_JUNIPER | UTAH_JUNIPER => (0.45 * height_m).clamp(1.2, 8.0),
+            _ => height_m,
+        };
         // A quarter of the dead firs have lost their top (10 / 50 / 90% of the height left: 0.15,
         // 0.4, 0.8).
         let broken = dead && unit(h2[0].rotate_left(17)) < 0.24;
@@ -313,7 +340,7 @@ impl NearPlacement {
             cj: c[1],
             jit,
             height_m,
-            radius_m: crown_dims(if dead { &SNAG } else { &CONIFERS[species as usize] }, variant as u32, height_m).0,
+            radius_m: crown_dims(kind(species), variant as u32, height_m).0,
             species,
             variant,
             fade: (h2[0] >> 8) as u8,

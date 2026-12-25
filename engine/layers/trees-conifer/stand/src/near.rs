@@ -38,6 +38,8 @@ pub struct ConiferSpecies {
     pub width: (f32, f32),
     /// Outline ([`outline`]): exponents of z and 1 - z, z from the crown base (0) to the top (1).
     pub profile: (f32, f32),
+    /// Crown radius gained per metre below the tip, at most ([`TIP_SLOPE`]).
+    pub tip_slope: f32,
     /// Height of the lowest live boughs over tree height, per variant.
     pub base: [f32; VARIANTS as usize],
     /// Whorl spacing (m) at the form's height.
@@ -57,8 +59,10 @@ pub struct ConiferSpecies {
     /// Dead branch stubs below the live crown: 0 self-pruned clean bole, 1 stubs to the
     /// ground.
     pub stubs: f32,
-    /// Stem diameter at breast height over tree height.
+    /// Stem diameter at breast height over tree height (all stems together).
     pub dbh_over_h: f32,
+    /// Stems from the ground (min, max).
+    pub stems: (u32, u32),
     /// Spray card edge (m) and needle length (m): Silvics needle lengths, sprays drawn at
     /// the mid-range.
     pub card_m: f32,
@@ -74,6 +78,22 @@ pub const WHITE_FIR: u8 = 1;
 pub const SUBALPINE_FIR: u8 = 2;
 pub const ENGELMANN_SPRUCE: u8 = 3;
 
+/// The tree map stores a kind in 3 bits: [`CONIFERS`], the snag, then [`DRY_CONIFERS`]. Full.
+pub const SNAG_KIND: u8 = 4;
+pub const LIMBER_PINE: u8 = 5;
+pub const ROCKY_JUNIPER: u8 = 6;
+pub const UTAH_JUNIPER: u8 = 7;
+pub const KINDS: u8 = 8;
+
+/// The conifer of a kind number.
+pub fn kind(k: u8) -> &'static ConiferSpecies {
+    match k {
+        0..=3 => &CONIFERS[k as usize],
+        5..=7 => &DRY_CONIFERS[k as usize - 5],
+        _ => &SNAG,
+    }
+}
+
 pub const CONIFERS: [ConiferSpecies; 4] = [
     // Rocky Mountain Douglas fir: conical when young, the crown rounds with age; long
     // spreading branches, the lower ones drooping with upturned tips; 4 to 6 per whorl
@@ -85,6 +105,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         form: MIXED_CONIFER,
         width: (0.432, 0.59),
         profile: (0.2405, 0.558),
+        tip_slope: TIP_SLOPE,
         base: [0.42, 0.20, 0.08, 0.03],
         whorl_m: 0.45,
         per_whorl: (4, 6),
@@ -96,6 +117,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.22, 0.06),
         stubs: 0.35,
         dbh_over_h: 0.018,
+        stems: (1, 1),
         card_m: 0.60,
         needle_m: 0.025,
         bark: [0.15, 0.11, 0.08],
@@ -111,6 +133,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         form: MIXED_CONIFER,
         width: (0.391, 0.58),
         profile: (0.137, 0.745),
+        tip_slope: TIP_SLOPE,
         base: [0.30, 0.10, 0.04, 0.02],
         whorl_m: 0.40,
         per_whorl: (4, 5),
@@ -122,6 +145,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.15, 0.04),
         stubs: 0.5,
         dbh_over_h: 0.020,
+        stems: (1, 1),
         card_m: 0.65,
         needle_m: 0.055,
         bark: [0.19, 0.18, 0.17],
@@ -137,6 +161,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         form: SPRUCE_FIR,
         width: (0.302, 0.55),
         profile: (0.137, 0.745),
+        tip_slope: TIP_SLOPE,
         base: [0.30, 0.15, 0.06, 0.02],
         whorl_m: 0.30,
         per_whorl: (4, 6),
@@ -148,6 +173,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.12, 0.05),
         stubs: 0.9,
         dbh_over_h: 0.0157,
+        stems: (1, 1),
         card_m: 0.50,
         needle_m: 0.032,
         bark: [0.21, 0.20, 0.19],
@@ -163,6 +189,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         form: SPRUCE_FIR,
         width: (0.565, 0.49),
         profile: (0.137, 0.745),
+        tip_slope: TIP_SLOPE,
         base: [0.26, 0.10, 0.04, 0.02],
         whorl_m: 0.35,
         per_whorl: (5, 7),
@@ -174,11 +201,94 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.15, 0.05),
         stubs: 0.7,
         dbh_over_h: 0.0182,
+        stems: (1, 1),
         card_m: 0.50,
         needle_m: 0.022,
         bark: [0.16, 0.12, 0.10],
         furrow: 0.45,
         tint: [0.97, 1.0, 1.1],
+    },
+];
+
+/// Conifers of dry, windy and rocky ground (proposed ADR 0250).
+/// PLACEHOLDER numbers until the species tables land (docs/research/species/).
+pub const DRY_CONIFERS: [ConiferSpecies; 3] = [
+    // Pinus flexilis: short stout trunk, a broad open crown of long limbs that sweep up at their
+    // ends, needles in fives crowded at the twig ends.
+    ConiferSpecies {
+        name: "limber pine",
+        symbol: "PIFL2",
+        form: MIXED_CONIFER,
+        width: (0.62, 0.60),
+        profile: (0.35, 0.50),
+        tip_slope: 1.0,
+        base: [0.35, 0.22, 0.12, 0.05],
+        whorl_m: 0.42,
+        per_whorl: (3, 5),
+        angle_top: 45.0,
+        angle_base: 0.0,
+        droop: 0.05,
+        upturn: 0.6,
+        pendent: 0.0,
+        missing: (0.35, 0.15),
+        stubs: 0.6,
+        dbh_over_h: 0.035,
+        stems: (1, 1),
+        card_m: 0.5,
+        needle_m: 0.050,
+        bark: [0.17, 0.16, 0.145],
+        furrow: 0.5,
+        tint: [1.0, 1.0, 1.0],
+    },
+    ConiferSpecies {
+        name: "Rocky Mountain juniper",
+        symbol: "JUSC2",
+        form: MIXED_CONIFER,
+        width: (0.42, 0.75),
+        profile: (0.35, 0.60),
+        tip_slope: 0.8,
+        base: [0.10, 0.06, 0.03, 0.02],
+        whorl_m: 0.22,
+        per_whorl: (3, 5),
+        angle_top: 60.0,
+        angle_base: 15.0,
+        droop: 0.0,
+        upturn: 0.4,
+        pendent: 0.2,
+        missing: (0.15, 0.05),
+        stubs: 0.4,
+        dbh_over_h: 0.045,
+        stems: (1, 2),
+        card_m: 0.4,
+        needle_m: 0.012,
+        bark: [0.17, 0.13, 0.105],
+        furrow: 0.5,
+        tint: [1.0, 1.0, 1.1],
+    },
+    ConiferSpecies {
+        name: "Utah juniper",
+        symbol: "JUOS",
+        form: MIXED_CONIFER,
+        width: (0.62, 0.72),
+        profile: (0.30, 0.42),
+        tip_slope: 1.6,
+        base: [0.08, 0.05, 0.03, 0.02],
+        whorl_m: 0.22,
+        per_whorl: (3, 5),
+        angle_top: 60.0,
+        angle_base: 10.0,
+        droop: 0.0,
+        upturn: 0.4,
+        pendent: 0.0,
+        missing: (0.18, 0.08),
+        stubs: 0.4,
+        dbh_over_h: 0.055,
+        stems: (2, 4),
+        card_m: 0.4,
+        needle_m: 0.012,
+        bark: [0.20, 0.175, 0.15],
+        furrow: 0.5,
+        tint: [1.1, 1.0, 0.9],
     },
 ];
 
@@ -251,7 +361,7 @@ pub const TIP_SLOPE: f32 = 0.4;
 /// Crown radius (m) at relative crown height `z` of a crown `r_max` wide and `len` long. Twin in
 /// shaders/spires.slang.
 pub fn crown_radius(sp: &ConiferSpecies, r_max: f32, len: f32, z: f32) -> f32 {
-    (r_max * outline(sp, z)).min(TIP_SLOPE * (1.0 - z).max(0.0) * len)
+    (r_max * outline(sp, z)).min(sp.tip_slope * (1.0 - z).max(0.0) * len)
 }
 
 /// Projected spray (shoot silhouette) area per unit crown top-view area. Assumed: crown
@@ -460,7 +570,7 @@ fn tube(m: &mut Mesh, b: &Branch, min_r: f32, lod: usize) {
 /// Grows conifer `species` variant `variant` at its form's height (tree-local metres, x
 /// east, y north, z up; stem base at the origin).
 pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
-    let sp = CONIFERS.get(species as usize).unwrap_or(&SNAG);
+    let sp = kind(species);
     let f = &sp.form;
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x4e45_4152 ^ species as u32, variant, crate::GENERATOR_VERSION]);
     let h = form_height(f);
@@ -477,7 +587,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
         let t = z / h;
         Vec3::new(lean_az.cos(), lean_az.sin(), 0.0) * (lean * z + sweep * h * t * t) + Vec3::Z * z
     };
-    let top = if species as usize >= CONIFERS.len() { SNAG_TOP[(variant % VARIANTS) as usize] } else { 1.0 };
+    let top = if species == SNAG_KIND { SNAG_TOP[(variant % VARIANTS) as usize] } else { 1.0 };
     let n_stem = 12;
     let stem = Branch {
         pts: (0..=n_stem).map(|k| stem_at(top * h * k as f32 / n_stem as f32)).collect(),
@@ -559,7 +669,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     let crown_area = std::f32::consts::PI * r_max * r_max * ((h - base) / (5.0 * r_max)).max(1.0) * full;
     let card = sp.card_m;
     let shoot_index = std::env::var("STW_SHOOT_INDEX").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(CROWN_SHOOT_INDEX);
-    let live = if species as usize >= CONIFERS.len() { 0.0 } else { 1.0 };
+    let live = if species == SNAG_KIND { 0.0 } else { 1.0 };
     let n_cards = (live * shoot_index * crown_area / (2.0 * spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
     // Give the main limb (positive start fraction) more of the fixed
     // spray budget than its laterals, which otherwise hide only the tips.
@@ -645,13 +755,13 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     }
 }
 
-/// All conifer archetypes (the last species is the [`SNAG`]), species-major: index = species * VARIANTS + variant. Grown once
+/// All conifer archetypes, by [`kind`]: index = species * VARIANTS + variant. Grown once
 /// per process (about 2.5 s; pure functions of species and variant) and cloned after that,
 /// so an app that rebuilds its engine for a new date does not grow them again
 /// (time-slider-0004).
 pub fn library() -> Vec<Archetype> {
     static LIBRARY: std::sync::OnceLock<Vec<Archetype>> = std::sync::OnceLock::new();
-    LIBRARY.get_or_init(|| (0..=CONIFERS.len() as u8).flat_map(|s| (0..VARIANTS).map(move |v| grow_conifer(s, v))).collect()).clone()
+    LIBRARY.get_or_init(|| (0..KINDS).flat_map(|s| (0..VARIANTS).map(move |v| grow_conifer(s, v))).collect()).clone()
 }
 
 /// Placement radius of the near conifers around trees-broadleaf's anchor (m): the outer
@@ -695,7 +805,7 @@ impl NearPlacement {
                 })
                 .collect()
         });
-        ExtraTrees { archetypes: crate::shoots::library().iter().map(|t| t.arch.clone()).collect(), optics: CONIFERS.iter().chain([&SNAG]).map(optics).collect(), place, radius_m, fade_m, applied: None }
+        ExtraTrees { archetypes: crate::shoots::library().iter().map(|t| t.arch.clone()).collect(), optics: (0..KINDS).map(|k| optics(kind(k))).collect(), place, radius_m, fade_m, applied: None }
     }
 }
 
@@ -786,8 +896,9 @@ mod tests {
             body.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|t| t.contains('.')).map(|t| t.parse().unwrap()).collect()
         };
         let (ol, base) = (table("OUTLINE"), table("CROWN_BASE"));
-        assert!(src.contains(&format!("TIP_SLOPE = {TIP_SLOPE};")));
-        for (k, sp) in CONIFERS.iter().chain([&SNAG]).enumerate() {
+        let tip = table("TIP_SLOPE");
+        for (k, sp) in (0..KINDS).map(|k| (k as usize, kind(k))) {
+            assert_eq!(tip[k], sp.tip_slope, "{}", sp.name);
             assert_eq!(base[4 * k..4 * k + 4], sp.base, "{}", sp.name);
             assert_eq!((ol[3 * k], ol[3 * k + 1]), sp.profile, "{}", sp.name);
             let z = 0.4f32;

@@ -7,11 +7,11 @@
 static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
 static const int MAP_BLOCK = 4;
 static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
-// near.rs `outline`: exponents of z and 1 - z, and 1 / the curve's maximum, by species (4 snag)
-static const float3 OUTLINE[5] = { float3(0.2405, 0.558, 1.6300), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.0, 0.7, 1.0) };
-static const float TIP_SLOPE = 0.4; // near.rs
+// near.rs `outline`: exponents of z and 1 - z, and 1 / the curve's maximum, by kind (near.rs `kind`; 4 snag)
+static const float3 OUTLINE[8] = { float3(0.2405, 0.558, 1.6300), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.0, 0.7, 1.0), float3(0.35, 0.5, 1.7787), float3(0.35, 0.6, 1.8686), float3(0.3, 0.42, 1.6307) };
+static const float TIP_SLOPE[8] = { 0.4, 0.4, 0.4, 0.4, 0.4, 1.0, 0.8, 1.6 }; // near.rs
 // near.rs ConiferSpecies::base, by species and variant
-static const float4 CROWN_BASE[5] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05) };
+static const float4 CROWN_BASE[8] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05), float4(0.35, 0.22, 0.12, 0.05), float4(0.10, 0.06, 0.03, 0.02), float4(0.08, 0.05, 0.03, 0.02) };
 static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
 
 struct MapPoint
@@ -133,14 +133,14 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     float a = dot(x, e), b = e.x * x.y - e.y * x.x;
                     // crown R at its widest, a point at the top
                     uint form = (w.y >> 24u) & 3u;
-                    uint kind = min(w.y >> 29u, 4u);
+                    uint kind = w.y >> 29u;
                     float cb = CROWN_BASE[kind][form];
                     float Z = zb + H - h0 - a * g; // top over the ray at the axis
                     float down1 = saturate(Z / (H * (1.0 - cb)));
                     // the cone that has the crown's outline at this height
                     float zc = max(1.0 - down1, 0.02);
                     float3 ol = OUTLINE[kind];
-                    float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), TIP_SLOPE);
+                    float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), TIP_SLOPE[kind]);
                     float ra = kk * Z;             // crown radius where the ray passes the axis
                     if (Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
                     {

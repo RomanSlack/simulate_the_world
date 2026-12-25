@@ -1135,6 +1135,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     uint kind = c.w.y >> 29u;
                     float value = 0.72 + 0.08 * float((c.w.y >> 26u) & 7u);
                     float3 hue = kind == 0u ? float3(1.0, 1.0, 0.9) : (kind == 1u ? float3(1.02, 1.0, 1.25) : (kind == 2u ? float3(0.85, 0.92, 1.0) : float3(0.88, 0.95, 1.12)));
+                    if (kind > 4u) // limber pine, Rocky Mountain juniper, Utah juniper (near.rs `kind`)
+                        hue = kind == 5u ? float3(1.0, 1.0, 1.15) : (kind == 6u ? float3(0.95, 0.93, 1.2) : float3(1.15, 1.06, 1.0));
                     float3 rho = F.map_rho.rgb * hue * value;
                     float3 tau = F.map_tau.rgb * value;
                     if (kind == 4u)
