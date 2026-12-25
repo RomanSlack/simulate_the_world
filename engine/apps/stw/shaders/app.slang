@@ -120,6 +120,13 @@ float3 shading_normal(int2 px, float3 n_face)
     return normalize(t.xyz * 2.0 - 1.0);
 }
 
+// terrain.normal's alpha is 2/3 where a loose stone (terrain-micro, ADR 0112) covers the pixel.
+bool on_stone(int2 px)
+{
+    float a = terrain_normal.Load(int3(px, 0)).w;
+    return a > 0.5 && a < 0.9;
+}
+
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
@@ -162,6 +169,16 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, boo
 float stand_hides(float a, bool on_rock)
 {
     return a > 0.0 ? saturate(a) : a < -3.5 ? 1.0 : on_rock ? saturate(-1.0 - a) : 0.0;
+}
+
+// Share of the grass canopy's pixel that is plants, as the blades it replaces covered it (their
+// drawn cover at 10, 30 and 90 degrees of view elevation, tools/handover-audit.py --only=grass).
+// Rain darkens the soil between them; without this the field went dark where the blades end.
+float canopy_plants(float3 p, float3 n)
+{
+    float d = length(p);
+    float mu = max(dot(n, -p / d), .05);
+    return smoothstep(22.0, 54.0, d) * (1.0 - exp(-(.36 + .24 * sqrt(max(1.0 - mu * mu, 0.0)) / mu)));
 }
 
 float4 slope_material(float3 pos, float footprint)
@@ -542,6 +559,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
+    float3 stone_rho = float3(0.0, 0.0, 0.0); // the rock colour c_rock got on a loose stone, 0 elsewhere
     float4 rock_nm = float4(0.0, 0.0, 0.0, 0.0); // the rock's material normal, w 1 where evaluated
     float rock_sun = 1.0;                      // direct sun past the rock's own block steps (geology.rock_normal.w)
     if (rp.rock.x > 0.5)
@@ -595,6 +613,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             bed_gain = lerp(1.0 - .38 * pale, .24, loose);
         }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
+        // a loose stone (terrain-micro) is rock only: no canopy in the mean it is compared with
+        if (mix.valid && on_stone(px))
+            stone_rho = mix.a_rock = rp.rock_rgb[mix.lith].rgb;
         if (mix.valid)
         {
             // With cell-mean exposure and no crowns, both components share
@@ -741,6 +762,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         na = shading_normal(px, na);
         float3 up = normalize(p + rp.camera.xyz);
         alp = alpine_ground(rp.alpine, p, na, up, footprint);
+        if (on_stone(px))
+        {
+            // Loose stones lie on it, in the colour of its rock (slab and iron skin in alpine.slang,
+            // less what the stone's own detail adds): the satellite's end member holds grass there.
+            if (stone_rho.x > 0.0)
+                c_rock *= lerp(1.0, float3(0.310, 0.245, 0.205) / stone_rho, alp.w);
+            alp.w = 0.0;
+            alp.bare = 0.0;
+        }
         rock_m *= 1.0 - alp.w;
         grass_cov *= 1.0 - alp.w;
         talus *= 1.0 - alp.w;
@@ -1099,7 +1129,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float wet = rp.shower.x * bare * root_access;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
-        exposed *= 1.0 - shrubCover;
+        exposed *= (1.0 - shrubCover) * (1.0 - grass_cov * canopy_plants(p, ns));
         float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
         float basin = 0.0;
@@ -1157,7 +1187,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.z > 0.0)
     {
         float exposed = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
-        if (rp.trees.z > .5) exposed *= 1.0 - stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        if (rp.trees.z > .5) exposed *= 1.0 - stand_keep * stand_hides(stand_surface.Load(int3(px,0)).a, on_rock1);
+        exposed *= 1.0 - grass_cov * canopy_plants(p, shading_normal(px, normalize(rp.camera.xyz + p)));
         outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * exposed);
     }
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)

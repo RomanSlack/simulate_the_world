@@ -8,6 +8,8 @@
 - `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
 - `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
+- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
+- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `grass-01-ground.jpg`: live engine, bunchgrass bench at 40.7012, -111.8588, June 25 21 UTC under cloud, pitch -35. Before: swarm base. After: swarm/grass.
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
@@ -20,6 +22,8 @@
 - `boulders-04-summit-shapes.jpg`: live engine, Olympus summit rubble, June 25 18 UTC, before and after wedge shapes, chipped edges, three storeys, soil between.
 - `boulders-05-castle-far.jpg`: live engine, talus 0.8 km away, before and after blocks from 0.6 m stay until 1.3 px.
 - `boulders-06-skyline.jpg`: live engine, vv014 pose, before and after no large blocks on crests.
+- `boulders-07-cecret-colour.jpg`: live engine, talus above Cecret Lake, June 25 18 UTC, before and after stones take the colour of the rock beside them (alpine ground had wiped their material to white) and rubble also lies on ground mapped as soil below walls. RTX PRO 4500 pod, both sides.
+- `boulders-08-fan-toe.jpg`: live engine, the same talus from 0.8 km, before and after.
 - `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
 - `optics-02-colour-landing-trial.jpg`: Olympus from the valley (vv014, live engine, RTX 4090): photo, start of the night, and a local trial merge of slopes, conifer-a, conifer-b, shrubs and optics (unreviewed at the time). Mean colour of the crop, Lab: photo 59.1 / -0.1 / 1.1, start 53.5 / -1.1 / -3.2, trial 59.1 / -0.5 / -0.1.
 - `terrain-a-02-vv014-blocks.jpg`: Olympus from vv014 before and after rebuilding the cliffs from joint blocks (live engine).
@@ -55,6 +59,9 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
+- `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
+- `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.

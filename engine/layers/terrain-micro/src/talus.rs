@@ -325,11 +325,11 @@ impl Talus {
                     let came = (0..9).map(|q| from[(y as usize + q / 3) * M + x as usize + q % 3]).max().unwrap_or(0);
                     let lith = if c.lith[k] >= 2 { c.lith[k] } else { came };
                     // talus on mapped rock is bare; on mapped soil part of it is overgrown
-                    let bare = ramp(0.0, 0.45, f).max(if c.lith[k] == 1 { 0.45 } else { 0.0 });
+                    let bare = ramp(0.0, 0.45, f);
                     // bare ground no steeper than loose rock lies: scree, or frost-shattered summits
                     let field = if c.lith[k] < 2 { 0.0 } else { 1.0 } * ramp(0.25, 0.75, f) * ramp(0.74, 0.82, cos);
-                    let small = (1.0 - (-3.2 * blur(&dep[0])).exp()) * (0.10 + 0.90 * bare);
-                    let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (0.30 + 0.70 * bare);
+                    let small = (1.0 - (-3.2 * blur(&dep[0])).exp()) * (0.55 + 0.45 * bare);
+                    let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (0.65 + 0.35 * bare);
                     let on = if lith >= 2 { 1.0 } else { 0.0 };
                     let small = (on * (small + 0.90 * field * (1.0 - small))) as f32;
                     let big = (on * big) as f32; // blocks only where a wall above can shed them
