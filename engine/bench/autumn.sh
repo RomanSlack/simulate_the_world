@@ -29,7 +29,7 @@ one() {
     timeout 150 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" --size "${SIZE:-1600x900}" \
       $(place "$p") --utc "$u" --trees --grass --shrubs --rock --forest --materials analytic $([[ $t == *-10-20* ]] && echo --snow) "$@" > "$d/log.txt" 2>&1 \
       || { echo "FAIL $n: $(tail -n 2 "$d/log.txt" | tr '\n' ' ' | cut -c1-300)"; continue; }
-    python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$d/"*.ppm && echo "ok $n"
+    python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && echo "ok $n"
   done
 }
 export -f one place; export OUT BIN WARM SIZE
