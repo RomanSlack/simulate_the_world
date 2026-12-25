@@ -16,7 +16,7 @@ cp $T/check_forms.py "$D/"
   for b in $(git branch -r --format='%(refname:short)' | sed -n 's#^origin/swarm/form-##p'); do
     x=${b//-/_}; case $x in place|sum|creeks) continue;; esac
     git cat-file -e "origin/swarm/form-$b:engine/$P/$x.rs" 2>/dev/null || continue
-    show "form-$b" "$x" | grep -q "pub fn weight(s: &Site) -> f32" || { echo "skipped $x: no weight(s)" >&2; continue; }
+    show "form-$b" "$x" | grep "pub fn weight(s: &Site) -> f32" > /dev/null || { echo "skipped $x: no weight(s)" >&2; continue; }
     show "form-$b" "$x" | sed -E '/^#\[path = "site.rs"\]/d; s/^(pub )?mod site;/use crate::site;/; s/^use super::site;/use crate::site;/' > "$D/$x.rs"
     echo "#[path = \"$x.rs\"] mod $x;"
     if grep -q 'pub fn raw(s: &Site, seed: \[u32; 4\]) -> f32' "$D/$x.rs"; then r="$x::raw"; else r="|s, k| $x::relief(s, k).dh"; fi
