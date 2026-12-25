@@ -80,3 +80,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black while the tree map catches up after a jump; now conifer green. No change once the map has settled. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `view-ridge-07-rock-bushes.jpg`: Olympus from the air, before and after: small dark olive bushes in the joints and hollows of the bare quartzite. Still too round and too few against the photo. Live engine, RTX 4090.
