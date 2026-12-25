@@ -48,7 +48,9 @@ of ADR 0094. Leaf records, leaf light and far thinning stay as they are there.
   the old crowns.
 - Crowns fill their nominal radius, so they look wider than before (31% and 21% on two trees measured in
   pictures). Not yet checked against the canopy cover of ecology.
-- Not yet known: cost on the reference machine, and the sun map cost (timings too noisy).
+- Blind review: better near and in groves, slightly worse in the owner view, where small far trees look
+  like lollipops.
+- Not yet known: cost on the reference machine.
 - Constants for bending, spray flatness and shade are judged from photographs, not measured.
 - The library is floating point on the CPU, like the crowns before it: equal on one machine, not
   proven equal across machines.
