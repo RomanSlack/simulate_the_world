@@ -41,8 +41,7 @@ fn far_shadow_redraw_time() {
                 sky_w: [0.2; 3],
                 leaf_off: false,
                 plant_snow: [0.0; 4],
-                wind_response: [0.0; 2],
-                crown_gust: [[0.0; 4]; 2],
+                wind_field: [[0.0; 4]; stw_wind::ROWS],
                 snow_depth_m: 0.0,
                 doy: 177.0,
             });

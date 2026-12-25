@@ -42,6 +42,14 @@ uint asp_hash(uint2 c, uint seed)
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
     return x;
 }
+// A standing dead stem: 21% of Wasatch aspens over 12.7 cm (docs/research/crown-allometry.md),
+// more in some clones than in others, none among saplings. CPU twin: `pass.rs`, `dead_stem`.
+bool dead_stem(uint seed, float scale)
+{
+    uint share = asp_hash(uint2(seed & 0xffffu, 1u), 0xdeadu) & 0xffu; // 0..255 of 607: mean 21%
+    return scale > 0.5 && asp_hash(uint2(seed, 2u), 0xdeadu) % 607u < share;
+}
+
 float asp01(uint x) { return float(x & 0xffffffu) * (1.0 / 16777216.0); }
 
 // uv: x around the stem in [0, 1), y metres along it; r stem radius (m); z height (m);

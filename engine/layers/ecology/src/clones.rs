@@ -16,6 +16,14 @@ pub const CLONE_LEVEL: u8 = 17;
 pub const GROVE_Q8: u32 = 200;
 const SALT: u32 = 0x4153_504e;
 
+/// Whether aspen groves, canyon maples and birches are planted (`STW_ASPEN=1`). Off by default
+/// (train F3): beyond the near groves the crowns read as floating plates on white stilts, too
+/// large, too bright in shade, and stand on bare rock.
+pub fn groves_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("STW_ASPEN").is_ok_and(|v| v == "1"))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clone {
     /// Traits: bits 0..8 phenology, 8..16 autumn hue, 16..24 stand age, 24..32 stem density.
@@ -67,11 +75,6 @@ pub fn aspen_edge(face: u32, i: u32, j: u32, share: u32) -> bool {
     let (x, y) = (i >> 4, j >> 4);
     let n = (noise(face, x, y, 10, 5) + noise(face, x, y, 8, 6)) >> 4; // 0..=127
     share as i32 >= 64 + n
-}
-
-/// Day-of-year offset of a clone's phenology, about -9 to 9.
-pub fn phenology_days(traits: u32) -> f32 {
-    ((traits & 255) as f32 / 255.0 - 0.5) * 18.0
 }
 
 #[cfg(test)]
