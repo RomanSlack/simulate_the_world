@@ -423,6 +423,8 @@ mod tests {
     use super::*;
     use std::f32::consts::TAU;
     const N: u32 = 2000;
+    /// Marking squares is slow without optimisation; 1,000 plants settle the mean to 1%.
+    const PLANTS: u32 = 1000;
     fn at(q: u32) -> [u32; 3] {
         [q * 131 + 7, q * 57 + 1000, 2]
     }
@@ -503,8 +505,8 @@ mod tests {
     fn far_means_match_the_plants() {
         let mut off = vec![];
         for w in ALL {
-            let v: Vec<[f32; 2]> = (0..N).map(|q| hidden(w, at(q + 50_000))).collect();
-            let m: [f32; 2] = std::array::from_fn(|i| v.iter().map(|x| x[i]).sum::<f32>() / N as f32);
+            let v: Vec<[f32; 2]> = (0..PLANTS).map(|q| hidden(w, at(q + 50_000))).collect();
+            let m: [f32; 2] = std::array::from_fn(|i| v.iter().map(|x| x[i]).sum::<f32>() / PLANTS as f32);
             println!("{w:?} hides [{:.4}, {:.4}], cover at 1 per m2 {:.3}, mean {:?}", m[0], m[1], cover(w, 1.0), mean_reflectance(w));
             let have = HIDES_M2[w as usize];
             for i in 0..2 {

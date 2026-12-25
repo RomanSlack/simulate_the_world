@@ -695,17 +695,19 @@ fn geranium_leaf(b: &mut B, s: &Species, base: Vec3, az: f32, el: f32, l: f32, s
 }
 
 fn geranium(b: &mut B, s: &Species) {
-    for k in 0..(s.leaves as usize).saturating_sub(STEM_LEAVES * s.stems as usize) {
+    // meadow-rue shares this form but keeps all its leaves at the base
+    let on_stem = if s.code == "THFE" { 0 } else { STEM_LEAVES };
+    for k in 0..(s.leaves as usize).saturating_sub(on_stem * s.stems as usize) {
         let az = k as f32 * 2.399 + b.r.f() * 0.5;
-        let l = b.r.range(0.08, 0.28);
-        let el = b.r.range(0.75, 1.35);
+        let l = b.r.range(0.08, 0.26);
+        let el = b.r.range(0.7, 1.25);
         geranium_leaf(b, s, Vec3::ZERO, az, el, l, 1.0);
     }
     for k in 0..s.stems as usize {
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.7, 1.15), 0.0013);
         // the opposite pair at the fork lifts the leaf layer to half a metre
-        for i in 0..STEM_LEAVES {
+        for i in 0..on_stem {
             let a = az + 1.2 + i as f32 * PI + b.r.range(-0.3, 0.3);
             geranium_leaf(b, s, lerp3(p, 0.62), a, 0.5, 0.03, 0.62);
         }
