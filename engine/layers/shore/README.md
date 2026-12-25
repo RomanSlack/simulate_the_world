@@ -16,3 +16,10 @@ Where water meets land at mountain lakes. One signed field on the planet's latti
 - `ShoreField::drowned(lat, lon, h)`: no trunk may stand there.
 
 ## Log
+
+- 2026-12-25 (water-edge-b2): first version. Stones sit in the water and are cut at its line, the bank is washed bare up to the height the field gives, no trunk stands below the water. What it took:
+  - Light. The clear-sky irradiance made everything blue under cloud; the layer now uses the exposed sun and sky weights of the surface resolve.
+  - Order. The lake copies the dry scene as its bed. The graph ran that copy before `shore.ground`, so the copy now reads the sky view and runs after it. Under water the layer hands over clean dry stone: film, silt, weed and the loss of light in water are the lake's, and doing them twice made the bed black.
+  - Drowned ground is NaN for trees. The willow search compared against it and lost the whole belt; no ground now counts as water there.
+  - Flight. Live, a new field is taken when it is ready and never waited for. Films and stills wait for each one. Only a window that moved is uploaded. Under snow the layer is off.
+  - Cost, RTX PRO 4500, shared with other jobs, 1600 x 1000, so an indication only: group `shore` p50 0.25 ms, max 0.71 ms over four lake views. Not measured: a view without a lake, the CPU time of a build, the reference machine.
