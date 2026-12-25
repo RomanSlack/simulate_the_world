@@ -202,14 +202,17 @@ fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     let (d, t) = s.split_once('T').expect("utc as YYYY-MM-DDTHH:MM");
     let d: Vec<&str> = d.split('-').collect();
     let t: Vec<&str> = t.split(':').collect();
-    (
+    assert!(d.len() == 3 && (2..=3).contains(&t.len()), "utc as YYYY-MM-DDTHH:MM[:SS], not {s}");
+    let u = (
         d[0].parse().unwrap(),
         d[1].parse().unwrap(),
         d[2].parse().unwrap(),
         t[0].parse().unwrap(),
         t[1].parse().unwrap(),
         t.get(2).map_or(0.0, |x| x.parse().unwrap()),
-    )
+    );
+    assert!(clock::exists(u), "no such date and time: {s}");
+    u
 }
 
 /// The first `--flag` given more than once. Every flag is read once, at its first
@@ -302,6 +305,7 @@ fn parse_args() -> Args {
         utc: val("--utc").map(|s| parse_utc(&s)),
         date: val("--date").map(|s| {
             let v: Vec<u32> = s.split('-').map(|x| x.parse().expect("--date YYYY-MM-DD")).collect();
+            assert!(v.len() == 3 && clock::exists((v[0] as i32, v[1], v[2], 0, 0, 0.0)), "--date {s}: no such date");
             (v[0] as i32, v[1], v[2])
         }),
         at: val("--at"),
