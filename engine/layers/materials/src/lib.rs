@@ -347,7 +347,7 @@ struct GroundGrid {
 
 impl GroundGrid {
     /// Fills the nodes that came into range; false when the camera is too high to need them.
-    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, (up, cam_h): (DVec3, f64)) -> bool {
+    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, cam_h: f64) -> bool {
         let max = (1u64 << 32) - 1;
         let unit = |x: f64| x.clamp(0.0, max as f64) as u64;
         if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18).0 > GROUND_CEILING_M {
@@ -377,6 +377,8 @@ impl GroundGrid {
                         let (h, normal) = (self.height)(face, n(x), n(y), 32 - shift as u8);
                         row.push(h as f32);
                         if l == 1 {
+                            // the node's own up: against the camera's, plants would depend on the way here
+                            let up = stw_planet_shape::cube::finest_to_normal(face, n(x), n(y));
                             plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32, 1.0 - normal.dot(up) as f32));
                         }
                         x += 1;
@@ -814,7 +816,7 @@ impl Materials {
         }
         let cover = load_cover();
         let ground = ground_texture(gpu, "materials.ground", 2, wgpu::TextureFormat::R32Float);
-        let density = ground_texture(gpu, "materials.density", 1, wgpu::TextureFormat::Rg8Uint);
+        let density = ground_texture(gpu, "materials.density", 1, wgpu::TextureFormat::Rgba8Uint);
         let shared = Rc::new(Shared {
             ground_view: ground.create_view(&Default::default()),
             ground,
@@ -880,10 +882,10 @@ impl Materials {
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
         f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
         if let Some(g) = &*self.ground.borrow() {
-            let (lat, lon, h) = ecef_to_geodetic(cam.pos);
+            let h = ecef_to_geodetic(cam.pos).2;
             let face = f.steppe_ij[2] as u8;
             if let Some(cover) = self.cover.as_ref().filter(|c| c.face == face as u32)
-                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), (normal_from_geodetic(lat, lon), h))
+                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), h)
             {
                 f.steppe_ej[3] = h as f32;
             }
