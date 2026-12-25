@@ -69,4 +69,4 @@ Mean of `raw` over a level-18 cell: 5 cm RMS, 25 cm at most. Along open channels
 - Terrace risers: the test compares with the formula, whose kappa t is the measured one; their height is an estimate.
 - `raw_by_river`: no steps beside a synthetic river sampled like the wet field (4 m), silent in water and oxbows, and `form-rivers-02.jpg` shows it. Nobody calls it yet, and it has not met the real course.
 - The Bear River is a stand-in: no natural reach of the Jordan is left to compare with. It is higher and its plain is grazed.
-- bind-seams' contract runner (240 random cells with real metrics, all six faces): no steps, same bits at -O0 and -O3. One fail: the 64 samples of `relief` miss the cell mean by up to 3.4 cm on terrace steps. The pages take the mean from all their cells instead.
+- bind-seams' contract runner (240 random cells with real metrics, all six faces) passes: no steps, same bits at -O0 and -O3, cell means within 2 cm. Before the risers became gentler it failed on the mean of terrace steps, by 3.4 cm.
