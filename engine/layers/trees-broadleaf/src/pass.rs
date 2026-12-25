@@ -371,6 +371,19 @@ pub struct TreeStats {
     pub drawn: [usize; LODS],
 }
 
+/// Twin of `dead_stem` in shaders/aspen.slang: these stems get no leaves.
+fn dead_stem(seed: u32, scale: f32) -> bool {
+    let hash = |x: u32, y: u32| {
+        let mut h = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ 0xdead;
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x7feb_352d);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x846c_a68b);
+        h ^ h >> 16
+    };
+    scale > 0.5 && hash(seed, 2) % 607 < hash(seed & 0xffff, 1) & 0xff
+}
+
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
     let pulled = fs == "leaves_fs";
     let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
@@ -813,7 +826,7 @@ impl TreesBroadleaf {
                 continue;
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
-            if (arch as usize) < own && !f.leaf_off {
+            if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
                 // The shader's count, with a margin for rounding.

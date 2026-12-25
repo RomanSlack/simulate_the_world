@@ -1,8 +1,9 @@
 // Leaf season of a mountain broadleaf clone (proposed ADR 0113). `traits` is the clone's
 // trait word (clones.rs): bits 0..8 phenology, 8..16 autumn hue. Days are day of year at
 // about 2,500 m in the Wasatch: leaf-out late May to mid June, colour from mid September,
-// leaf fall through mid October. The days are estimates, not fitted to data; for a measured
-// record see Meier, Brown, Evelsizer and Vogelmann 2015 (doi 10.1016/j.ecolind.2014.05.033).
+// leaf fall through mid October. Autumn is fitted to 30 m satellite data by the autumn lane
+// (proposed ADR 0130, phenology.rs): aspen and maple turn around day 268.5, clones spread about
+// 12 days either side, leaves fall 8 to 42 days after (maple 0 to 38). Leaf-out is an estimate.
 struct Season
 {
     float keep;   // share of the leaves on the tree
@@ -16,12 +17,12 @@ struct Season
 Season leaf_season(uint traits, float doy, uint kind)
 {
     Season s;
-    float day = doy - (float(traits & 255u) / 255.0 - 0.5) * 18.0;
+    float early = float(traits & 255u) / 255.0 - 0.5;
+    float day = doy - early * 18.0, turn = doy - early * 24.0 - 268.5;
     float hue = float((traits >> 8u) & 255u) / 255.0;
-    float early = kind == 1u ? 6.0 : 0.0;
-    s.keep = smoothstep(143.0, 158.0, day) * (1.0 - smoothstep(277.0 + early, 291.0 + early, day));
+    s.keep = smoothstep(143.0, 158.0, day) * (kind == 1u ? 1.0 - smoothstep(0.0, 38.0, turn) : 1.0 - smoothstep(8.0, 42.0, turn));
     s.fresh = 1.0 - smoothstep(160.0, 195.0, day);
-    s.turned = smoothstep(256.0 - early, 272.0 - early, day);
+    s.turned = smoothstep(-8.0, 8.0, turn);
     float red = kind == 1u ? 0.55 + 0.45 * hue : smoothstep(0.80, 0.97, hue) * (kind == 0u ? 0.7 : 0.4);
     // Gold: between measured turning and full yellow leaves (docs/research/measured-optics.md,
     // autumn_aspen_*); transmittance is an estimate that keeps R + T under 0.95. Aspens turn

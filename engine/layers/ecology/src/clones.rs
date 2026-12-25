@@ -69,11 +69,6 @@ pub fn aspen_edge(face: u32, i: u32, j: u32, share: u32) -> bool {
     share as i32 >= 64 + n
 }
 
-/// Day-of-year offset of a clone's phenology, about -9 to 9.
-pub fn phenology_days(traits: u32) -> f32 {
-    ((traits & 255) as f32 / 255.0 - 0.5) * 18.0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
