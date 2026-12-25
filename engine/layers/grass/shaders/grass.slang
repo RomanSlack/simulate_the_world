@@ -260,17 +260,29 @@ uint patch_density256(uint p8) { return 13u + (p8 * 486u) / 255u; }
 
 // The same field in float for the canopy (continuous; within tolerance of the integer one),
 // each octave faded to its mean where its cell is under 2 px (ADR 0010).
-float fnoise(int2 ci, float2 fr2, uint shift, uint salt)
+// Mean of `taps` samples spread over `along` (finest units from the anchor); a tap in the same cell
+// as the last one reads the same four corners.
+float fnoise_along(float2 f, float2 along, uint taps, uint shift, uint salt)
 {
-    // ci: absolute finest units (wrapping u32 as int), fr2: sub-unit fraction
-    uint2 u = uint2(ci);
-    uint2 c = u >> shift;
-    float2 t = (float2(u & ((1u << shift) - 1u)) + fr2) / float(1u << shift);
-    float a = float(hash4(c.x, c.y, salt, 0x51edu).x & 0xffu);
-    float b = float(hash4(c.x + 1u, c.y, salt, 0x51edu).x & 0xffu);
-    float d = float(hash4(c.x, c.y + 1u, salt, 0x51edu).x & 0xffu);
-    float e = float(hash4(c.x + 1u, c.y + 1u, salt, 0x51edu).x & 0xffu);
-    return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y);
+    uint2 cell = uint2(0u);
+    float4 h = float4(0.0);
+    float n = 0.0;
+    for (uint k = 0u; k < taps; k++)
+    {
+        float2 ft = f + along * ((float(k) + 0.5) / float(taps) - 0.5);
+        int2 fi = int2(floor(ft));
+        uint2 u = uint2(int2(fr.cell0.yz) * 64 + fi); // absolute finest units (wrapping u32)
+        uint2 c = u >> shift;
+        if (k == 0u || any(c != cell))
+        {
+            cell = c;
+            h = float4(uint4(hash4(c.x, c.y, salt, 0x51edu).x, hash4(c.x + 1u, c.y, salt, 0x51edu).x,
+                             hash4(c.x, c.y + 1u, salt, 0x51edu).x, hash4(c.x + 1u, c.y + 1u, salt, 0x51edu).x) & 0xffu);
+        }
+        float2 t = (float2(u & ((1u << shift) - 1u)) + (ft - float2(fi))) / float(1u << shift);
+        n += lerp(lerp(h.x, h.y, t.x), lerp(h.z, h.w, t.x), t.y);
+    }
+    return n / float(taps);
 }
 // Mean over the pixel's length along the view (`along`, finest units; four taps, one where a cell
 // is over 16 times longer: the mean of a linear stretch).
@@ -279,15 +291,7 @@ float patch_octave(float2 f, float2 along, float along_u, float foot_units, uint
     float span = float(1u << shift);
     float keep = saturate((span / foot_units - 2.0) / 2.0);
     if (keep <= 0.0) return 127.5;
-    uint taps = span > 16.0 * along_u ? 1u : 4u;
-    float n = 0.0;
-    for (uint t = 0u; t < taps; t++)
-    {
-        float2 ft = f + along * ((float(t) + 0.5) / float(taps) - 0.5);
-        int2 fi = int2(floor(ft));
-        n += fnoise(int2(fr.cell0.yz) * 64 + fi, ft - float2(fi), shift, salt);
-    }
-    return lerp(127.5, n / float(taps), keep);
+    return lerp(127.5, fnoise_along(f, along, span > 16.0 * along_u ? 1u : 4u, shift, salt), keep);
 }
 float patch_f(float2 f, float2 along, float along_u, float foot_units, uint salt)
 {
@@ -2106,13 +2110,7 @@ float4 canopy_main(FsIn i, out float share)
             ps = patch_f(fl, along, along_u, foot_u, 0x5b77u);
             // Same clump height field, averaged over the grazing footprint.
             float gk = 1.0 - smoothstep(256.,512.,foot_u);
-            if (gk > 0.0)
-                for (uint t = 0u; t < 4u; t++)
-                {
-                    float2 ft = fl + along * ((float(t) + 0.5) / 4.0 - 0.5);
-                    int2 cell = int2(floor(ft));
-                    growth += .25 * gk * (fnoise(int2(fr.cell0.yz) * 64 + cell, frac(ft), 10u, 0x713bu) - 127.5);
-                }
+            if (gk > 0.0) growth = gk * (fnoise_along(fl, along, 4u, 10u, 0x713bu) - 127.5);
             pc = clamp(pc - .75 * growth, 0.,255.);
         }
         patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
