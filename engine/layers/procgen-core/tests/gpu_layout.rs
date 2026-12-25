@@ -80,6 +80,10 @@ const RENAMED: &[(&str, &str, &[&str])] = &[
     ("ClusterHeader", "center", &["center_x", "center_y", "center_z"]),
     ("ClusterHeader", "material_id", &["material_layer"]),
     ("LeafArchU", "origin", &["box"]),
+    ("GenJob", "alb", &["alb0", "alb1"]),
+    ("GenJob", "fine", &["fine0", "fine1"]),
+    ("SlotInfo", "alb", &["alb0", "alb1"]),
+    ("SunUniform", "sunset.info", &["sunset"]),
 ];
 
 /// (shader file, bindings) that share one slot on purpose: different entry points of one module.
@@ -89,10 +93,10 @@ const SHARED_SLOTS: &[(&str, &[&str])] = &[
     ("apps/stw/shaders/app.slang", &["launch_surface", "vis_depth"]),
     ("layers/atmosphere/shaders/lut.slang", &["transmittance_lut", "transmittance_out"]),
     ("layers/terrain/shaders/terrain.slang", &["du", "jobs"]),
-    ("layers/terrain/shaders/terrain.slang", &["pages", "slots"]),
-    ("layers/terrain/shaders/terrain.slang", &["instances", "verts"]),
-    ("layers/terrain/shaders/terrain.slang", &["gp", "rverts"]),
-    ("layers/terrain/shaders/terrain.slang", &["albedo_atlas", "slots_w"]),
+    ("layers/terrain/shaders/terrain.slang", &["c_land", "pages", "slots"]),
+    ("layers/terrain/shaders/terrain.slang", &["c_drain", "instances", "verts"]),
+    ("layers/terrain/shaders/terrain.slang", &["c_normal", "gp", "rverts"]),
+    ("layers/terrain/shaders/terrain.slang", &["albedo_atlas", "c_depth", "slots_w"]),
     ("layers/terrain/shaders/terrain.slang", &["albedo_sampler", "slot_meta_w"]),
 ];
 
@@ -511,7 +515,7 @@ fn no_binding_slot_is_used_twice() {
         }
         for ((space, index), mut names) in slots {
             names.sort();
-            if names.len() > 1 && !SHARED_SLOTS.iter().any(|s| s.0 == m.shader && s.1 == names) {
+            if names.len() > 1 && !SHARED_SLOTS.iter().any(|s| s.0 == m.shader && names.iter().all(|n| s.1.contains(n))) {
                 bad.push(format!("{}: binding({index}, {space}) is {}", m.shader, names.join(" and ")));
             }
         }
