@@ -88,3 +88,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `air-wet-01-ground.jpg`: live engine, dry day beside half an hour after 15 mm of rain (`--weather auto,rained=13`), RTX PRO 4500. Bare soil keeps 0.38 to 0.52 of its red and 0.29 to 0.42 of its blue. The camera opens by 0.7 stops, so the grass, which has no wet state yet, looks brighter.
+- `air-wet-02-olympus.jpg`: the same at Olympus at 17:00 (`rained=16.5`). Rock facing the sun is dry again, rock in shade is still dark.
