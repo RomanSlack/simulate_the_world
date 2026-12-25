@@ -28,7 +28,7 @@ struct Item
 [[vk::binding(2, 0)]] StructuredBuffer<uint> list;
 
 static const uint STEM = 0u, LIMB = 1u, BROKEN = 2u, SOIL = 3u, ROOT = 4u;
-static const uint LOG0 = 4u, PLATE = 8u, STUMP = 9u, BRANCH = 10u;
+static const uint LOG0 = 4u, PLATE = 8u, STUMP = 9u, BRANCH = 10u, PIT = 11u, GNARLED = 12u;
 
 struct VIn
 {
@@ -69,7 +69,7 @@ VOut wood_vs(VIn i, uint inst : SV_VulkanInstanceID)
     uint k = list[inst];
     Item p = items[k];
     uint shape = p.info.x / 4u;
-    float R = lerp(p.axis.w, p.side.w, saturate(shape < LOG0 ? 0.0 : i.at.x));
+    float R = lerp(p.axis.w, p.side.w, saturate(shape < LOG0 || shape == GNARLED ? 0.0 : i.at.x));
     float3 A = p.axis.xyz, B = p.side.xyz, C = cross(A, B);
     float3 c = p.pos.xyz + F.anchor.xyz + A * (i.at.x * p.pos.w + i.at.w * R) + B * (i.at.y * R) + C * (i.at.z * R);
     // A branch thinner than a pixel is drawn a pixel wide, and as many fewer of them: the rank
@@ -111,6 +111,10 @@ float vnoise(float2 p, int wrap, uint seed)
 // Measured reflectances, linear Rec.709 (docs/research/measured-optics.md): wood_weathered_grey
 // is a board, a trunk bleached by sun is up to 1.5 times as bright.
 static const float3 GREY = float3(0.142, 0.105, 0.074);
+// Sun-bleached for years. A judgement, not a measurement: the silver log in the evaluation photo
+// from the Adams Falls trail (Rocky Mountain NP) is neutral as shot, but so is the brown litter
+// beside it, and scaled by that litter it would be as tan as GREY. This lies in between.
+static const float3 SILVER = float3(0.262, 0.226, 0.181);
 static const float3 FRESH = float3(0.363, 0.204, 0.110);
 static const float3 TWIG = float3(0.157, 0.127, 0.098);
 static const float3 MOSSY = float3(0.105, 0.088, 0.063);
@@ -145,11 +149,11 @@ Surf surface_at(float2 uv, float r0, float left, float decay, uint kind, uint se
     float x = uv.x + (h01(seed + 77u) - 0.5) * 0.12 * uv.y / max(girth, 0.05);
     int n = max(int(girth / 0.075), 3);
     // checks: the zero lines of a noise drawn out along the grain, open only in places
-    float w = vnoise(float2(x * n, uv.y * 0.9), n, seed) + 0.30 * vnoise(float2(x * n * 3, uv.y * 3.1), n * 3, seed + 2u);
-    float where1 = vnoise(float2(x * n, uv.y * 0.7), n, seed + 9u);
-    float gap1 = smoothstep(0.0, 0.085, abs(w)), open1 = smoothstep(-0.15, 0.45, where1);
+    float w = vnoise(float2(x * n, uv.y * 0.6), n, seed) + 0.30 * vnoise(float2(x * n * 3, uv.y * 3.1), n * 3, seed + 2u);
+    float where1 = vnoise(float2(x * n, uv.y * 0.8), n, seed + 9u);
+    float gap1 = smoothstep(0.0, 0.085, abs(w)), open1 = smoothstep(0.0, 0.5, where1);
     float w2 = vnoise(float2(x * n * 5, uv.y * 2.6), n * 5, seed + 5u);
-    float gap2 = smoothstep(0.0, 0.14, abs(w2)), open2 = smoothstep(-0.3, 0.5, vnoise(float2(x * n * 3, uv.y * 1.9), n * 3, seed + 6u));
+    float gap2 = smoothstep(0.0, 0.14, abs(w2)), open2 = smoothstep(0.0, 0.7, vnoise(float2(x * n * 3, uv.y * 1.9), n * 3, seed + 6u));
     int nf = n * 24;
     s.fib = mid * vnoise(float2(x * nf, uv.y * 7.0), nf, seed + 4u);
     float hair = fine * vnoise(float2(x * nf * 4, uv.y * 24.0), nf * 4, seed + 8u);
@@ -160,8 +164,11 @@ Surf surface_at(float2 uv, float r0, float left, float decay, uint kind, uint se
     if (decay > 0.45)
     {
         int nc = max(int(girth / 0.035), 4);
-        float a = vnoise(float2(x * nc, uv.y * 11.0), nc, seed + 12u), b = vnoise(float2(x * nc, uv.y * 34.0), nc, seed + 13u);
-        s.cube = smoothstep(0.45, 0.75, decay) * mid * (1.0 - smoothstep(0.0, 0.14, min(abs(b), abs(a) * 2.0)));
+        // short cracks across the grain, each a third of the way round at most, only in soft places
+        int nr = max(nc / 5, 2);
+        float b = vnoise(float2(x * nr, uv.y * 30.0), nr, seed + 13u);
+        float soft = smoothstep(0.1, 0.6, vnoise(float2(x * nc, uv.y * 5.0), nc, seed + 12u) + 1.2 * (decay - 0.6));
+        s.cube = soft * smoothstep(0.45, 0.75, decay) * mid * (1.0 - smoothstep(0.0, 0.16, abs(b)));
         wood -= 0.007 * s.cube;
     }
     // Bark hangs on in patches drawn out along the trunk; its broken edge stands proud of the wood.
@@ -184,7 +191,11 @@ Surf surface_at(float2 uv, float r0, float left, float decay, uint kind, uint se
         {
             int ns = max(int(girth / 0.024), 5);
             float a = vnoise(float2(uv.x * ns, uv.y * 24.0), ns, seed + 32u), b = vnoise(float2(uv.x * ns * 2, uv.y * 15.0), ns * 2, seed + 33u);
-            float ridge = smoothstep(0.0, 0.32, abs(a + 0.4 * b));
+            // loose scales in staggered rows, their outline bent by the noise
+            float2 q = float2(uv.x * ns, uv.y * 26.0) + 0.75 * float2(b, a);
+            q.x += h01(uint(int(floor(q.y))) ^ (seed + 34u));
+            float2 e = 0.5 - abs(frac(q) - 0.5);
+            float ridge = smoothstep(0.0, 0.28, min(e.x, e.y));
             bh = (0.006 * ridge + 0.002 * b) * mid;
             bc = (1.0 - ridge) * mid;
         }
@@ -235,6 +246,12 @@ Lit wood_fs(VOut i)
         float3 soil = float3(0.089, 0.059, 0.036);
         rho = mat == SOIL ? soil * (0.85 + 0.45 * a + 0.35 * b + 0.25 * c) : lerp(lerp(soil, TWIG, 0.35 + 0.5 * decay), GREY * 1.2, decay) * (0.85 + 0.3 * a);
         ao = mat == SOIL ? 0.62 + 0.3 * saturate(a + 0.5 * b) : 0.8;
+        if (shape == PIT)
+        {
+            // the middle is the deep part; needles drift in over the years
+            ao *= lerp(0.30, 1.0, smoothstep(0.05, 0.70, i.size.z));
+            rho = lerp(rho, DUFF, saturate(0.2 + decay + 0.5 * b));
+        }
         n = normalize(ng + 0.55 * (dx * 0.0 + float3(a, b, c) * 0.6));
     }
     else
@@ -282,12 +299,12 @@ Lit wood_fs(VOut i)
         float up = saturate(0.5 + 0.5 * ng.z);
         float streak = vnoise(float2(i.uv.x * 5.0, i.uv.y * 1.3), 5, seed + 41u);
         float silver = saturate(lying ? 0.45 + 0.7 * up : 0.75 + 0.35 * dot(ng, normalize(float3(0.2, -1.0, 0.3))));
-        float3 bare = GREY * lerp(0.95, 1.5, silver);
+        float3 bare = lerp(GREY, SILVER, silver);
         bare = lerp(FRESH * 0.62, bare, smoothstep(0.08, 0.30, decay + 0.10 * streak));
         float rot = lying || shape == STUMP ? smoothstep(0.52, 0.84, decay + 0.16 * streak + 0.12 * (0.5 - up)) : 0.0;
         bare = lerp(bare, ROT, rot * 0.85);
         bare *= (1.0 + 0.20 * s.fib + 0.18 * streak) * (1.0 - 0.72 * keep * (s.bark < 0.5 ? 1.0 : 0.0)) * (1.0 - 0.5 * s.cube);
-        float3 bark = bark_of(kind) * (kind == 3u ? lerp(1.0, 0.10, s.crack) : 1.12 - 0.62 * s.crack) * (1.0 + 0.2 * streak);
+        float3 bark = bark_of(kind) * (kind == 3u ? lerp(1.0, 0.10, s.crack) : 1.12 - 0.42 * s.crack) * (1.0 + 0.2 * streak);
         rho = lerp(bare, bark, s.bark);
         if (mat == LIMB) rho = lerp(rho, TWIG * 1.1, 0.5);
         if (mat == BROKEN)
@@ -315,13 +332,13 @@ Lit wood_fs(VOut i)
     }
     rho *= tone;
     // Damp and dirty next to the ground.
-    float ground = lying ? 1.0 - smoothstep(-0.9, 0.1, ng.z) : (shape == PLATE ? 0.0 : 1.0 - smoothstep(0.0, 0.22, i.size.y));
+    float ground = lying ? 1.0 - smoothstep(-0.9, 0.1, ng.z) : (shape == PLATE || shape == PIT ? 0.0 : 1.0 - smoothstep(0.0, 0.22, i.size.y));
     rho = lerp(rho, float3(0.060, 0.043, 0.030), 0.55 * ground);
 
     float nl = dot(n, l);
     float facing = saturate(nl) * smoothstep(-0.05, 0.12, dot(ng, l));
     // The stand around hides part of the sky.
-    float open = lying || shape >= PLATE ? 0.72 : lerp(0.55, 0.85, saturate(i.size.y / 14.0));
+    float open = lying || (shape >= PLATE && shape != GNARLED) ? 0.72 : lerp(0.55, 0.85, saturate(i.size.y / 14.0));
     open *= (lying ? 0.35 + 0.65 * saturate(0.62 + 0.75 * ng.z) : 1.0) * ao;
     float3 h = normalize(l + v);
     float gloss = 0.02 * pow(saturate(dot(n, h)), 12.0);

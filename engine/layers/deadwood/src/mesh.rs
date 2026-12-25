@@ -38,8 +38,12 @@ pub enum Shape {
     /// Snapped or rotten stump.
     Stump,
     Branch,
+    /// The hollow a root plate left, with its rim of thrown soil.
+    Pit,
+    /// Dead oak, juniper or maple: short, forked low, limbs twisted.
+    SnagGnarled,
 }
-pub const ALL: [Shape; 11] = [
+pub const ALL: [Shape; 13] = [
     Shape::SnagTwiggy,
     Shape::SnagBoughs,
     Shape::SnagPole,
@@ -51,6 +55,8 @@ pub const ALL: [Shape; 11] = [
     Shape::Plate,
     Shape::Stump,
     Shape::Branch,
+    Shape::Pit,
+    Shape::SnagGnarled,
 ];
 pub const SHAPES: usize = ALL.len();
 
@@ -266,6 +272,8 @@ pub fn build(shape: Shape, variant: usize, lod: usize) -> Mesh {
         Shape::Plate => plate(&mut m, &mut g, lod),
         Shape::Stump => stump(&mut m, &mut g, lod, variant),
         Shape::Branch => branch(&mut m, &mut g, lod),
+        Shape::Pit => pit(&mut m, &mut g, lod),
+        Shape::SnagGnarled => gnarled(&mut m, &mut g, lod, variant),
     }
     m
 }
@@ -494,6 +502,69 @@ fn plate(m: &mut Mesh, g: &mut Rng, lod: usize) {
     }
 }
 
+/// Axis up, radius 1: the middle lies just over the ground and is dark in the shader, the rim of
+/// thrown soil stands up around the side away from the trunk (+y).
+fn pit(m: &mut Mesh, g: &mut Rng, lod: usize) {
+    let (rings, sides) = [(12, 32), (6, 16), (3, 9)][lod];
+    let ph: [f32; 4] = std::array::from_fn(|_| g.range(0.0, TAU));
+    let point = |q: f32, a: f32| {
+        let edge = 1.0 + 0.10 * (2.0 * a + ph[0]).sin() + 0.08 * (5.0 * a + ph[1]).sin();
+        let rim = (-((q - 0.68) / 0.15).powi(2)).exp() * (0.10 + 0.09 * a.sin()) * (1.0 + 0.4 * (7.0 * a + ph[2]).sin());
+        let lump = 0.02 * (11.0 * q + 4.0 * a + ph[3]).sin() * (1.0 - q);
+        vec3(0.02 + rim + lump - 0.10 * (q - 0.82).max(0.0) / 0.18, edge * q * a.cos(), edge * q * a.sin())
+    };
+    let mut prev = None;
+    for i in 0..=rings {
+        let q = i as f32 / rings as f32;
+        let base = m.vtx.len() as u32;
+        for j in 0..=sides {
+            let a = (j % sides) as f32 / sides as f32 * TAU;
+            let p = point(q, a);
+            let n = (point((q + 0.04).min(1.0), a) - point((q - 0.04).max(0.0), a)).cross(point(q.max(0.1), a + 0.08) - point(q.max(0.1), a - 0.08));
+            let o = vec3(0.0, p.y, p.z);
+            m.vtx.push(Vertex { at: [0.0, 0.0, 0.0, p.x], out: i8n(o), nrm: i8n(if n.x < 0.0 { -n } else { n }), rad: o.length(), uv: [j as f32 / sides as f32, q], foot: 1.0, mat: SOIL });
+        }
+        if let Some(p) = prev {
+            m.band(base, p, sides as u32);
+        }
+        prev = Some(base);
+    }
+}
+
+/// Limb over limb, each bent another way; dead wood of the foothills keeps its thick forks.
+fn gnarled(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize) {
+    let stems = [1, 2, 3, 2][variant];
+    for s in 0..stems {
+        let a = s as f32 * TAU / stems as f32 + g.range(-0.5, 0.5);
+        let lean = if stems == 1 { 0.15 } else { g.range(0.3, 0.8) };
+        let trunk = line(vec3(-0.04, 0.02 * a.cos(), 0.02 * a.sin()), vec3(1.0, lean * a.cos(), lean * a.sin()), g.range(0.35, 0.55), Vec3::X * 0.4, 0.13, [9, 5, 3][lod], g);
+        let r = g.range(0.022, 0.034) / (stems as f32).powf(0.35);
+        m.limb(0.0, &trunk, [r, 0.62 * r], [12, 7, 4][lod], 0.0, STEM, r);
+        let mut todo = vec![(trunk[trunk.len() - 1], (trunk[trunk.len() - 1] - trunk[trunk.len() - 2]).normalize(), 0.62 * r, 0)];
+        let mid = trunk.len() / 2;
+        todo.push((trunk[mid], (trunk[mid] - trunk[mid - 1]).normalize(), 0.5 * r, 1));
+        while let Some((p, d, r, depth)) = todo.pop() {
+            if depth > [4, 3, 2][lod] || r < 0.0008 {
+                continue;
+            }
+            for k in 0..if depth == 0 { 3 } else { 2 } {
+                let w = vec3(g.range(-0.5, 1.0), g.range(-1.0, 1.0), g.range(-1.0, 1.0)).normalize_or(Vec3::X);
+                let len = (0.30 * 0.72f32.powi(depth)) * g.range(0.5, 1.2);
+                let snapped = g.f() < 0.35;
+                let len = if snapped { 0.4 * len } else { len };
+                let pts = line(p, d + 0.9 * w, len, Vec3::X * 0.5 + w * 0.3, 0.2, [6, 4, 2][lod], g);
+                let r1 = r * if snapped { 0.8 } else { 0.55 };
+                let rank = if depth < 2 { 0.0 } else { g.f() };
+                m.limb(0.0, &pts, [r * if k == 0 { 0.95 } else { 0.75 }, r1], [7, 5, 3][lod].max(3), rank, LIMB, r);
+                if !snapped {
+                    let n = pts.len();
+                    todo.push((pts[n - 1], (pts[n - 1] - pts[n - 2]).normalize(), r1, depth + 1));
+                }
+            }
+        }
+    }
+}
+
 fn stump(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize) {
     let (rings, sides) = [(16, 24), (7, 11), (3, 6)][lod];
     let ph: [f32; 4] = std::array::from_fn(|_| g.range(0.0, TAU));
@@ -558,7 +629,7 @@ mod tests {
         // positions of a thick short piece; the area-weighted normal must agree with the shading one
         for s in ALL {
             let m = build(s, 1, 0);
-            let long = if (s as u32) < 4 { 1.0 } else if s == Shape::Plate { 0.0 } else { 20.0 };
+            let long = if (s as u32) < 4 || s == Shape::SnagGnarled { 1.0 } else if s == Shape::Plate || s == Shape::Pit { 0.0 } else { 20.0 };
             let p = |v: &Vertex| Vec3::new(v.at[0] * long + v.at[3], v.at[1], v.at[2]) + Vec3::new(v.out[0] as f32, v.out[1] as f32, v.out[2] as f32) / 127.0 * v.rad;
             let n = |v: &Vertex| Vec3::new(v.nrm[0] as f32, v.nrm[1] as f32, v.nrm[2] as f32);
             let (mut good, mut all) = (0.0, 0.0);

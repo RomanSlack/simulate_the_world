@@ -736,7 +736,7 @@ pub struct Engine {
     pub trees: Option<TreesBroadleaf>,
     /// Twigs and needles of the near conifers (ADR 0106).
     shoots: Option<stw_trees_conifer_stand::shoots::Shoots>,
-    deadwood: Option<crate::deadwood::DeadWood>,
+    pub deadwood: Option<crate::deadwood::DeadWood>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,

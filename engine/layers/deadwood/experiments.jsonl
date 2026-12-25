@@ -1,0 +1,3 @@
+{"id":"dw-01","hypothesis":"fallen trees broken into pieces can give back FIA pieces, metres and m3 together","result":"after four calibrations six of seven types within 15%, oak logs +16%","verdict":"keep, oak trimmed"}
+{"id":"dw-02","hypothesis":"review poses as stops of one path, 60 frames a second","result":"shots landed on the wrong stops: a path runs at 100 frames a second","verdict":"frame = 100 t, one key per stop (first blamed on the spline, wrongly)"}
+{"id":"dw-03","hypothesis":"weathered board reflectance (.142 .105 .074) x1.5 reads as silver","result":"reads tan in the bench view","verdict":"SILVER .262 .226 .181, by eye; the reference photo cannot decide (its litter is washed out too)"}

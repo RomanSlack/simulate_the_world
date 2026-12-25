@@ -234,7 +234,8 @@ impl Deadwood {
             let axis = Vec3::from_slice(&it.axis);
             let thick = it.axis[3].max(it.side[3]);
             let shape = it.shape();
-            let snag = shape < Shape::LogBoughs as usize;
+            let snag = shape < Shape::LogBoughs as usize || shape == Shape::SnagGnarled as usize;
+            let flat = shape == Shape::Plate as usize || shape == Shape::Pit as usize;
             let mid = start + axis * 0.5 * len + anchor;
             let d = mid.length().max(0.3);
             // whole pieces go one by one between 3/4 of their reach and all of it
@@ -245,18 +246,21 @@ impl Deadwood {
                 return;
             }
             // under the snow
-            if !snag && shape != Shape::Plate as usize && (axis.z * len).max(0.0) + 1.6 * thick < snow {
+            if shape == Shape::Pit as usize && snow > 0.05 {
                 return;
             }
-            let boughs = if snag { 0.13 * len } else if shape == Shape::LogBoughs as usize { 12.0 * thick } else { 3.5 * thick };
+            if !snag && !flat && (axis.z * len).max(0.0) + 1.6 * thick < snow {
+                return;
+            }
+            let boughs = if shape == Shape::SnagGnarled as usize { 0.6 * len } else if snag { 0.13 * len } else if shape == Shape::LogBoughs as usize { 12.0 * thick } else { 3.5 * thick };
             let r = 0.5 * len + boughs;
-            let size = if snag { len / 30.0 } else if shape == Shape::Plate as usize { thick } else { 2.0 * thick } / (d - 0.5 * len).max(0.25 * d).max(0.3) / px;
+            let size = if snag { len / 30.0 } else if flat { thick } else { 2.0 * thick } / (d - 0.5 * len).max(0.25 * d).max(0.3) / px;
             let lod = if size > 34.0 { 0 } else if size > 6.0 { 1 } else { 2 };
             if planes.iter().all(|n| n.dot(mid) >= -r) {
                 lists[0][it.info[0] as usize * LODS + lod].push(index as u32);
             }
             // the sun map has 25 cm texels: nothing thin
-            if has_sun && (snag || thick > 0.09) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + r / SUN_MAP_M) {
+            if has_sun && shape != Shape::Pit as usize && (snag || thick > 0.09) && sun_xy.iter().all(|a| a.dot(mid).abs() <= 1.0 + r / SUN_MAP_M) {
                 lists[1][it.info[0] as usize * LODS + if d < 60.0 { 1 } else { 2 }].push(index as u32);
             }
         };

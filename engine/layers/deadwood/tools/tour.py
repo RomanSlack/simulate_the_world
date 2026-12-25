@@ -1,4 +1,4 @@
-"""Stop-and-hold path through review poses, so one engine start renders them all.
+"""Path through review poses, so one engine start renders them all.
 
     python3 layers/deadwood/tools/tour.py OUT.path.toml "name:lat,lon,heading,pitch,eye,fov" ...
 
@@ -8,7 +8,7 @@ import math
 import struct
 import sys
 
-HOLD = 240  # frames per stop: the terrain and the trees need about 150 to arrive
+STEP = 200  # frames from stop to stop; --warm repeats the shot's own frame, so no hold is needed
 
 
 def st(u):
@@ -34,13 +34,15 @@ def height(lat, lon, root="/data/stw/derived/terrain/v4"):
 
 
 out, stops = sys.argv[1], sys.argv[2:]
+if len(stops) == 1:
+    stops.append(stops[0].replace(":", "_:"))  # a path needs two keys
 keys, frames = [], []
 for n, s in enumerate(stops):
     name, v = s.split(":")
     lat, lon, head, pitch, eye, fov = map(float, v.split(","))
     h = height(lat, lon) + eye
-    for t in (n * HOLD, n * HOLD + HOLD - 2):
-        keys.append(f"  {{ t = {t / 60:.6f}, position = [{lat},{lon},{h:.2f}], heading_deg = {head}, pitch_deg = {pitch}, roll_deg = 0.0, fov_y_deg = {fov} }},")
-    frames.append(f"{name}={n * HOLD + HOLD - 10}")
+    # a path runs at 100 frames a second (flight-camera DT)
+    keys.append(f"  {{ t = {n * STEP / 100}, position = [{lat},{lon},{h:.2f}], heading_deg = {head}, pitch_deg = {pitch}, roll_deg = 0.0, fov_y_deg = {fov} }},")
+    frames.append(f"{name}={n * STEP}")
 open(out, "w").write('format = "stw.path/1"\nname = "deadwood-tour"\nplanet = "wgs84"\ndescription = "Review stops"\n[[segment]]\nkind = "fly"\nname = "stops"\nkey = [\n' + "\n".join(keys) + "\n]\n")
 print(" ".join(frames))

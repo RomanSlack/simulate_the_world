@@ -43,7 +43,7 @@ fn pieces_give_back_the_inventory() {
         let m = logs.iter().map(|i| i.pos[3]).sum::<f32>() / ha;
         let m3 = logs.iter().map(|i| { let (a, b) = (i.axis[3], i.side[3]); std::f32::consts::PI / 3.0 * (a * a + a * b + b * b) * i.pos[3] }).sum::<f32>() / ha;
         let count = |s: Shape| items.iter().filter(|i| i.shape() == s as usize).count();
-        println!("{:14} logs {n:5.0} ({:4.0})  m {m:5.0} ({:4.0})  m3 {m3:5.1} ({:4.1})  plates {} stumps {} snags {} branches {} all {}", l.name, l.logs, l.log_m, l.cwd_m3, count(Shape::Plate), count(Shape::Stump), count(Shape::SnagAspen), count(Shape::Branch), items.len());
+        println!("{:14} logs {n:5.0} ({:4.0})  m {m:5.0} ({:4.0})  m3 {m3:5.1} ({:4.1})  plates {} stumps {} snags {} branches {} all {}", l.name, l.logs, l.log_m, l.cwd_m3, count(Shape::Plate), count(Shape::Stump), count(Shape::SnagAspen) + count(Shape::SnagGnarled), count(Shape::Branch), items.len());
         for (got, want) in [(n, l.logs), (m, l.log_m), (m3, l.cwd_m3)] {
             if (got / want - 1.0f32).abs() > 0.15 {
                 off.push(format!("{}: {got:.1} for {want}", l.name));

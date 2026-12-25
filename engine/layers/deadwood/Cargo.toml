@@ -17,5 +17,8 @@ stw-planet-shape = { path = "../planet-shape" }
 stw-procgen-core = { path = "../procgen-core" }
 stw-trees-broadleaf = { path = "../trees-broadleaf" }
 
+[dev-dependencies]
+stw-core-coords = { path = "../core-coords" }
+
 [lints]
 workspace = true

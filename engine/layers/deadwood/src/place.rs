@@ -227,7 +227,7 @@ pub fn butt(l: &Load, u: f32) -> f32 {
 
 /// Height (m) of a tree of butt diameter `d`: 10 m at 14 cm, 24 m at 45 cm.
 fn height_of(d: f32, k: Kind) -> f32 {
-    (if k.conifer() { 32.0 } else if k == Kind::Oak { 9.0 } else { 26.0 }) * (1.0 - (-3.0 * d).exp())
+    (if k.conifer() { 32.0 } else if k == Kind::Oak { 14.0 } else { 26.0 }) * (1.0 - (-3.0 * d).exp())
 }
 
 impl Ctx<'_> {
@@ -365,6 +365,18 @@ impl Ctx<'_> {
             let away = (Vec3::new(-ahead.x, -ahead.y, 0.0).normalize_or(Vec3::X) + Vec3::Z * tilt).normalize();
             out.push(self.item(Shape::Plate, base + Vec3::Z * r * (0.50 - 0.35 * decay), 0.01, away, [r, r], e[3], decay, kind, reach(0.5 * r)));
             butt_up = 0.15 * r * (1.0 - decay);
+            // the hollow lies on the side the plate came from, flatter with age
+            let c = to(-0.75 * r);
+            if let (Some(p), Some(q)) = (self.at(c[0], c[1]), self.at(c[0] + d[1] * units(r) / 1024, c[1] - d[0] * units(r) / 1024)) {
+                let (p, across) = (p.as_vec3(), (q - p).as_vec3());
+                let n = across.cross(ahead);
+                let n = if n.z < 0.0 { -n } else { n }.normalize_or(Vec3::Z);
+                let mut it = self.item(Shape::Pit, p, 0.01, n, [0.95 * r; 2], e[1], decay, kind, 90.0);
+                // the rim's high side (+up of the piece) away from the trunk
+                let side = (-ahead).cross(n).normalize_or(Vec3::X);
+                it.side = side.extend(0.95 * r).to_array();
+                out.push(it);
+            }
         } else if how < l.thrown + l.snapped {
             let h = (0.25 + 1.5 * r01(e[3]) * r01(g[1])) * (1.15 - decay);
             out.push(self.item(Shape::Stump, base, h, Vec3::Z, [0.52 * d0; 2], e[3], (decay + 0.1).min(1.0), kind, reach(0.4 * d0)));
@@ -432,9 +444,10 @@ impl Ctx<'_> {
             return;
         }
         let Some(p) = self.at(s.i, s.j) else { return };
-        let h = (d / 0.021).min(1.1 * height_of(d, kind));
+        let gnarled = matches!(kind, Kind::Oak | Kind::Maple);
+        let h = (d / if gnarled { 0.045 } else { 0.021 }).min(1.1 * height_of(d, kind));
         let lean = Vec3::new(r01(g[1]) - 0.5, r01(g[2]) - 0.5, 7.0).normalize();
-        out.push(self.item(Shape::SnagAspen, p.as_vec3(), h, lean, [h; 2], g[3], 0.15 + 0.4 * r01(g[1]), kind, REACH_M as f32));
+        out.push(self.item(if gnarled { Shape::SnagGnarled } else { Shape::SnagAspen }, p.as_vec3(), h, lean, [h; 2], g[3], 0.15 + 0.4 * r01(g[1]), kind, REACH_M as f32));
     }
 
     fn branch(&self, s: Slot, out: &mut Vec<Item>) {

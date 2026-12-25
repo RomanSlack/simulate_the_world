@@ -690,6 +690,9 @@ impl Run {
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
         }
+        if let Some(d) = &engine.deadwood {
+            d.set_deterministic(!args.live()); // same rule as trees
+        }
         if let Some(f) = &mut engine.forest {
             f.deterministic = !args.live(); // same rule as trees
         }

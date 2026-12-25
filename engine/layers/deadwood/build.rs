@@ -1,4 +1,4 @@
-//! Compiles `shaders/deadwood.slang` to SPIR-V in `$OUT_DIR` (ADR 0001). slangc: `$SLANGC`, else
+//! Compiles `shaders/deadwood.slang` and the bench view's `bench.slang` to SPIR-V in `$OUT_DIR` (ADR 0001). slangc: `$SLANGC`, else
 //! `$STW_DATA/tools/slang/<pinned>/bin/slangc`.
 
 use std::path::PathBuf;
@@ -16,11 +16,13 @@ fn main() {
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
-    let r = Command::new(&slangc)
-        .arg(root.join("shaders/deadwood.slang"))
-        .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-o"])
-        .arg(out.join("deadwood.spv"))
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
-    assert!(r.status.success(), "slangc failed:\n{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    for name in ["deadwood", "bench"] {
+        let r = Command::new(&slangc)
+            .arg(root.join(format!("shaders/{name}.slang")))
+            .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-o"])
+            .arg(out.join(format!("{name}.spv")))
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
+        assert!(r.status.success(), "slangc failed on {name}.slang:\n{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    }
 }

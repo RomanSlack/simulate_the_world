@@ -32,10 +32,10 @@ pub const LOADS: [Load; 7] = [
     Load { name: "spruce-fir", cwd_m3: 88.7, log_m: 2695., logs: 924., decay: [0.016, 0.138, 0.422, 0.332, 0.092], branch_m3: 12.86, snags: 134., fallen: 321., butt_m: [0.115, 0.317], thrown: 0.35, snapped: 0.35 },
     Load { name: "Douglas-fir", cwd_m3: 61.8, log_m: 1855., logs: 684., decay: [0.015, 0.217, 0.345, 0.360, 0.064], branch_m3: 17.12, snags: 57., fallen: 228., butt_m: [0.116, 0.319], thrown: 0.25, snapped: 0.40 },
     Load { name: "white fir", cwd_m3: 41.8, log_m: 1284., logs: 468., decay: [0.048, 0.220, 0.477, 0.175, 0.080], branch_m3: 11.19, snags: 78., fallen: 164., butt_m: [0.115, 0.317], thrown: 0.25, snapped: 0.45 },
-    Load { name: "aspen", cwd_m3: 48.7, log_m: 2321., logs: 852., decay: [0.022, 0.163, 0.468, 0.306, 0.041], branch_m3: 9.31, snags: 81., fallen: 439., butt_m: [0.106, 0.255], thrown: 0.12, snapped: 0.55 },
-    Load { name: "cottonwood", cwd_m3: 21.9, log_m: 1013., logs: 381., decay: [0.029, 0.336, 0.509, 0.105, 0.021], branch_m3: 7.13, snags: 8., fallen: 182., butt_m: [0.103, 0.250], thrown: 0.2, snapped: 0.55 },
-    Load { name: "Gambel oak", cwd_m3: 2.8, log_m: 239., logs: 106., decay: [0.013, 0.300, 0.385, 0.287, 0.015], branch_m3: 5.92, snags: 29., fallen: 148., butt_m: [0.097, 0.194], thrown: 0.05, snapped: 0.55 },
-    Load { name: "bigtooth maple", cwd_m3: 16.4, log_m: 1096., logs: 436., decay: [0.026, 0.126, 0.599, 0.234, 0.015], branch_m3: 8.61, snags: 37., fallen: 288., butt_m: [0.084, 0.198], thrown: 0.1, snapped: 0.55 },
+    Load { name: "aspen", cwd_m3: 48.7, log_m: 2321., logs: 852., decay: [0.022, 0.163, 0.468, 0.306, 0.041], branch_m3: 9.31, snags: 81., fallen: 462., butt_m: [0.106, 0.255], thrown: 0.12, snapped: 0.55 },
+    Load { name: "cottonwood", cwd_m3: 21.9, log_m: 1013., logs: 381., decay: [0.029, 0.336, 0.509, 0.105, 0.021], branch_m3: 7.13, snags: 8., fallen: 208., butt_m: [0.101, 0.243], thrown: 0.2, snapped: 0.55 },
+    Load { name: "Gambel oak", cwd_m3: 2.8, log_m: 239., logs: 106., decay: [0.013, 0.300, 0.385, 0.287, 0.015], branch_m3: 5.92, snags: 29., fallen: 138., butt_m: [0.095, 0.182], thrown: 0.05, snapped: 0.55 },
+    Load { name: "bigtooth maple", cwd_m3: 16.4, log_m: 1096., logs: 436., decay: [0.026, 0.126, 0.599, 0.234, 0.015], branch_m3: 8.61, snags: 37., fallen: 308., butt_m: [0.084, 0.198], thrown: 0.1, snapped: 0.55 },
 ];
 
 /// Coarse wood starts at this diameter (m).
