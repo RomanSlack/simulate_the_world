@@ -31,3 +31,10 @@ Shoot density: 32 per m^2 in a closed cattail stand, before clone thinning. Heig
 - Bank silhouettes above the plain (ADR 0114).
 
 ## Log
+
+**2026-12-24, wetland-0001 (first version).** Views in `bench/wetland/poses.sh`; every attempt in `experiments.jsonl`.
+- Kept: natural Jordan course (Kinoshita meanders, neck cut-offs, 200 or so oxbows), banks and bars cut in the view ray, marsh and sedge plants, pools with a screen-space mirror, the Great Salt Lake margin by height above the lake level, trees and grass out of the water.
+- Blind reviews: the new version preferred at 500 m (twice) and at the marsh edge ("could be taken for a photo").
+- Learned: the sun shadow maps hold the uncut plain, so everything below it is shaded. The passes take the light of the plain around the pixel instead, plus the bank's own shadow from the field.
+- Learned: the river pass drops its water where the ground stands above its level by more than 0.3 m plus a footprint, so the bed must be lowered at every distance.
+- Cost, RTX 4090 shared with other runs, all three passes, p50: 1.1 ms at a bank, 1.4 to 1.5 ms in the marsh, 0.2 ms at 500 m, 0.1 ms at the lake shore. Not measured on the reference machine.

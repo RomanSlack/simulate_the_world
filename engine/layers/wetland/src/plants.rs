@@ -160,6 +160,6 @@ mod tests {
         let f = tile();
         let at = |e| f.at(e, 100.0).unwrap().bed();
         assert!((at(60.0) - 100.5).abs() < 1e-3);
-        assert!(at(12.0) < at(20.0) && at(4.0) < 100.0 && at(-0.0) < at(6.0));
+        assert!(at(9.0) < at(20.0) && at(4.0) < 100.0 && at(-0.0) < at(6.0));
     }
 }

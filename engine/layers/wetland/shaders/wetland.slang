@@ -362,7 +362,15 @@ GOut fs_cut(FsOut i)
     if (steep > 0.0)
     {
         float below = g - at.z;
-        float bed = wave_f(float2(at.z * 5.1 + 0.6 * n1.x, s.sd * 0.2), 8, 47u, foot).x;
+        // Clods and stains in the plane of the face: noise over x and y alone would run down it as stripes.
+        float wy = grad.y * grad.y / max(dot(grad, grad), 1e-6);
+        float2 fx = float2(at.x, 1.7 * at.z), fy = float2(at.y, 1.7 * at.z);
+        wy = smoothstep(0.3, 0.7, wy);
+        float c1 = lerp(wave_f(fx, 7, 51u, foot).x, wave_f(fy, 7, 52u, foot).x, wy);
+        float c2 = lerp(wave_f(fx, 10, 53u, foot).x, wave_f(fy, 10, 54u, foot).x, wy);
+        float c3 = lerp(wave_f(fx, 12, 55u, foot).x, wave_f(fy, 12, 56u, foot).x, wy);
+        float bed = wave_f(float2(at.z * 3.1 + 1.4 * c1, s.sd * 0.2), 8, 47u, foot).x * saturate(0.5 + c1);
+        tone = lerp(tone, 1.0 + 0.26 * c1 + 0.24 * c2 + 0.20 * c3, steep);
         float3 face = lerp(float3(0.196, 0.150, 0.103), float3(0.140, 0.112, 0.081), 0.5 + 0.5 * bed);
         face = lerp(float3(0.070, 0.050, 0.032), face, smoothstep(0.08, 0.42, below + 0.10 * n2.x));
         alb = lerp(alb, face * tone * lerp(0.62, 1.0, dry), steep);
@@ -670,7 +678,8 @@ float3 shade_ground(float3 rel, float3 q, float3 alb, float3 n, float wet, float
     e += sun_radiance(rel) * saturate(wf.axis.w) * 0.09 * saturate(1.0 - dot(n, wf.up.xyz));
     float3 l = alb / 3.14159265 * e;
     // A water film on fresh mud mirrors the sky.
-    float film = smoothstep(0.84, 1.0, wet) * smoothstep(-0.35, 0.45, wave_f(q.xy, 7, 41u, length(rel) * wf.east.w).x + 0.5 * wave_f(q.xy, 4, 45u, length(rel) * wf.east.w).x);
+    // None under the river: there the river pass has its own surface.
+    float film = smoothstep(0.84, 1.0, wet) * (s.sd < 6.0 ? smoothstep(-0.03, 0.01, q.z - s.river) : 1.0) * smoothstep(-0.35, 0.45, wave_f(q.xy, 7, 41u, length(rel) * wf.east.w).x + 0.5 * wave_f(q.xy, 4, 45u, length(rel) * wf.east.w).x);
     if (film > 0.0)
     {
         float3 m = normalize(n + 1.5 * wf.up.xyz);
@@ -741,7 +750,18 @@ float3 shade_water(float3 rel, float3 q, float3 bed, float part, float vis, floa
     float f = 0.02 + 0.98 * pow(1.0 - c, 5.0);
     float3 r = reflect(-v, n);
     r = normalize(r + wf.up.xyz * max(0.01 - dot(r, wf.up.xyz), 0.0));
-    float3 sky = mirror(rel, r, sky_radiance(r), size);
+    // Sky seen past the drawn stems still has to come through the stand behind them.
+    float2 rh = float2(dot(r, wf.east.xyz), dot(r, wf.north.xyz));
+    float past = 0.0, reach = STAND_M / max(dot(r, wf.up.xyz), 0.04);
+    [ForceUnroll]
+    for (int k0 = 0; k0 < 4; k0++)
+    {
+        Wet b;
+        if (field_at(q.xy + rh * reach * (float(k0) + 0.5) * 0.25, b))
+            past += 0.25 * b.marsh;
+    }
+    float3 reed = float3(0.070, 0.080, 0.036) / 3.14159265 * sky_irradiance(wf.up.xyz) * 0.5;
+    float3 sky = mirror(rel, r, lerp(reed, sky_radiance(r), exp(-0.55 * reach * past)), size);
     float open = stand_sun(q.xy, 0.0) * vis;
     float3 e_sun = sun_radiance(rel) * open;
     float3 e = e_sun * saturate(wf.axis.w) + sky_irradiance(wf.up.xyz) * exp(-1.2 * s.marsh);
@@ -854,7 +874,8 @@ Pixel load_pixel(float2 at)
     if (!mapped && !o.own)
         discard;
     o.vis = wf.sun.w > 0.5 ? saturate(sun_vis.Load(px)) : 1.0;
-    float drop = mapped ? s.ground - o.q.z : 0.0;
+    // The field's ground and the terrain differ, so the cut itself counts as well.
+    float drop = mapped ? s.ground - min(o.q.z, carve(s, o.q.xy, s.ground, 0.5)) : 0.0;
     if (o.own && drop > 0.04 && wf.sun.w > 0.5)
         o.vis = lerp(o.vis, cut_vis(px.xy, o.rel, o.q, o.size), smoothstep(0.04, 0.16, drop));
     return o;

@@ -33,3 +33,5 @@ one bank2 --stand 40.639244,-111.922542,271,-6 --utc $NOON "$@"
 one marsh2 --stand 40.774631,-111.931172,222,-7 --utc $LOW "$@"
 one shore --stand 40.8202,-112.0513,300,-12 --eye 60 --utc $NOON "$@"
 one shore500 --stand 40.8202,-112.0400,300,-25 --eye 500 --fov 50 --utc $NOON "$@"
+# Owner's stand: no wet ground near, so this is where the layer must cost next to nothing.
+one stand --stand 40.701214,-111.858794,156,0 --utc $NOON "$@"

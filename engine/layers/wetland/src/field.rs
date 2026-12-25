@@ -292,7 +292,8 @@ fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform:
     let fbm = |l: f64, s: u32| 0.62 * noise(e / l, n / l, s) + 0.38 * noise(e / l * 2.3 + 7.1, n / l * 2.3 - 3.7, s + 1);
     // Cut-off loops.
     let (mut still, mut still_h, mut fill) = (300.0f64, ground - 0.35, 0.0f64);
-    for o in oxbows {
+    // A loop that would lie deep under a bluff is left out.
+    for o in oxbows.iter().filter(|o| ground - o.h < 2.5) {
         for &(x, y, w) in &o.pts {
             let v = (x - e).hypot(y - n) - w;
             if v < still {
