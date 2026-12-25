@@ -472,7 +472,7 @@ struct Run {
     season: String,
     season_pending: Option<Instant>,
     /// Worker building the engine for (key, instant), and the camera it warms up at.
-    season_job: Option<(String, clock::Utc, Instant, std::thread::JoinHandle<Result<NewSeason, String>>)>,
+    season_job: Option<SeasonJob>,
     season_view: SharedView,
     target_format: wgpu::TextureFormat,
     ctl: Controller,
@@ -587,6 +587,9 @@ const SEASON_WARM: (u32, u64) = (40, 25);
 
 /// The camera on screen, for the engine that warms up behind it.
 type SharedView = Arc<std::sync::Mutex<Option<CameraState>>>;
+
+/// A season on its way: its key, the instant it is built for, when that began, the worker.
+type SeasonJob = (String, clock::Utc, Instant, std::thread::JoinHandle<Result<NewSeason, String>>);
 
 /// An engine built on another thread.
 struct NewSeason {

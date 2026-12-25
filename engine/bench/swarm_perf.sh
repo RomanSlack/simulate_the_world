@@ -11,7 +11,7 @@ export BIN=${BIN:-$CARGO_TARGET_DIR/release/stw} OUT WARM=${WARM:-700}
 [ "${LOCK:-}" = excl ] && L="" || L=--shared
 HERE=$(realpath "$(dirname "$0")"); . "$HERE/swarm_pose.sh"
 [ -n "${RUNS:-}" ] || for n in ${POSES:-owner valley-trees vv014 olympus-air}; do RUNS+=" $n|$n||$BIN"; done
-rm -rf "${OUT:?}"/*; : > "$OUT/cmds"; : > "$OUT/pids"
+[ -z "$(ls -A "$OUT")" ] || { echo "$OUT is not empty: name a new folder"; exit 1; }; : > "$OUT/cmds"; : > "$OUT/pids"
 for r in $RUNS; do
   IFS='|' read -r label p e b <<< "$r"; mkdir -p "$OUT/$label"
   still="--shots 0 --shots-dir $OUT/$label --warm $WARM $FULL"

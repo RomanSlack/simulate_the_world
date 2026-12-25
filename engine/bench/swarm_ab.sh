@@ -9,7 +9,8 @@ for p in ${4:-owner valley-trees vv014 olympus-air}; do
   for k in a a2 b; do
     [ $k = b ] && { bin=$B; e=${ENV_B:-}; } || { bin=$A; e=; }
     mkdir -p "$OUT/$k/$p"
-    tools/gpu-lock --shared timeout 240 env $e "$bin" --headless --no-hud --size 1920x1080 --shots 0 --shots-dir "$OUT/$k/$p" \
+    n=0; case $p in dive-*) n=${p#dive-};; esac
+    tools/gpu-lock --shared timeout 240 env $e "$bin" --headless --no-hud --size 1920x1080 --shots $n --shots-dir "$OUT/$k/$p" \
       --warm "${WARM:-250}" $(pose $p) $FULL --exif 8,0.0025,100 > "$OUT/$k/$p/log.txt" 2>&1 || echo "FAIL $k $p" &
   done
 done
