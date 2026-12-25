@@ -24,17 +24,18 @@ static const float4 AUT_DAY[7] = {
     float4(0.0, 0.0, 0.0, 0.0), float4(268.5, 3.7, 1.3, -1.7), float4(268.6, -9.0, 4.2, -4.0), float4(272.3, -8.1, 1.0, -1.9),
     float4(270.5, -5.1, 2.2, -4.1), float4(273.9, -14.0, 9.5, -2.1), float4(273.6, -10.0, 3.4, -1.6) };
 // Canopy from above, linear Rec.709: summer; turned (two ends of the hue range); bare with its litter.
+// Maple is its map unit with the unit's quarter of oak taken out.
 static const float3 AUT_GREEN[7] = {
     float3(1.0, 1.0, 1.0), float3(0.0424, 0.0433, 0.0218), float3(0.0417, 0.0440, 0.0236), float3(0.0571, 0.0554, 0.0302),
     float3(0.0384, 0.0403, 0.0197), float3(0.0509, 0.0505, 0.0303), float3(0.0773, 0.0653, 0.0384) };
 static const float3 AUT_HUE0[7] = {
-    float3(1.0, 1.0, 1.0), float3(0.0870, 0.0420, 0.0130), float3(0.0780, 0.0220, 0.0090), float3(0.1150, 0.0550, 0.0240),
+    float3(1.0, 1.0, 1.0), float3(0.0870, 0.0420, 0.0130), float3(0.0730, 0.0200, 0.0075), float3(0.1150, 0.0550, 0.0240),
     float3(0.0620, 0.0330, 0.0080), float3(0.0500, 0.0370, 0.0060), float3(0.1013, 0.0690, 0.0338) };
 static const float3 AUT_HUE1[7] = {
-    float3(1.0, 1.0, 1.0), float3(0.0745, 0.0525, 0.0165), float3(0.0590, 0.0550, 0.0102), float3(0.0870, 0.0770, 0.0316),
+    float3(1.0, 1.0, 1.0), float3(0.0745, 0.0525, 0.0165), float3(0.0660, 0.0520, 0.0078), float3(0.0870, 0.0770, 0.0316),
     float3(0.0510, 0.0428, 0.0080), float3(0.0470, 0.0430, 0.0060), float3(0.1013, 0.0690, 0.0338) };
 static const float3 AUT_BARE[7] = {
-    float3(1.0, 1.0, 1.0), float3(0.0985, 0.0665, 0.0418), float3(0.0614, 0.0416, 0.0261), float3(0.1327, 0.0883, 0.0555),
+    float3(1.0, 1.0, 1.0), float3(0.0985, 0.0665, 0.0418), float3(0.0487, 0.0326, 0.0221), float3(0.1327, 0.0883, 0.0555),
     float3(0.0588, 0.0408, 0.0240), float3(0.0690, 0.0530, 0.0340), float3(0.1164, 0.0793, 0.0506) };
 // Days after its own turn a plant starts and ends dropping its leaves.
 static const float2 AUT_FALL[7] = {
@@ -93,6 +94,19 @@ AutumnPlant autumn_plant(uint kind, float days, float u)
     a.green = a.keep * (1.0 - a.turned);
     a.rest = (lerp(AUT_HUE0[kind], AUT_HUE1[kind], autumn_hue(kind, u)) * (a.keep * a.turned) + AUT_BARE[kind] * (1.0 - a.keep))
         / dot(AUT_GREEN[kind], float3(0.2126, 0.7152, 0.0722));
+    return a;
+}
+
+// The same plant where its crown fills the pixel. The satellite's canopy colour is mixed with the soil,
+// shade and evergreens between the crowns; a crown alone keeps that brightness and shows half of its
+// leaves' own hue (the half is an estimate).
+AutumnPlant autumn_crown(uint kind, float days, float u)
+{
+    float3 lum = float3(0.2126, 0.7152, 0.0722);
+    AutumnPlant a = autumn_plant(kind, days, u);
+    float h = autumn_hue(kind, u);
+    float3 canopy = lerp(AUT_HUE0[kind], AUT_HUE1[kind], h), leaf = lerp(AUT_LEAF0[kind], AUT_LEAF1[kind], h);
+    a.rest += (leaf * (dot(canopy, lum) / dot(leaf, lum)) - canopy) * (0.5 * a.keep * a.turned / dot(AUT_GREEN[kind], lum));
     return a;
 }
 
