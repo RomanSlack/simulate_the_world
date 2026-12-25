@@ -31,6 +31,9 @@ pub struct Site {
     pub grad: [f32; 2],
     /// Curvature along and across the fall, 1/m, positive in hollows.
     pub curv: [f32; 2],
+    /// Mixed second derivative, along x across the fall, 1/m ("across" is (-down.y, down.x)). With
+    /// `curv` it is the whole second-order surface: the direction of a crest or channel follows from it.
+    pub twist: f32,
     /// Contributing area, m2.
     pub area: f32,
     /// Height above the nearest channel, m.
@@ -58,7 +61,7 @@ impl Site {
         let q = |v: f64| ((v / 32.0 + 40_000.0) * f64::from(1u32 << SHIFT)) as u32;
         Site {
             face: 4, i: q(x), j: q(y), metric: [[32.0, 0.0], [0.0, 32.0]], elev: 1800.0, grad,
-            curv: [0.0; 2], area: 1000.0, above_channel: 50.0, cliff_above: 0.0, ground, rock: 0.0,
+            curv: [0.0; 2], twist: 0.0, area: 1000.0, above_channel: 50.0, cliff_above: 0.0, ground, rock: 0.0,
         }
     }
     /// Cell of `level` that holds the place.
@@ -84,6 +87,12 @@ impl Site {
         let (a, b) = (d(self.i, ci), d(self.j, cj));
         [a * self.metric[0][0] + b * self.metric[1][0], a * self.metric[0][1] + b * self.metric[1][1]]
     }
+    /// Narrowest width of a cell of `level`, m. Real cells are neither square nor right-angled, so a stamp
+    /// sized by one edge is cut off by the 3 x 3 rule: jitter + reach may be at most 1.5 widths.
+    pub fn width(&self, level: u32) -> f32 {
+        let [a, b] = self.metric;
+        (a[0] * b[1] - a[1] * b[0]).abs() / a[0].hypot(a[1]).max(b[0].hypot(b[1])) * (COARSE as f32 - level as f32).exp2()
+    }
     pub fn slope(&self) -> f32 { self.grad[0].hypot(self.grad[1]) }
     /// Unit vector down the fall, or zero on level ground.
     pub fn down(&self) -> [f32; 2] {
@@ -100,7 +109,7 @@ impl Site {
         let y = a * self.metric[0][1] + b * self.metric[1][1];
         let d = self.down();
         let (u, v) = (x * d[0] + y * d[1], y * d[0] - x * d[1]);
-        let (gu, gv) = (self.curv[0] * u, self.curv[1] * v);
+        let (gu, gv) = (self.curv[0] * u + self.twist * v, self.curv[1] * v + self.twist * u);
         let rise = self.grad[0] * x + self.grad[1] * y + 0.5 * (gu * u + gv * v);
         Site {
             i: self.i.wrapping_add_signed(di), j: self.j.wrapping_add_signed(dj),
