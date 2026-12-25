@@ -64,8 +64,8 @@ fn canyon_streams_outside_the_valley_field_keep_their_crowns() {
         eprintln!("skipped: no field at {}", dir.display());
         return;
     };
-    // Big Cottonwood Creek at the mouth of its canyon
-    let (lat, lon) = (40.610_687_f64, -111.834_501_f64);
+    // Little Cottonwood Creek in its canyon
+    let (lat, lon) = (40.576_966_f64, -111.796_167_f64);
     let n = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
     let c = stw_planet_shape::cube::normal_to_key(n, 20).0;
     let id = forest.stored_state(20, c.face as u32, c.i as u32, c.j as u32) & 1023;

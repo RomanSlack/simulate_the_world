@@ -470,8 +470,10 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
     }
     // Canyon streams: water birch joins the narrowleaf cottonwood (Padgett et al. 1989).
     const CANYON: &[(u8, u32)] = &[(NARROWLEAF_COTTONWOOD, 380), (WATER_BIRCH, 340), (BOX_ELDER, 130), (CHOKECHERRY, 150)];
-    if groves && name.contains("Rocky Mountain Montane Riparian") {
-        return Some(CANYON);
+    // Without groves the stand draws them, near and far: only the valley field is loaded then, and
+    // most of these streams lie outside it.
+    if name.contains("Rocky Mountain Montane Riparian") {
+        return groves.then_some(CANYON);
     }
     if name.contains("Riparian") && !name.contains("Subalpine") {
         Some(RIPARIAN)
