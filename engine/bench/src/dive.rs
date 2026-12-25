@@ -270,7 +270,7 @@ impl DiveScene {
         // The TAA jitter turns the view by up to half a pixel, 8 frames per cycle, and moves leaves
         // across the edge of the selection with it: always stop at the same jitter.
         let mut left = hold.max(1);
-        while left > 0 || self.engine.frame % 8 != 0 {
+        while left > 0 || !self.engine.frame.is_multiple_of(8) {
             self.submit(gpu, path, n, 0.0);
             self.engine.graph.drain_timings();
             left = left.saturating_sub(1);
