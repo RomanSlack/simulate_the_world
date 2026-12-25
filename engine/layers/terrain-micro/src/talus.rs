@@ -614,6 +614,10 @@ impl Talus {
 }
 
 #[cfg(test)]
+#[path = "talus_agree.rs"]
+mod agree;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

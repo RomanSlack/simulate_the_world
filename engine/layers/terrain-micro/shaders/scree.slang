@@ -77,6 +77,34 @@ struct Rough
     float tone;
 };
 
+// The stones over ground of normal n at lattice point q (2^-8 m units), cover c, footprint fp (m).
+Rough stones_on(int3 q, float3 sub, float3 n, float c, float fp)
+{
+    Rough o;
+    o.face = 0.0; o.tilt = 0.0; o.tone = 1.0;
+    float lod = log2(fp * 256.0 * 1.8);
+    float base = floor(lod);
+    float3 sum = 0.0;
+    [unroll] for (int k = 1; k <= 2; ++k)
+    {
+        // two sizes that slide with distance; past 1 m they are heaps of stones, ever flatter
+        float lw = base + float(k), x = lw - lod;
+        float g = saturate(x) * saturate(2.0 - x) * saturate(0.25 * (13.0 - lw));
+        uint3 h;
+        float edge;
+        stone_at(q, sub, uint(clamp(lw, 1.0, 13.0)), h, edge);
+        float3 r = u3(pcg3(h ^ 0x5bd1e995u));
+        float on = step(u3(h).x, 1.15 * c) * g; // each stone is there or not
+        sum += on * normalize(n + 1.3 * (2.0 * r - 1.0));
+        o.tilt += on;
+        // gaps between stones are dark, faces differ; the mean stays 1
+        o.tone *= 1.0 + on * ((0.72 + 0.56 * r.x) * (0.45 + 0.73 * smoothstep(0.0, 0.22, edge)) - 1.0);
+    }
+    o.face = o.tilt > 0.0 ? normalize(sum + 1e-4 * n) : n;
+    o.tilt = 0.62 * saturate(o.tilt);
+    return o;
+}
+
 Rough scree(float4 pos)
 {
     Rough o;
@@ -103,28 +131,7 @@ Rough scree(float4 pos)
         return o;
     float3 u = F.cam_sub.xyz + p * 256.0;
     float3 fl = floor(u);
-    int3 q = F.cam_q.xyz + int3(fl);
-    float lod = log2(fp * 256.0 * 1.8);
-    float base = floor(lod);
-    float3 sum = 0.0;
-    [unroll] for (int k = 1; k <= 2; ++k)
-    {
-        // two sizes that slide with distance; past 1 m they are heaps of stones, ever flatter
-        float lw = base + float(k), x = lw - lod;
-        float g = saturate(x) * saturate(2.0 - x) * saturate(0.25 * (13.0 - lw));
-        uint3 h;
-        float edge;
-        stone_at(q, u - fl, uint(clamp(lw, 1.0, 13.0)), h, edge);
-        float3 r = u3(pcg3(h ^ 0x5bd1e995u));
-        float on = step(u3(h).x, 1.15 * c) * g; // each stone is there or not
-        sum += on * normalize(n + 1.3 * (2.0 * r - 1.0));
-        o.tilt += on;
-        // gaps between stones are dark, faces differ; the mean stays 1
-        o.tone *= 1.0 + on * ((0.72 + 0.56 * r.x) * (0.45 + 0.73 * smoothstep(0.0, 0.22, edge)) - 1.0);
-    }
-    o.face = o.tilt > 0.0 ? normalize(sum + 1e-4 * n) : n;
-    o.tilt = 0.62 * saturate(o.tilt);
-    return o;
+    return stones_on(F.cam_q.xyz + int3(fl), u - fl, n, c, fp);
 }
 
 [shader("vertex")]
