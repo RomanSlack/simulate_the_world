@@ -40,6 +40,7 @@ for c in "${CLIPS[@]}"; do
     strafe)   one strafe $D/strafe.path.toml 0:600 2 200,400,590 "$@" & ;;
     # short cuts for A/B loops on one fault
     cshadow)  one cshadow olympus 3084:3500 2 3400 "$@" & ;;
+    smoke)    one smoke olympus 3230:3400 2 3300 "$@" & ;; # one publish, 85 frames: does this build run at all
     *) echo "unknown clip $c" ;;
   esac
 done
