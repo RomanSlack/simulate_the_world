@@ -53,6 +53,14 @@ Bare ground within 56 m, on by default in the surface resolve (`STW_SOIL=0` turn
 - **Parameters** `$STW_DATA/derived/soils/aoi-v1.bin` (or `$STW_SOIL_MAP`): 577 map units at 30 m. Rebuild with `tools/soil_sda.py`, `tools/osd_colours.py`, `tools/soil_map.py`.
 - **Tools** `tools/soil_lab.sh OUT` renders the relief alone on a level plane in seconds and prints its mean against flat ground (label its pictures "soil lab", they are not the engine). `tools/soil_views.sh OUT afternoon|low` takes the live engine's views.
 
+### The ground's history (ADR 0182, Proposed, `STW_GROUND_HISTORY=1`)
+
+- **What it does.** Per 2 m cell, 20 integer steps on 31 mm texels move water, fine soil, pebbles and litter over the terrain's slope, round the tufts of `grass.emergent` and the cobbles. The result replaces the noise patches that told the generator where to put stones, straw, crust and damp; it is not a layer on top.
+- **Where.** `shaders/include/ground_history.slang` (start, one step), `soil.slang` `hist_*` (passes), `src/history.rs` (CPU twin of the steps, with the tests), `src/soil.rs` `queue_history` (which cells, at most 48 a frame).
+- **Limits.** Relief ends at 36 m, not 56 m, because the tuft grid reaches 48 m from an anchor that moves. No tufts are known when the grass is off, so the history is off then too. The twin covers the steps, not how tufts and cobbles are drawn into the start.
+- **Soil map.** Without `derived/soils/aoi-v1.bin` everything is one loam and only a line on stderr says so. Pods 4 and 8 did not have it on 2026-12-25: set `STW_SOIL_MAP`.
+- **Tools.** `tools/history_build.sh`, `tools/history_lab.sh OUT views` (lab, not the engine), `tools/history_views.sh OUT valley|bench|low|hand` (live engine).
+
 ## Loose rock as geometry (`terrain_micro.talus`, ADR 0112)
 
 On in the live app by default (`STW_TALUS=0` turns it off). Separate from the grain pass above, which stays behind `--micro`.
