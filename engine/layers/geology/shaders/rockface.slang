@@ -27,8 +27,7 @@ struct RfCell
     float3 dir;    // unit direction on the surface towards it
     float dh;      // the neighbour's height over this block's, in [-1, 1]
     float round;   // 0 at the edge, 1 at the block's middle
-    float d3;      // distance to the joint plane in space (m), and its unit normal towards the
-    float3 n3;     // neighbour: free of the surface normal's noise
+    float square;  // sine of the angle between the joint plane and the surface
 };
 
 float rf_u(uint h) { return float(h >> 8u) / 16777216.0; }
@@ -68,7 +67,6 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
     float e = 0.5 * (b - a);
     float3 g = mul((fa - fb) * (256.0 / size), N);
     float g3 = max(length(g), 1e-4);
-    float3 n3 = g / g3;
     g -= n * dot(g, n);
     float gl = max(length(g), 1e-4);
     RfCell r;
@@ -79,8 +77,7 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
     r.pair ^= r.pair >> 15u;
     r.d = e / gl;
     r.dir = g / gl;
-    r.d3 = e / g3;
-    r.n3 = n3;
+    r.square = gl / g3;
     r.dh = rf_u(hn.z) - rf_u(r.h.z);
     r.round = saturate(e * 3.0);
     return r;
@@ -104,7 +101,7 @@ RfPalette rf_palette(uint lith)
     RfPalette p;
     // measured (docs/research/measured-optics.md): grey to buff quartzite near its 90th
     // percentile, pink quartzite, between pink and iron red; varnish; dark Lecidea crust
-    p.pale = float3(0.450, 0.370, 0.305);
+    p.pale = float3(0.470, 0.350, 0.270); // the buff end: the grey one turned mint on a warm 30 m albedo
     p.body = float3(0.385, 0.275, 0.215);
     p.iron = float3(0.370, 0.200, 0.138);
     p.varnish = float3(0.084, 0.066, 0.053);
@@ -174,10 +171,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     // quiet slabs: between the great fissures most of the face is one clean surface
     float busy = l == 5u ? 1.0 : (l == 0u ? x.busy : lerp(l == 1u ? x.busy : 0.45 + 0.55 * x.busy, 1.0, x.close));
     L.step *= busy; L.open *= busy; L.tilt *= busy; L.face *= sqrt(busy); L.tone *= busy;
-    // a great step is a worn shoulder, not a cliff: its shadow stays within a tenth of the block
     bool great = l == 0u || l == 5u;
-    float reach = great ? 0.08 * S : 0.45 * S;
-    float mean_sh = min(great ? 0.05 : 0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
+    float reach = great ? 0.10 * S : 0.45 * S;
+    float mean_sh = min(great ? 0.04 : 0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
     if (w <= 0.0)
     {
         st_.tone *= RF_JOINT_TONE;
@@ -217,6 +213,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     // the great joints open where they run down the fall line, and stay shut across it
     float down = l == 0u || l == 5u ? smoothstep(0.35, 0.8, 1.0 - abs(dot(c.dir, x.fall))) : 1.0;
     open *= 0.10 + 0.90 * down;
+    // where a joint runs nearly along the surface its trace is ragged and has no width
+    float cuts = great ? smoothstep(0.25, 0.60, c.square) : smoothstep(0.10, 0.30, c.square);
+    open *= cuts;
     // a few of them are gullies, most are hairlines
     if (l == 0u || l == 5u) { float g = frac(u.z * 17.3); open *= 0.25 + 3.4 * g * g; }
     // it pinches and swells along its length
@@ -231,7 +230,7 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
         float deep = saturate(1.0 - 2.0 * c.d / max(wc, 1e-3));
         float seen = saturate(wc / fp / 4.0 - 0.25);
         st_.tilt += w * seen * smoothstep(0.0, 0.15, deep) * (1.0 - smoothstep(0.5, 0.8, deep)) * 1.1 * c.dir;
-        cov *= lerp(1.0, smoothstep(0.15, 0.75, deep), seen);
+        cov *= lerp(1.0, smoothstep(0.02, 0.40, deep), seen);
     }
     float ao = min(open, 1.0) * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
     st_.edge_wet = max(st_.edge_wet, w * min(open, 1.0) * exp(-c.d / (0.12 * S)));
@@ -239,13 +238,8 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     // the step to the next block: its shadow on this one, and the rounded or riser edge
     float dh = c.dh * L.step * (0.15 + 0.85 * down);
     float run = dot(c.dir, x.st);
-    // (the great ones by the joint plane in space: over many metres the terrain's own relief,
-    // which bends the distance along the surface, tore their shadows into teeth)
-    float dist = great ? c.d3 : c.d, len = 0.0;
-    if (dh > 0.0)
-        len = great ? reach * saturate(1.5 * dh / L.step) * smoothstep(0.0, 0.3, dot(c.n3, x.st + x.sn * n))
-            : (run > 0.0 ? min(dh * run / max(x.sn, 0.05), reach) : 0.0);
-    float sh = saturate((len - dist) / fp + 0.5) * saturate(len / fp);
+    float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, great ? 0.25 : 0.05), reach) * cuts : 0.0;
+    float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
     st_.shade *= 1.0 - lerp(mean_sh, sh, w);
     if (dh > 0.0)
     {
@@ -270,7 +264,11 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     float3 st = i.sun - sn * n;
     // shared noises: 32 m stains, 8 m, 2 m, 0.5 m; the last two only where they resolve
     float4 n128 = gnoise3(i.q, 15u, qz_seed(QZ_SLOT_RELIEF));
-    float4 n32 = gnoise3(i.q, 13u, qz_seed(QZ_SLOT_CRMASK));
+    // water carries the stains down the slab: 32 m across, 128 m down the dip
+    LatticePoint3 qs = qj;
+    qs.sub.y = (float(qj.p.y & 3) + qj.sub.y) * 0.25;
+    qs.p.y = qj.p.y >> 2;
+    float4 n32 = gnoise3(qs, 13u, qz_seed(QZ_SLOT_CRMASK));
     float4 n8 = gnoise3(i.q, 11u, qz_seed(QZ_SLOT_WARP));
     float w2 = qz_w(2.0, fp), w05 = qz_w(0.5, fp);
     float4 n2 = w2 > 0.0 ? w2 * gnoise3(i.q, 9u, qz_seed(QZ_SLOT_JMASK_A)) : float4(0.0);
@@ -292,9 +290,9 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
-    s.iron = 0.08 + 0.46 * n128.x + 0.38 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
-    { RfLevel L = { 32.0, 3.0, 3.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
+    s.iron = 0.06 + 0.30 * n128.x + 0.30 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
+    { RfLevel L = { 32.0, 3.0, 5.0, 0.05, 0.22, 0.03 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
+    { RfLevel L = { 16.0, 1.5, 1.6, 0.10, 0.38, 0.04 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
     { RfLevel L = { 4.0, 0.80, 0.32, 0.22, 0.60, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
     { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.38, 0.11 }; rf_level(2u, L, qj, N, pal, x, s); }
     { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }

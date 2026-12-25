@@ -658,9 +658,10 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // so a cell never shows as a square; masked cells continue it through their borders.
         float own = c.f;
         // Soil does not hold on a wall: what the drawn surface shows as steeper than about
-        // 45 deg is bedrock, whatever the 2.4 m mask says of its map cell.
+        // 55 deg is bedrock, whatever the 2.4 m mask says of its map cell. (From 37 deg, as it
+        // first was, it stripped the oak brush off the slopes below the cliffs.)
         float3 nu = n / max(length(n), 1e-6);
-        float wall = 1.0 - smoothstep(0.56, 0.80, dot(nu, up));
+        float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
         float far = max(c.f, wall);
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
