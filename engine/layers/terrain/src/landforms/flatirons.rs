@@ -37,11 +37,13 @@ const RUNNELS: [(f32, f32); 2] = [(36.0, 0.24), (14.0, 0.04)];
 /// Length down the dip over which a runnel changes its depth, in spacings.
 const REACH: f32 = 5.0;
 /// Rise over run of a plate's edge on top of the ground's own.
-const EDGE: f32 = 3.0;
+const EDGE: f32 = 2.6;
 /// Across-strike slope of the runnel sides that edges are sized for.
-const SIDE: f32 = 0.35;
+const SIDE: f32 = 0.7;
 /// Steepest side of a hogback, rise over run: loose stone lies at 33 degrees.
 const REPOSE: f32 = 0.65;
+/// Share of the step hogbacks on gentle ground take: estimate, the lidar here has none.
+const HOG: f32 = 0.5;
 /// Spacing of the samples [`raw`] is made for, m: level-23 height pages.
 const PAGE: f32 = 1.2;
 /// Wavelength of which the coarse surface holds half the power, m: level-19 pages of 30 m radar (band-30-10).
@@ -139,8 +141,8 @@ pub fn raw_at(s: &Site, seed: [u32; 4], cell: f32, half: f32) -> f32 {
     let bare = smooth(-0.18, 0.18, lumps - cut) * rock.sqrt() * shows;
     // on gentle ground the plate side of a ridge may not pass the angle of repose
     let fall = -(s.grad[0] * l.strike[1] - s.grad[1] * l.strike[0]);
-    let ridge = ((REPOSE - fall) / (l.dip - fall).max(0.1)).clamp(0.0, 1.0);
-    let most = bare * (plate + (1.0 - plate) * hog * ridge);
+    let ridge = if l.dip <= REPOSE { 1.0 } else { ((REPOSE - fall) / (l.dip - fall).max(0.1)).clamp(0.0, 1.0) };
+    let most = bare * (plate + (1.0 - plate) * HOG * hog * ridge);
     let rate = l.rate.hypot(SIDE * plate);
 
     let (hi, hj) = s.cell(HOME);
@@ -161,7 +163,7 @@ pub fn raw_at(s: &Site, seed: [u32; 4], cell: f32, half: f32) -> f32 {
             let st = STREAM + 4 * k as u32;
             let x = (u + 4.0 * w[0][0]) / gap;
             let (lo, hi, own) = slab(x, seed, s, home, st);
-            let (t, c) = ((x - lo) / (hi - lo), 0.5 + 0.35 * (2.0 * unit(own[1]) - 1.0));
+            let (t, c) = ((x - lo) / (hi - lo), 0.5 + 0.15 * (2.0 * unit(own[1]) - 1.0));
             let cut = if t < c { t / c } else { (1.0 - t) / (1.0 - c) };
             let d = line(v / (REACH * gap) + unit(own[2]), seed, s, own[3], st + 1);
             // mean of cut x d is a quarter
@@ -179,9 +181,9 @@ pub fn raw_at(s: &Site, seed: [u32; 4], cell: f32, half: f32) -> f32 {
             // a plate is strong in one place and rotten in another
             let m = live * smooth(0.15, 0.45, line(u / (6.0 * thick) + unit(bed[2]), seed, s, bed[1], STREAM + 32 + k));
             let wide = (m * rate / (l.bed[2] * EDGE)).max(1.2 * cell * rate / size).max(0.4 * hog * (1.0 - plate)).clamp(0.05, 0.95);
-            let place = 0.5 + 0.45 * (1.0 - wide) * (2.0 * unit(bed[3]) - 1.0);
+            let place = 0.5 + 0.30 * (1.0 - wide) * (2.0 * unit(bed[3]) - 1.0);
             let r = ((t - place) / wide + 0.5).clamp(0.0, 1.0);
-            z += m * size / l.bed[2] * (r * r * (3.0 - 2.0 * r) - t);
+            z += m * size / l.bed[2] * (r - t);
         }
         dh += share * (z - s.elev);
     }
@@ -331,8 +333,9 @@ mod tests {
             let at = |x: f64, y: f64| { let s = k.site(x, y); zero_mean(&s, |t| raw(&k.site(d(t.i, o.i), d(t.j, o.j)), k.seed)) };
             for c in [9, 27, 45] {
                 let (i, j) = (f64::from(c % 8) * 32.0, f64::from(c / 8) * 32.0);
-                let m = (0..256).map(|q| at(i + f64::from(q % 16) * 2.0 + 1.0, j + f64::from(q / 16) * 2.0 + 1.0)).sum::<f32>() / 256.0;
-                assert!(m.abs() < 0.10, "cell {c}: mean {m}");
+                let v: Vec<f32> = (0..256).map(|q| at(i + f64::from(q % 16) * 2.0 + 1.0, j + f64::from(q / 16) * 2.0 + 1.0)).collect();
+                let (m, rms) = (v.iter().sum::<f32>() / 256.0, (v.iter().map(|h| h * h).sum::<f32>() / 256.0).sqrt());
+                assert!(m.abs() < 0.02 + 0.1 * rms, "cell {c}: mean {m}, rms {rms}"); // the rule of tools/landform-contract
                 for y in [3.0, 11.0, 27.0] { let e = at(i - 0.002, j + y) - at(i + 0.002, j + y); assert!(e.abs() < 0.03, "cell {c}: step {e}"); }
             }
         });
@@ -348,7 +351,19 @@ mod tests {
         // steep ground that cuts across the beds belongs to the ledges
         assert_eq!(weight(&Site { grad: [-0.32, 0.9], ..s }), 0.0);
         // where the survey has 1 m cells nothing is added
-        assert!(raw_at(&s, SEED, PAGE, 3.0).abs() < 0.05, "{}", raw_at(&s, SEED, PAGE, 3.0));
+        let rms = |half: f32| (0..500).map(|c| raw_at(&s.moved(c % 25 * 9000, c / 25 * 9000), SEED, PAGE, half).powi(2)).sum::<f32>().sqrt();
+        assert!(rms(3.0) < 0.1 * rms(HALF), "{} {}", rms(3.0), rms(HALF));
+    }
+
+    #[test]
+    fn homes_join() {
+        // across the edge of a level-14 cell, where planes and runnels change their origin
+        let s = Site { rock: 0.9, ..Site::flat(0.0, 0.0, [0.32, -0.9], Ground::Quartzite) };
+        for c in 0..300u32 {
+            let e = Site { i: (s.i >> 18 << 18) + ((c % 7) << 18), j: s.j + c * 40_009, ..s };
+            let step = raw(&e.moved(-1, 0), SEED) - raw(&e, SEED);
+            assert!(step.abs() < 0.03, "step {step} at {c}");
+        }
     }
 
     /// What a call costs: `--nocapture --ignored cost`.
