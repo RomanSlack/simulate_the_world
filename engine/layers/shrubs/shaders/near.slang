@@ -66,7 +66,8 @@ float2 leaf_lod(float rank, float k, float full)
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] uint seed,
-             [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed)
+             [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
+             [[vk::location(7)]] float2 slope)
 {
     VOut o;
     uint e = vid / 6u;
@@ -193,7 +194,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float lit = smoothstep(-0.18, 0.18, clear - (0.08 + 0.84 * fleck));
         o.light.x = lerp(clear, lit, 0.3 + 0.55 * resolved);
         float inside = saturate(dot(a, a));
-        o.light.y = (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
+        // steppe shrubs stand open to the sky, oak leaves shade each other
+        o.light.y = (kind == 0u ? (0.25 + 0.75 * inside) * lerp(0.35, 1.0, zr) : (0.45 + 0.55 * inside) * lerp(0.55, 1.0, zr)) * lerp(1.0, lerp(0.35, 1.0, zr), closed);
         o.light.z = kind == 0u ? 0.0 : 1.0;
         float age = h3.z - 0.5;
         float3 t3 = tint.rgb * float3(1.0 + 0.35 * age, 1.0 + 0.16 * age, 1.0 - 0.2 * age) * (0.85 + 0.3 * h2.z);
@@ -206,6 +208,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
+    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
     w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
@@ -213,6 +216,17 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;
     return o;
+}
+
+// Value noise in [0, 1] over the bark's plane (x across, y along).
+float bark_noise(float2 q)
+{
+    float2 c = floor(q), f = q - c;
+    f = f * f * (3.0 - 2.0 * f);
+    uint2 u = uint2(int2(c) + 4096);
+    float a = lerp(rnd3(u.x, u.y).x, rnd3(u.x + 1u, u.y).x, f.x);
+    float b = lerp(rnd3(u.x, u.y + 1u).x, rnd3(u.x + 1u, u.y + 1u).x, f.x);
+    return lerp(a, b, f.y);
 }
 
 [shader("fragment")]
@@ -237,16 +251,12 @@ float4 near_fs(VOut i) : SV_Target0
     float3 trans = i.trans * (1.0 - 0.5 * rib);
     if (i.light.z > 1.5)
     {
-        // grey plates about 2 x 5 cm between dark furrows, prefiltered to their mean
-        float rows = i.uv.y * 20.0;
-        float shift = rnd3(uint(int(floor(rows)) + 512), 5u).x;
-        float cols = (i.uv.x + 1.0) * 2.5 + shift;
-        float2 fr = float2(frac(cols), frac(rows));
-        float plate = rnd3(uint(int(floor(rows)) + 512), uint(int(floor(cols)) + 64)).y;
-        float2 ed = min(fr, 1.0 - fr);
-        float furrow = smoothstep(0.02, 0.2, min(ed.x, 1.6 * ed.y));
-        float near_k = saturate(1.6 - fwidth(rows) * 2.0);
-        refl *= lerp(0.86, (0.45 + 0.55 * furrow) * (0.8 + 0.5 * plate), near_k);
+        // long uneven ridges with dark furrows between them, prefiltered to their mean
+        float2 q = float2(i.uv.x * 3.2, i.uv.y * 9.0);
+        q.x += 0.9 * bark_noise(q * float2(0.4, 1.7) + 31.0);
+        float ridge = 0.65 * bark_noise(q) + 0.35 * bark_noise(q * float2(2.3, 3.1) + 11.0);
+        float near_k = saturate(1.5 - 1.2 * fwidth(q.x));
+        refl *= lerp(0.80, 0.35 + 0.95 * smoothstep(0.25, 0.7, ridge), near_k);
     }
     float3 hv = normalize(l + v);
     float nh = saturate(dot(n, hv));
@@ -255,7 +265,7 @@ float4 near_fs(VOut i) : SV_Target0
     // light that already met leaves: greener, reaches into the shade
     float3 rt = refl + trans;
     float3 inner = F.sun_w.rgb * (1.0 - 0.75 * i.light.x) * i.light.y * rt * rt * 0.9;
-    float3 sky = F.sky_w.rgb * i.light.y * (rt * 0.75 + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
+    float3 sky = F.sky_w.rgb * i.light.y * (rt * (abs(i.light.z - 1.0) < 0.5 ? 1.15 : 0.75) + 0.02) + F.sun_w.rgb * 0.05 * refl * (1.0 - 0.5 * i.light.y);
     direct += inner;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);

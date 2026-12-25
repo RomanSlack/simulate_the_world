@@ -76,6 +76,9 @@ pub const SAGE_FADE_M: [f32; 2] = [90.0, 60.0];
 /// There the 3 to 6 m class is shrub canopy in every community and the canopy closes further
 /// than the lidar measured, 1 - (1 - s)^(1 + ZONE_CLOSE).
 pub const ZONE_M: [f32; 2] = [2150.0, 2450.0];
+/// Below this (m) a sagebrush community is steppe whatever the lidar holds: the valley floor's
+/// measured canopy is the city's street trees.
+pub const FLOOR_M: f32 = 1480.0;
 pub const ZONE_CLOSE: f32 = 0.8;
 /// Ground reflectance bounds of the solved gap, relative to terrain's albedo.
 pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
@@ -224,12 +227,12 @@ impl Site {
         let t = ((h_m - ZONE_M[0]) / (ZONE_M[1] - ZONE_M[0])).clamp(0.0, 1.0);
         let vw = cv.is_some() as u32 as f32;
         let [r, g, b, h23] = cv.unwrap_or_default();
-        let zone = (1.0 - t * t * (3.0 - 2.0 * t)) * vw;
+        let zone = (1.0 - t * t * (3.0 - 2.0 * t)) * if vw > 0.0 { 1.0 } else { thicket };
         let thk = thicket / any.max(1e-3);
         let tall = thk.max(zone);
         let sl = 1.0 - (1.0 - (r + g * tall + b * thk).min(0.98)).powf(1.0 + ZONE_CLOSE * zone);
-        let s = if cv.is_some() { sl } else { sum(&|r| r[1] * r[0]) };
-        if s < SAGE_COVER * sage {
+        let s = if cv.is_some() { sl } else { 1.0 - (1.0 - sum(&|r| r[1] * r[0]).min(0.98)).powf(1.0 + ZONE_CLOSE * zone) };
+        if s < SAGE_COVER * sage || (sage > 0.5 && h_m < FLOOR_M) {
             // open sagebrush steppe: measured cover below the community's
             return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
         }
@@ -468,6 +471,7 @@ mod tests {
         assert_eq!(get("SAGE_FADE_M"), SAGE_FADE_M);
         assert_eq!(get("ZONE_M"), ZONE_M);
         assert_eq!(get("ZONE_CLOSE"), [ZONE_CLOSE]);
+        assert_eq!(get("FLOOR_M"), [FLOOR_M]);
         assert_eq!(get("H_CLASS"), H_CLASS);
     }
 

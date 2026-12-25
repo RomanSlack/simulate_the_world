@@ -59,6 +59,8 @@ pub struct NearShrub {
     pub drawn: f32,
     /// How closed the canopy around the crown is (0 to 1).
     pub closed: f32,
+    /// Rise of the ground per metre east and north.
+    pub slope: [f32; 2],
 }
 
 #[repr(C)]
@@ -240,6 +242,7 @@ impl NearPlacement {
             let south = -(DVec3::Z - up * up.z).normalize();
             let ins = lat.tan() * (n - nr).dot(south);
             let tshift = (TOPO_CONCAVITY as f64 * conc).clamp(-2.0, 2.0) as f32 - TOPO_ASPECT * ins as f32;
+            let tshift = if site.sage { 0.0 } else { tshift };
             let base = q - (q - g).dot(n) * n;
             let lp = LatticePoint3::from_metres(base.to_array());
             let z: f32 = oct.iter().map(|(w, a, sd)| a * gnoise3(&lp, *w, sd).v).sum::<f32>() / GNOISE3_RMS / var_all.sqrt();
@@ -261,6 +264,7 @@ impl NearPlacement {
                     full: full.clamp(600.0, LEAVES as f32),
                     drawn: 0.0,
                     closed: if cr.sage { 0.0 } else { pp * site.c_in },
+                    slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
                 },
                 near_u(h2),
             ));
@@ -310,7 +314,7 @@ impl NearShrubs {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, place: NearPlacement, sun_map: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("shrubs.near", SPIRV);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32, 4 => Float32, 5 => Float32, 6 => Float32, 7 => Float32x2];
         let mk = |sun: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(NEAR_PASS),
             layout: None,
@@ -373,9 +377,10 @@ impl NearShrubs {
         if (centre - st.centre).length() > 4.0 * REPLACE_M {
             // first frame or a cut: block
             st.pending = None;
+            let t = std::time::Instant::now();
             st.list = self.place.place(centre, r);
             st.centre = centre;
-            eprintln!("shrubs.near: {} crowns placed", st.list.len());
+            eprintln!("shrubs.near: {} crowns placed in {:.0} ms", st.list.len(), t.elapsed().as_secs_f64() * 1e3);
         } else if centre != st.centre && st.pending.is_none() {
             let (tx, rx) = std::sync::mpsc::channel();
             let p = self.place.clone();
@@ -519,11 +524,6 @@ mod tests {
         let flat: HeightFn = Arc::new(|_, _| 2000.0);
         assert!(!ground_within(&flat, camera(1.4 * reach), reach));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     /// Two placements started from different centres see the same ground, bit for bit.
     #[test]
