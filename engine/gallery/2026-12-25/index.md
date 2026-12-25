@@ -79,3 +79,6 @@
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `night-07-west-before-after.jpg`: live engine, towards the afterglow at sun -4.6, -8 and -12.8 deg, swarm base against swarm/night.
+- `night-09-moonlit-night-and-dawn.jpg`: live engine, full moon night of October 30 2012 from dusk to sunrise in one run. Open: green haze at moonrise (01:20), clouds wound into hooks after hours of drift.
+- `night-10-dusk-grass-bands.jpg`: dusk grass enlarged 3 times. Red and green bands came from an 8-bit shade normalised by a beam with no blue in it.
