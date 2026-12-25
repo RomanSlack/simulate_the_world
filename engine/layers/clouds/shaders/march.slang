@@ -451,7 +451,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     uint n = uint(ceil(steps));
     float k = log(1.0 + len / base);
     float ek = len / base;
-    LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
+    // The column's lighting is evaluated at its first lit sample: most steps of most rays are
+    // clear air, and a distant ray refetches its column every step (ADR 0111).
+    LightCol lc = {};
+    bool lc_ok = false;
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
     // sample): the normal-section sphere radius depends on the direction only.
@@ -508,7 +511,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
                 {
                     c = cl_column(p);
-                    lc = light_col(p, c, cos_s, e_sky_cam);
+                    lc_ok = false;
                     c_at = t;
                 }
                 fp = t * pa;
@@ -620,6 +623,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             lh = h_sig;
             sig_next = sig;
             step_done = true;
+        }
+        if (do_light && !lc_ok)
+        {
+            lc = light_col(dir * c_at, c, cos_s, e_sky_cam);
+            lc_ok = true;
         }
         float wi = do_light ? ica_weight(fp) : 0.0;
         // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
