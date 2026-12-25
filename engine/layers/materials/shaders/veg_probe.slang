@@ -38,3 +38,19 @@ void veg_probe_main(uint3 id : SV_DispatchThreadID)
         found[4u * id.x + 3u] = float4(p.lit.g, p.shade.g, veg_lit_share(p.share, c.v.w, c.l.w), veg_skyline(c.form.w, c.form.xyz, c.n.w, 80.0));
     }
 }
+
+// l.w evaluations of veg_view per case, for the cost print in tests/veg_aggregate.rs.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void veg_cost_main(uint3 id : SV_DispatchThreadID)
+{
+    Case c = cases[id.x & 4095u];
+    float acc = 0.0;
+    for (int k = 0; k < int(c.l.w); k++)
+    {
+        VegView w = veg_view(c.form.w + 0.003 * float(k), c.form.xyz, c.v.xyz, c.l.xyz, c.n.xyz, float3(0.0, 0.0, 1.0));
+        acc += w.kg + w.dg + w.crown_lit + w.kc_dir + w.kc_tr + w.kc_sky + w.area;
+    }
+    if (acc < -1.0) // never: keeps the work without the memory traffic
+        found[id.x & 4095u] = float4(acc, acc, acc, acc);
+}

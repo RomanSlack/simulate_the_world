@@ -1,7 +1,8 @@
 //! What each vegetation pass returned for the same stand on 2026-12-24, against `veg_aggregate`
 //! and ray traced crowns. Luminance only. The ports below follow the shaders line by line:
 //! `trees-conifer/stand/shaders/stand.slang` (stand_fractions, kfix, kv), `shrubs.slang`
-//! (crown_shade_mean, k_ref, cs_v, gsun), `grass.slang` (canopy_main), terrain's Lambert shade.
+//! (crown_shade_mean, k_ref, cs_v, gsun), `grass.slang` (canopy_main), `steppe.slang` (the means past
+//! its drawn plants). Terrain itself is Lambert: 1 in every column of radiance.
 //! Run: `cargo run --release -p stw-materials --example veg_compare`
 #[path = "../tests/support/crowns.rs"]
 mod crowns;
@@ -12,9 +13,6 @@ use stw_materials::veg_aggregate::*;
 
 const UP: Vec3 = Vec3::Z;
 const PX: f32 = 0.000_674; // radians per pixel: 40 degrees over 1080 rows
-/// Sun (per unit normal irradiance) and clear sky, terrain's shade units.
-const S: f32 = 1.0;
-const K: f32 = 0.16;
 
 fn dir(zenith: f32, azimuth: f32) -> Vec3 {
     let (z, a) = (zenith.to_radians(), azimuth.to_radians());
@@ -25,13 +23,18 @@ struct Look {
     v: Vec3,
     l: Vec3,
     n: Vec3,
+    s: f32, // sun, per unit normal irradiance
+    k: f32, // sky
 }
+
+/// Bounds of the gap ground over the page (GAP_RATIO, shrubs/src).
+const GAP: (f32, f32) = (0.4, 1.8);
 
 /// Radiance over (albedo x Lambert), and the visible shadow share.
 type Seen = (f32, f32);
 
 fn open(g: &Look) -> f32 {
-    S * g.l.dot(g.n).max(0.0) + K * (0.6 + 0.4 * g.n.z)
+    g.s * g.l.dot(g.n).max(0.0) + g.k * (0.6 + 0.4 * g.n.z)
 }
 
 /// Shares and light terms of the stand's own closed forms.
@@ -78,7 +81,7 @@ fn stand(alb: f32, rho: f32, tau: f32, cover: f32, f: VegForm, g: &Look, l0: Vec
     let rg = ((alb - occ * c) / den).clamp(0.01, 0.6);
     let kf = alb / (rg * den + occ * c);
     let p = sphere(veg_surface_cover(c_in, g.n.z), f, g.v, g.l, g.n);
-    let (tg, tc) = terms(&p, S, K, g.l, g.n);
+    let (tg, tc) = terms(&p, g.s, g.k, g.l, g.n);
     let mean = occ * kf * (rg * tg + tc) + (1.0 - occ) * kf * rg * open(g);
     let kv = if pinned { (alb * open(g) / mean).clamp(0.25, 4.0) } else { 1.0 };
     let shadow = occ * (p.gv - p.kg + (1.0 - p.gv) * (1.0 - p.mutual * 0.5 * (1.0 + g.v.dot(g.l))));
@@ -107,26 +110,42 @@ fn shrubs(alb: f32, a_c: f32, s: f32, h: f32, g: &Look) -> Seen {
     let cr = 0.9397f32;
     let gs = (1.0 - s).powf(1.0 / cr - 1.0);
     let k_ref = 0.85 * gs + 0.15 * (1.0 - 0.5 * s);
-    let gap = ((alb - s * a_c) / ((1.0 - s) * k_ref)).clamp(0.4 * alb, 1.8 * alb);
-    let can = ((alb - (1.0 - s) * k_ref * gap) / s).clamp(0.5 * a_c, 2.0 * a_c);
+    let gap = alb * ((alb - s * a_c) / ((1.0 - s) * k_ref * alb)).clamp(GAP.0, GAP.1);
+    let can = ((alb - (1.0 - s) * k_ref * gap) / s).clamp(0.7 * a_c, 1.6 * a_c);
     let sd = (g.l - g.n * g.l.dot(g.n)).normalize_or_zero();
     let m_ref = mean(g.n, g.n, g.n * cr + sd * (1.0 - cr * cr).sqrt());
     let m = mean(g.v, g.n, g.l);
     let ndl = g.l.dot(g.n).max(0.0);
-    let sky = K * (0.6 + 0.4 * g.n.z);
+    let sky = g.k * (0.6 + 0.4 * g.n.z);
     let cv = 1.0 - (1.0 - s).powf(1.0 / g.v.dot(g.n).max(0.2));
     // patch shadow: the point a shadow length toward the sun is canopy with the mean chance
     let long = h * (1.0 - ndl * ndl).max(0.0).sqrt() / ndl.max(0.1);
     let sun = (1.0 - s).powf(1.0 / ndl.max(0.15) - 1.0).min(if long > 1.0 { 1.0 - occ * c_in } else { 1.0 });
-    let lc = can * (S * m.0 * cr / m_ref.0 + sky * m.1 / m_ref.1);
-    let lg = gap * (S * ndl * sun + sky * (1.0 - 0.5 * s));
+    let lc = can * (g.s * m.0 * cr / m_ref.0 + sky * m.1 / m_ref.1);
+    let lg = gap * (g.s * ndl * sun + sky * (1.0 - 0.5 * s));
     // these statistics give the canopy no shaded side: only shadowed ground is dark
     ((cv * lc + (1.0 - cv) * lg) / (alb * open(g)), (1.0 - cv) * (1.0 - sun))
 }
 
+/// materials steppe.slang past its drawn plants: ratios over the page, lit at a normal that leans
+/// to the viewer. `shr`, `grs`: shrub and tussock shares; straw, dry ground.
+fn steppe(shr: f32, grs: f32, g: &Look) -> Seen {
+    let y = |r: f32, gr: f32, b: f32| 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+    let (soil, straw, sage) = (y(1.22, 1.20, 1.22), y(1.30, 1.24, 1.02), y(0.70, 0.84, 0.92));
+    let c = g.v.dot(g.n).max(0.004);
+    let cot = (1.0 - c * c).max(0.0).sqrt() / c;
+    let fs = 1.0 - (-shr * (0.35 + 0.45 * cot) * 0.50).exp();
+    let ft = 1.0 - (-grs * (0.10 + 0.17 * cot) * 8.0).exp();
+    let toward = (g.v - UP * g.v.z + UP * 2.2).normalize();
+    let ratio = (soil * 0.8 + (straw * 0.98 - soil * 0.8) * ft) * (1.0 - fs) + sage * 1.02 * fs;
+    let n = g.n.lerp(toward, 0.6 * ft).normalize();
+    let n = n.lerp(toward, 0.7 * fs).normalize();
+    (ratio * open(&Look { n, ..*g }) / open(g), 0.0) // the means hold no shaded share
+}
+
 /// grass.slang canopy_main on drained flats, past the blades: tufts with a fixed height shade.
 fn grass(alb: f32, g: &Look) -> Seen {
-    let (dens, r, h, fill, leaf, ground, lean, t) = (23.0f32, 0.148f32, 0.29f32, 0.5f32, 0.205f32 * 1.2, 0.185f32, 0.70f32, 0.085f32);
+    let (dens, r, h, fill, leaf, ground, lean, t) = (23.0f32, 0.148f32, 0.29f32, 0.5f32, 0.205f32 * 1.17, 0.185f32, 0.70f32, 0.085f32);
     let mu = g.v.dot(g.n).max(0.02);
     let tan = (1.0 - mu * mu).max(0.0).sqrt() / mu;
     let cq = 1.0 - (-dens * (PI * r * r + 2.0 * r * h * tan) * fill).exp();
@@ -150,10 +169,10 @@ fn grass(alb: f32, g: &Look) -> Seen {
         let face = st(0.0, 0.28, w);
         let direct = (0.5 * leaf * (1.0 + t) * (1.0 - face) + face * if nl > 0.0 { leaf } else { leaf * t }) * nl.abs();
         let nu = nn.z * face;
-        m += w * (S * vs * direct + K * vk * (leaf * (0.6 + 0.4 * nu) + leaf * t * 0.3 * (1.0 - nu)));
+        m += w * (g.s * vs * direct + g.k * vk * (leaf * (0.6 + 0.4 * nu) + leaf * t * 0.3 * (1.0 - nu)));
         ws += w;
     }
-    let lg = ground * (S * g.l.dot(g.n).max(0.0) * 0.80 + K * (0.6 + 0.4 * g.n.z) * 0.86);
+    let lg = ground * (g.s * g.l.dot(g.n).max(0.0) * 0.80 + g.k * (0.6 + 0.4 * g.n.z) * 0.86);
     ((cq * m / ws + (1.0 - cq) * lg) / (alb * open(g)), (1.0 - cq) * 0.20 + cq * (1.0 - vs))
 }
 
@@ -161,7 +180,7 @@ fn traced(f: VegForm, cover: f32, g: &Look, alb: f32, m: &VegMatter) -> Seen {
     let d = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
     let s = crowns::stat(&crowns::trace(f.r as f64, f.b as f64, f.hc as f64, cover as f64, d(g.v), d(g.l), d(g.n), d(UP), 160, 160, f.r as f64 / 2.0, 3, 0.0));
     let w = VegView { gv: s.gv as f32, kg: s.kg as f32, dg: s.dg as f32, crown_lit: s.crown_lit as f32, kc_dir: s.kc_dir as f32, kc_tr: s.kc_tr as f32, kc_sky: s.kc_sky as f32, kc_fill: (1.0 - s.gv - s.kc_sky) as f32, area: 0.0 };
-    let t = veg_terms(&w, VegLight { sun: Vec3::splat(S), sky: Vec3::splat(K) }, g.l, g.n, UP, Vec3::splat(alb));
+    let t = veg_terms(&w, VegLight { sun: Vec3::splat(g.s), sky: Vec3::splat(g.k) }, g.l, g.n, UP, Vec3::splat(alb));
     (veg_pixel(&w, &t, m).mean.x / (alb * open(g)), w.shadow())
 }
 
@@ -176,15 +195,17 @@ fn main() {
         ("sagebrush", VegForm { r: 0.45, b: 0.35, hc: 0.45 }, 0.16, 0.085, 0.080, 0.005, 0.0),
         ("bunchgrass", VegForm { r: 0.15, b: 0.17, hc: 0.18 }, 0.55, 0.080, 0.120, 0.020, 0.0),
     ];
-    println!("radiance / (albedo x Lambert), Lambert terrain = 1: stand, stand without kv, shrubs, grass, veg_aggregate, ray traced");
+    println!("radiance / (albedo x Lambert), Lambert terrain = 1: stand, stand without kv, shrubs, grass, steppe, veg_aggregate, ray traced");
     println!("visible shadow: stand, shrubs, grass, veg_aggregate, ray traced; last: shadow already in the page");
     for (name, f, cover, alb, rho, tau, slope) in kinds {
-        for (sun, z, az) in [("behind (vv001)", 51.0f32, 200.0f32), ("side (vv009, owner)", 26.0, 260.0), ("in front", 45.0, 340.0)] {
+        for (sun, z, az) in [("page: nadir, noon", 17.3f32, 90.0f32), ("behind (vv001)", 51.0, 200.0), ("side (vv009, owner)", 26.0, 260.0), ("in front", 45.0, 340.0)] {
             // the slope faces the viewer below it; the flats are seen 4 degrees above grazing
             let n = dir(slope, 180.0);
             let v = if slope > 0.0 { dir(98.0, 180.0) } else { dir(86.0, 180.0) };
-            let g = Look { v, l: dir(z, az), n };
-            let lt = VegLight { sun: Vec3::splat(S), sky: Vec3::splat(K) };
+            let page = sun.starts_with("page");
+            let g = if page { Look { v: UP, l: l0, n: UP, s: 0.85 / c0, k: 0.15 } } else { Look { v, l: dir(z, az), n, s: 1.0, k: 0.16 } };
+            let n = g.n;
+            let lt = VegLight { sun: Vec3::splat(g.s), sky: Vec3::splat(g.k) };
             let at_ref = veg_view(cover, f, UP, l0, UP, UP);
             let raw = VegMatter { ground: Vec3::ZERO, crown: Vec3::splat(rho), leaf: Vec3::splat(tau) };
             let m = veg_unshadow(Vec3::splat(alb), raw, &at_ref, c0, 1.0, 0.01, 0.6);
@@ -195,7 +216,8 @@ fn main() {
             let b = stand(alb, rho, tau, cover, f, &g, l0, false);
             let h = shrubs(alb, rho, cover.min(0.9), 2.0 * f.b, &g);
             let gr = grass(alb, &g);
-            println!("{name:15} sun {sun:20} view {:.0} | {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2}", g.v.dot(n).acos().to_degrees(), a.0, b.0, h.0, gr.0, p.mean.x / (alb * open(&g)), tr.0, a.1, h.1, gr.1, w.shadow(), tr.1, at_ref.shadow());
+            let st = steppe(0.30, 0.65, &g);
+            println!("{name:15} sun {sun:20} view {:.0} | {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2}", g.v.dot(n).acos().to_degrees(), a.0, b.0, h.0, gr.0, st.0, p.mean.x / (alb * open(&g)), tr.0, a.1, h.1, gr.1, w.shadow(), tr.1, at_ref.shadow());
             if az == 260.0 {
                 let sd0 = (p.lit.x - p.shade.x) * (p.share * (1.0 - p.share)).sqrt() / p.mean.x;
                 let row: Vec<String> = [50.0f32, 200.0, 1000.0, 5000.0].iter().map(|d| format!("{d:.0} m {:.2} m/px {:.2}", d * PX, sd0 * veg_keep(w.area, d * PX))).collect();
