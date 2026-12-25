@@ -51,8 +51,20 @@ impl PageSet {
         (self.keys, self.data) = (keys, data);
     }
 
+    /// Reads a page file. Every error names the path; a file that is not exactly as long as its
+    /// header promises (cut short, still being copied) is one.
     pub fn read(path: &Path) -> io::Result<PageSet> {
-        let mut f = io::BufReader::new(std::fs::File::open(path)?);
+        Self::read_file(path).map_err(|e| {
+            let text = e.to_string();
+            let path = path.display().to_string();
+            io::Error::new(e.kind(), if text.contains(&path) { text } else { format!("{path}: {text}") })
+        })
+    }
+
+    fn read_file(path: &Path) -> io::Result<PageSet> {
+        let file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        let mut f = io::BufReader::new(file);
         let mut magic = [0u8; 8];
         f.read_exact(&mut magic)?;
         if &magic != MAGIC {
@@ -68,6 +80,13 @@ impl PageSet {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{}: bad header {hdr:?}", path.display()),
+            ));
+        }
+        let want = 24 + n as u64 * (12 + (PAGE * PAGE * words) as u64 * 4);
+        if len != want {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: cut short or damaged, {len} bytes, the header asks for {want}", path.display()),
             ));
         }
         let mut dir = vec![0u32; 3 * n as usize];
