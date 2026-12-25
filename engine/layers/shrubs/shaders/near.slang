@@ -6,14 +6,15 @@
 
 #include "../../procgen-core/shaders/procgen.slang"
 #include "autumn_leaf.slang"
+#include "../../plant-motion/shaders/sway.slang"
 
 struct Frame
 {
     float4x4 view_proj; // camera-relative ECEF -> clip
     float4 sun;         // direction (ECEF); w radians per pixel
-    float4 sun_w;       // w the camera's elevation (m)
+    float4 sun_w;       // w day of year + the camera's elevation (m) / 10000
     float4 sky_w;       // w 1: drawing the trees' sun depth map
-    float4 wind;        // filtered wind (ECEF m/s); w day of year
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
 
@@ -26,6 +27,7 @@ struct VOut
     nointerpolation float3 refl : REFL;
     nointerpolation float3 trans : TRANS;
     nointerpolation float4 light : LIGHT;  // sun reaching the leaf, sky access, shape (0 lobed, 1 plain), resolved
+    float2 motion : MOTION;                // NDC, this frame to the last (vis.motion)
 };
 
 static const float TAU = 6.2831853;
@@ -173,7 +175,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             len = 0.075; wid = 0.008;
             if (u.z > 0.0 && rnd3(seed + e, 14u).x < 0.75)
             {
-                float2 bloom = rabbitbrush_bloom(F.wind.w, F.sun_w.w + dot(pos_h.xyz, up), rnd3(seed, 91u).x);
+                float2 bloom = rabbitbrush_bloom(floor(F.sun_w.w), frac(F.sun_w.w) * 10000.0 + dot(pos_h.xyz, up), rnd3(seed, 91u).x);
                 wid = lerp(wid, 0.028, saturate(bloom.x + 0.6 * bloom.y));
                 len = lerp(len, 0.045, saturate(bloom.x + 0.6 * bloom.y));
             }
@@ -210,12 +212,12 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (kind == 0u) { o.refl = float3(0.076, 0.095, 0.041) * t3; o.trans = float3(0.066, 0.092, 0.012) * t3; }
         else if (kind == 1u) { o.refl = float3(0.290, 0.310, 0.230) * t3; o.trans = float3(0.050, 0.060, 0.026) * t3; }
         else { o.refl = float3(0.155, 0.165, 0.095) * t3; o.trans = float3(0.050, 0.070, 0.016) * t3; }
-        float elevation = F.sun_w.w + dot(pos_h.xyz, up);
+        float elevation = frac(F.sun_w.w) * 10000.0 + dot(pos_h.xyz, up);
         float3 hp = rnd3(seed, 91u), hl = rnd3(seed + e, 14u);
         if (kind == 0u)
         {
             // the season (ADR 0130); the crown's top leads
-            AutumnLeaf fall = autumn_leaf(tint.w > 0.1 ? AUT_MAPLE : AUT_OAK, F.wind.w, elevation, hp.x, hp.y, 0.7 * q.z - 0.35, hl); // q: the leaf's centre, one answer for all its corners
+            AutumnLeaf fall = autumn_leaf(tint.w > 0.1 ? AUT_MAPLE : AUT_OAK, floor(F.sun_w.w), elevation, hp.x, hp.y, 0.7 * q.z - 0.35, hl); // q: the leaf's centre, one answer for all its corners
             o.refl = lerp(o.refl, fall.refl * (0.85 + 0.3 * h2.z), fall.turned);
             o.trans = lerp(o.trans, fall.trans, fall.turned);
             gone = gone || !fall.on;
@@ -225,7 +227,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         else if (kind == 2u && u.z > 0.0 && hl.x < 0.75)
         {
             // flower heads crown the shoots, then stand on as seed
-            float2 bloom = rabbitbrush_bloom(F.wind.w, elevation, hp.x);
+            float2 bloom = rabbitbrush_bloom(floor(F.sun_w.w), elevation, hp.x);
             float3 head = hl.y < bloom.x ? RABBITBRUSH_GOLD : RABBITBRUSH_SEED;
             if (hl.y < bloom.x + bloom.y)
             {
@@ -239,8 +241,17 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
     float hz = max(p.z, 0.0);
-    w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+    // The crown bends as one, as in shrubs.slang: the wind is read at its root.
+    float3 lean[2];
+    [unroll] for (uint f = 0u; f < 2u; f++)
+    {
+        float2 air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
+        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
+    }
+    float3 before = w + lean[1];
+    w += lean[0];
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
+    o.motion = object_motion(F.view_proj, w, before);
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;
     return o;
@@ -257,8 +268,14 @@ float bark_noise(float2 q)
     return lerp(a, b, f.y);
 }
 
+struct FsOut
+{
+    float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
+};
+
 [shader("fragment")]
-float4 near_fs(VOut i) : SV_Target0
+FsOut near_fs(VOut i)
 {
     if (i.light.z < 0.5)
     {
@@ -302,5 +319,8 @@ float4 near_fs(VOut i) : SV_Target0
     direct += inner;
     float3 sum = direct + sky;
     float3 yy = float3(0.25, 0.6, 0.15);
-    return float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    FsOut o;
+    o.shade = float4(sum, 1.0 + saturate(dot(direct, yy) / max(dot(sum, yy), 1e-8)));
+    o.motion = i.motion;
+    return o;
 }

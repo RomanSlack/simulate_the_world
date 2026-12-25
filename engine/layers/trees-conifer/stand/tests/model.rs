@@ -483,10 +483,10 @@ fn aspen_flag_is_apart_from_the_conifer_flag() {
     let mut groves = 0;
     for c in stw_ecology::table::communities() {
         let w = t[c.id as usize * FORM_STRIDE + 7][3];
-        let aspen = c.name.contains("Aspen Forest");
+        let aspen = stw_ecology::clones::groves_on() && c.name.contains("Aspen Forest");
         assert_eq!(w < 0.0, aspen, "{}: {w}", c.name);
         groves += aspen as u32;
     }
-    assert!(groves > 0);
+    assert_eq!(groves > 0, stw_ecology::clones::groves_on());
     assert!(include_str!("../shaders/stand.slang").contains("max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0)"));
 }

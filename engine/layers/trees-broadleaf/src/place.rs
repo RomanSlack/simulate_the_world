@@ -382,6 +382,9 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             }
             let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
             let h = ground.height(lat.to_degrees(), lon.to_degrees());
+            if !h.is_finite() {
+                return None; // water
+            }
             let sp = &SPECIES[species as usize];
             let u = stw_procgen_core::rand01(look[1]);
             // One riparian tree in four is a younger cohort.
