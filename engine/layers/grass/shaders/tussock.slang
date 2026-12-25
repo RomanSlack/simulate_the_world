@@ -9,6 +9,7 @@ static const uint TUFT_SEGS[5] = { 5u, 3u, 2u, 2u, 2u };
 static const uint TUFT_NODE[5][6] = {
     { 0u, 1u, 2u, 3u, 4u, 5u }, { 0u, 2u, 4u, 5u, 5u, 5u }, { 0u, 3u, 5u, 5u, 5u, 5u }, { 0u, 3u, 5u, 5u, 5u, 5u }, { 0u, 3u, 5u, 5u, 5u, 5u }
 };
+static const float TUFT_HEADS[5] = { 3.0, 3.0, 3.0, 2.0, 1.0 }; // strands per head
 // A level ends at this distance (m) for a bluebunch wheatgrass of mean size, and hands its
 // strips over from the first number on.
 static const float2 TUFT_REACH[5] = { float2(3.2, 4.8), float2(8.5, 13.0), float2(19.0, 28.0), float2(46.0, 62.0), float2(1e6, 2e6) };
@@ -85,7 +86,8 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     // Strips handing over to the next level narrow away while the ones that stay widen.
     bool stays = (e & 0x40000000u) != 0u, fresh = (e & 0x80000000u) != 0u;
     float widen = asfloat(tuft_lists[hd + (stalk ? 3u : 2u)]);
-    if (kind >= 3u) widen = 1.0;
+    if (kind == 3u) widen = 1.0;
+    if (kind == 4u) widen = lerp(3.0 / TUFT_HEADS[level], 3.0 / TUFT_HEADS[min(level + 1u, TUFT_LEVELS - 1u)], stays && !fresh ? over : 0.0) * lerp(widen, asfloat(tuft_lists[hd + (level + 1u < TUFT_LEVELS ? 7u : 3u)]), stays ? over : 0.0);
     float fade = 1.0;
     if (level + 1u < TUFT_LEVELS)
     {
@@ -109,7 +111,12 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     // the plant leans as one: pushed to a side, and a little with the prevailing wind
     float slump = 2.0 * PI * hashf(ch.z);
     float2 lean = float2(cos(slump), sin(slump)) * (.05 + .30 * age * hashf(cg.y)) + fr.wind.xy * .10;
-    if (old) lean += float2(cos(part * 90.0), sin(part * 90.0)) * .9;
+    if (old)
+    {
+        // last year's stalks have shed their heads and slump
+        if (kind >= 3u) return o;
+        lean += float2(cos(part * 90.0), sin(part * 90.0)) * .55;
+    }
     float2 xy = float2(rot.x * q.x - rot.y * q.y, rot.y * q.x + rot.x * q.y);
     float2 txy = float2(rot.x * tg.x - rot.y * tg.y, rot.y * tg.x + rot.x * tg.y);
     float z = max(q.z, 0.0), H = max(S.shape.x, S.shape.y);
@@ -207,12 +214,12 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     if (stalk)
     {
         float3 head = lerp(S.head.rgb, S.green.rgb * 1.35, .79 * delay);
-        refl = old ? float3(.215, .188, .142) : lerp(head, head * float3(1.06, .95, .84), tone * .8) * tint;
+        refl = old ? float3(.150, .122, .086) : lerp(head, head * float3(1.06, .95, .84), tone * .8) * tint;
         refl *= .78 + .44 * hashf(hash4(asuint(part), c.info.z, 7u, 1u).x);
         if (kind == 2u)
             refl *= lerp(lerp(float3(.80, .62, .48), float3(.62, .80, .52), tone), float3(1.0), smoothstep(.0, .60, t));
         else
-            refl *= lerp(float3(1.22, 1.18, 1.20), float3(1.1), delay) * (.85 + .3 * r8);
+            refl *= lerp(float3(1.08, 1.05, 1.06), float3(1.0), delay) * (.85 + .3 * r8);
         trans = kind == 2u ? .15 : .45; // glumes and awns glow against the sun
     }
     else if (kind == 1u)
@@ -244,7 +251,7 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     o.refl = refl;
     o.misc = float4(hf, trans, sgn * wd / wg, round ? 1.0 : 0.0);
     o.leaf = float4(t, rnd, 0.0, 0.0);
-    o.ext = float4(.5 * wd * sgn, .5 * width, 0.0, t * a7.z);
+    o.ext = float4(.5 * wd * sgn, .5 * width, -1.0, t * a7.z); // z: a library strip
     return o;
 }
 

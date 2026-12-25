@@ -1665,7 +1665,8 @@ BladeTargets straw(BladeOut i)
         alpha = lerp(alpha, fade * c.x, i.ext.w);
         strand_tone = lerp(1.0, c.y, i.ext.w);
     }
-    if (alpha < (stalk ? .08 : 1.0 / 255.0))
+    // A trace of a strip would take the depth of its pixel from the ground behind it.
+    if (alpha < (stalk ? .08 : i.ext.z < -.5 ? .035 : 1.0 / 255.0))
         discard;
     // The terrain depth test clips the buried geometry. A second
     // horizontal cut here leaves detached stems on the downhill side.

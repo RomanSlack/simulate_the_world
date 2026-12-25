@@ -16,6 +16,9 @@ pub const SECTORS: usize = 8;
 pub const STRIPS: [usize; LEVELS] = [448, 160, 96, 48, 16];
 pub const SEGS: [u16; LEVELS] = [5, 3, 2, 2, 2];
 const HEAD: usize = 16;
+/// Strands of a head seen from afar, and how many of them a level draws (shader TUFT_HEADS).
+const HEAD_STRIPS: usize = 3;
+const HEADS: [usize; LEVELS] = [3, 3, 3, 2, 1];
 /// Points along a strip.
 const NODES: usize = 6;
 /// `float4`s per strip: the nodes, then (side, kind), then (random, plant part, length, cover).
@@ -29,7 +32,7 @@ enum Kind {
     Culm = 2,
     /// Spikelets and awns, drawn near.
     Floret = 3,
-    /// The whole head as one strip of its mean cover, drawn far.
+    /// Strands that stand for the whole head, drawn far.
     Head = 4,
 }
 
@@ -74,7 +77,7 @@ const HABITS: [Habit; 11] = [
     Habit { code: "HECO26", leaves: 66, width_m: 0.0011, sag: [4.0, 22.0], open: [0.05, 0.55], thatch: 26, culms: 10, culm_w: 0.0010, culm_sag: 2.4, head: Head::Needle, head_part: 0.32 },
     Habit { code: "LECI4", leaves: 90, width_m: 0.0075, sag: [2.0, 14.0], open: [0.04, 0.40], thatch: 34, culms: 16, culm_w: 0.0028, culm_sag: 1.0, head: Head::Spike, head_part: 0.12 },
     Habit { code: "DISP", leaves: 86, width_m: 0.0022, sag: [0.5, 2.5], open: [0.20, 0.80], thatch: 20, culms: 4, culm_w: 0.0011, culm_sag: 0.6, head: Head::Narrow, head_part: 0.22 },
-    Habit { code: "SPAI", leaves: 90, width_m: 0.0022, sag: [3.0, 16.0], open: [0.05, 0.60], thatch: 34, culms: 12, culm_w: 0.0013, culm_sag: 1.6, head: Head::Open, head_part: 0.36 },
+    Habit { code: "SPAI", leaves: 90, width_m: 0.0022, sag: [3.0, 16.0], open: [0.05, 0.60], thatch: 34, culms: 10, culm_w: 0.0013, culm_sag: 1.6, head: Head::Open, head_part: 0.36 },
     Habit { code: "CAGE2", leaves: 64, width_m: 0.0023, sag: [5.0, 26.0], open: [0.08, 0.65], thatch: 16, culms: 9, culm_w: 0.0010, culm_sag: 2.0, head: Head::Narrow, head_part: 0.08 },
     Habit { code: "BRMA4", leaves: 44, width_m: 0.0068, sag: [5.0, 24.0], open: [0.05, 0.50], thatch: 10, culms: 5, culm_w: 0.0016, culm_sag: 2.4, head: Head::Nodding, head_part: 0.22 },
     Habit { code: "VUOC", leaves: 30, width_m: 0.0009, sag: [1.0, 8.0], open: [0.0, 0.35], thatch: 6, culms: 14, culm_w: 0.0006, culm_sag: 1.2, head: Head::Narrow, head_part: 0.27 },
@@ -266,9 +269,20 @@ fn grow(h: &Habit, seed: u64) -> Vec<Strip> {
             Head::Narrow => (0.007, 0.42),
             Head::Nodding => (0.034, 0.19),
         };
-        add(Kind::Head, rnd, std::array::from_fn(|n| at(h0 + h.head_part * n as f32 / 5.0)), [0.5 * hw, 0.95 * hw, hw, 0.9 * hw, 0.6 * hw, 0.15 * hw], [-sa, ca, 0.0], len * h.head_part, hc);
+        for j in 0..HEAD_STRIPS {
+            // strands spread through the head, together as wide as the plant matter in it
+            let a = std::f32::consts::TAU * (j as f32 / HEAD_STRIPS as f32 + part);
+            let out = 0.42 * hw;
+            let pts = std::array::from_fn(|n| {
+                let t = n as f32 / 5.0;
+                let p = at(h0 + h.head_part * (0.15 * j as f32 + (1.0 - 0.15 * j as f32) * t));
+                [p[0] + a.cos() * out * t, p[1] + a.sin() * out * t, p[2]]
+            });
+            let wide = hw * hc / HEAD_STRIPS as f32;
+            add(Kind::Head, rnd, pts, [0.6, 1.0, 1.2, 1.1, 0.8, 0.3].map(|k| k * wide), [-sa, ca, 0.0], len * h.head_part, 1.0);
+        }
         // near: florets, awns and hairs, each from a point on the axis along its own direction
-        let n = match h.head { Head::Spike => 9, Head::Open => 13, Head::Needle => 12, Head::Narrow => 9, Head::Nodding => 7 };
+        let n = match h.head { Head::Spike => 11, Head::Open => 13, Head::Needle => 12, Head::Narrow => 9, Head::Nodding => 7 };
         for i in 0..n {
             let u = h0 + h.head_part * (i as f32 + 0.3 + 0.4 * rng.f()) / n as f32;
             let (p, q) = (at(u - 0.01), at(u + 0.01));
@@ -293,7 +307,7 @@ fn grow(h: &Habit, seed: u64) -> Vec<Strip> {
             match h.head {
                 Head::Spike => {
                     let big = (h.culm_w / 0.0014).min(1.6);
-                    twig(&mut rng, from, 0.015 * small * big, 0.0028 * big, 0.26, 0.0, true);
+                    twig(&mut rng, from, 0.017 * small * big, 0.0021 * big, 0.17, 0.0, true);
                 }
                 Head::Open => {
                     let tip = twig(&mut rng, from, 0.060 * small * rng_len(part, i), 0.00030, 0.85, 0.12, false);
@@ -352,8 +366,8 @@ pub fn library() -> Library {
             // strips of a level: (leaves, thatch, stalks); a stalk brings its head
             let kept = |l: usize| -> [usize; 3] {
                 let share = [1.0, 1.0, 0.7, 0.45, 0.25][l];
-                let c = ((h.culms as f32 * share).ceil() as usize).min(STRIPS[l] / 5).max(1);
-                let room = STRIPS[l] - 2 * c;
+                let c = ((h.culms as f32 * share).ceil() as usize).min(STRIPS[l] / (3 * (1 + HEADS[l]))).max(1);
+                let room = STRIPS[l] - (1 + HEADS[l]) * c;
                 let all = h.leaves + h.thatch;
                 let n = if l == 0 { all } else { all.min(room) };
                 let t = (n as f32 * h.thatch as f32 / all as f32).round() as usize;
@@ -366,7 +380,11 @@ pub fn library() -> Library {
                 for (ids, n, m) in [(&leaf, k[0], next[0]), (&dead, k[1], next[1]), (&culm, k[2], next[2])] {
                     list.extend(ids[..n].iter().enumerate().map(|(i, &id)| (id, u32::from(i < m) << 30)));
                 }
-                list.extend(head[..k[2]].iter().enumerate().map(|(i, &id)| (id, u32::from(i < next[2]) << 30 | u32::from(l == 0) << 31)));
+                let below = HEADS[(l + 1).min(LEVELS - 1)];
+                list.extend(head[..HEAD_STRIPS * k[2]].iter().enumerate().filter(|(i, _)| i % HEAD_STRIPS < HEADS[l]).map(|(i, &id)| {
+                    let stays = i / HEAD_STRIPS < next[2] && i % HEAD_STRIPS < below;
+                    (id, u32::from(stays) << 30 | u32::from(l == 0) << 31)
+                }));
                 if l == 0 {
                     list.extend(of(Kind::Floret).map(|id| (id, 0)));
                 }
