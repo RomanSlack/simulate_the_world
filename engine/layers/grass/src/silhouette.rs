@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn canopy_mean_is_that_of_the_blades() {
         let mut off = vec![];
-        for (p, g) in PROFILES.iter().zip(profiles_gpu(0.02)) {
+        for (p, g) in PROFILES.iter().zip(profiles_gpu(0.02, 0.0)) {
             let (f, refl) = fill(p);
             eprintln!("{}: fill {:.3} table {:.3}; pigment {:.3?} table {:.3?}", p.name, f, p.fill, refl, &g.canopy[..3]);
             let worst = refl.iter().zip(&g.canopy).map(|(b, c)| (b / c - 1.0).abs()).fold(0.0, f32::max);
