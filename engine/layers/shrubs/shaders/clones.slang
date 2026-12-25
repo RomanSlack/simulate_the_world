@@ -3,8 +3,8 @@
 // The canopy top is a height over the ground, H(q), defined at every point q of space and read
 // where the ground cuts it, so it needs no projection and no camera:
 //   clones: seeds of a 24 m lattice with additive weights (an Apollonius diagram). The margin m
-//           is the distance to the border with the next clone less a lane; a clone is a dome,
-//           knee high at m = 0 and its own height from CLONE_RIM_M on;
+//           is the distance to the border with the next clone less a lane; a clone is a leafy wall at m = 0
+//           that levels out inside (measured edge profile);
 //   crowns: seeds of a 2 m lattice. Each reads the margin at a jittered place, so borders fray
 //           into single shrubs, and is a cap on a wall, cut by the ground at its own size.
 // Where crowns are under a pixel their light comes from a table of the traced split between
@@ -14,7 +14,8 @@
 // No `continue` or `break` in loops (they hung the L40S after naga).
 
 static const int CLONE_CELL = 6144;        // 24 m in 2^-8 m units; src/clones.rs CLONE_CELL
-static const float CLONE_RIM_M = 7.0;      // src/clones.rs CLONE_RIM_M
+static const float CLONE_RIM_M = 7.0;      // src/clones.rs CLONE_RIM_M: the slow rise inside the border
+static const float CLONE_EDGE_M = 0.8;     // src/clones.rs CLONE_EDGE_M: the leafy wall at the border
 static const float LUMP_R = 1.4;           // src/clones.rs LUMP_R
 static const float LUMP_FILL = 0.42;       // src/clones.rs LUMP_FILL
 static const float DOME_K = 0.8;           // src/clones.rs DOME_K
@@ -130,8 +131,8 @@ float3 clone_margin(in Clones cl, float3 q)
 
 float dome_height(float m, float top)
 {
-    float t = 1.0 - saturate(m / CLONE_RIM_M);
-    return lerp(0.45, top, 1.0 - t * t);
+    float d = max(m, 0.0); // 7.4 km2 of 1 m canopy height (gambel-oak.md): 0.55 at 0.5 m, 0.74, 0.79, 0.82, 0.89 at 6 m
+    return top * (1.0 - 0.45 * exp(-d / CLONE_EDGE_M) - 0.22 * exp(-d / CLONE_RIM_M));
 }
 
 // Canopy top at p0 + q. wl: 1 crowns, 0 the clones' domes alone. eye: p0 from the camera; crowns
@@ -147,9 +148,8 @@ Top canopy_top(in Clones cl, int3 P, float3 sub, float3 q, float wl, float4 eye)
     t.hk = hd;
     t.lum = cl.a[i1].z;
     t.tone = cl.a[i1].w;
-    float rim = saturate(1.0 - m.x / CLONE_RIM_M);
     float3 gm = 0.5 * (normalize(q - cl.s[i2].xyz) - normalize(q - cl.s[i1].xyz)); // slope of m
-    t.grad = gm * (m.x > 0.0 ? DOME_K * (cl.a[i1].y - 0.45) * 2.0 * rim / CLONE_RIM_M : 0.0);
+    t.grad = gm * (m.x > 0.0 ? DOME_K * cl.a[i1].y * (0.45 / CLONE_EDGE_M * exp(-m.x / CLONE_EDGE_M) + 0.22 / CLONE_RIM_M * exp(-m.x / CLONE_RIM_M)) : 0.0);
     float hdome = DOME_K * hd * inside;
     t.h = hdome;
     if (wl > 0.0)

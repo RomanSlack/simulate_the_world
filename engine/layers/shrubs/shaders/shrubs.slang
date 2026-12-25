@@ -81,7 +81,7 @@ struct ShrubFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
-[[vk::binding(10, 0)]] StructuredBuffer<float4> clone_split;
+[[vk::binding(15, 0)]] StructuredBuffer<float4> clone_split;
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
@@ -930,6 +930,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         // the canopy reflectance holds the canopy's own shade at the albedo's geometry
                         float4 s0 = split_dir(height_slab(hbar), n, l_ref, n);
                         float2 norm = float2(s0.x / COS_REF_SUN, s0.y) / max(1.0 - s0.w, 0.05);
+                        norm = max(norm, float2(1e-3, 1e-3));
                         float3 tint = t.lum * float3(0.90 + 0.20 * t.tone, 0.98 + 0.04 * t.tone, 1.04 - 0.10 * t.tone);
                         // past the crowns: their split over the dome's own slope
                         float cf = smoothstep(-1.6 - 0.5 * foot, 1.4 + 0.5 * foot, t.m);

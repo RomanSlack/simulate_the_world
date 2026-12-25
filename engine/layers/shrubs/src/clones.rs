@@ -6,7 +6,9 @@ use stw_procgen_core::noise::pcg3d;
 
 /// Clone lattice in 2^-8 m units: 24 m, so cuts of the cells are 10 to 40 m wide.
 pub const CLONE_CELL: i32 = 6144;
-/// A clone reaches its own height this far inside its border (m).
+/// Length of the slow rise of the canopy inside a border, and of its leafy edge (m): fitted to the mean
+/// canopy height by distance from openings, 10 NEON tiles (docs/research/species/gambel-oak.md, swarm/sp-gambel-oak).
+pub const CLONE_EDGE_M: f32 = 0.8;
 pub const CLONE_RIM_M: f32 = 7.0;
 /// Largest crown radius (m); the lattice cell is 2 m and holds its seed in the middle 0.6, so
 /// the 8 cells around a point hold every crown that can cover it.
@@ -145,8 +147,8 @@ impl Clones {
 }
 
 pub fn dome_height(m: f32, top: f32) -> f32 {
-    let t = 1.0 - sat(m / CLONE_RIM_M);
-    mix(0.45, top, 1.0 - t * t)
+    let d = m.max(0.0);
+    top * (1.0 - 0.45 * (-d / CLONE_EDGE_M).exp() - 0.22 * (-d / CLONE_RIM_M).exp())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -171,17 +173,16 @@ pub fn canopy_top(cl: &Clones, at: &At, q: Vec3, wl: f32) -> Top {
     let (m, i1, i2) = cl.margin(q);
     let hd = dome_height(m, cl.top_of(i1));
     let inside = step(-0.2, 0.8, m);
-    let rim = sat(1.0 - m / CLONE_RIM_M);
     let gm = 0.5 * ((q - cl.s[i2].0).normalize_or_zero() - (q - cl.s[i1].0).normalize_or_zero());
-    let slope = if m > 0.0 { DOME_K * (cl.top_of(i1) - 0.45) * 2.0 * rim / CLONE_RIM_M } else { 0.0 };
+    let slope = if m > 0.0 { DOME_K * cl.top_of(i1) * (0.45 / CLONE_EDGE_M * (-m / CLONE_EDGE_M).exp() + 0.22 / CLONE_RIM_M * (-m / CLONE_RIM_M).exp()) } else { 0.0 };
     let hdome = DOME_K * hd * inside;
     let mut t = Top { h: hdome, hk: hd, m, grad: gm * slope, lum: cl.a[i1][2], tone: cl.a[i1][3] };
     if wl > 0.0 {
         let (mut best, mut grad, mut hk1, mut lum1, mut tone1) = (LUMP_FILL * hd * inside, Vec3::ZERO, hd, t.lum * 0.95, t.tone);
         let u = at.sub + q * 256.0;
         let pt = at.p + u.floor().as_ivec3();
-        let c = (pt - IVec3::splat(256)) >> 9;
-        let in_cell = ((pt - (c << 9)).as_vec3() + (u - u.floor())) / 256.0;
+        let c: IVec3 = (pt - IVec3::splat(256)).div_euclid(IVec3::splat(512));
+        let in_cell = ((pt - c * 512).as_vec3() + (u - u.floor())) / 256.0;
         let seed_c = [at.seed[2], at.seed[1], at.seed[0]];
         for k in 0..8 {
             let o = IVec3::new(k & 1, (k >> 1) & 1, k >> 2);
@@ -200,7 +201,7 @@ pub fn canopy_top(cl: &Clones, at: &At, q: Vec3, wl: f32) -> Top {
             }
             let hk = dome_height(mk, cl.top_of(ik)) * (0.72 + 0.45 * uz.x) * sat(mk / 0.7);
             let rk = LUMP_R * (0.74 + 0.26 * uz.y) * mix(0.5, 1.0, sat(hk / 1.8));
-            let x = 1.0 - r2 / (rk * rk);
+            let x: f32 = 1.0 - r2 / (rk * rk);
             if x <= 0.0 {
                 continue;
             }
@@ -532,6 +533,7 @@ mod tests {
         };
         assert_eq!(get("CLONE_CELL"), CLONE_CELL as f32);
         assert_eq!(get("CLONE_RIM_M"), CLONE_RIM_M);
+        assert_eq!(get("CLONE_EDGE_M"), CLONE_EDGE_M);
         assert_eq!(get("LUMP_R"), LUMP_R);
         assert_eq!(get("LUMP_FILL"), LUMP_FILL);
         assert_eq!(get("DOME_K"), DOME_K);

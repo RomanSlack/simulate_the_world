@@ -277,7 +277,7 @@ impl Pass for ShrubsPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
-                    wgpu::BindGroupEntry { binding: 10, resource: sh.split.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 15, resource: sh.split.as_entire_binding() },
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

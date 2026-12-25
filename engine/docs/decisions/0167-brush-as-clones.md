@@ -12,7 +12,7 @@ Gambel oak grows as clones: stems of one rhizome system, 7 to 18 m across and de
 
 ## Decision
 
-1. **The canopy top is one height field over the ground, defined at every point of space.** Clone seeds sit on a 24 m integer lattice with additive weights (an Apollonius diagram). The margin m of a point is its distance to the border with the next clone, less a lane of 0.1 to 0.9 m. A clone is a dome: knee high at m = 0, its own height from 7 m inside. The terrain cuts this 3D pattern, so no projection, map or camera enters.
+1. **The canopy top is one height field over the ground, defined at every point of space.** Clone seeds sit on a 24 m integer lattice with additive weights (an Apollonius diagram). The margin m of a point is its distance to the border with the next clone, less a lane of 0.1 to 0.9 m. Its canopy has a leafy wall at the border and levels out inside: 0.55 of the clone height at 0.5 m, 0.74 at 1.5 m, 0.82 at 3.5 m, 0.9 at 6 m. That is the measured edge profile of 7.4 km2 of NEON 1 m canopy height (`docs/research/species/gambel-oak.md` on swarm/sp-gambel-oak). The first idea, a dome that is knee high at the rim, does not fit those data. The terrain cuts this 3D pattern, so no projection, map or camera enters.
 2. **Crowns** come from a 2 m lattice (radius to 1.4 m, cut smaller by the ground). Each reads the margin at its own jittered place, so borders fray into single shrubs.
 3. **One height, brightness and tone per clone.** Heights follow the lidar's class shares of the cell through their quantile function, so nothing jumps where the shares change.
 4. **Growth.** Where the cover (shifted by drainage and aspect) falls below a clone's own hash, the clone shrinks toward its seed. It never switches off.
