@@ -25,6 +25,7 @@ use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
 
 use crate::crown::{Leaf, TWIG, VARIANTS, library};
+use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{Tree, place};
 use crate::species::{LeafShape, SPECIES};
@@ -50,6 +51,9 @@ pub const APPLY_AFTER_FRAMES: u64 = 8;
 /// pose then depends only on the pose, not on the path that led there (rule 3: terrain's
 /// selection reads `vis.depth`, which trees write).
 pub const ANCHOR_LEVEL: u8 = 14;
+/// Own trees and their far shadows hand over to the stand between these distances (outer,
+/// inner; m).
+pub const OWN_FADE_M: [f64; 2] = [2_550.0, 2_350.0];
 /// LOD by tree height on screen (pixels): LOD0 above the first, LOD1 above the second,
 /// LOD2 above `MIN_PX`, culled below.
 pub const LOD_PX: [f64; 2] = [350.0, 70.0];
@@ -123,11 +127,11 @@ struct SpecU {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct Inst {
-    pos: [f32; 4],
-    rot: [f32; 2],
-    seed: u32,
-    arch: u32,
+pub(crate) struct Inst {
+    pub pos: [f32; 4],
+    pub rot: [f32; 2],
+    pub seed: u32,
+    pub arch: u32,
 }
 
 /// Per-frame inputs (from the app's existing per-frame state).
@@ -293,6 +297,9 @@ struct State {
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
+    /// The placed set changed since the far shadow last took it.
+    replaced: bool,
+    far: Option<FarShadow>,
     /// Largest instance count logged, and whether an overflow was reported.
     peak: usize,
     warned: bool,
@@ -651,7 +658,9 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, twigs: twig_counts, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
+        let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, twigs: twig_counts, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -694,6 +703,16 @@ impl TreesBroadleaf {
         self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
     }
 
+    /// Reads `FAR_SHADOW` (`shaders/far_shadow_read.slang`): camera-relative ECEF to its map
+    /// plane. Call after `set_frame`; zero while there is nothing to read.
+    pub fn far_projection(&self, camera: DVec3) -> DMat4 {
+        let s = self.shared.state.borrow();
+        match (&s.far, &s.placed) {
+            (Some(far), Some(p)) => far.matrix(p.enu, p.enu.transpose() * (camera - p.anchor)),
+            _ => DMat4::ZERO,
+        }
+    }
+
     pub fn stats(&self) -> TreeStats {
         let s = self.shared.state.borrow();
         TreeStats { placed: s.placed_count, drawn: s.drawn }
@@ -722,6 +741,7 @@ impl TreesBroadleaf {
             }
             st.placed_count = trees.len() + ext.len();
             st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
+            st.replaced = true;
             st.pending = None;
             st.placed_cell = st.pending_cell;
             st.full = st.pending_full;
@@ -760,6 +780,7 @@ impl TreesBroadleaf {
                 }
                 st.placed_count = trees.len() + ext.len();
                 st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
+                st.replaced = true;
                 st.placed_cell = cell;
                 st.full = false;
             } else {
@@ -781,6 +802,15 @@ impl TreesBroadleaf {
         let planes: Vec<DVec4> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].iter().map(|pl| *pl / pl.truncate().length()).collect();
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
         let n_arch = st.lib.len();
+        if let Some(far) = &mut st.far {
+            if st.replaced {
+                let own = st.leaves.len();
+                let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
+                far.set_trees(gpu, &trees);
+                st.replaced = false;
+            }
+            far.update(gpu, cam, p.enu.transpose() * f.sun_dir, OWN_FADE_M, f.leaf_off);
+        }
         // Casters outside the frustum use the same fixed sun geometry.
         // Do not also submit their camera LOD to the visible pass.
         const BUCKETS: usize = LODS + 1;
