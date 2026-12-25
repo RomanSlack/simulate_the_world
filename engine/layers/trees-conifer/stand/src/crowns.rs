@@ -329,9 +329,10 @@ mod tests {
              for (uint form = 0; form < 4; form++) for (int i = 1; i < 20; i++) {{ double Ha = H * max(P, 1.), Ra = 2.2, z = i / 20. * H;\n\
              if (z < Ha * CROWN_BASE[kind][form] || !crown_leafy(cr, kind, H, light, z)) continue;\n\
              double own = plain_width(kind, form, Ha, Ra, z), want = crown_width(cr, kind, H, R, light, foot, z), last = 0;\n\
-             if (own < .2 || want > 3.5 * own) continue; seen++;\n\
+             if (own < .25 || want < .25 || want > 3.5 * own) continue; seen++;\n\
              off = max(off, abs(near_radius(cr, kind, form, Ha, Ra, H, R, light, z, own) - want));\n\
              off = max(off, abs(near_radius(0u, kind, form, Ha, Ra, Ha, R, light, z, own) - plain_width(kind, form, Ha, R, z)));\n\
+             back = max(back, abs(near_radius(cr, kind, form, Ha, Ra, H, R, light, .9 * Ha, .0015 * Ha) - .0015 * Ha) - 1e-9);\n\
              for (int j = 1; j <= 20; j++) {{ double r = near_radius(cr, kind, form, Ha, Ra, H, R, light, z, own * j / 20); back = max(back, last - r); last = r; }} }} }}\n\
              printf(\"%g %g %g %g %d\\n\", crown_top(cr), area, off, back, seen); }} }}\n",
             include_str!("../shaders/crown_form.slang"),

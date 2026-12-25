@@ -8,9 +8,9 @@ critics' (`review/out`, decoded with `review/key`); this lane judged no picture 
 | Lane (commit) | Its half of the fault | Method | Blind verdict | Cost known |
 |---|---|---|---|---|
 | conifer-a (landed) | the same trees at every distance | tree map: one tree per 4.5 m cell, decided on the CPU | landed; critics still name equal spikes at even spacing | stand 1.31 ms at vv014, L40S, shared |
-| conifer-a-b2 (a7f27c69c) | **where** trees stand | 36 m blocks spend the measured crown area on groups; lidar ranks the sites | lost its only pair (2946a7b99, vv014), modestly: empties the clefts of the left ribs. Better in the same pair: side valley, far summits. Two repairs since, not judged | CPU only, not logged |
+| conifer-a-b2 (a7f27c69c) | **where** trees stand | 36 m blocks spend the measured crown area on groups; lidar ranks the sites | 1 of 2 new, both at about 2946a7b99: groups and gaps win by a small margin but its trees are too big; the other pair is lost modestly, the clefts of the left ribs are empty. Two repairs since, not judged | CPU only, not logged |
 | conifer-a-b3 (09eaf0066) | **what** each tree looks like | light left in 8 directions after neighbours and slope, 32 bits per tree, crown marched as a volume | won 2 of 2 (vv014 modestly, air narrowly) at fe2a285fa | stand 7.3 to 21.4 ms at vv014, RTX PRO 4500, loaded and shared; a cheaper march since, not timed |
-| conifer-b (landed) | far crowns under a few pixels | box coverage of a crown in the pixel, reference shares from a table | landed; 5 of its last 7 pairs new | in the 1.31 ms above |
+| conifer-b (landed) | far crowns under a few pixels | box coverage of a crown in the pixel, reference shares from a table | landed; 5 of its last 8 pairs new | in the 1.31 ms above |
 | conifer-near (landed, d624f416d open) | twigs and needles to 420 m | grown shoots, quads per needle, then per shoot | crowns new by a wide margin; bark still open | shoots 4.3 ms in a dense stand, RTX 4090, shared |
 | conifer-near-b2 (72681b3e8) | plates and see-through stems near by | limbs grown for light, a shoot is a volume of needles | none yet | not measured |
 
@@ -65,5 +65,5 @@ species past the conifers as a dead tree that shades little, and groups do not k
 
 | Pair | First lane | Rival | Verdicts | Fit |
 |---|---|---|---|---|
-| valley-trees / -b2 | leaf optics, bark, far shadow, redraw rules, crowns from masses | crowns grown from the lit shell inwards: every branch order present, no floating leaf (ADR 0179) | b2 new in 3 of 3 (two clearly) | b2 already contains the first lane and falls back to its crowns for species it has no form for. Take b2's `light.rs` as the crown, keep everything else |
+| valley-trees / -b2 | leaf optics, bark, far shadow, redraw rules, crowns from masses | crowns grown from the lit shell inwards: every branch order present, no floating leaf (ADR 0179) | b2 new in 4 of 4, all clearly | b2 already contains the first lane and falls back to its crowns for species it has no form for. Take b2's `light.rs` as the crown, keep everything else |
 | aspen / -b2 | instanced stems to 3 km, clones, stand model, floor | past 140 to 210 m a grove is traced in the conifers' tree map (ADR 0189) | none for b2; the first lane's far form won 3 of 3 against no aspens | same stems and clones by construction. b2's gain is cost, the first lane's near form stays. It meets this branch in `map.rs`, `near.rs` and `spires.slang` |

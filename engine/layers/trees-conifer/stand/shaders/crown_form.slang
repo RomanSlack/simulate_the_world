@@ -71,8 +71,9 @@ float near_radius(uint cr, uint kind, uint form, float Ha, float Ra, float H, fl
 {
     float own = plain_width(kind, form, Ha, Ra, z);
     float want = cr == 0u ? plain_width(kind, form, Ha, R, z) : crown_width(cr, kind, H, R, light, crown_foot(cr, kind, light, 0.013), z);
-    float stem = min(0.02 * Ha, 0.4 * min(own, want));
-    return r <= stem ? r : stem + (r - stem) * clamp((want - stem) / max(own - stem, 1e-3), 0.05, 4.0);
+    // Inside `stem` nothing moves: the wood itself, also where no crown is left (a dead leader).
+    float stem = min(0.02 * Ha, max(0.4 * min(own, want), 0.014 * max(Ha - z, 0.0) + 0.01));
+    return r <= stem ? r : stem + (r - stem) * clamp((want - stem) / max(own - stem, 1e-3), 0.0, 4.0);
 }
 
 // Whether a crown has foliage at height z in a direction with this light.
