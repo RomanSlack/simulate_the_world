@@ -6,6 +6,7 @@
 mod common;
 use common::{gpu::gpu, *};
 use glam::DVec3;
+use stw_clouds::density::{CU_BASE_RELIEF_M, CU_WATER_SAT_M};
 use stw_clouds::gpu::GpuInputs;
 use stw_clouds::snapshot::GRID_DEG;
 use stw_clouds::{CloudParams, Snapshot, cloud_density};
@@ -20,15 +21,12 @@ fn n_points() -> usize {
 }
 
 /// Returns (max sigma, max error, points above 1% of max sigma, cloudy points).
-fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64, fine_shapes: bool) -> (f64, f64, usize, usize) {
+fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64, p: CloudParams) -> (f64, f64, usize, usize) {
     let np = n_points();
     let Some(g) = gpu() else {
         return (0.0, 0.0, 0, 0);
     };
     let noise = noise();
-    // clouds-0012: also with the fine shapes (opt-in, Valley View profile), which apply below
-    // 500 m footprint over land.
-    let p = CloudParams { fine_shapes, ..CloudParams::default() };
     let anchor = ecef(TWIN_PEAKS.0, TWIN_PEAKS.1, 3000.0);
     // Window of nodes around the anchor: 2 deg each way.
     let i_c = ((90.0 - TWIN_PEAKS.0) / GRID_DEG).round() as usize;
@@ -143,9 +141,16 @@ fn gpu_density_matches_cpu_reference() {
     }
     for (snap, label) in cases {
         for range in [20_000.0, 50_000.0] {
-            for fine in [false, true] {
-                let label = &format!("{label}{}", if fine { ", fine shapes" } else { "" });
-                let (max_sigma, max_err, n_over, cloudy) = run(snap, label, range, fine);
+            // clouds-0012: also with the fine shapes (opt-in, Valley View profile), which apply below
+            // 500 m footprint over land; then with the measured water and undersides.
+            for (fine, measured) in [(false, false), (true, false), (true, true)] {
+                let label = &format!("{label}{}{}", if fine { ", fine shapes" } else { "" }, if measured { ", measured cumulus" } else { "" });
+                let mut p = CloudParams { fine_shapes: fine, ..CloudParams::default() };
+                if measured {
+                    p.water_sat_m = CU_WATER_SAT_M as f32;
+                    p.base_relief_m = CU_BASE_RELIEF_M as f32;
+                }
+                let (max_sigma, max_err, n_over, cloudy) = run(snap, label, range, p);
                 if cloudy == 0 && max_sigma == 0.0 {
                     return; // GPU skipped
                 }
