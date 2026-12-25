@@ -1413,7 +1413,9 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
 {
     float3 L = normalize(fr.sun.xyz);
     float3 up = fr.basis_u.xyz;
-    float3 Tc = R * T * float3(0.9, 1.25, 0.6); // transmitted light is greener
+    // Measured grass blades pass the same green over red as they reflect and a tenth of the blue
+    // (docs/research/measured-optics.md, 5 species); 1.2 keeps the luminance of a green blade.
+    float3 Tc = R * T * float3(1.2, 1.2, 0.12);
     float3 direct;
     float3 sky;
     if (round)
@@ -1685,14 +1687,14 @@ BladeTargets blade_fs(BladeOut i)
         float nh = saturate(dot(n,normalize(v + fr.sun.xyz)));
         float wax = (.034 + .014*seed) * pow(nh, 14.0+14.0*seed);
         float face = smoothstep(.0,.28,abs(dot(n,v)));
-        float3 through = refl * float3(.34,.52,.19);
+        float3 through = refl * float3(.49,.49,.049); // colour as in leaf_shade
         float3 sun = lerp(.5*(refl+through)*abs(nl),
                           (refl+wax)*max(nl,.0) + through*max(-nl,.0), face);
         dp = sun * fr.sun_w.rgb * lerp(.13,1.0,smoothstep(.08,.88,hf));
         // Thin foliage receives sky through the reverse face as well.
         // Integrate both projected hemispheres before shadowing the beam.
         float upper = .5 + .5*dot(n,fr.basis_u.xyz)*face;
-        float3 transmitted = refl * float3(.48,.67,.31);
+        float3 transmitted = refl * float3(.64,.64,.064); // colour as in leaf_shade
         float3 sky = lerp(transmitted, refl, upper);
         sky += .16 * lerp(refl, transmitted, upper);
         lit = dp + sky * fr.sky_w.rgb * lerp(.58,1.0,sqrt(hf));
