@@ -32,11 +32,10 @@ Composition shares from ecology's community map (ESD production shares via compo
 
 | Distance | Representation | Source | Handoff |
 |---|---|---|---|
-| 0-6 m | explicit clumps, 128 leaves/culms x 6 segments (quadratic Bezier ribbons, cylinder shading for culms and involute leaves) | ecology.clump lattice (level 26, 4 candidates per cell), species by integer hash | blade count thinned by hash with width compensation |
-| 6-20 m | 64 x 4 | same | same |
-| 20-60 m | 16 x 2 | same | same |
-| 60-90 m | 6 x 1 | same | explicit weight fades by integer hash 60-90 m, area-compensated by the canopy's (1-b) |
-| beyond 60 m (and between clumps everywhere), to 8.5 km | canopy pass over the terrain: interspace ground plus residual clumps as a Boolean gap fraction, C = 1 - exp(-lambda (1-b) A(theta) fill), A = pi r^2 + 2 r h tan(theta_v); clump shade = the blades' own shading function averaged over azimuth and lean | profile tables derived from the species table | alpha by ecology grass share (lookup warped by planet-fixed noise so community edges are organic), faded out 6.5-8.5 km; same mean reflectance as the blades (derived, not tuned: ADR 0010); lit with terrain's own smooth normals (height_at_key level 20 in a 512 x 35 m window) |
+| 0-54 m | explicit clumps in four buckets (128 x 6, 64 x 4, 16 x 2, 6 x 1 blades x segments): living, cured and weathered leaves, broken and kinked blades, seed heads by species, round forbs | ecology.clump lattice (level 26, 4 candidates per cell), species, age, tone and flowering by integer hash | full to 22 m, then thinned by integer hash to 54 m with width compensation; the canopy fills the residual |
+| 22-285 m | far tufts: one per level-24 cell, 6 wisps each (`place_far_cs`, species id 131), so the field keeps a broken silhouette | the same community and exclusion fields | fade in as explicit clumps thin out, out 180 to 285 m |
+| 0-26 m, on the ground | sun, sky and thatch shade round each tuft foot (`tuft_foot`, reads `grass.emergent`) | the placed clumps | fades 9 to 26 m to its own mean |
+| beyond 54 m (and between clumps everywhere), to 8.5 km | canopy pass over the terrain: interspace ground (`ground-litter/shaders/steppe_floor.slang`) plus residual clumps as a Boolean gap fraction, C = 1 - exp(-lambda (1-b) A(theta) fill), A = pi r^2 + 2 r h tan(theta_v); clump shade = the blades' own shading function averaged over azimuth and lean | profile tables derived from the species table | alpha by ecology grass share (lookup warped by planet-fixed noise so community edges are organic), faded out 6.5-8.5 km; same mean reflectance as the blades (derived, not tuned: ADR 0010); lit with terrain's own smooth normals (height_at_key level 20 in a 512 x 35 m window) |
 
 ## Inputs
 
@@ -47,6 +46,8 @@ Composition shares from ecology's community map (ESD production shares via compo
 ## Outputs (contract)
 
 Fills the `vegetation.envelope` slot for herbaceous cover when `--grass` is on: writes colour into `app.surface_ldr` (terrain's 8-bit forward-shade convention) and depth into `vis.depth`. Timing group `grass`.
+
+`grass.surface` (Rgba16Float), read by the resolve: r blade coverage of the pixel; g that coverage times the direct sun's share of the blade shade; b (1 - r) times the direct share of the canopy and ground shade; a canopy coverage. `grass.emergent` is cleared and written every frame, also without snow.
 
 ## Budgets
 
@@ -247,3 +248,13 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - Moving ridge / sky band tflick fell from 7.33 / 1.97 to 6.29 / 1.63 versus point sampling. Native 1080p was better there at 4.99 / 1.31. The fixed bands (30-45% and 4-23% of frame height) do not isolate individual surfaces. Terrain detail selection can also change with internal resolution. Keep the default native and recheck against a high-resolution reference before changing it.
 - 2026-12-14, valley-view-0033, [proposed ADR 0081 and metrics](../../docs/decisions/0081-millcreek-distance.md). Increase grazing-angle shading variation beyond explicit blades, using the existing filtered placement field and its 17.6 m octave. Density alone gave CV 0.0555. Adding shrub shade changed mean brightness and barely helped. Emphasizing tuft groups kept the mean within 0.42 luma levels. Mean frame change rose from 0.642 to 0.714 in this small crop. The thin dark band still reads flat in places.
 - 2026-12-14, valley-view-0032. [Live spring comparison](../../docs/research/natural-valley.md#what-the-images-show) on v4n. Fixed-date native leaf trial raised the green pixel share from 21.3% to 40.6% in the lower 45% under May clouds. Similar tuft heights and smooth soil still stand out. Trial only, seed head seasonality unresolved. M2 unchanged.
+- 2026-12-24, swarm grass, [proposed ADR 0096](../../docs/decisions/0096-grass-canopy-direct-share.md). Near ground to 285 m at the bench pose (`bench/grass_views.sh`), [ground](../../gallery/2026-12-25/grass-01-ground.jpg), [walk](../../gallery/2026-12-25/grass-02-walk.jpg), [feet](../../gallery/2026-12-25/grass-03-feet.jpg).
+  - The black sticks were forb stems: height fell with radius squared while the size scale reached 2.67, so a stem became a 1 m bar 32 mm wide lying flat. Forbs are now drawn in centimetres.
+  - The dark band past 60 m was a clamp. The canopy recovered its optical depth from max(1 - cover, 1e-4), which gave shrubs about half of every grazing ray. It now sums the optical depth itself.
+  - Black specks beside stems: the depth there belongs to the blade, so sky and sun visibility were traced from a meaningless normal and applied to the ground share of the pixel.
+  - Colours follow measured spectra (optics lane). Canopy and blades read the same leaf transmission.
+  - `emergent_clear` runs every frame. Snow reads the same tufts as before; without snow the ground reads them for tuft shade.
+  - Second step: canopy fill per profile and the blades' own loss of sun by sun height (audit-continuity) remove the pale strip where blades end at 54 m. From 150 to 600 m the cover closes to the old 0.5, because the sparse fill let the reddish terrain albedo through on Olympus. That is a rule 4 compromise.
+  - Black dots beside stems sat at quad spacing: a pixel next to a blade shares its depth quad. The resolve tests the four neighbours.
+  - Flicker against a 16-sample reference on `tools/shimmer.path.toml` (`tools/shimmer_quick.sh`, 30 frames): tflick 1.43 before, 1.35 after.
+  - Open: light in cloud shade, canopy sagebrush once the sage lane lands, denser old tussock feet, taller closed cover, exclusive timing.

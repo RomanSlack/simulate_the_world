@@ -10,7 +10,7 @@
 //!    species' leaf area. The list is in random order, so drawing the first k leaves at
 //!    sqrt(N / k) times the size keeps leaf area at any distance (Cook et al. 2007,
 //!    "Stochastic simplification of aggregate detail").
-//! 4. Each leaf stores the leaf optical depth to the crown surface along six axes.
+//! 4. Each leaf stores the optical depth of the foliage near it along six axes.
 
 use glam::{Vec2, Vec3};
 
@@ -21,6 +21,10 @@ use crate::species::{SPECIES, Species};
 const WOOD_MIN_R: [f32; LODS] = [0.0045, 0.02, 0.07];
 /// Leaf optical depth per step of the 8 bit values.
 pub const TAU_STEP: f32 = 1.0 / 28.0;
+
+/// Reach of the stored optical depth (m): the leaf's own spray and the ones beside it. The
+/// sun map, or the crown's mean density, holds what is farther away.
+const NEAR_M: f32 = 1.4;
 
 /// Size byte of a twig record: a bare shoot, drawn as a thin blade in bark colour.
 pub const TWIG: u32 = 255;
@@ -56,10 +60,12 @@ struct Node {
 
 /// How a species fills its crown.
 struct Habit {
-    lobes: (u32, u32),
-    /// Lobe radius over crown radius.
-    lobe_r: (f32, f32),
-    /// Vertical flattening of the lobes.
+    /// Leafy masses, and their radius over the crown radius.
+    masses: (u32, u32),
+    mass_r: (f32, f32),
+    /// One closed shell of single lobes instead of separate masses.
+    shell: bool,
+    /// Height of a mass over its width.
     flat: f32,
     /// Shoots hang (1) or stand (-1).
     hang: f32,
@@ -68,12 +74,16 @@ struct Habit {
 
 fn habit(sp: &Species) -> Habit {
     match sp.symbol {
-        "POFR2" => Habit { lobes: (8, 13), lobe_r: (0.27, 0.6), flat: 0.85, hang: 0.3, points: 5600 },
-        "POAN3" => Habit { lobes: (10, 16), lobe_r: (0.36, 0.66), flat: 1.0, hang: -0.1, points: 3800 },
-        "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 4200 },
-        "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 3700 },
-        "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 1200 },
-        _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1900 },
+        "POFR2" => Habit { masses: (6, 10), mass_r: (0.34, 0.60), shell: false, flat: 0.85, hang: 0.3, points: 5600 },
+        "POAN3" => Habit { masses: (6, 9), mass_r: (0.42, 0.68), shell: false, flat: 1.15, hang: -0.1, points: 3800 },
+        "ACNE2" => Habit { masses: (6, 9), mass_r: (0.38, 0.62), shell: false, flat: 0.75, hang: 0.4, points: 4200 },
+        "SAAM2" => Habit { masses: (5, 8), mass_r: (0.40, 0.66), shell: false, flat: 0.9, hang: 0.55, points: 3700 },
+        "SAEX" => Habit { masses: (5, 8), mass_r: (0.36, 0.58), shell: false, flat: 1.25, hang: -0.6, points: 1200 },
+        "POTR5" => Habit { masses: (9, 14), mass_r: (0.42, 0.72), shell: true, flat: 0.8, hang: 0.15, points: 1500 },
+        "ACGR3" => Habit { masses: (10, 16), mass_r: (0.34, 0.6), shell: true, flat: 0.75, hang: 0.1, points: 2600 },
+        "BEOC2" => Habit { masses: (9, 14), mass_r: (0.3, 0.55), shell: true, flat: 1.0, hang: 0.5, points: 2400 },
+        "PRVI" => Habit { masses: (8, 13), mass_r: (0.34, 0.58), shell: true, flat: 0.9, hang: 0.0, points: 1300 },
+        _ => Habit { masses: (6, 9), mass_r: (0.38, 0.60), shell: false, flat: 0.8, hang: 0.0, points: 1900 },
     }
 }
 
@@ -95,19 +105,61 @@ pub fn frame(n: Vec3) -> (Vec3, Vec3) {
     (t, n.cross(t))
 }
 
-pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
-    let sp = &SPECIES[species as usize];
-    let hb = habit(sp);
-    let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
-    let tau = std::f32::consts::TAU;
-    let base = sp.crown_base * h * rng.range(0.75, 1.35);
-    let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
-    let rz = 0.5 * (h - base);
-    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
-    let c = Vec3::new(off.x, off.y, base + rz);
+/// Crown envelope: centre, radii, height of the lowest foliage and of the tree (m).
+struct Envelope {
+    c: Vec3,
+    rxy: f32,
+    rz: f32,
+    base: f32,
+    h: f32,
+}
 
+/// Lobes of the open crowns.
+fn masses(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
+    let &Envelope { c, rxy, rz, base, h } = env;
+    let tau = std::f32::consts::TAU;
+    // A few separate leafy masses of different heights, each a cluster of lobes: one or
+    // two leaders at the top, the rest around them. The gaps between them stay open.
+    let mut lobes = Vec::new();
+    let az0 = rng.range(0.0, tau);
+    // Shade or an old break thins one side.
+    let weak = rng.range(0.0, tau);
+    let loss = rng.range(0.1, 0.55);
+    let masses = hb.masses.0 + rng.u32() % (hb.masses.1 - hb.masses.0 + 1);
+    let leaders = 1 + rng.u32() % 2;
+    // Smaller masses hang low around the outside, on the heavy limbs.
+    let skirt = masses / 2 + 1;
+    for i in 0..masses + skirt {
+        let az = az0 + i as f32 * 2.399_963 + rng.range(-0.4, 0.4);
+        let lead = i < leaders;
+        let low = i >= masses;
+        let z = if lead { rng.range(0.42, 0.72) } else if low { rng.range(-0.95, -0.55) } else { rng.range(-0.6, 0.42) };
+        let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
+        let side = (1.0 - z.abs().powf(e)).max(0.05).sqrt();
+        let r = rxy * rng.range(hb.mass_r.0, hb.mass_r.1) * if lead { 1.1 } else if low { 0.62 } else { 1.0 };
+        let reach = (side * rxy - 0.8 * r).max(0.0) * if lead { rng.range(0.1, 0.6) } else { rng.range(0.75, 1.2) };
+        let reach = reach * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
+        let rz_m = (r * hb.flat).min(0.62 * rz);
+        let reach = if low { rxy * rng.range(0.3, 0.75) } else { reach };
+        let zc = (c.z + z * rz).clamp(base + 0.7 * rz_m, (h - 0.95 * rz_m).max(base + 0.7 * rz_m));
+        let mass = Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc);
+        for _ in 0..4 + rng.u32() % 4 {
+            let d = rng.unit();
+            let s = rng.range(0.42, 0.68);
+            let q = mass + d * Vec3::new(r, r, rz_m) * (1.0 - s) * 1.15;
+            lobes.push(Lobe { c: q, r: Vec3::new(r, r, rz_m) * s });
+        }
+    }
+    lobes
+}
+
+/// Lobes of the closed crowns of aspen and its companions. Separate masses starve a single
+/// leader of side limbs: the leaves then sit on the bare stem.
+fn shell(sp: &Species, hb: &Habit, env: &Envelope, rng: &mut Rng) -> Vec<Lobe> {
+    let &Envelope { c, rxy, rz, h, .. } = env;
+    let tau = std::f32::consts::TAU;
     // Lobes around the envelope: golden-angle azimuths, heights over the whole crown.
-    let n_lobes = hb.lobes.0 + rng.u32() % (hb.lobes.1 - hb.lobes.0 + 1);
+    let n_lobes = hb.masses.0 + rng.u32() % (hb.masses.1 - hb.masses.0 + 1);
     let mut lobes = Vec::new();
     let az0 = rng.range(0.0, tau);
     // Shade or an old break thins one side.
@@ -119,12 +171,28 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
         let side = (1.0 - z.abs().min(1.0).powf(e)).max(0.02).sqrt();
         let az = az0 + i as f32 * 2.399_963 + rng.range(-0.5, 0.5);
-        let r = rxy * rng.range(hb.lobe_r.0, hb.lobe_r.1) * (0.75 + 0.35 * side);
+        let r = rxy * rng.range(hb.mass_r.0, hb.mass_r.1) * (0.75 + 0.35 * side);
         let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
         let rzz = (r * hb.flat).min(0.6 * rz);
         let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
         lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
     }
+    lobes
+}
+
+pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
+    let sp = &SPECIES[species as usize];
+    let hb = habit(sp);
+    let mut rng = Rng::new([crate::LAYER_ID as u32, 900 + species as u32, variant, crate::GENERATOR_VERSION]);
+    let tau = std::f32::consts::TAU;
+    let base = sp.crown_base * h * rng.range(0.75, 1.35);
+    let rxy = sp.crown_radius(h) * rng.range(0.82, 1.12);
+    let rz = 0.5 * (h - base);
+    let off = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.09) * h;
+    let c = Vec3::new(off.x, off.y, base + rz);
+
+    let e = Envelope { c, rxy, rz, base, h };
+    let lobes = if hb.shell { shell(sp, &hb, &e, &mut rng) } else { masses(sp, &hb, &e, &mut rng) };
     let lobe_vol: Vec<f32> = lobes.iter().map(|l| l.r.x * l.r.y).collect();
     let vol: f32 = lobe_vol.iter().sum();
     let mut points = Vec::with_capacity(hb.points);
@@ -153,11 +221,13 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let step = (0.021 * h).clamp(0.09, 0.42);
     let kill = 1.45 * step;
     let stems = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1);
-    let fork = (sp.fork * h * rng.range(0.8, 1.35)).max(2.0 * step);
+    // Species without scaffold limbs (aspen) keep one straight leader through the crown.
+    let leader = sp.scaffolds.1 == 0;
+    let fork = (sp.fork * h * if leader { rng.range(0.94, 1.06) } else { rng.range(0.8, 1.35) }).max(2.0 * step);
     let mut nodes: Vec<Node> = Vec::new();
     for s in 0..stems {
         let az = (s as f32 + rng.range(-0.3, 0.3)) * tau / stems as f32;
-        let lean = if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
+        let lean = if leader { rng.range(0.0, 0.05) } else if stems > 1 { rng.range(0.2, 0.5) } else { rng.range(0.02, 0.22) };
         let side = Vec3::new(az.cos(), az.sin(), 0.0);
         let rs = if stems > 1 { sp.stem_spread * rxy * rng.range(0.2, 1.0).sqrt() + 0.012 * h } else { 0.0 };
         let mut p = side * rs - Vec3::Z * 0.3;
@@ -172,7 +242,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                 let q = nodes[parent].parent;
                 nodes[q].kids += 1;
             }
-            d = (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize();
+            d = if leader { (d + rng.unit() * 0.035 + Vec3::Z * 0.06).normalize() } else { (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize() };
             p += d * step;
             tip = Some((parent, p, d));
         }
@@ -195,11 +265,13 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
         }
     }
+    // Limbs leave a leader all through the crown.
+    let low = if leader { base } else { 0.9 * fork };
     // Nearest live node of every point, kept up to date as nodes appear.
     let mut near: Vec<(usize, f32)> = points
         .iter()
         .map(|q| {
-            nodes.iter().enumerate().filter(|(_, n)| n.p.z > 0.9 * fork).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
+            nodes.iter().enumerate().filter(|(_, n)| n.p.z > low).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
         })
         .collect();
     for _ in 0..260 {
@@ -291,15 +363,26 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     while let Some((s, root)) = starts.pop() {
         let (mut pts, mut radii) = (Vec::new(), Vec::new());
         if !root {
-            pts.push(nodes[nodes[s].parent].p);
-            radii.push(radius[s] * 1.15);
+            // A limb leaves the wood below it with a collar.
+            let below = nodes[s].parent;
+            pts.push(nodes[below].p);
+            radii.push((radius[s] * 1.8).min(radius[below] * 0.85).max(radius[s]));
+        } else if sp.stem_spread > 0.0 {
+            // The stems of a clump stand off its base point: carry each one down to the
+            // ground of a 35 degree slope.
+            let p = nodes[s].p;
+            pts.push(p - Vec3::Z * 0.7 * p.truncate().length());
+            radii.push(radius[s]);
         }
         let mut i = s;
+        let mut wood = radii.last().copied().unwrap_or(0.0);
         loop {
             pts.push(nodes[i].p);
             // Buttressed foot over the lowest metre or so.
             let foot = if root || pts.len() > 1 && nodes[i].p.z < 0.12 * h { 0.6 * (-(nodes[i].p.z.max(0.0)) / (0.035 * h)).exp() } else { 0.0 };
-            radii.push(radius[i] * (1.0 + foot));
+            // Wood narrows by at most a fifth of its length, so a fork has no shoulder.
+            wood = radius[i].max(wood - 0.2 * pts[pts.len().max(2) - 2].distance(nodes[i].p));
+            radii.push(wood * (1.0 + foot));
             for &k in kids[i].iter().skip(1) {
                 starts.push((k, false));
             }
@@ -433,7 +516,7 @@ pub fn unoct(x: u32, y: u32) -> Vec3 {
     n.normalize()
 }
 
-/// Leaf optical depth (G = 0.5) from each cell to outside the crown along the six axes.
+/// Leaf optical depth (G = 0.5) of the foliage near each cell along the six axes.
 struct Depth {
     lo: Vec3,
     cell: f32,
@@ -463,11 +546,15 @@ impl Depth {
                         id(v[0], v[1], v[2])
                     };
                     for (dir, slot) in [(true, 2 * axis), (false, 2 * axis + 1)] {
-                        let mut acc = 0.0;
+                        // Only leaves within NEAR_M count, fading with distance.
                         for s in 0..n[axis] {
-                            let k = at(if dir { n[axis] - 1 - s } else { s });
-                            tau[k][slot] = acc + 0.35 * dens[k];
-                            acc += dens[k];
+                            let at_step = |t: usize| at(if dir { n[axis] - 1 - t } else { t });
+                            let k = at_step(s);
+                            let mut acc = 0.35 * dens[k];
+                            for t in s.saturating_sub((NEAR_M / cell) as usize)..s {
+                                acc += dens[at_step(t)] * (1.0 - (s - t) as f32 * cell / (NEAR_M + cell));
+                            }
+                            tau[k][slot] = acc;
                         }
                     }
                 }
