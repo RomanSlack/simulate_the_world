@@ -432,7 +432,21 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             i = k;
         }
         if pts.len() > 1 {
-            chains.push(Branch { pts, radii });
+            let ribs = if root && sp.stem_spread == 0.0 && !hb.shell { 1.0 } else { 0.0 };
+            // Rings closer than the ribs are high.
+            if ribs > 0.0 {
+                let mut k = 0;
+                while k + 1 < pts.len() && pts[k].z < 1.2 {
+                    if pts[k].distance(pts[k + 1]) > 0.16 {
+                        pts.insert(k + 1, (pts[k] + pts[k + 1]) * 0.5);
+                        radii.insert(k + 1, (radii[k] + radii[k + 1]) * 0.5);
+                    } else {
+                        k += 1;
+                    }
+                }
+            }
+            let phase = 1.7 * chains.len() as f32 + variant as f32;
+            chains.push(Branch { pts, radii, ribs: if hb.shell { -1.0 } else { ribs }, phase });
         }
     }
     let mut bark: [Mesh; LODS] = Default::default();
@@ -442,7 +456,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             if keep > 1 {
                 // The far level (trees under 70 px, and the sun map) needs one ring in four.
                 let ring = |k: &usize| l < 2 || k.is_multiple_of(4) || *k == keep - 1;
-                let far = Branch { pts: (0..keep).filter(ring).map(|k| b.pts[k]).collect(), radii: (0..keep).filter(ring).map(|k| b.radii[k]).collect() };
+                let far = Branch { pts: (0..keep).filter(ring).map(|k| b.pts[k]).collect(), radii: (0..keep).filter(ring).map(|k| b.radii[k]).collect(), ribs: b.ribs, phase: b.phase };
                 tube(m, &far, WOOD_MIN_R[l], l);
             }
         }

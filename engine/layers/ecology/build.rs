@@ -50,4 +50,22 @@ fn main() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    // season.surface (proposed ADR 0130)
+    let result = Command::new(&slangc)
+        .arg(root.join("shaders/season_surface.slang"))
+        .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])
+        .arg("-I")
+        .arg(root.join("shaders"))
+        .arg("-I")
+        .arg(root.join("../procgen-core/shaders"))
+        .arg("-o")
+        .arg(out.join("season_surface.spv"))
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
+    assert!(
+        result.status.success(),
+        "slangc failed on season_surface.slang:\n{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
 }

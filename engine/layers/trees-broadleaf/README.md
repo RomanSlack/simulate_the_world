@@ -337,7 +337,7 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Blind review at 0.6 to 2 km, low sun: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-02-far-shadows.jpg).
 - Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph: +0.26 ms in the valley (25,109 trees) and +0.65 ms at Olympus (91,898), wall time on the shared L40S (`far_shadow_redraw_time`).
 - No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
-- Three more splats per tree stand for the trunk. Open: trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.
+- Three more splats per tree stand for the trunk. `STW_TREE_FAR=0` switches the lookup off for comparisons.
 
 ### 2026-12-24, crowns from separate masses
 
@@ -352,6 +352,7 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Twigs end where their sagging leaves end and turn to the camera. The worst gap from a leaf to its nearest twig went from 0.31 to 0.13 m (cottonwood v0), but only the turn made twigs visible: flat ribbons vanished edge on. Blind: new, side (clearly at full size) and backlit (modestly). [Before and after](../../gallery/2026-12-25/valley-trees-05-twigs.jpg). No measurable draw cost.
 - Limbs: before colonisation one limb is led into each mass from the wood that needs the least turn, and a limb is at least 0.0095 x reach^1.15 m thick (reach: metres to its farthest twig), so masses no longer hang on wires. Fremont trunks went from 0.078 to 0.055 of the height. The measured 90th percentile is 0.037 ([crown-allometry](../../docs/research/crown-allometry.md)), but those are forest trees; 0.045 with the old thin limbs lost both blind reviews.
 - Twigs are chains of 2 to 4 straight pieces that bend under their load (size bytes 252 to 255, thick to thin, one length per crown). Leaves sit in bunches of 3 along a shoot and 5 at its tip, on petioles (`LeafShape::petiole`). About 3 boughs in 10 are nearly bare, so sky shows between the bunches. Blind, with the limbs: new, 3 of 3. [Before and after](../../gallery/2026-12-25/valley-trees-06-limbs-bunches.jpg).
+- Bark (`shaders/bark.slang`): staggered plates with the distance to the nearest furrow in metres, a 6-step march along the eye ray into the furrows and a 3-step march to the sun. Thin limbs and the upper stem stay smoother. Stems over 0.18 m radius have 22 sides (12 before), lumps, and root ribs at the foot (`swell` in `grow.rs`). Blind at 2.5 m: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-07-bark.jpg). A cut of the outline in the pixel shader (discard where the ridge ends) was tried twice and dropped: sky showed through holes inside the trunk. Notches in the outline need geometry. Also open: plates broken across with lifted ends, and a redder brown.
 - Open, from the critic: few limbs show inside the crown, low masses look like pompoms on a bare hook, leaves look too big at 25 m, and leaves against the light do not glow (foliage-light).
 
 ### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
@@ -363,4 +364,11 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
+### 2026-12-24: shade with the sun's real size (ADR 0135, swarm plant-shadows)
+
+- A second sun depth map (`trees_broadleaf.sun_near`, 56 m wide, 2.7 cm texels, leaves of at most 6 cm) and one reader for both maps (`plant_sun.slang`): each texel hides the sun's disc as seen from its own height. Leaf shapes near a twig, soft edges under a tall crown. `shrubs.near` casts into both.
+- Crowns now take the far rings' shadow of their neighbours too, from leaves 8 to 16 m up the vertical.
+- Blind review: new in all seven comparisons (under a crown, tree foot twice, oak leaves, sagebrush, oak hillside twice). [Before and after](../../gallery/2026-12-25/plant-shadows-01-near.jpg).
+- Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
+- Open: the shade is too blue and too dark on soil (ambient light, lane gi).
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
