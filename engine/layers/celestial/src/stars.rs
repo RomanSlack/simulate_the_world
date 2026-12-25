@@ -74,7 +74,7 @@ pub fn parse_catalog(bytes: &[u8]) -> Result<Vec<CatalogStar>, String> {
     }
     let n = u32_at(12) as usize;
     if bytes.len() != 16 + n * RECORD {
-        return Err(format!("size {} != {}", bytes.len(), 16 + n * RECORD));
+        return Err(format!("cut short or damaged, {} bytes, the header asks for {}", bytes.len(), 16 + n * RECORD));
     }
     Ok((0..n)
         .map(|i| {
@@ -486,6 +486,15 @@ pub fn icrs_to_tod(t_centuries: f64, dpsi: f64, eps_mean: f64, eps_true: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_catalogue_that_was_cut_short_says_so() {
+        let mut b = MAGIC.to_vec();
+        b.extend([1u32, 2].iter().flat_map(|v| v.to_le_bytes()));
+        b.resize(16 + 2 * RECORD, 0);
+        assert_eq!(parse_catalog(&b).map(|s| s.len()), Ok(2));
+        assert!(parse_catalog(&b[..16 + RECORD]).err().unwrap().contains("cut short"));
+    }
 
     #[test]
     fn healpix_matches_healpy() {

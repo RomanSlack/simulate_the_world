@@ -265,26 +265,33 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
 }
 
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
-/// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
-/// nothing is built (`water-build`).
-fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
+/// (the per-pixel level still takes the world month's anomaly). `None` when nothing is built
+/// (`water-build`); a set that does not open is an error.
+fn open_region(month: u32) -> Result<Option<stw_water_lakes::Region>, String> {
     let root = stw_water_lakes::default_dir();
-    let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
-    let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
-        eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
-        return None;
-    };
-    stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: WARNING lakes disabled: {e}")).ok()
+    let Some((m, _)) = crate::data::lake_month(&root, month) else { return Ok(None) };
+    let dir = root.join(format!("m{m:02}"));
+    crate::data::optional(stw_water_lakes::Region::open(&dir), &dir, "its lakes", LAKES_BUILD)
 }
 
-/// Lake level by place for the layers that only ask where the water stands.
-fn lake_level(month: u32) -> Option<crate::alpine::LakeLevelFn> {
-    let r = open_region(month)?;
-    Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month))))
+const LAKES_BUILD: &str = "cargo run --release -p stw-water-lakes --bin water-build -- --month M";
+
+/// Lake level by place for the layers that only ask where the water stands. Opens the raster
+/// first, so it also says what is wrong with it.
+fn lake_level(month: u32) -> Result<Option<crate::alpine::LakeLevelFn>, String> {
+    let root = stw_water_lakes::default_dir();
+    match crate::data::lake_month(&root, month) {
+        None => eprintln!("stw: WARNING: the picture lacks its lakes: no lake raster under {}. To get it: {LAKES_BUILD}", root.display()),
+        // January, June and October are built: never more than two months off
+        Some((m, off)) if off > 2 => eprintln!("stw: WARNING: lake shorelines are those of month {m}, not {month}: nothing nearer under {}. To get it: {LAKES_BUILD}", root.display()),
+        _ => {}
+    }
+    let Some(r) = open_region(month)? else { return Ok(None) };
+    Ok(Some(Arc::new(move |la, lo| r.texel(la, lo).and_then(|(x, y)| r.body(r.body[y * r.cols + x])).map(|b| b.surface_h(la, lo, month)))))
 }
 
 fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
-    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month)?) {
+    match stw_water_lakes::pass::Lakes::prepare(gpu, graph, open_region(month).ok().flatten()?) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
@@ -918,7 +925,9 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
-        let mut river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        let river_dir = stw_water_rivers::default_dir();
+        let mut river_data = d.rivers.then(|| crate::data::optional(stw_water_rivers::Rivers::open(&river_dir), &river_dir,
+            "its rivers, creeks and wetland", "layers/water-rivers/tools/bake_segments.py")).transpose()?.flatten().map(Ok);
         // wetland-0001: the valley river takes a natural course before anything reads it.
         let wet_field = match (&mut river_data, std::env::var("STW_WETLAND").as_deref()) {
             (Some(Ok(r)), v) if v != Ok("0") => {
@@ -942,9 +951,11 @@ impl Engine {
         let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
-        let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
+        let rock_dir = stw_geology::RockField::default_dir();
+        let rock_field = d.rock.then(|| crate::data::optional(stw_geology::RockField::open(&rock_dir), &rock_dir,
+            "bare rock (cliffs, talus and slabs stay plain ground)", "layers/geology/tools/build_rock.py")).transpose()?.flatten().map(Arc::new);
         let talus = match &rock_field {
-            Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
+            Some(f) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
                     Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
@@ -967,15 +978,14 @@ impl Engine {
         // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
         // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
         let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
-        // A missing field turns the forest off with a warning (the rest of the frame runs).
-        let forest_field = if d.forest {
-            stw_ecology::CommunityField::load(&forest_dir)
-                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
-                .ok()
-        } else {
-            None
+        // Without the field the frame runs on, with a warning that names what it lacks. The
+        // stand, the shrubs and the tree map read levels 12 to 20.
+        let mountain_field = |lost: &str| {
+            crate::data::optional(stw_ecology::CommunityField::load_to(&forest_dir, 20), &forest_dir, lost,
+                "copy it from a pod with STW_PULL_DATA=derived/ecology/field/v2/wasatch tools/remote true, or set $STW_FOREST_FIELD")
+                .map(|f| f.map(Arc::new))
         };
-        let forest_field = forest_field.map(Arc::new);
+        let forest_field = if d.forest { mountain_field("its conifer forest")? } else { None };
         // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
         let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
         // Per-community June statistics (terrain-0017's albedo index) set the woody cover
@@ -1013,18 +1023,19 @@ impl Engine {
             }
             _ => None,
         };
-        let level = d.lakes.and_then(lake_level);
+        let level = d.lakes.map(lake_level).transpose()?.flatten();
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let mut shoots = None;
         let trees = if d.trees {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
-            let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            let mut field = stw_ecology::CommunityField::load_to(&dir, 21).map_err(|e| format!("--trees: ecology field {}: {e} (layers/ecology/tools/build_field.py)", dir.display()))?;
             // The mountains east of the valley crop (aspen groves, ADR 0113).
             if stw_ecology::clones::groves_on() {
-                match stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
-                    Ok(east) => field.merge(east),
-                    Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
+                let dive = stw_ecology::CommunityField::default_dir().join("dive");
+                if let Some(east) = crate::data::optional(stw_ecology::CommunityField::load_to(&dive, 21), &dive,
+                    "its aspen groves east of the valley", "layers/ecology/tools/build_field.py")? {
+                    field.merge(east);
                 }
             }
             let t = terrain.clone();
@@ -1078,15 +1089,16 @@ impl Engine {
         // Grass (grass-0002, `--grass`): after the bridge, on `app.surface_ldr` and `vis.depth`,
         // in place of the vegetation.envelope placeholder.
         let grass = if d.grass {
-            let field = stw_grass::load_field().map_err(|e| eprintln!("stw: ecology field for grass not loaded ({e}); steppe everywhere")).ok();
+            let pages = stw_ecology::CommunityField::default_dir().join("S19.pages");
+            let field = crate::data::optional(stw_grass::load_field(), &pages,
+                "its grass communities (steppe grass everywhere)", "layers/ecology/tools/build_field.py")?;
             Some(stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default()))
         } else {
             None
         };
         // Wildflowers (flowers-0002): after grass, whose surface contract they share (ADR 0101).
         let flowers = if d.flowers && grass.is_some() {
-            forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new))
-                .map_err(|e| eprintln!("stw: WARNING flowers disabled: ecology field {}: {e}", forest_dir.display())).ok()
+            forest_field.clone().map_or_else(|| mountain_field("its wildflowers"), |f| Ok(Some(f)))?
                 .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field, trees.is_some()))
         } else {
             None
@@ -1208,38 +1220,27 @@ impl Engine {
         });
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let mut runoff_field = None;
-        let geology = if let Some(field) = rock_field {
-            let dir = stw_geology::RockField::default_dir();
-            match field {
-                Ok(field) => {
-                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
-                    graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
-                    graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
-                    if std::env::var_os("STW_RUNOFF").is_some() { runoff_field = Some(field); }
-                    Some(g)
-                }
-                Err(e) => {
-                    eprintln!("stw: WARNING --rock disabled: rock field {}: {e} (layers/geology/tools/build_rock.py)", dir.display());
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let geology = rock_field.map(|field| {
+            let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
+            graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
+            graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
+            if std::env::var_os("STW_RUNOFF").is_some() { runoff_field = Some(field); }
+            g
+        });
         // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
         // `shrubs.surface` over the rest before the stand's.
         let shrubs = if d.shrubs {
-            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
-            match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
-                (Ok(field), Ok(cover)) => {
+            let field = forest_field.clone().map_or_else(|| mountain_field("its shrubs"), |f| Ok(Some(f)))?;
+            let dir = stw_shrubs::ShrubCover::default_dir();
+            let cover = crate::data::optional(stw_shrubs::ShrubCover::open(&dir), &dir,
+                "its shrubs and oak thickets, near and far (conifers stand in their place)", "layers/shrubs/tools/build_cover.py")?;
+            match (field, cover) {
+                (Some(field), Some(cover)) => {
                     let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members), grass.is_some());
                     graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
                     Some(s)
                 }
-                (f, c) => {
-                    eprintln!("stw: WARNING --shrubs disabled: field {:?}, cover {:?}", f.err(), c.err());
-                    None
-                }
+                _ => None,
             }
         } else {
             None
@@ -1345,10 +1346,9 @@ impl Engine {
             reads: sky_pass::CONSUMER_READS,
             bind_group: sky_pass::consumer_bind_group,
         };
-        let star_data = SkyData::load(&SkyData::default_dir(), "research").unwrap_or_else(|e| {
-            eprintln!("stw: celestial star data not loaded ({e}); discs only");
-            SkyData::none()
-        });
+        let star_dir = SkyData::default_dir();
+        let star_data = crate::data::optional(SkyData::load(&star_dir, "research"), &star_dir.join("stars_v8_research.bin"),
+            "its stars and Milky Way (Sun and Moon only)", "layers/celestial/tools/build_stars.py")?.unwrap_or_else(SkyData::none);
         let star_profile = star_data.profile.clone();
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
@@ -2462,7 +2462,8 @@ pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapsho
     let cal = data.join("derived/clouds/calibration");
     if snapshot == Some("wasatch-east") {
         let path = data.join(format!("derived/clouds/snapshots/{BACKGROUND}.stwc"));
-        if let Ok(mut snap) = Snapshot::read_file(&path)
+        let background = crate::data::optional(Snapshot::read_file(&path), &path, "its clouds outside the Wasatch", "pipeline/clouds/build_snapshot.py")?;
+        if let Some(mut snap) = background
             && calibrate::load_cached(&mut snap, &cloud_noise(), &cal, 4)
         {
             eprintln!("stw: wasatch-east over calibrated {BACKGROUND}");

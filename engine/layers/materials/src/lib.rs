@@ -297,7 +297,7 @@ fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
 fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     use stw_ecology::{CommunityField, PageSet, landcover};
     let page = CommunityField::default_dir().join("S18.pages");
-    let state = PageSet::read(&page).map_err(|e| eprintln!("stw: steppe without land cover: {}: {e}", page.display())).ok()?;
+    let state = PageSet::read(&page).map_err(|e| eprintln!("stw: WARNING: no sagebrush steppe in the valley, land cover not loaded: {e} (layers/ecology/tools/build_field.py)")).ok()?;
     let mut wet = Vec::new();
     match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
         Ok(r) => {
@@ -315,7 +315,7 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
                 }
             }
         }
-        Err(e) => eprintln!("stw: steppe without rivers: {e}"),
+        Err(e) => eprintln!("stw: WARNING: the steppe has no green river banks, rivers not loaded: {e} (layers/water-rivers/tools/bake_segments.py)"),
     }
     let c = landcover::land_cover(&state, &wet)?;
     eprintln!("stw: steppe land cover {} x {} cells, {} channel points", c.size[0], c.size[1], wet.len());

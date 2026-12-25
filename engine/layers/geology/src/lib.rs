@@ -181,8 +181,9 @@ impl RockField {
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
-        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| format!("{}: {e}", dir.display()))?)
-            .map_err(|e| e.to_string())?;
+        let at = |file: &str, e: &dyn std::fmt::Display| format!("{}: {e}", dir.join(file).display());
+        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| at("index.json", &e))?)
+            .map_err(|e| at("index.json", &e))?;
         let names: Vec<&str> = idx["lithology"].as_array().ok_or("index.json: no lithology")?.iter().filter_map(|v| v.as_str()).collect();
         if names != LITHOLOGY {
             return Err(format!("index.json lithology {names:?} != {LITHOLOGY:?}"));
@@ -210,14 +211,14 @@ impl RockField {
         let mut slot_of = std::collections::HashMap::new();
         for l in idx["levels"].as_array().ok_or("index.json: no levels")? {
             let file = l["file"].as_str().ok_or("level without file")?;
-            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| at(file, &e))?;
             if bytes.len() < 20 || &bytes[..8] != b"STWRPG01" {
-                return Err(format!("{file}: bad header"));
+                return Err(at(file, &"cut short or not the expected format"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let (level, n, page) = (u(8) as usize, u(12) as usize, u(16) as usize);
             if page != PAGE || level > MAX_LEVEL || bytes.len() != 20 + 12 * n + n * PAGE * PAGE * 4 {
-                return Err(format!("{file}: bad size"));
+                return Err(at(file, &format!("cut short or damaged, {} bytes do not fit its header", bytes.len())));
             }
             let keys: Vec<[u32; 3]> = (0..n).map(|k| [u(20 + 12 * k), u(24 + 12 * k), u(28 + 12 * k)]).collect();
             if keys.is_empty() {
@@ -247,9 +248,9 @@ impl RockField {
         let mut mask_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
         let mut masks = Vec::new();
         if let Some(file) = idx["masks"]["file"].as_str() {
-            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| at(file, &e))?;
             if bytes.len() < 24 || &bytes[..8] != b"STWRMK02" {
-                return Err(format!("{file}: bad header"));
+                return Err(at(file, &"cut short or not the expected format"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let (level, n, words) = (u(8) as usize, u(12) as usize, u(16) as usize);
@@ -257,11 +258,14 @@ impl RockField {
                 return Err(format!("{file}: {words} words per mask, expected {MASK_WORDS}"));
             }
             let mut off = 24 + 16 * n;
+            if off > bytes.len() {
+                return Err(at(file, &format!("cut short, {} bytes do not fit its header", bytes.len())));
+            }
             for k in 0..n {
                 let e = 24 + 16 * k;
                 let (face, pi, pj, count) = (u(e), u(e + 4), u(e + 8), u(e + 12) as usize);
                 if off + count * MASK_WORDS * 4 > bytes.len() {
-                    return Err(format!("{file}: bad size"));
+                    return Err(at(file, &format!("cut short or damaged, {} bytes do not fit its header", bytes.len())));
                 }
                 if let Some(&slot) = slot_of.get(&(level, face, pi, pj)) {
                     mask_base[slot as usize] = masks.len() as u32;
@@ -273,14 +277,14 @@ impl RockField {
         let mut cover_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
         let mut cover = Vec::new();
         if let Some(file) = idx["cover"]["file"].as_str() {
-            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| at(file, &e))?;
             if bytes.len() < 12 || &bytes[..8] != b"STWRCV01" {
-                return Err(format!("{file}: bad header"));
+                return Err(at(file, &"cut short or not the expected format"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let n = u(8) as usize;
             if bytes.len() != 12 + 16 * n + n * PAGE * PAGE {
-                return Err(format!("{file}: bad size"));
+                return Err(at(file, &format!("cut short or damaged, {} bytes do not fit its header", bytes.len())));
             }
             for k in 0..n {
                 let e = 12 + 16 * k;
@@ -725,6 +729,36 @@ mod tests {
         assert_eq!(cells[at(20, 30)], soil | 1 << 31);
         assert_eq!(cells[at(PAGE, 9)], soil | 1 << 31);
         assert!((40..50).all(|y| cells[at(10, y)] == soil && cells[at(11, y)] == soil));
+    }
+
+    /// A copy that stopped early is an error with the path, for every file of the set.
+    #[test]
+    fn a_field_that_was_cut_short_does_not_open() {
+        let dir = std::env::temp_dir().join(format!("stw-rock-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let words = |magic: &[u8; 8], w: &[u32]| [&magic[..], bytemuck::cast_slice(w)].concat();
+        let index = serde_json::json!({"lithology": LITHOLOGY, "levels": [{"file": "R18.pages"}], "masks": {"file": "M18.masks"}, "cover": {"file": "C.cover"}});
+        let cells = [0u32; PAGE * PAGE];
+        let files = [
+            ("index.json", index.to_string().into_bytes()),
+            ("R18.pages", words(b"STWRPG01", &[&[18, 1, 64, 4, 5, 6], &cells[..]].concat())),
+            ("M18.masks", words(b"STWRMK02", &[&[18, 1, MASK_WORDS as u32, 0, 4, 5, 6, 1], &cells[..MASK_WORDS]].concat())),
+            ("C.cover", words(b"STWRCV01", &[&[1, 18, 4, 5, 6], &cells[..PAGE * PAGE / 4]].concat())),
+        ];
+        for (name, bytes) in &files {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+        assert_eq!(RockField::open(&dir).err(), None);
+        for (name, bytes) in &files {
+            let path = dir.join(name);
+            for len in [0, 10, 30, bytes.len() - 1] {
+                std::fs::write(&path, &bytes[..len]).unwrap();
+                let e = RockField::open(&dir).err().unwrap_or_default();
+                assert!(e.contains(path.to_str().unwrap()), "{name} cut to {len}: {e}");
+            }
+            std::fs::write(&path, bytes).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Lidar cover codes (ADR 0025 decision 7): byte k & 3 of word k >> 2, 0 not measured,

@@ -63,21 +63,23 @@ impl SnowField {
 
     pub fn load(dir: &Path) -> Result<Self, String> {
         let key = dir.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-        let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).map_err(|e| format!("{}: {e}", dir.display()))?).map_err(|e| e.to_string())?;
+        let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()));
+        let cut = |name: &str, got: usize, want: usize| format!("{}: cut short or damaged, {got} bytes, expected {want}", dir.join(name).display());
+        let meta: serde_json::Value = serde_json::from_slice(&read("meta.json")?).map_err(|e| format!("{}: {e}", dir.join("meta.json").display()))?;
         if meta["format"] != "stw-snow-field/1" {
             return Err(format!("{}: not stw-snow-field/1", dir.display()));
         }
         let r = &meta["region"];
-        let b = r["box_lat_lat_lon_lon"].as_array().ok_or("box")?;
+        let b = r["box_lat_lat_lon_lon"].as_array().ok_or_else(|| format!("{}: no region box", dir.join("meta.json").display()))?;
         let bf = |i: usize| b[i].as_f64().unwrap_or(0.0);
         let (width, height) = (r["width"].as_u64().unwrap_or(0) as usize, r["height"].as_u64().unwrap_or(0) as usize);
-        let raw = std::fs::read(dir.join("region.rgba8")).map_err(|e| e.to_string())?;
+        let raw = read("region.rgba8")?;
         if raw.len() != width * height * 4 {
-            return Err("region.rgba8 size".into());
+            return Err(cut("region.rgba8", raw.len(), width * height * 4));
         }
-        let global = std::fs::read(dir.join("global.r8")).map_err(|e| e.to_string())?;
+        let global = read("global.r8")?;
         if global.len() != Self::GLOBAL_W * Self::GLOBAL_H {
-            return Err("global.r8 size".into());
+            return Err(cut("global.r8", global.len(), Self::GLOBAL_W * Self::GLOBAL_H));
         }
         Ok(SnowField {
             instant: parse_key(&key).ok_or_else(|| format!("field dir name {key} is not YYYYMMDDTHHMM"))?,
@@ -178,6 +180,24 @@ impl SnowField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_that_was_cut_short_names_the_file() {
+        let root = std::env::temp_dir().join(format!("stw-snow-files-{}", std::process::id()));
+        let dir = root.join("20120625T2100");
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = r#"{"format":"stw-snow-field/1","region":{"box_lat_lat_lon_lon":[40,41,-112,-111],"width":2,"height":2}}"#;
+        std::fs::write(dir.join("meta.json"), meta).unwrap();
+        std::fs::write(dir.join("region.rgba8"), [0; 16]).unwrap();
+        std::fs::write(dir.join("global.r8"), vec![0; SnowField::GLOBAL_W * SnowField::GLOBAL_H]).unwrap();
+        assert_eq!(SnowField::load(&dir).err(), None);
+        for name in ["global.r8", "region.rgba8", "meta.json"] {
+            std::fs::write(dir.join(name), [b'{'; 15]).unwrap();
+            let e = SnowField::load(&dir).err().unwrap_or_default();
+            assert!(e.contains(dir.join(name).to_str().unwrap()), "{name}: {e}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn day_minutes_are_continuous() {

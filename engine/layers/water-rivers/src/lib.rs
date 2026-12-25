@@ -158,7 +158,7 @@ fn read_u32(dir: &Path, name: &str) -> Result<Vec<u32>, String> {
     let v =
         std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
     if v.len() % 4 != 0 {
-        return Err(format!("{name}: {} bytes", v.len()));
+        return Err(format!("{}: cut short, {} bytes", dir.join(name).display(), v.len()));
     }
     Ok(v.chunks_exact(4)
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -185,8 +185,8 @@ fn profile_norm() -> f64 {
 impl Rivers {
     pub fn open(dir: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join("rivers.json"))
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
-        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            .map_err(|e| format!("{}: {e}", dir.join("rivers.json").display()))?;
+        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", dir.join("rivers.json").display()))?;
         if j["format"].as_str() != Some(FORMAT) {
             return Err(format!(
                 "rivers.json: format {:?}, expected {FORMAT}",
@@ -195,10 +195,17 @@ impl Rivers {
         }
         let f =
             |v: &serde_json::Value, k: &str| v[k].as_f64().ok_or(format!("rivers.json: no {k}"));
-        let raw = std::fs::read(dir.join("segments.f32")).map_err(|e| e.to_string())?;
+        // rivers.json counts what each file holds: a copy that stopped early drew dry reaches.
+        let count = |name: &str, key: &str, got: usize| match f(&j, key)? as usize {
+            want if want == got => Ok(()),
+            want => Err(format!("{}: cut short or of another bake, {got} {key}, rivers.json has {want}", dir.join(name).display())),
+        };
+        let path = dir.join("segments.f32");
+        let raw = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if raw.len() % 64 != 0 {
-            return Err(format!("segments.f32: {} bytes", raw.len()));
+            return Err(format!("{}: cut short, {} bytes", path.display(), raw.len()));
         }
+        count("segments.f32", "segments", raw.len() / 64)?;
         let segments: Vec<SegmentGpu> = raw
             .chunks_exact(64)
             .map(|c| {
@@ -217,10 +224,11 @@ impl Rivers {
         let (cols, rows) = (f(g, "cols")? as usize, f(g, "rows")? as usize);
         let cell_start = read_u32(dir, "cell_start.u32")?;
         let cell_items = read_u32(dir, "cell_items.u32")?;
+        count("cell_items.u32", "cell_items", cell_items.len())?;
         if cell_start.len() != rows * cols + 1
             || *cell_start.last().unwrap() as usize != cell_items.len()
         {
-            return Err("cell grid does not match rivers.json".into());
+            return Err(format!("{}: cut short, or its cell grid is not that of rivers.json", dir.join("cell_start.u32").display()));
         }
         let mut reaches = Vec::new();
         for r in j["reaches"].as_array().ok_or("rivers.json: no reaches")? {
@@ -661,6 +669,29 @@ mod tests {
             })
             .sum();
         assert!((q - 2.0).abs() < 1e-3, "{q}");
+    }
+
+    /// A copy that stopped early must not draw as dry reaches.
+    #[test]
+    fn a_bake_that_was_cut_short_does_not_open() {
+        let dir = std::env::temp_dir().join(format!("stw-rivers-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let json = format!(
+            r#"{{"format":"{FORMAT}","anchor_lat":40.0,"anchor_lon":-111.0,"cell_m":64.0,"pad_m":32.0,
+            "grid":{{"cols":1,"rows":1,"e0":0.0,"n0":0.0}},"segments":2,"cell_items":2,"reaches":[],"mouths":[]}}"#
+        );
+        std::fs::write(dir.join("rivers.json"), json).unwrap();
+        let words = |name: &str, w: &[u32]| std::fs::write(dir.join(name), bytemuck::cast_slice(w)).unwrap();
+        words("cell_start.u32", &[0, 2]);
+        words("cell_items.u32", &[0, 1]);
+        words("segments.f32", &[0; 32]);
+        assert_eq!(Rivers::open(&dir).err(), None);
+        words("segments.f32", &[0; 16]);
+        assert!(Rivers::open(&dir).err().is_some_and(|e| e.contains("segments.f32")));
+        words("segments.f32", &[0; 32]);
+        words("cell_items.u32", &[0]);
+        assert!(Rivers::open(&dir).err().is_some_and(|e| e.contains("cell_items.u32")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn product() -> Option<Rivers> {

@@ -111,12 +111,12 @@ impl SkyData {
     /// (normally `$STW_DATA/derived/celestial`).
     pub fn load(dir: &Path, profile: &str) -> Result<Self, String> {
         let sp = dir.join(format!("stars_v8_{profile}.bin"));
-        let stars = crate::stars::parse_catalog(&std::fs::read(&sp).map_err(|e| format!("{}: {e}", sp.display()))?)?;
+        let stars = crate::stars::parse_catalog(&std::fs::read(&sp).map_err(|e| format!("{}: {e}", sp.display()))?).map_err(|e| format!("{}: {e}", sp.display()))?;
         let mp = dir.join(format!("milky_way_hpx8_{profile}.f32"));
         let raw = std::fs::read(&mp).map_err(|e| format!("{}: {e}", mp.display()))?;
         let n = 12usize << 16;
         if raw.len() != n * 12 {
-            return Err(format!("{}: {} bytes, expected {}", mp.display(), raw.len(), n * 12));
+            return Err(format!("{}: cut short or damaged, {} bytes, expected {}", mp.display(), raw.len(), n * 12));
         }
         let f = |i: usize| f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
         let milky_way_hpx8 = (0..n).map(|p| [f(3 * p), f(3 * p + 1), f(3 * p + 2)]).collect();
