@@ -32,10 +32,11 @@ fn code(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.lines().enumerate().map(|(i, l)| (i + 1, l.split("//").next().unwrap()))
 }
 
-/// A line that lets elapsed real time decide something.
+/// A line that lets elapsed real time decide something. Printing it decides nothing.
 fn decides(l: &str) -> bool {
     let reads = ["elapsed()", "duration_since(", "as_secs", "as_millis("].iter().any(|k| l.contains(k));
-    reads && ["if ", "while ", "&& ", "|| ", " < ", " > ", ".min(", ".max(", ".clamp("].iter().any(|k| l.contains(k))
+    let prints = l.contains("println!(");
+    reads && !prints && ["if ", "while ", "&& ", "|| ", " < ", " > ", ".min(", ".max(", ".clamp("].iter().any(|k| l.contains(k))
 }
 
 #[test]
@@ -51,11 +52,14 @@ fn no_layer_reads_the_wall_clock() {
     for p in &files {
         let text = std::fs::read_to_string(p).unwrap();
         let name = p.strip_prefix(&root).unwrap().display().to_string();
-        for (n, l) in code(&text) {
+        let lines: Vec<_> = code(&text).collect();
+        for (k, &(n, l)) in lines.iter().enumerate() {
+            // "if it was slow, say so"
+            let says_so = lines.get(k + 1).is_some_and(|(_, next)| next.contains("println!("));
             if let Some(k) = NEVER.iter().find(|k| l.contains(**k)) {
                 bad.push(format!("{name}:{n}: {k}"));
             }
-            if decides(l) && !ALLOWED.iter().any(|(f, s, _)| name.ends_with(f) && l.contains(s)) {
+            if decides(l) && !says_so && !ALLOWED.iter().any(|(f, s, _)| name.ends_with(f) && l.contains(s)) {
                 bad.push(format!("{name}:{n}: {}", l.trim()));
             }
             if l.contains("fn day_of_year(") {
@@ -71,4 +75,5 @@ fn no_layer_reads_the_wall_clock() {
 fn the_scan_finds_what_it_looks_for() {
     assert!(decides("if t0.elapsed().as_secs_f64() > 2.0 {") && decides("let v = d / (now - t).as_secs_f64().max(1e-3);"));
     assert!(!decides("info.cpu_ms = t0.elapsed().as_secs_f64() * 1e3;"));
+    assert!(!decides("eprintln!(\"{} {}\", if a { 1 } else { 2 }, t0.elapsed().as_secs_f64());"));
 }
