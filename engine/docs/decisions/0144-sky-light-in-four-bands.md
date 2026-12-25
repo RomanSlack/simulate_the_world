@@ -88,7 +88,7 @@ Yellow aspen leaves are the worst case almost everywhere. This error is not new:
 
 Before and after on one pod: the ten review views change by 0 to 5 codes on average; part of that is automatic exposure, which also moves between two identical runs (`owner`). Visible changes: no violet over the ocean from orbit, neutral instead of greenish clouds at sunset, an orange glow at sun -4. The numbers above say the sky moved towards the reference; clouds were not compared with one.
 
-At sun -7, on the branch before `swarm/mh-5-night`, the sky read teal. The light was right (hue under that frame's white balance: reference 203 to 205, engine 203 to 204), but the automatic white balance cut blue to 0.67; the old sky was 30% too red, which hid it. With night merged the same view is blue over an orange horizon.
+At sun -7, on the branch before `swarm/mh-5-night`, the sky read teal. The light was right (hue under that frame's white balance: reference 203 to 205, engine 203 to 204), but the automatic white balance cut blue to 0.67; the old sky was 30% too red, which hid it. With night merged the same view is blue over an orange horizon. On that branch, three bands against four: a judge who did not know which was which chose four at sun -7 for its colours, and named what is still wrong there: the glow is too bright in the middle, the pink band too strong.
 
 ## How we would know we were wrong
 

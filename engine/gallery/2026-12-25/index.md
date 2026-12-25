@@ -87,3 +87,4 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `sky-four-bands-07-evening-night-branch.jpg`: live engine, the night branch with three bands (left) and four (right), sun -6.9, -3.9 and 1.5 deg west, 1.5 east. The dusk sky turns from violet to blue and the horizon from yellow to orange; a blind judge chose the right side at -6.9.

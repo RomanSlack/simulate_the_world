@@ -280,4 +280,5 @@ with both the observer timing and lighting changes.
 - Against the spectral reference at 1.3 km and AOD 0.05 (`skylight_compare.py`), rms error of r/g before and after: sun 5 high sky 7.7% to 0.8%, horizon 10.3% to 3.1%; sun 2 horizon 14.3% to 4.1%; sun -3 high sky 13.6% to 2.6%; sun -6 high sky 30.5% to 5.8%. Worse: low-sun haze (sun 0: 6.9% to 10.6%) and the horizon at sun -3 (8.8% to 14.2%).
 - `diffuse_aerosol`: aerosol sends more of the already scattered light along level rays and less along steep ones. The day sky excess the scout left goes from 1.8% to 0.2% on average at sun 5 and from 2.5% to 2.2% at sun 73, so at noon most of it remains. Noon haze error 5.5% to 3.7%.
 - An RGB albedo in four-band light: `tools/reference/rgb_albedo_error.py`, table in the ADR.
+- Cost (RTX 4090, shared GPU, indicative): sky and composite 0.113 to 0.122 ms per frame; one table rebuild 1.2 to 2.3 ms, in a single frame until `swarm/block-skytables` spreads it.
 - **Compare by altitude.** From 1.7 km above the ground the profile gives half the reference's aerosol; averaging both eyes first made a good correction look bad.
