@@ -526,8 +526,8 @@ impl Ring {
             return f64::NAN;
         }
         let mut s = self.v.clone();
-        s.sort_by(|a, b| a.total_cmp(b));
-        s[((s.len() - 1) as f64 * p).round() as usize]
+        let k = ((s.len() - 1) as f64 * p).round() as usize;
+        *s.select_nth_unstable_by(k, f64::total_cmp).1
     }
     pub fn mean(&self) -> f64 {
         if self.v.is_empty() { f64::NAN } else { self.v.iter().sum::<f64>() / self.v.len() as f64 }
@@ -2362,7 +2362,9 @@ impl Engine {
         }
         // Clouds also consume this flag, even when temporal AA is off.
         self.taa_reset = false;
-        gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
+        if self.overlay_on.get() {
+            gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
+        }
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;

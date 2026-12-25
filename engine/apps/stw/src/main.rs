@@ -1137,10 +1137,13 @@ impl Run {
         if let Some(ev) = self.args.orbit_ev {
             self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
         }
-        self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
         let hud = self.engine.overlay_on.get();
-        self.engine.overlay_on.set(hud || self.flight_guide || self.creative_hint());
+        let shown = hud || self.flight_guide || self.creative_hint();
+        self.engine.overlay_on.set(shown);
+        if shown {
+            self.build_hud(&cs);
+        }
         let frame = self.engine.render(gpu, &cs, sim_dt, &self.hud, target);
         self.engine.overlay_on.set(hud);
         let info = match frame {
