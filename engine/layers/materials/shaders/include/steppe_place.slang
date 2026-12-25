@@ -167,9 +167,12 @@ float3 straw_ratio(float green, float patch)
     return lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
 }
 
-float3 sage_ratio(float green)
+// `salt`: the cover map's salt desert, which grows pale grey shadscale (an estimate: measured-optics.md
+// has no spectrum of it). `vigour`: how a stand differs from the others.
+float3 sage_ratio(float green, float salt, float vigour)
 {
-    return lerp(float3(0.74, 0.83, 0.82), float3(0.62, 0.76, 0.62), green);
+    float3 sage = lerp(float3(0.74, 0.84, 0.95), float3(0.70, 0.81, 0.87), green);
+    return lerp(sage, float3(0.84, 0.86, 0.92), smooth01(0.62, 0.74, salt)) * (1.0 + vigour);
 }
 
 // ---------------------------------------------------------------- drawn plants (ADR 0168)
@@ -188,19 +191,19 @@ float tufts_drawn(float f, float dist)
 static const float SOIL_SKY = 0.75;
 // Light off the sunlit ground reaching a plant, per unit of sun on level ground. The resolve takes this
 // much out of a tree's ambient light under a cloud (app.slang, trees_surface), so it has to be in it.
-static const float BOUNCE = 0.172;
-// The same per unit of full sun: upright neighbours stay lit when the sun is low, level ground does not.
+static const float BOUNCE = 0.06 / 0.725;
+// Per unit of full sun: that, and light off the upright neighbours, which stay lit when the sun is low (an estimate).
 float bounce_at(float sl)
 {
-    return BOUNCE * lerp(0.45, 1.0, sl);
+    return BOUNCE * sl + 0.045;
 }
-// Big sagebrush in the photos is greyer and browner than ADR 0103's ratio, and wet ground less green.
-static const float3 SAGE_CAST = float3(1.07, 1.00, 0.91);
+// Wet ground in the photos is less green than ADR 0103 has it (by eye).
 static const float DRAWN_GREEN = 0.6;
 
 // Vertical optical depth of the drawn plants along a ray that falls at cotangent `cot`: sagebrush
 // and tussocks. This and the two functions below are fitted to bench/tools/steppe_mean.py, which
 // builds the drawn plants and looks at a field of them from 1.5 to 85 degrees above the ground.
+// They hold for TUFT_LEAVES of ../steppe_plants.slang: change them together.
 float2 plant_depth(float shr, float grs, float cot)
 {
     return float2(shr * (0.08 + 0.185 * cot), grs * (0.20 + 0.24 * cot));

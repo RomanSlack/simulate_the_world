@@ -59,6 +59,7 @@ static const float TUFT_THIN = 0.06;
 static const float TUFT_THIN_M = 450.0; // and from this distance, for long lenses
 // The leaves of a bunchgrass reach about this share of the height ADR 0103 gives it (its culms);
 // at full height a drawn field hid the sagebrush the march always puts in front.
+// plant_depth and tuft_light (steppe_place.slang) are fitted to these numbers: change them together.
 static const float2 TUFT_LEAVES = float2(0.62, 0.85);
 
 float3 page_albedo(float2 du)
@@ -122,10 +123,12 @@ void cull_cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID)
                    : SHRUB_BUCKETS + uint(clamp(ceil(log2(n / 8.0)), 0.0, float(TUFT_BUCKETS - 1u)));
 
     float2 du = lattice_uv(foot);
-    float green = DRAWN_GREEN * smooth01(0.35, 0.95, float(node_at(tile.xy + int2(t.xy), turned, shift, pl.r).w) / 255.0);
+    uint wet = node_at(tile.xy + int2(t.xy), turned, shift, pl.r).w; // damp, salt: 4 bits each
+    float green = DRAWN_GREEN * smooth01(0.35, 0.95, float(wet >> 4u) / 15.0);
     float3 ratio;
     if (shrub)
-        ratio = sage_ratio(green) * SAGE_CAST * lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), pl.tone);
+        ratio = sage_ratio(green, float(wet & 15u) / 15.0, 0.16 * field_at(du, 17u, 0x3601u) + 0.16 * field_at(du, 18u, 0x3602u)
+            + 0.14 * field_at(du, 19u, 0x3603u) + 0.10 * field_at(du, 20u, 0x3604u)) * lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), pl.tone);
     else
     {
         float patch = field_at(du, 14u, 0x3501u) + 0.8 * field_at(du, 13u, 0x3502u) + 0.7 * field_at(du, 12u, 0x3503u) + 0.6 * field_at(du, 11u, 0x3504u);

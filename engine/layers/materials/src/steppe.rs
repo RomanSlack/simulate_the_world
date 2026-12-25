@@ -1,4 +1,6 @@
-//! How many plants stand where on the valley floor (ADR 0103): the CPU side of
+//! How many plants stan    let [shrub, tuft, size] = [shrub, tuft, size].map(|d| (d * 255.0 + 0.5) as u8);
+    let half = |d: f32| (d.clamp(0.0, 1.0) * 15.0 + 0.5) as u8;
+    [shrub, tuft, size, half(damp) << 4 | half(lc[2])] where on the valley floor (ADR 0103): the CPU side of
 //! `shaders/include/steppe.slang`. The densities become bytes here, so which cell holds a plant is
 //! an integer comparison on the GPU. The formulas repeat `stands`, `pan_share`, `shrub_share` and
 //! `tuft_share` of the shader, which uses them for the mean of plants too small to draw.
@@ -47,19 +49,21 @@ fn cover_at(c: &LandCover, i: u32, j: u32) -> [f32; 4] {
 /// ground's slope; plants thin out from 18 to 26 degrees, so none is cut where the steppe ends.
 /// Third byte: how tall the sagebrush here is, since what came up together after a fire is one size
 /// (18 to 70 m patches; a design, no map was found). Big plants stand further apart.
-/// Fourth byte: how damp the ground is, for the plants' colour.
+/// Fourth byte, for the plants' colour: how damp the ground is (high half) and how salty (low half), of 15.
 pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 4] {
     let gentle = 1.0 - smoothstep(0.05, 0.10, tilt);
     let lc = cover_at(cover, i, j);
     let s = 0x51a7;
     let x = field(i, j, 16, s) + 0.65 * field(i, j, 15, s + 1) + 0.45 * field(i, j, 14, s + 2) + 0.32 * field(i, j, 13, s + 3);
     let stand = x * 1.25 / (0.30 + x.abs());
-    let open = 1.0 - smoothstep(0.55, 0.85, lc[2] - 0.35 * stand);
+    let open = 1.0 - smoothstep(0.70, 1.00, lc[2] - 0.35 * stand);
     let size = (0.5 + 0.50 * field(i, j, 15, 0x51b0) + 0.35 * field(i, j, 14, 0x51b1) + 0.25 * field(i, j, 13, 0x51b2)).clamp(0.0, 1.0);
     let shrub = ((0.62 * lc[0] + 0.03) * (1.0 + 0.95 * stand)).clamp(0.0, 1.0) * open * lc[3] * gentle * (1.18 - 0.36 * size);
     let tuft = (0.62 + 0.35 * lc[1] - 0.25 * lc[2] - 0.12 * stand).clamp(0.0, 1.0) * (1.0 - 0.9 * (1.0 - open)) * lc[3] * gentle;
     let damp = (lc[1] + 0.22 * field(i, j, 16, 0x3301) + 0.28 * field(i, j, 18, 0x3302)).clamp(0.0, 1.0);
-    [shrub, tuft, size, damp].map(|d| (d * 255.0 + 0.5) as u8)
+    let [shrub, tuft, size] = [shrub, tuft, size].map(|d| (d * 255.0 + 0.5) as u8);
+    let half = |d: f32| (d * 15.0 + 0.5) as u8;
+    [shrub, tuft, size, half(damp) << 4 | half(lc[2].clamp(0.0, 1.0))]
 }
 
 #[cfg(test)]

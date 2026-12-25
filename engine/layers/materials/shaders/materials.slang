@@ -43,7 +43,7 @@ struct MatFrame
         float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
     float4 steppe_sage;     // xy: distances over which sagebrush fades in (m)
     float4 steppe_sun_w;    // sun and sky weights of the frame (terrain's units)
-    float4 steppe_sky_w;    // w: 1 = trees_surface is the trees' surface
+    float4 steppe_sky_w;
 };
 
 struct Oct
@@ -77,8 +77,9 @@ struct Oct
 [[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 512 x 512
 [[vk::binding(18, 0)]] Texture2D<uint4> density;             // on the 8.8 m nodes: shrubs and tussocks per cell / 256, shrub size
 [[vk::binding(19, 0)]] Texture2D<float4> ground_color;       // terrain's own shade
+[[vk::binding(21, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
+[[vk::binding(22, 0)]] Texture2D<float4> grass_surface; // grass.surface: r the blades' share of the pixel
 [[vk::binding(20, 0)]] Texture2D<float4> surface_color;      // the same under the grass canopy
-[[vk::binding(21, 0)]] Texture2D<float4> trees_surface;     // trees_broadleaf.surface: a >= 1 where a plant owns the pixel
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 
@@ -265,7 +266,9 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     if (px.x >= F.dims.x || px.y >= F.dims.y)
         return;
     float d = vis_depth.Load(int3(int2(px), 0));
-    if (d <= 0.0)
+    // The resolve shows a near tree, or a blade that fills the pixel, without reading this pass.
+    float blade = grass_surface.Load(int3(int2(px), 0)).r;
+    if (d <= 0.0 || blade >= 1.0 || (blade < 0.5 && trees_surface.Load(int3(int2(px), 0)).a >= 1.0))
     {
         out_albedo.Store(px, float4(1.0, 1.0, 1.0, 1.0));
         out_normal.Store(px, float4(0.0, 0.0, 0.0, 0.0));
@@ -365,8 +368,6 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     // Gentle ground carries standing plants; `w` over 1 tells the resolve by how much.
     float stand = 0.0;
     float start = F.steppe_ij.w == 0u ? 0.0 : smooth01(F.steppe_up.w, F.steppe_sun.w, length(p));
-    if (F.steppe_sky_w.w > 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0)
-        start = 0.0; // a drawn plant hides the ground here
     if (start > 0.0)
     {
         // Up to about 28 degrees where the grid knows the ground; beyond it the slopes' own
@@ -374,12 +375,16 @@ void detail_main(uint3 id : SV_DispatchThreadID)
         // switched the plants off row by row.
         float2 du = lattice_uv(p);
         float near = ground_known(du);
+        // a hill the grid's 8.8 m nodes miss stands above the plants: it keeps its painted detail
+        float over = near > 0.0 ? smooth01(0.4, 1.0, dot(p, F.steppe_up.xyz) - ground_up(p)) : 0.0;
         float tilt = 1.0 - dot(near > 0.0 ? ground_normal(p, 4.0) : n, F.steppe_up.xyz);
         stand = start * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
-        if (stand > 0.0 || near > 0.0)
+        float fp = length(pl) * F.cam_sub.w;
+        if (stand > 0.0 || (near > 0.0 && fp < PLANT_F))
         {
-            SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
-            stand = max(stand, start * st.solid); // a plant in front of other ground is whole
+            SteppeOut st = steppe(int2(px), p, n, fp);
+            stand *= 1.0 - over;
+            stand = max(stand, st.solid); // a plant in front of other ground is whole
             // the painted detail stays on the open soil only
             float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
             // The resolve multiplies the surface's colour, where the grass canopy covers the ground:

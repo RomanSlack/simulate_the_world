@@ -869,7 +869,7 @@ struct Shared {
     width: u32,
     height: u32,
     micro: bool,
-    trees: bool,
+    reads: &'static [ResourceId],
     mode: Mode,
     cfg: PvtConfig,
 }
@@ -916,12 +916,19 @@ fn tex(gpu: &GpuContext, label: &str, w: u32, h: u32, usage: wgpu::TextureUsages
 impl Materials {
     /// Imports `materials.albedo` and `materials.normal` (and the atlas in PVT mode) and
     /// registers the passes. `micro`: `terrain_micro.surface` and `.material` exist in
-    /// the graph and are read (detail is then evaluated on the grains).
-    /// `trees`: `trees_broadleaf.surface` exists, and the steppe's plants can be drawn into it
-    /// (ADR 0168, `STW_STEPPE=2`).
+    /// the graph and are read (detail is then evaluated on the grains). `hiders`: which of
+    /// [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels they cover are skipped).
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig, trees: bool) -> Self {
-        let trees = trees && steppe_mode() == 2;
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig, hiders: &[ResourceId]) -> Self {
+        let mut reads = vec![VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
+        if micro {
+            reads.extend([ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")]);
+        }
+        reads.extend((mode == Mode::Pvt).then_some(ATLAS));
+        reads.extend(hiders);
+        let reads = &*reads.leak(); // once per engine
+        // the plants of ADR 0168 are drawn into the trees' surface
+        let trees = hiders.contains(&TREES_SURFACE) && steppe_mode() == 2;
         let material = Material::talus_regolith();
         let dev = &gpu.device;
         let module = gpu.shader_module("materials", SPIRV);
@@ -984,7 +991,7 @@ impl Materials {
             width,
             height,
             micro,
-            trees,
+            reads,
             mode,
             cfg,
         });
@@ -1030,7 +1037,7 @@ impl Materials {
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_deref());
         f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
         f.steppe_sun_w = [sun_w[0], sun_w[1], sun_w[2], 0.0];
-        f.steppe_sky_w = [sky_w[0], sky_w[1], sky_w[2], self.plants.is_some() as u32 as f32];
+        f.steppe_sky_w = [sky_w[0], sky_w[1], sky_w[2], 0.0];
         if self.plants.is_none() {
             f.steppe_ij[3] = f.steppe_ij[3].min(1);
         }
@@ -1255,6 +1262,8 @@ const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Terrain's own shade, and the same with the grass canopy blended over it.
 const TERRAIN_COLOR: ResourceId = ResourceId::Shared("terrain.color");
 const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
+pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
+pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 
 struct DetailPass {
     shared: Rc<Shared>,
@@ -1263,18 +1272,7 @@ struct DetailPass {
 
 impl Pass for DetailPass {
     fn desc(&self) -> PassDesc {
-        let mut reads = vec![VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
-        if self.shared.micro {
-            reads.extend([ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")]);
-        }
-        if self.shared.mode == Mode::Pvt {
-            reads.push(ATLAS);
-        }
-        if self.shared.trees {
-            reads.push(plants::TREES_SURFACE);
-        }
-        let reads = reads.leak(); // read once, at registration
-        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
+        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads: self.shared.reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -1306,7 +1304,8 @@ impl Pass for DetailPass {
                 tv(18, &sh.density_view),
                 tv(19, r.view(TERRAIN_COLOR)),
                 tv(20, r.view(SURFACE_LDR)),
-                tv(21, if sh.trees { r.view(plants::TREES_SURFACE) } else { &sh.stand_in }),
+                tv(21, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.stand_in }), // zeros: no trees
+                tv(22, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.stand_in }),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);

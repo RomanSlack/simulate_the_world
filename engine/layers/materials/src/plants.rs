@@ -10,15 +10,14 @@ use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec2, DVec3, DVec4};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
-use crate::{MatFrame, bentry, buffer, tv};
+use crate::{MatFrame, TREES_SURFACE, bentry, buffer, tv};
 
 pub const CULL_PASS: &str = "materials.plants_cull";
 pub const DRAW_PASS: &str = "materials.plants";
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/steppe_plants.spv"));
 const ARGS: ResourceId = ResourceId::Shared("materials.plants_args");
 const INSTS: ResourceId = ResourceId::Shared("materials.plants_instances");
-/// The trees' published surface (layers/trees-broadleaf README, "Outputs").
-pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
+
 
 /// Elements of the largest plant of each bucket (sagebrush, then tussocks) and room for plants.
 const BUCKETS: [(u32, u32); 20] = [
