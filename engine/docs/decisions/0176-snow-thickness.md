@@ -35,4 +35,8 @@ Mean snow cover in a view from 1 km up departs from F by more than 0.05; or wall
 
 ## State on 2026-12-25
 
-Known: blind critic, plain and peak, better than the old cover (clearly) and on the plain than snow-ice-0013 (clearly); on the peak better than snow-ice-0013 with the wall that is in the code (modestly), worse with level ledge stripes (reverted). Not known: cost alone on a quiet GPU, the view from 1 km up against F, motion, anchor jumps in flight. June patches (`STW_SNOW_SUMMER=1`) tie on vv014 and stay off.
+Known, one still picture per scene, one critic verdict each: on the plain better than the old cover and than snow-ice-0013 (both clearly, run s4). On the peak run s2 beat snow-ice-0013 (modestly) and the old cover (very clearly, but the two pictures came from different bases); run s4 with level ledge stripes lost and was reverted.
+
+Not known: the code as it stands. It takes the wall rules of s2 with weaker drifts (0.22, not 0.35) and thinner ground roughness (1.5, not 3 cm), and that combination was never rendered. Also open: cost on a quiet GPU, motion, anchor jumps in flight.
+
+Probably failing: the first test above. In the valley the baked cover is 0.975 to 0.996 and plants take at most 0.3, so the view from above shows about 0.7 where F is 0.37. The reason given (F also counts roads, roofs and plants) is a hypothesis, not measured. June patches (`STW_SNOW_SUMMER=1`) tie on vv014 and stay off.
