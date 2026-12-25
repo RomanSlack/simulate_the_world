@@ -136,7 +136,7 @@ the facet change. The extra 27-cell search needs a valid budget run.
 
 ### 2026-12-24, swarm lane scout-fracture: the joint network
 
-`src/joints.rs` and its twin `shaders/joints.slang` cut rock by three sets of planes (dip joints, strike joints, beds), hierarchically from 64 m to 0.1 m. A block is split only inside itself, so a younger joint always ends on an older one. One walk returns height, slope, opening, occlusion, step shadow, tones and a block hash per level. `STW_QZ_WEATHERED=3` lets it draw the 64, 20 and 6 m blocks and leaves the rest to the cells of ADR 0093; the default is unchanged.
+`src/joints.rs` and its twin `shaders/joints.slang` cut rock by three sets of planes (dip joints, strike joints, beds), hierarchically from 64 m to 0.1 m. A block is split only inside itself, so a younger joint always ends on an older one. One walk returns height, slope, opening, occlusion, step shadow, tones and a block hash per level. `STW_QZ_WEATHERED=3` lets it draw the 64, 20 and 6 m blocks (since 2026-12-25 also the 1.6 m ones) and leaves the rest to the cells of ADR 0093.
 
 Measured by `tools/joint_survey.py`: 48 mapped bedding symbols within 2 km average dip 48.4 toward 338.0 (UGS M-285DM); the lidar's dominant steep plane within 1.5 km dips 52.7 toward 340.1, so the great slabs are bedding planes. Along strike a cleft deeper than 0.3 m crosses the slabs every 36 m, deeper than 1 m every 102 to 188 m. The network gives one over 0.1 m wide every 62 m and over 0.33 m every 206 m.
 

@@ -323,7 +323,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
                 float3 u = float3(rf_u(c.h.x), rf_u(c.h.y), rf_u(c.h.z));
                 float3 gt = 2.0 * u - 1.0;
                 tilt += (gt - n * dot(gt, n)) * (gw * relief);
-                grain += gw * 0.4 * (2.0 * frac(u.x * 13.7 + u.y) - 1.0);
+                grain += gw * 0.3 * (2.0 * frac(u.x * 13.7 + u.y) - 1.0);
             }
             else
             {
