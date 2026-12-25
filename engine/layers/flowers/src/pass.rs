@@ -14,7 +14,7 @@ use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
-use crate::place::{EDGE, FIELD, Field, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_field, build_window, field_at, place, salt, threshold, unit_to_local};
+use crate::place::{EDGE, FIELD, FIELD_SETS, Field, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_field, build_window, field_at, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
@@ -193,8 +193,8 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
     // the noise is one lattice over all faces: only the addresses count
-    let want = (field_at(i0), field_at(j0));
-    let (field, new_field) = match old_field.filter(|f| (f.ci, f.cj) == want || !blooms) {
+    let want = [0, 1].map(|s| [field_at(s, i0), field_at(s, j0)]);
+    let (field, new_field) = match old_field.filter(|f| f.at == want || !blooms) {
         Some(f) => (f, false),
         None => (Arc::new(build_field(want)), true),
     };
@@ -251,7 +251,7 @@ impl Flowers {
         });
         let field_tex = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("flowers.field"),
-            size: wgpu::Extent3d { width: FIELD, height: FIELD, depth_or_array_layers: WINDOW_LAYERS as u32 },
+            size: wgpu::Extent3d { width: FIELD, height: FIELD, depth_or_array_layers: (WINDOW_LAYERS * FIELD_SETS.len()) as u32 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -380,7 +380,7 @@ impl Flowers {
             l2f: [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32],
             window: [WINDOW as i32, WINDOW_SHIFT as i32, at(cur.window.ci, i0), at(cur.window.cj, j0)],
             cell0: [i0 as u32, j0 as u32, cur.plants.len() as u32, SPECIES.len() as u32],
-            field: [cur.field.ci as i32, cur.field.cj as i32, FIELD as i32, 0],
+            field: [cur.field.at[0][0], cur.field.at[0][1], cur.field.at[1][0], cur.field.at[1][1]].map(|c| c as i32),
             // STW_FLOWERS_FAR=1: the far tint right up to the camera, to compare it with the plants
             // (tools/handoff.sh)
             lod: [reach[0], reach[1], FAR_M[0], FAR_M[1]],
@@ -641,5 +641,61 @@ impl Pass for DrawPass {
                 e.draw_indexed_indirect(&args, m as u64 * 20);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Mat4, Vec3, vec3};
+
+    /// cull_cs's sphere test (flowers.slang). `rel`: the root from the camera.
+    fn kept(vp: &Mat4, up: Vec3, rel: Vec3, scale: f32, bound: [f32; 2]) -> bool {
+        let [mid, r] = bound.map(|x| x * scale);
+        let c = *vp * (rel + up * mid).extend(1.0);
+        let side = |row: usize| r * (1.0 + vp.row(row).truncate().length_squared()).sqrt();
+        c.w >= -r && c.x.abs() <= c.w + side(0) && c.y.abs() <= c.w + side(1)
+    }
+
+    /// A plant with any part in the picture is drawn (test by audit-flowers, e6a593fc): with the
+    /// fixed margins tall ones vanished at the lower edge with their heads still in view.
+    #[test]
+    fn no_plant_in_view_is_culled() {
+        let mut lost = Vec::new();
+        for (k, s) in SPECIES.iter().enumerate() {
+            let m = build(k, 0, LODS - 1);
+            let all: Vec<Vertex> = (0..VARIANTS * LODS).flat_map(|q| build(k, q / LODS, q % LODS).vtx).collect();
+            let bound = bounds(&all);
+            for fov in [10f32, 20., 40., 60.] {
+                for pitch in [-60f32, -35., -10., 0., 30.] {
+                    let dir = vec3(0.0, pitch.to_radians().cos(), pitch.to_radians().sin());
+                    let vp = Mat4::perspective_infinite_reverse_rh(fov.to_radians(), 16.0 / 9.0, 0.05) * Mat4::look_to_rh(Vec3::ZERO, dir, Vec3::Z);
+                    for step in 1..60 {
+                        for side in -4..=4 {
+                            let d = step as f32 * 0.25;
+                            let (scale, rel) = (1.42, vec3(d * side as f32 * 0.25, d, -1.7));
+                            let seen = m.vtx.iter().any(|v| {
+                                let c = vp * (rel + Vec3::from(v.pos) * scale).extend(1.0);
+                                c.w > 0.05 && c.x.abs() < c.w && c.y.abs() < c.w
+                            });
+                            if seen && !kept(&vp, Vec3::Z, rel, scale, bound) {
+                                lost.push((s.code, fov, pitch, d));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{} plants in view are not drawn: {:?}", lost.len(), &lost[..lost.len().min(8)]);
+    }
+
+    /// Plants thin out with height above the ground and are gone where the tint takes over.
+    #[test]
+    fn plants_end_from_the_air() {
+        let ppr = 1080.0 / (2.0 * 20f64.to_radians().tan());
+        assert_eq!(reach_at(plant_px(ppr, 1.7)), [R0_M, R1_M]);
+        assert_eq!(reach_at(plant_px(ppr, 140.0)), [R0_M, R1_M]);
+        assert_eq!(reach_at(plant_px(ppr, 260.0)), [0.0, 0.01]);
+        assert!((1..260).all(|h| reach_at(plant_px(ppr, h as f64 + 1.0))[1] <= reach_at(plant_px(ppr, h as f64))[1]));
     }
 }

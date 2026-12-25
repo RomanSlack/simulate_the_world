@@ -36,7 +36,7 @@ struct Frame
     float4 l2f;        // anchor-local (east, north) metres -> finest units, row-major 2x2
     int4 window;       // bloom window: texels, shift, first dI, first dJ
     uint4 cell0;       // anchor finest i, j; plants; species
-    int4 field;        // drift field: first node (finest units >> 11) in i, j; nodes per side
+    int4 field;        // drift field: first node in i, j of the 4.4 m set and of the 18 m set
     float4 lod;        // plants whole inside x, none beyond y (m); drifts fade z to w (m)
     float4 wind;       // switches: x lean per plant, y drift skips, z tight frustum, w drift field
     float4 wind_field[WIND_ROWS]; // layers/wind
@@ -432,6 +432,7 @@ static const float GRASS_TIP = 0.55;
 static const float FLOWER_TOP = 1.0;
 static const float NOISE_SD = 49.3; // of one bilinear octave of bytes
 static const uint DRIFT_SHIFT[3] = { 15u, 13u, 11u };
+static const int FIELD = 256; // nodes per side of the drift field
 static const float DRIFT_AMP[3] = { 0.375, 0.375, 0.25 };
 
 [shader("fragment")]
@@ -499,16 +500,23 @@ Targets drift_fs(FsIn i)
     float clump = kc > 0.0 ? lerp(1.0, 0.25 + 1.5 * fnoise(absu, f - fi, 9u, 0x636cu) / 255.0, kc) : 1.0;
     float tf = 0.0, tg = 0.0, lai = 0.0;
     float3 cf = float3(0.0, 0.0, 0.0), cg = float3(0.0, 0.0, 0.0);
-    // near the camera, where no octave is lost to the footprint, their sum comes from the field
-    int2 node = int2(absu >> DRIFT_SHIFT[2]) - F.field.xy;
-    bool near_field = F.wind.w > 0.5 && keep[2] >= 1.0 && all(node >= int2(0, 0)) && all(node < int2(F.field.z - 1, F.field.z - 1));
+    // Octaves that the footprint keeps whole come summed from the field (place.rs): all three near
+    // the camera, the two coarse ones farther out. `done`: octaves xs holds.
     float4 xs[4];
-    if (near_field)
+    uint done = 0u;
+    for (uint set = 0u; set < 2u; set++)
     {
-        float2 t = (float2(absu & ((1u << DRIFT_SHIFT[2]) - 1u)) + f - fi) / float(1u << DRIFT_SHIFT[2]);
-        float2 q = (float2(node) + t + 0.5) / float(F.field.z);
-        for (uint k = 0u; k < 4u; k++)
-            xs[k] = field_tex.SampleLevel(lin, float3(q, float(k)), 0.0);
+        uint o = 2u - set; // finest octave of the set
+        uint shift = DRIFT_SHIFT[o];
+        int2 node = int2(absu >> shift) - (set == 0u ? F.field.xy : F.field.zw);
+        if (F.wind.w > 0.5 && done == 0u && keep[o] >= 1.0 && all(node >= int2(0, 0)) && all(node < int2(FIELD - 1, FIELD - 1)))
+        {
+            float2 t = (float2(absu & ((1u << shift) - 1u)) + f - fi) / float(1u << shift);
+            float2 q = (float2(node) + t + 0.5) / float(FIELD);
+            for (uint k = 0u; k < 4u; k++)
+                xs[k] = field_tex.SampleLevel(lin, float3(q, float(set * 4u + k)), 0.0);
+            done = o + 1u;
+        }
     }
     uint n = min(F.cell0.w, MAX_SPECIES);
     for (uint s = 0u; s < n; s++)
@@ -521,14 +529,14 @@ Targets drift_fs(FsIn i)
             float hw = sqrt(S.drift.z * S.drift.z + sd * sd * 4.5);
             float x = 0.0;
             bool alive = true; // this pixel can still lie in a drift
-            if (near_field)
+            if (done > 0u)
             {
                 x = xs[s >> 2u][s & 3u];
-                alive = x > S.drift.y - hw;
+                alive = !skip || x + rest[done - 1u] > S.drift.y - hw;
             }
             for (uint k = 0u; k < 3u; k++)
             {
-                if (alive && !near_field)
+                if (alive && k >= done)
                 {
                     float nv = keep[k] > 0.0 ? fnoise(absu, f - fi, DRIFT_SHIFT[k], uint(S.green.w)) : 127.5;
                     x += DRIFT_AMP[k] * lerp(127.5, nv, keep[k]);

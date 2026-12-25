@@ -10,7 +10,7 @@ use stw_terrain::Terrain;
 
 use crate::mesh::{LODS, VARIANTS, build, projected};
 use crate::pass::{R0_M, R1_M, SNAP, WINDOW_SNAP, bounds, plant_px, reach_at};
-use crate::place::{DRIFT, EDGE, FIELD, FIELD_SHIFT, WINDOW, WINDOW_SHIFT, build_window, field_at, noise8, place, salt, threshold, unit_to_local};
+use crate::place::{DRIFT, EDGE, FIELD, WINDOW, WINDOW_SHIFT, build_window, field_at, noise8, place, salt, threshold, unit_to_local};
 use crate::species::{SPECIES, smoothstep};
 
 struct Pose {
@@ -182,9 +182,10 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
             let clump = if 512. / foot > 1. { 4. } else { 0. };
             let single = if 192. / foot > 1. { 4. } else { 0. };
             o[1] = clump; // hashes before
-            let node = |x: i64, x0: u64| (x >> FIELD_SHIFT) - field_at(x0);
-            let in_field = keep[2] >= 1.0 && [node(i, i0), node(j, j0)].iter().all(|n| (0..FIELD as i64 - 1).contains(n));
-            o[7] = f64::from(in_field);
+            let inside = |set: usize, shift: u32| [(i, i0), (j, j0)].iter().all(|&(x, x0)| (0..FIELD as i64 - 1).contains(&((x >> shift) - field_at(set, x0))));
+            // octaves the field holds for this pixel
+            let done = if keep[2] >= 1.0 && inside(0, DRIFT[2].0) { 3 } else if keep[1] >= 1.0 && inside(1, DRIFT[1].0) { 2 } else { 0 };
+            o[7] = f64::from(done > 0);
             for (s, sp) in SPECIES.iter().enumerate() {
                 if b[s] <= 0.004 {
                     continue;
@@ -197,7 +198,7 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
                     let nv = if keep[k] > 0. { noise8(i as u32, j as u32, DRIFT[k].0, salt(s)) } else { 127.5 };
                     let h = if keep[k] > 0. { 4. } else { 0. };
                     o[1] += h;
-                    if alive && !in_field {
+                    if alive && k >= done {
                         o[2] += h;
                     }
                     x += DRIFT[k].1 * (127.5 + (nv - 127.5) * keep[k]);
@@ -226,4 +227,65 @@ fn pose(t: &Terrain, field: &CommunityField, meshes: &[Mesh], p: &Pose) {
     let px = SIZE[0] * SIZE[1] / (nx * ny) as f64 / 1e6;
     println!("-- tint: {:.2} M ground pixels within reach, {:.2} M with a species in bloom, {:.2} M nearer than {R0_M} m, {:.2} M read the field; species per pixel in bloom {:.1}, in a drift {:.1}", s[0] * px, s[5] * px, s[6] * px, s[7] * px, s[3] / s[5].max(1.), s[4] / s[5].max(1.));
     println!("   hashes per frame {:.1} M before, {:.1} M after", s[1] * px, s[2] * px);
+}
+
+/// The dark patch of olympus-air (merge/changes/flowers-43c07f4f.md): what the tint draws there.
+#[test]
+#[ignore = "a measurement; needs terrain and ecology data"]
+fn olympus_patch() {
+    let t = Terrain::open_default().unwrap();
+    let field = CommunityField::load(&CommunityField::default_dir().join("wasatch")).unwrap();
+    let green: Vec<[[f32; 2]; 3]> = (0..SPECIES.len())
+        .into_par_iter()
+        .map(|k| {
+            let m: Vec<_> = (0..VARIANTS).map(|v| build(k, v, LODS - 1)).collect();
+            [10f32, 35., 80.].map(|el| m.iter().map(|m| projected(m, el.to_radians())).fold([0.; 2], |a, p| [a[0] + p[0] / 3., a[1] + p[1] / 3.]))
+        })
+        .collect();
+    let [lat, lon, head, pitch, eye, fov] = POSES[4].at;
+    let (k, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
+    let (i0, j0) = (k.i as u64, k.j as u64);
+    let w = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
+    let win = build_window(&t, &field, 178., (k.face, w(i0), w(j0)));
+    let off = stw_planet_shape::offset::OffsetAnchor::enu(k.face, i0, j0, t.height_at_key(k.face, i0, j0, DVec2::ZERO, 20).0);
+    let l2u = unit_to_local(&off).inverse();
+    let ground = |c: DVec3| {
+        let u = l2u * c.truncate();
+        t.height_at_key(k.face, (i0 as i64 + u.x as i64) as u64, (j0 as i64 + u.y as i64) as u64, DVec2::ZERO, 20).0 - off.h_ref - c.truncate().length_squared() / (2. * 6.371e6)
+    };
+    let (h, e) = (head.to_radians(), pitch.to_radians());
+    let fwd = DVec3::new(h.sin() * e.cos(), h.cos() * e.cos(), e.sin());
+    let right = fwd.cross(DVec3::Z).normalize();
+    let up = right.cross(fwd);
+    let tan = (fov.to_radians() * 0.5).tan();
+    let groves = [500., 700., 900., 1100., 1300., 1400., 1450., 1480., 1500., 1525., 1560., 1620., 1700.];
+    for x in groves {
+        let y = 902.;
+        let dir = (fwd + right * ((x / SIZE[0] * 2. - 1.) * tan * SIZE[0] / SIZE[1]) + up * ((1. - y / SIZE[1] * 2.) * tan)).normalize();
+        let mut d = 5f64;
+        while d < 6000. && ground(DVec3::Z * eye + dir * d) < eye + dir.z * d {
+            d *= 1.002;
+        }
+        let u = l2u * (dir * d).truncate();
+        let (i, j) = (i0 as i64 + u.x as i64, j0 as i64 + u.y as i64);
+        let c = field.community_at(stw_procgen_core::noise::LatticePoint { face: k.face, i: i as u32, j: j as u32, sub: [0.; 2] }, 18);
+        let names = c.ids.map(|id| stw_ecology::communities()[id as usize].name.as_str());
+        let b = win.at(i, j);
+        let el = (-dir.z).asin().to_degrees() as f32;
+        let (mut tf, mut tg, mut lai) = (0f32, 0f32, 0f32);
+        let mut who = Vec::new();
+        for (s, sp) in SPECIES.iter().enumerate() {
+            let lam = sp.density * b[s] * crate::place::drift(s, i as u32, j as u32, threshold(sp.drift_share));
+            let at = |k: usize| green[s][0][k] + (green[s][1][k] - green[s][0][k]) * ((el - 10.) / 25.).clamp(0., 1.);
+            tf += lam * at(0);
+            tg += lam * at(1);
+            lai += lam * green[s][2][1];
+            if lam > 0.02 {
+                who.push(format!("{} {lam:.2}/m2", sp.code));
+            }
+        }
+        let all = tf + tg + 0.30;
+        let hit = 1. - (-all / (-dir.z as f32)).exp();
+        println!("x {x:5}: {d:6.0} m, el {el:4.1}, leaves cover {:.2}, flowers {:.2}, leaf area {lai:.2}; {} {:.2} / {}; {}", hit * tg / all, hit * tf / all, names[0], c.w0_q8 as f32 / 255., names[1], who.join(", "));
+    }
 }

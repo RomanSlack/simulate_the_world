@@ -67,50 +67,55 @@ pub(crate) fn noise8(i: u32, j: u32, shift: u32, salt: u32) -> f32 {
 
 /// Drift membership of a species at a finest-unit address, 0 to 1.
 pub fn drift(species: usize, i: u32, j: u32, thresh: f32) -> f32 {
-    let x = drift_noise(species, i, j);
+    let x = drift_noise(species, i, j, 3);
     crate::species::smoothstep(thresh - EDGE, thresh + EDGE, x)
 }
 
-/// Nodes per side of the drift field, and nodes it moves by.
+/// Nodes per side of the drift field.
 pub const FIELD: u32 = 256;
-pub const FIELD_SNAP: i64 = 64;
-/// The finest octave's lattice: on it, bilinear interpolation gives the sum of all octaves exactly.
-pub const FIELD_SHIFT: u32 = DRIFT[2].0;
+/// Two sets of nodes: octaves summed, and nodes a set moves by. On the lattice of the finest octave
+/// summed (4.4 m and 18 m), bilinear interpolation gives the sum exactly.
+pub const FIELD_SETS: [(usize, i64); 2] = [(3, 64), (2, 32)];
 
-/// Drift noise of every species (0 to 255) at the 4.4 m lattice around the camera, so that the far
-/// tint reads it instead of hashing 12 lattice corners per species and pixel.
+/// Drift noise of every species around the camera, so that the far tint reads it instead of hashing
+/// four lattice corners per species, octave and pixel. The coarse set serves pixels too wide for
+/// the finest octave: each octave keeps its own fade (ADR 0010).
 pub struct Field {
-    /// First node (finest unit >> [`FIELD_SHIFT`]), modulo 2^21 as the shader's addresses.
-    pub ci: i64,
-    pub cj: i64,
-    /// Half floats, [`WINDOW_LAYERS`] layers of four species.
+    /// First node of each set (finest unit >> shift of its lattice).
+    pub at: [[i64; 2]; 2],
+    /// Half floats, [`WINDOW_LAYERS`] layers of four species per set.
     pub texels: Vec<[u16; 4]>,
 }
 
-/// First node of the field around a finest-unit address.
-pub fn field_at(i: u64) -> i64 {
-    ((i >> FIELD_SHIFT) as i64).div_euclid(FIELD_SNAP) * FIELD_SNAP + FIELD_SNAP / 2 - FIELD as i64 / 2
+/// First node of a set around a finest-unit address.
+pub fn field_at(set: usize, i: u64) -> i64 {
+    let (octaves, snap) = FIELD_SETS[set];
+    ((i >> DRIFT[octaves - 1].0) as i64).div_euclid(snap) * snap + snap / 2 - FIELD as i64 / 2
 }
 
-pub fn build_field((ci, cj): (i64, i64)) -> Field {
+pub fn build_field(at: [[i64; 2]; 2]) -> Field {
     let n = FIELD as usize;
-    let texels = (0..n * n * WINDOW_LAYERS)
+    let layer = n * n * WINDOW_LAYERS;
+    let texels = (0..layer * FIELD_SETS.len())
         .into_par_iter()
         .with_min_len(4096)
         .map(|q| {
-            let at = |c: i64, k: usize| ((c + k as i64) << FIELD_SHIFT) as u32;
-            let (i, j) = (at(ci, q % n), at(cj, q / n % n));
+            let (set, q) = (q / layer, q % layer);
+            let octaves = FIELD_SETS[set].0;
+            let node = |c: i64, k: usize| ((c + k as i64) << DRIFT[octaves - 1].0) as u32;
+            let (i, j) = (node(at[set][0], q % n), node(at[set][1], q / n % n));
             std::array::from_fn(|k| match SPECIES.get(q / (n * n) * 4 + k) {
-                Some(_) => half::f16::from_f32(drift_noise(q / (n * n) * 4 + k, i, j)).to_bits(),
+                Some(_) => half::f16::from_f32(drift_noise(q / (n * n) * 4 + k, i, j, octaves)).to_bits(),
                 None => 0,
             })
         })
         .collect();
-    Field { ci, cj, texels }
+    Field { at, texels }
 }
 
-fn drift_noise(species: usize, i: u32, j: u32) -> f32 {
-    DRIFT.iter().map(|&(sh, a)| a * noise8(i, j, sh, salt(species))).sum()
+/// Weighted sum of the first octaves.
+fn drift_noise(species: usize, i: u32, j: u32, octaves: usize) -> f32 {
+    DRIFT[..octaves].iter().map(|&(sh, a)| a * noise8(i, j, sh, salt(species))).sum()
 }
 
 /// Today's share of the drift density per species (elevation x habitat x bloom), 35 m texels.
@@ -317,24 +322,28 @@ mod tests {
         }
     }
 
-    /// The field read bilinearly is the noise itself.
+    /// The field read bilinearly is the noise itself, in both sets.
     #[test]
     fn field_holds_the_drift_noise() {
         let (i0, j0) = (1_834_567_890u32, 912_345_678u32);
-        let f = build_field((field_at(i0 as u64), field_at(j0 as u64)));
+        let f = build_field([0, 1].map(|s| [field_at(s, i0 as u64), field_at(s, j0 as u64)]));
         let n = FIELD as usize;
-        for q in 0..4000u32 {
+        for q in 0..8000u32 {
             let h = pcg4d([q, 7, 7, 7]);
-            let (i, j) = (i0 + h[0] % 200_000 - 100_000, j0 + h[1] % 200_000 - 100_000);
-            let k = q as usize % SPECIES.len();
-            let (x, y) = ((i as i64 >> FIELD_SHIFT) - f.ci, (j as i64 >> FIELD_SHIFT) - f.cj);
+            let set = q as usize % 2;
+            let (octaves, k) = (FIELD_SETS[set].0, h[2] as usize % SPECIES.len());
+            let shift = DRIFT[octaves - 1].0;
+            let span = 80u32 << shift;
+            let (i, j) = (i0 + h[0] % (2 * span) - span, j0 + h[1] % (2 * span) - span);
+            let (x, y) = ((i as i64 >> shift) - f.at[set][0], (j as i64 >> shift) - f.at[set][1]);
             assert!(x >= 0 && y >= 0 && x < n as i64 - 1 && y < n as i64 - 1);
-            let v = |a: usize, b: usize| half::f16::from_bits(f.texels[k / 4 * n * n + (y as usize + b) * n + x as usize + a][k % 4]).to_f32();
-            let s = (1u32 << FIELD_SHIFT) as f32;
-            let (tx, ty) = ((i % (1 << FIELD_SHIFT)) as f32 / s, (j % (1 << FIELD_SHIFT)) as f32 / s);
+            let first = (set * WINDOW_LAYERS + k / 4) * n * n;
+            let v = |a: usize, b: usize| half::f16::from_bits(f.texels[first + (y as usize + b) * n + x as usize + a][k % 4]).to_f32();
+            let s = (1u32 << shift) as f32;
+            let (tx, ty) = ((i % (1 << shift)) as f32 / s, (j % (1 << shift)) as f32 / s);
             let (a, b) = (v(0, 0) + (v(1, 0) - v(0, 0)) * tx, v(0, 1) + (v(1, 1) - v(0, 1)) * tx);
-            let (got, want) = (a + (b - a) * ty, drift_noise(k, i, j));
-            assert!((got - want).abs() < 0.1, "species {k}: {got} {want}");
+            let (got, want) = (a + (b - a) * ty, drift_noise(k, i, j, octaves));
+            assert!((got - want).abs() < 0.1, "set {set}, species {k}: {got} {want}");
         }
     }
 
