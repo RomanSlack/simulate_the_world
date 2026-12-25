@@ -585,7 +585,7 @@ impl Exposure {
             // a photographer does: its brightest tenth stays at white after `dusk_compensation`.
             if self.glow > 0.0 && let Some(hi) = metered_luminance(h, 0.90, 0.99) {
                 // Blended in stops, so the exposure has no corner where the glow takes over.
-                let g = GLOW_KEY * hi * self.program.compensation_ev.exp2();
+                let g = GLOW_KEY * hi * (self.program.compensation_ev - self.ev_comp).exp2(); // --ev-comp stays on top
                 self.metered *= (g / self.metered).max(1.0).powf(self.glow);
             }
         }
@@ -3049,6 +3049,17 @@ mod tests {
             };
             assert!((ev(0.0) - ev(0.33) - 0.33).abs() < 1e-6, "{l}");
         }
+        // The same while the glow sets the exposure.
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(0.1)] = 700;
+        h[hist_bin(20.0)] = 300;
+        let ev = |ev_comp: f64| {
+            let mut e = Exposure::new(1.0);
+            (e.observer_mode, e.program.shutter_max_s, e.glow, e.ev_comp) = (ObserverMode::Camera, 15.0, 1.0, ev_comp);
+            (0..400).for_each(|_| e.update(Some(&h), 0.1));
+            e.settings.ev100()
+        };
+        assert!((ev(0.0) - ev(0.33) - 0.33).abs() < 0.02, "glow: {} {}", ev(0.0), ev(0.33));
         // The light meter has no say while the glow is metered, and the sensor keeps its binning.
         let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
         h[hist_bin(100.0)] = 1000;
