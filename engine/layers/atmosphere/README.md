@@ -273,3 +273,9 @@ The first version subtracted a marched loss and went below zero in wide shade be
 - **Still open**: twilight overhead is 30% too red (r/g) at sun -6 deg, because three wavelengths stand in for the spectrum: with exact transport 630/550/445 nm alone read 60% too red there. Held-out fits (`band_matrix.py`), worst group error of r/g or b/g: shipping band factors 30%, 610/550/450 with a 3 x 3 matrix 14%, 620/560/460/440 with a 3 x 4 matrix 3.3%. Also open: horizon blue low at sun 0; at 1.7 km above the ground the 1 km profile nodes give half the reference's aerosol (OPAC ends in a step at 2 km), so horizontal paths at 3,000 m are 23 to 28% dark.
 - The LUT recompute goes from 2 to 4 dispatches and 24 times the multiple-scattering samples. It runs only when the atmosphere's parameters change. Not timed yet.
 - In the app (A/B builds that differ only in this layer): the 10 review views change by 1 to 2 codes on average. At sun -6.3 deg the sky opposite the sun is 2.1 times brighter in the picture; there the old LUT read 0.34 cd/m2 at 15 deg up, the new one 0.83, the reference 1.01. Auto exposure stayed at EV 1.9 in both.
+
+### 2026-12-25, back-sky, shafts: cloud texture size and the ground survey
+
+- `atmosphere.shafts` and its composite find the texel of `clouds.radiance` and `clouds.depth` from the texture's own size, because ADR 0098 (lane clouds) moves both to render size. `tests/shafts.rs` renders one scene with both sizes and compares.
+- A descent no longer waits for the ground survey. Only the first frame of a run that starts below 14 km does. Without a survey, or more than 51 km from its centre, both passes are off. Headless runs apply a background survey 60 frames after it was asked for, so pictures do not depend on the machine.
+- The passes stay on hold: the lane's blind reviews prefer the picture without them (goldenhour-04 to -07).
