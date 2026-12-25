@@ -229,8 +229,9 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 }
 
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
-// than itself is drawn on it.
-RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
+// than itself is drawn on it. net: bedrock's facets, steps, clefts and block tones come from the
+// joint network (joints.slang) instead of the cell levels here.
+RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, bool net)
 {
     RfPalette pal = rf_palette(lith);
     float fp = i.fp;
@@ -262,12 +263,31 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone)
     RfSum s;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = 1.0;
     s.iron = 0.40 * n128.x + 0.34 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
-    { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.34, 0.16 }; rf_level(2u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
-    { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
+    if (net && !stone)
+    {
+        JnIn j;
+        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.fp = fp;
+        float4 metres = float4(1.0, 256.0, 256.0, 256.0);
+        j.bend = n32 * metres; j.wiggle = n2 * metres; j.pinch = n8.x;
+        j.seed = 1u;
+        JnOut o = jn_eval(j);
+        s.tilt = n * dot(o.grad, n) - o.grad;
+        // 0.70: the mean this function divides by below
+        s.tone = 0.70 * (1.0 + 0.5 * o.tone) * (1.0 - 0.90 * o.gap) * (1.0 - o.ao);
+        s.shade = o.sun * (1.0 - o.gap);
+        s.iron += 0.6 * o.stain;
+        s.varnish = 0.5 * smoothstep(0.12, 0.22, -o.tone);
+        s.edge_wet = saturate(2.5 * o.ao);
+    }
+    else
+    {
+        { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 16.0, 2.2, 0.80, 0.10, 0.38, 0.12 }; if (!stone) rf_level(0u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 4.0, 0.80, 0.32, 0.16, 0.42, 0.10 }; if (!stone) rf_level(1u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 1.0, 0.15, 0.045, 0.20, 0.34, 0.16 }; rf_level(2u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 0.25, 0.030, 0.008, 0.22, 0.24, 0.14 }; rf_level(3u, L, qj, N, pal, x, s); }
+        { RfLevel L = { 0.0625, 0.006, 0.002, 0.20, 0.12, 0.12 }; rf_level(4u, L, qj, N, pal, x, s); }
+    }
     float3 tilt = s.tilt, nf = s.nf;
     float tone = s.tone, shade = s.shade, iron = s.iron, varnish = s.varnish, edge_wet = s.edge_wet;
     // granular relief in the band just above the pixel: two octaves that slide with distance
