@@ -352,3 +352,31 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+### 2026-12-25, tests that hold the ADRs
+
+Run: `STW_SKIP_GPU=1 cargo test -p stw-trees-broadleaf --lib --test contracts --test placing` (CPU only, no data needed; the shader functions run through the system C++ compiler as they are written). Aspen tests run themselves again with `STW_ASPEN=1`.
+
+| ADR | Promise | Test |
+|---|---|---|
+| 0094 | radii solved for the species' trunk diameter | `trunks_have_the_diameter_of_their_species` |
+| 0094 | one 16 byte record per leaf, bounded count and memory | `leaf_records_stay_inside_the_promised_size` |
+| 0094 | leaf frames (every record, CPU and shader) and upper side to the light | `leaf_frames_are_orthonormal_for_every_record`, `leaves_turn_their_upper_side_to_the_light` |
+| 0094 | leaf area holds at any distance, no leaf cut off by the draw level, no level switch | `leaf_area_of_every_crown_holds_at_any_distance`, `leaf_draws_hold_the_leaves_the_shader_keeps`, `leaves_do_not_pop_at_the_full_count` |
+| 0094 | leaves sit on wood | `every_leaf_is_attached_to_wood` |
+| 0094 | optical depth along six axes; two sides, energy | `outer_leaves_see_out_along_each_axis`, `leaf_sides_differ_and_keep_the_energy` |
+| 0094 | groves of 30 to 75 m, cover 0.62 and 0.035, understorey | `riparian_trees_stand_in_groves` |
+| 0113 | same clones on CPU and GPU, whole clones, crisp edge | ecology `clones` tests |
+| 0113 | stems carry their clone's traits, one age; neighbours differ | `aspen_stems_share_their_clone` |
+| 0113 | one season per clone, leaves one by one, red maples | `a_clone_has_one_season_and_neighbours_another` |
+| 0113 | thinned stems were placed; dead stems agree with the shader | `thinned_stems_were_placed`, `a_fifth_of_the_aspens_stand_dead`, `dead_stems_agree_with_the_shader` |
+| 0026 | extra trees leave our own unchanged; complete handover | `extra_trees_leave_our_own_as_they_are` |
+| 0046 | bases on the ground, moved only vertically; none in water | `bases_lie_on_the_ground_and_only_move_vertically`, `no_tree_stands_in_water` |
+| 0046 | wood reaches the ground on 35 degree slopes | `every_trunk_reaches_the_ground_on_a_slope` |
+| 0046 | nearest contacts, no jump when the list changes | `contacts_change_without_a_jump` |
+
+Not testable on the CPU: sun map blockers and gloss (0094 decision 3), the far stand per pixel (0113 decision 4), unchanged surfaces and the complementary half of the handover in the stand's shader (0026, `trees-conifer`), the retained nearby blockers on ground pixels (0046). Their shaders read textures.
+
+Ignored, open bugs: `clones_are_bare_before_the_leaf_draws_stop` and `no_grove_stands_on_a_cliff` (reasons beside them).
+
+Texts that no longer match the code: ADR 0046 says contacts reach 24 m (the code: 64 m) and ADR 0094 says 30 crowns (the code: 50).

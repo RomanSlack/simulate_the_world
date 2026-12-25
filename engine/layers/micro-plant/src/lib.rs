@@ -78,8 +78,10 @@ impl Blade {
         let s0 = self.station(0.0);
         let centre = s0.p - s0.n / k;
         let d = p - centre;
-        let a = d.dot(self.up).atan2(d.dot(self.out)); // elevation of the normal
-        ((ROOT_ELEVATION + std::f64::consts::FRAC_PI_2 - a) / k).clamp(0.0, LEN_M)
+        // elevation of the normal, from the one at mid blade: no jump behind the root
+        let mid = self.station(0.5 * LEN_M);
+        let a = d.dot(mid.t).atan2(d.dot(mid.n));
+        (0.5 * LEN_M + a / k).clamp(0.0, LEN_M)
     }
 
     /// The stoma nearest [`TARGET`] in the row the zoom ends on (um from the root). Twin of the
