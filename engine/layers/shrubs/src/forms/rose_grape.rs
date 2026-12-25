@@ -3,9 +3,7 @@
 //! Oregon grape stands 10 to 25 cm high and is no crown of this layer: its form is
 //! layers/flowers/src/forms/oregon_grape.rs, the constant here only carries its numbers.
 
-#[path = "../kinds.rs"]
-mod kinds;
-use kinds::*;
+use crate::kinds::*;
 
 pub const WOODS_ROSE: ShrubKind = ShrubKind {
     name: "Woods' rose",

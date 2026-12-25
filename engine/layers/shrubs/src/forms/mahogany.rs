@@ -7,9 +7,7 @@
 //! cracks, `tree` gives each its size, `outline` and `stem` its umbrella or round crown on a
 //! twisted trunk. Existence, counts and seats come from integers only (hard rule 3).
 
-#[path = "../kinds.rs"]
-mod kinds;
-use kinds::*;
+use crate::kinds::*;
 
 pub const CURL_LEAF: ShrubKind = ShrubKind {
     name: "curl-leaf mountain mahogany",

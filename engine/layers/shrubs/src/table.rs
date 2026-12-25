@@ -142,7 +142,7 @@ pub const KINDS: &[ShrubKind] = &[
     snowberry_ninebark::SNOWBERRY,
     snowberry_ninebark::MALLOW_NINEBARK,
     elderberry_sumac::BLUE_ELDERBERRY,
-    elderberry_sumac::RED_ELDERBERRY,
+    RED_ELDERBERRY,
     elderberry_sumac::SMOOTH_SUMAC,
     rabbitbrush_bitterbrush::RABBITBRUSH,
     rabbitbrush_bitterbrush::BITTERBRUSH,
@@ -150,3 +150,7 @@ pub const KINDS: &[ShrubKind] = &[
     REDOSIER_DOGWOOD,
     rose_grape::WOODS_ROSE,
 ];
+
+/// Its measured days are those at 2,700 m; here as at 1,700 m, by the shifts of `mix::leaves_on` and
+/// `mix::accent_on`, which bring them back.
+const RED_ELDERBERRY: ShrubKind = ShrubKind { days: [97.0, 122.0, 272.0, 290.0], accent_days: [140.0, 181.0], ..elderberry_sumac::RED_ELDERBERRY };
