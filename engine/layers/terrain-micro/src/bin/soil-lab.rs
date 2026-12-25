@@ -23,9 +23,9 @@ const VIEWS: &[(&str, [f64; 8])] = &[
     ("bench-knee",   [40.706000, -111.790000, 120.0, -45.0, 0.5,  50.0, 110.0, 40.0]),
     ("bench-hand",   [40.706000, -111.790000, 120.0, -55.0, 0.12, 50.0, 110.0, 40.0]),
     ("bench-low",    [40.706000, -111.790000, 240.0, -20.0, 1.7,  50.0, 292.0, 12.0]),
-    ("playa-eye",    [40.770200, -112.163900, 200.0, -30.0, 1.7,  45.0, 250.0, 50.0]),
-    ("playa-knee",   [40.770200, -112.163900, 200.0, -45.0, 0.5,  50.0, 280.0, 30.0]),
-    ("playa-low",    [40.770200, -112.163900, 300.0, -14.0, 1.7,  50.0, 292.0, 10.0]),
+    ("playa-eye",    [40.773450, -112.136630, 200.0, -30.0, 1.7,  45.0, 250.0, 50.0]),
+    ("playa-knee",   [40.773450, -112.136630, 200.0, -45.0, 0.5,  50.0, 280.0, 30.0]),
+    ("playa-low",    [40.773450, -112.136630, 300.0, -14.0, 1.7,  50.0, 292.0, 10.0]),
     ("sand-eye",     [40.552700, -111.826000, 200.0, -35.0, 1.7,  45.0, 270.0, 30.0]),
     ("sand-knee",    [40.552700, -111.826000, 200.0, -45.0, 0.5,  50.0, 270.0, 30.0]),
     ("mountain-eye", [40.605000, -111.721500, 150.0, -35.0, 1.7,  45.0, 130.0, 50.0]),
@@ -108,7 +108,13 @@ fn main() {
             (east * a.sin() + north * a.cos()) * e.cos() + up * e.sin()
         };
         let sun = aim(*saz, *sel);
-        let cam = CameraState::look_to(geodetic_to_ecef(la, lo, 1400.0 + eye), aim(*head, *pitch), up, fov.to_radians(), UVec2::new(w, h), 0.01);
+        // the view, then four more turned by a quarter pixel each: what flickers under them has
+        // detail finer than the pixels (the engine has no anti-aliasing to hide it)
+        let mut lum: Vec<Vec<f32>> = Vec::new();
+        let mut far = Vec::new();
+        for turn in 0..5 {
+        let head = head + 0.25 * f64::from(turn) * fov / f64::from(h);
+        let cam = CameraState::look_to(geodetic_to_ecef(la, lo, 1400.0 + eye), aim(head, *pitch), up, fov.to_radians(), UVec2::new(w, h), 0.01);
         let (ty, inv) = ((cam.fov_y * 0.5).tan(), cam.rot.inverse());
         let n = inv * up;
         let z: Vec<u32> = (0..w * h)
@@ -120,10 +126,13 @@ fn main() {
             })
             .collect();
         put(&depth, &z);
+        if turn == 0 {
+            far = z.iter().map(|&b| cam.near as f32 / f32::from_bits(b)).collect();
+        }
         let q = |v: f64| ((v * 0.5 + 0.5) * 1023.0).round() as u32;
         put(&normal, &vec![q(up.x) | q(up.y) << 10 | q(up.z) << 20 | 3 << 30; (w * h) as usize]);
         let t = std::time::Instant::now();
-        for _ in 0..60 {
+        for _ in 0..if turn == 0 { 60 } else { 2 } {
             soil.set_frame(&gpu, &cam, sun, *eye);
             graph.run_frame(&gpu).unwrap();
         }
@@ -149,13 +158,28 @@ fn main() {
                 for (a, b) in mean.iter_mut().zip([m[0], m[1], m[2], sunlit / sel.to_radians().sin() as f32, sky]) {
                     *a += f64::from(b);
                 }
-                continue;
             }
+        }
+        lum.push(px.chunks(3).map(|c| (f32::from(c[1]) / 255.0).powf(2.2)).collect());
+        if turn > 0 {
+            continue;
         }
         let cnt = s.iter().filter(|s| s[3] > 0.99).count().max(1) as f64;
         println!("{name}: reflectance {:.3} {:.3} {:.3}, sun {:.3}, sky {:.3} of flat ground; 60 frames {ms:.0} ms", mean[0] / cnt, mean[1] / cnt, mean[2] / cnt, mean[3] / cnt, mean[4] / cnt);
         let mut f = format!("P6\n{w} {h}\n255\n").into_bytes();
         f.extend(px);
         std::fs::write(out.join(format!("{name}.ppm")), f).unwrap();
+        }
+        let mut band = [[0f64; 2]; 4];
+        for (i, &d) in far.iter().enumerate() {
+            let v: [f32; 5] = std::array::from_fn(|k| lum[k][i]);
+            let m = v.iter().sum::<f32>() / 5.0;
+            let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / 5.0).sqrt();
+            if d < 24.0 {
+                let b = &mut band[[2.0, 5.0, 10.0].iter().filter(|&&e| d > e).count()];
+                *b = [b[0] + f64::from(sd / m.max(1e-3)), b[1] + 1.0];
+            }
+        }
+        println!("  flicker at a quarter pixel, 0-2-5-10-24 m: {}", band.map(|b| if b[1] > 0.0 { format!("{:.3}", b[0] / b[1]) } else { "-".into() }).join(" "));
     }
 }

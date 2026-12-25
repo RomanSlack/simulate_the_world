@@ -138,9 +138,11 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
         float3 nb = normalize(from_ecef(tn.xyz * 2.0 - 1.0));
         if (dot(nb, dir) > 0.0) nb = -nb;
         float weight = (1.0 - smoothstep(F.range.x, F.range.y, d0)) * smoothstep(0.55, 0.75, nb.z);
-        // height above the terrain plane along the ray: a (t - d0)
-        float a = min(dot(nb, dir) / nb.z, -1e-3);
-        float lat = length(dir.xy);
+        // The relief stands on the terrain plane along its normal: height a (t - d0), over the plane
+        // point the normal leads down to (region x, y)
+        float a = min(dot(nb, dir), -1e-3);
+        float2 slide = dir.xy - a * nb.xy;
+        float lat = length(slide);
         // level whose texel matches the pixel, at least the finest that is baked here
         float foot = d0 * F.proj.w;
         // and coarse enough to lie inside its window (0.46 m x 2^level), with a blend at the edge
@@ -169,7 +171,7 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
             for (int i = 0; i < 40 && !hit; i++)
             {
                 float zr = a * (t - d0);
-                ch = zr - relief(dir.xy * t, L, w);
+                ch = zr - relief(p0.xy + slide * (t - d0), L, w);
                 if (ch <= 0.0 || t >= t1) hit = true;
                 else { tp = t; cp = ch; t += max(ch / down, 0.9 * texel / max(lat, 0.15)); }
             }
@@ -178,19 +180,18 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
                 for (int i = 0; i < 4; i++)
                 {
                     float tm = lerp(tp, t, clamp(cp / max(cp - ch, 1e-7), 0.1, 0.9));
-                    float cm = a * (tm - d0) - relief(dir.xy * tm, L, w);
+                    float cm = a * (tm - d0) - relief(p0.xy + slide * (tm - d0), L, w);
                     if (cm > 0.0) { tp = tm; cp = cm; } else { t = tm; ch = cm; }
                 }
             }
-            float2 xy = dir.xy * t;
+            float2 xy = p0.xy + slide * (t - d0);
             float h0 = a * (t - d0);
             float e = 0.75 * texel;
             float2 g = float2(relief(xy + float2(e, 0.0), L, w) - relief(xy - float2(e, 0.0), L, w),
                               relief(xy + float2(0.0, e), L, w) - relief(xy - float2(0.0, e), L, w)) / (2.0 * e);
             // walls are one texel wide in a height field: keep the normal off the horizon
             g *= min(1.0, 2.2 / max(length(g), 1e-4));
-            float2 base = nb.xy / nb.z;
-            float3 n = normalize(float3(base - g, 1.0));
+            float3 n = normalize(nb - float3(g, 0.0) + nb * dot(nb.xy, g));
             float3 rho = w > 0.0 ? lerp(colour_at(xy, L), colour_at(xy, L + 1), w) : colour_at(xy, L);
             // sky: highest rise in 8 directions at 4 distances, cosine weighted
             float occ = 0.0;
@@ -211,11 +212,12 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
             float sky = 1.0 - occ * 0.125;
             // sun: march up to the top of the relief, penumbra from the clearance over distance
             float sun = 1.0;
-            float sl = length(F.sun.xy);
-            float climb = (F.sun.z * nb.z + dot(F.sun.xy, nb.xy)) / nb.z;
+                        float climb = dot(F.sun.xyz, nb);
+            float2 along = F.sun.xy - climb * nb.xy;
             if (climb <= 0.0) sun = 0.0;
             else
             {
+                float sl = length(along);
                 float s = 1.2 * texel;
                 float smax = min((TOP - h0) / climb, 1.2);
                 float grow = 1.22;
@@ -223,7 +225,7 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
                 {
                     if (s * sl < smax * sl)
                     {
-                        float c = h0 + 0.35 * texel + climb * s - height_at(xy + F.sun.xy * s, L);
+                        float c = h0 + 0.35 * texel + climb * s - height_at(xy + along * s, L);
                         // the sun's radius is 0.00465; a texel of blur keeps the edge stable
                         float half_ = 0.00465 * s + 0.6 * texel * climb + 0.15 * texel;
                         sun = min(sun, saturate(0.5 + 0.5 * c / half_));
