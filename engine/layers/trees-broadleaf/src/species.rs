@@ -28,6 +28,18 @@ pub enum LeafShape {
     Needles = 4,
 }
 
+impl LeafShape {
+    /// Bare stalk below the drawn blade, over the blade's length. Cottonwood petioles are
+    /// about as long as the blade, willow leaves nearly sit on the twig.
+    pub fn petiole(self) -> f32 {
+        match self {
+            LeafShape::Deltoid => 0.6,
+            LeafShape::Leaflet => 0.35,
+            _ => 0.1,
+        }
+    }
+}
+
 /// One species' growth form and optics.
 #[derive(Clone, Copy, Debug)]
 pub struct Species {
@@ -116,7 +128,10 @@ pub const BIGTOOTH_MAPLE: u8 = 7;
 pub const WATER_BIRCH: u8 = 8;
 pub const CHOKECHERRY: u8 = 9;
 
-pub const SPECIES: [Species; 10] = [
+/// Appended last: subalpine shores and wet meadows (`shore`, ADR 0107).
+pub const DRUMMOND_WILLOW: u8 = SPECIES.len() as u8 - 1;
+
+pub const SPECIES: [Species; 11] = [
     // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft; mature trees on Wasatch creeks
     // 15 to 25 m), broad open flat-topped crown,
     // a short massive trunk forking low into a few spreading limbs; deltoid coarse-toothed
@@ -125,7 +140,7 @@ pub const SPECIES: [Species; 10] = [
         name: "Fremont cottonwood",
         symbol: "POFR2",
         height_m: (15.0, 25.0),
-        crown_w_over_h: 0.95,
+        crown_w_over_h: 0.88,
         crown_base: 0.17,
         crown_top_exp: 3.0,
         fork: 0.17,
@@ -137,7 +152,9 @@ pub const SPECIES: [Species; 10] = [
         children: 4,
         levels: 3,
         droop: 0.025,
-        dbh_over_h: 0.078,
+        // Old open-grown trees: FIA Utah (forest plots) median 0.017, 90th percentile 0.037
+        // (n = 153); the lone tree of our reference photo has about 0.05.
+        dbh_over_h: 0.055,
         crown_lai: 4.0,
         leaf: LeafShape::Deltoid,
         leaf_len: 0.16,
@@ -158,7 +175,8 @@ pub const SPECIES: [Species; 10] = [
         symbol: "POAN3",
         height_m: (10.0, 17.0),
         crown_w_over_h: 0.55,
-        crown_base: 0.3,
+        // FIA Utah medians (n = 146): crown ratio 65%, diameter 0.022 of height.
+        crown_base: 0.38,
         crown_top_exp: 2.0,
         fork: 0.35,
         stems: (1, 1),
@@ -169,7 +187,7 @@ pub const SPECIES: [Species; 10] = [
         children: 4,
         levels: 3,
         droop: -0.01,
-        dbh_over_h: 0.035,
+        dbh_over_h: 0.023,
         crown_lai: 3.6,
         leaf: LeafShape::Lance,
         leaf_len: 0.17,
@@ -190,7 +208,9 @@ pub const SPECIES: [Species; 10] = [
         symbol: "ACNE2",
         height_m: (7.0, 13.0),
         crown_w_over_h: 0.9,
-        crown_base: 0.2,
+        // FIA Utah medians (n = 29): crown ratio 67%, stems 0.0185 of height each (this is over
+        // sqrt(stems)).
+        crown_base: 0.28,
         crown_top_exp: 2.2,
         fork: 0.15,
         stems: (1, 3),
@@ -201,7 +221,7 @@ pub const SPECIES: [Species; 10] = [
         children: 4,
         levels: 3,
         droop: 0.03,
-        dbh_over_h: 0.04,
+        dbh_over_h: 0.027,
         crown_lai: 4.2,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.15,
@@ -442,6 +462,39 @@ pub const SPECIES: [Species; 10] = [
         blade_at: 0.52,
         bark: [0.12, 0.10, 0.085],
         furrow: 0.1,
+    },
+    // Salix drummondiana, the common subalpine shore willow of the Wasatch (with S. boothii):
+    // many-stemmed rounded shrubs 1.5 to 4 m; elliptic 4 to 8 cm blades, dark green above,
+    // silvery below; twigs dark red-brown (Flora of North America 7; FEIS). Leaf optics:
+    // estimate, not measured.
+    Species {
+        name: "Drummond willow",
+        symbol: "SADR",
+        height_m: (1.4, 3.6),
+        crown_w_over_h: 1.05,
+        crown_base: 0.03,
+        crown_top_exp: 2.2,
+        fork: 0.2,
+        stems: (8, 14),
+        stem_spread: 0.35,
+        scaffolds: (2, 3),
+        scaffold_deg: 30.0,
+        child_deg: 34.0,
+        children: 4,
+        levels: 2,
+        droop: 0.0,
+        dbh_over_h: 0.022,
+        crown_lai: 3.4,
+        leaf: LeafShape::Leaflet,
+        leaf_len: 0.15,
+        leaf_refl: [0.050, 0.082, 0.032],
+        leaf_trans: [0.062, 0.104, 0.008],
+        leaf_under: [0.125, 0.155, 0.105],
+        blade_m: 0.062,
+        blade_w: 0.34,
+        blade_at: 0.48,
+        bark: [0.11, 0.07, 0.05],
+        furrow: 0.05,
     },
 ];
 
