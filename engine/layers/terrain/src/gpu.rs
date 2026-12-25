@@ -706,7 +706,7 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
         info: [out_slot, pk.level as u32, 0, 0],
         misc: [(3.0 * s.cell_m).max(0.05) as f32, s.h_ref as f32, gn as f32, 0.0],
         cpage_base: [0, 0, 0, -1],
-        cpage_q: [0.0; 4],
+        cpage_q: [0.0, 0.0, t.fill(pk) as f32, 0.0],
         alb: [[0.0; 4]; 2],
         fine: [[0; 4]; 2],
         fine_q: [0.0; 4],
@@ -731,7 +731,7 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
         assert!((1..=22).contains(&sc), "V - P_c = {sc} out of range");
         let cp = t.store.get(ck).unwrap();
         job.cpage_base = [base(i0, ck.pi, sc), base(j0, ck.pj, sc), sc as i32, cslot as i32];
-        job.cpage_q = [(cp.dir.offset as f64 - s.h_ref) as f32, cp.dir.scale, 0.0, 0.0];
+        job.cpage_q = [(cp.dir.offset as f64 - s.h_ref) as f32, cp.dir.scale, job.cpage_q[2], 0.0];
     }
     job
 }

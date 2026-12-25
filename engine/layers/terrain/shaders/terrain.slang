@@ -49,7 +49,7 @@ struct GenJob
     uint4 info;       // (output slot, P, normal tile (terrain-0026; NO_TILE: none), shading levels baked 0..2)
     float4 misc;      // slot record: (skirt depth m, h_ref, geoid N at the anchor, 0)
     int4 cpage_base;  // the level V - 1 page when P = V, as page_base (slot -1: none, roots)
-    float4 cpage_q;   // (offset - h_ref, scale, 0, 0) of that page
+    float4 cpage_q;   // (offset - h_ref, scale) of that page, z: gain of the octave with a lattice of two cells of page P (Terrain::fill), 0
     float4 alb0;      // albedo (terrain-0011) at level V + 2: (atlas texel x, y of vertex (0, 0),
     float4 alb1;      //   texels per vertex step, 1 = present); alb1 one level up (morph)
     int4 fine0;       // terrain-0026: the level V + 1 page: (sample column, row of the cluster's corner cell, slot,
@@ -356,7 +356,8 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
         float hc = h, dca = dh_da, dcb = dh_db;
 
         // refinement below data resolution: zero-mean octaves, amplitude from research 05
-        if (V > P)
+        float fill = job.cpage_q.z;
+        if (V > P || fill > 0.0)
         {
             float finest_m = job.page_q.z;
             float cell_p = finest_m * asfloat((127u + 32u - P) << 23u); // metres per data cell
@@ -373,10 +374,10 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
             p.sub = float2(0.0, 0.0);
             float hs = 0.0, dI = 0.0, dJ = 0.0;
             float3 last = float3(0.0, 0.0, 0.0); // the finest octave: the one level V - 1 lacks
-            for (uint w = 33u - V; w <= 32u - P; w++)
+            for (uint w = 33u - V; w <= 32u - P + (fill > 0.0 ? 1u : 0u); w++)
             {
                 float lam = finest_m * asfloat((127u + w) << 23u);
-                float amp = f * A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS;
+                float amp = f * A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS * (w == 33u - P ? fill : 1.0);
                 float3 o = amp * refine_noise(p, w);
                 if (w == 33u - V)
                     last = o;
@@ -391,7 +392,7 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
             dca = dh_da - last.y * float(step);
             dcb = dh_db - last.z * float(step);
         }
-        else if (even && job.cpage_base.w >= 0)
+        if (V == P && even && job.cpage_base.w >= 0)
         {
             // V is a data level: the parent level samples the level V - 1 page
             float3 c = cr_data(job.cpage_base.x + a, job.cpage_base.y + b, uint(job.cpage_base.z), uint(job.cpage_base.w), job.cpage_q.x, job.cpage_q.y);
