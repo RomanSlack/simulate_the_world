@@ -608,3 +608,11 @@ Limits: shadows trail the clouds by up to one more build. No double shadow edge 
 Low sun (same flight at 2012-06-26T01:45, one publish, merged base): the publish frame stepped 26.3 luma levels in its worst 120 px block, 10 times the frames around it, with 88 tiles stepping at once. With the dissolve it steps 2.6 levels, like its neighbours ([before and after](../../gallery/2026-12-25/motion-02-cloud-shadow-low-sun.jpg)).
 
 Limits: shadows trail the clouds by up to one more build. No double shadow edge was visible halfway through a dissolve at high sun, or 35% through one at low sun (the clip ends there; the middle of a low-sun dissolve was not seen). GPU cost (one 1024 x 1024 pass over two textures per frame, plus two copies per publish, and 4 MiB) is not measured.
+
+### 2026-12-25, cost-clouds-march: steps proven clear (open, off by default)
+
+A clear density sample now also returns `cl_clear_m`, the distance over which the density is certain to stay 0: the gap between the coverage and its threshold, divided by the steepest slope of the coverage field. With `STW_CLOUDS_SETTINGS=clear=1` the march takes no density sample inside that distance while it stays in the same layers and column. It is limited to footprints below 125 m, and the storm front, the upslope model, plain stratiform decks and the ice sheets give no distance. The same switch lets cumulus coverage stop after one or two octaves where no cloud can follow. The cold deck's billow sum stops when no octave left can reach the sample; that one has no switch.
+
+Known: `tests/cover_slope.rs` measured the steepest slopes as 4.60, 5.31, 6.54 and 7.95e-4 per m on the noise volume (bounds 4.7, 5.4, 6.6, 8.0e-4). The ridge field's steepest slope is 1.19e-4 km per m (bound 1.3e-4), measured with numpy; `ridge_slope_bound` itself has not run.
+
+Not known: whether the picture is equal, how many samples it saves, and what it costs in ms. The app build did not finish, so nothing was rendered, counted or timed. Why snow and low sun cost about twice as much as noon is also still open. `tools/cost/count.sh` counts samples per pixel with a build of 594c2c5b3 and takes the still pair for `clear=0` and `clear=1`.
