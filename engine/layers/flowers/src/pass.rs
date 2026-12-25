@@ -14,7 +14,7 @@ use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{LODS, VARIANTS, Vertex, build, projected};
-use crate::place::{EDGE, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
+use crate::place::{EDGE, KeepOut, Plant, WINDOW, WINDOW_LAYERS, WINDOW_SHIFT, Window, build_window, place, salt, threshold, unit_to_local};
 use crate::species::{SLOTS, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flowers.spv"));
@@ -106,6 +106,7 @@ struct Shared {
     terrain: Arc<Terrain>,
     field: Arc<CommunityField>,
     lakes: Option<Arc<Region>>,
+    keep_out: Option<KeepOut>,
     frame_buf: wgpu::Buffer,
     species: wgpu::Buffer,
     plants: wgpu::Buffer,
@@ -130,7 +131,7 @@ pub struct Flowers {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
+fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, keep_out: Option<&KeepOut>, key: Key, old: Option<Arc<Window>>, old_doy: u32) -> Built {
     let (face, i0, j0, doy) = key;
     let snap = |x: u64| (x as i64 >> WINDOW_SHIFT).div_euclid(WINDOW_SNAP) * WINDOW_SNAP - WINDOW as i64 / 2 + WINDOW_SNAP / 2;
     let want = (face, snap(i0), snap(j0));
@@ -138,7 +139,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
         Some(w) => (w, false),
         None => (Arc::new(build_window(t, field, doy as f32, want)), true),
     };
-    let (off, plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
+    let (off, plants) = place(t, &window, lakes, keep_out, (face, i0, j0), R1_M as f64 + 9.0);
     assert!(plants.len() <= MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
@@ -206,6 +207,7 @@ impl Flowers {
             terrain,
             field,
             lakes: None,
+            keep_out: None,
             frame_buf: empty("flowers.frame", std::mem::size_of::<FrameGpu>() as u64, U::UNIFORM | U::COPY_DST),
             species: init("flowers.species", bytemuck::cast_slice(&table), U::STORAGE),
             plants: empty("flowers.plants", (MAX_PLANTS * std::mem::size_of::<Plant>()) as u64, U::STORAGE | U::COPY_DST),
@@ -231,6 +233,11 @@ impl Flowers {
         Self { shared }
     }
 
+    /// Ground without flowers besides lakes, such as creeks. Set before the first frame.
+    pub fn set_keep_out(&self, f: KeepOut) {
+        self.shared.borrow_mut().keep_out = Some(f);
+    }
+
     /// Lakes: no flowers root in open water.
     pub fn set_lakes(&self, lakes: Arc<Region>) {
         self.shared.borrow_mut().lakes = Some(lakes);
@@ -251,7 +258,7 @@ impl Flowers {
         let snap = |x: u32| (x as u64 / SNAP) * SNAP + SNAP / 2;
         let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year);
         if s.current.is_none() {
-            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), want, None, 0);
+            let b = build_at(&s.terrain, &s.field, s.lakes.as_deref(), s.keep_out.as_ref(), want, None, 0);
             s.apply(gpu, b);
         }
         let done = s.pending.as_ref().and_then(|(_, started, rx)| match s.deterministic {
@@ -272,9 +279,9 @@ impl Flowers {
         let cur = s.current.as_ref().unwrap();
         if cur.key != want && s.pending.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (t, field, lakes, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), cur.window.clone(), cur.key.3);
+            let (t, field, lakes, keep_out, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), s.keep_out.clone(), cur.window.clone(), cur.key.3);
             std::thread::spawn(move || {
-                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), want, Some(old), doy));
+                let _ = tx.send(build_at(&t, &field, lakes.as_deref(), keep_out.as_ref(), want, Some(old), doy));
             });
             s.pending = Some((want, s.frame, rx));
         }
