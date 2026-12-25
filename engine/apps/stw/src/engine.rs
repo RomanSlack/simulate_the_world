@@ -1087,8 +1087,9 @@ impl Engine {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let mut place = stw_shrubs::steppe::SteppePlacement::new(cover, field.clone(), ground);
-                // the sagebrush of the materials' standing steppe, grown near the camera (ADR 0194)
-                if stw_shrubs::fan::on() && d.materials.is_some() {
+                // the sagebrush of the materials' standing steppe, grown near the camera (ADR 0194;
+                // off: too few and too small bushes against the crown lattice, lost its blind pair)
+                if stw_shrubs::fan::placed() && d.materials.is_some() {
                     let t = terrain.clone();
                     let tilt = Arc::new(move |f, i, j| 1.0 - t.height_at_key(f, i, j, glam::DVec2::ZERO, 20).1.dot(stw_planet_shape::cube::finest_to_normal(f, i, j)) as f32);
                     place.standing = stw_materials::load_cover().map(|c| stw_shrubs::steppe::Standing { cover: Arc::new(c), tilt });
@@ -2112,7 +2113,7 @@ impl Engine {
             if let Some(n) = &self.steppe_shrubs {
                 // Past them the materials' standing steppe draws the sagebrush; in snow, all of it.
                 if let Some(m) = &self.materials {
-                    let [a, b] = if stw_shrubs::fan::on() { stw_shrubs::steppe::GROWN_M } else { [240.0, 300.0] };
+                    let [a, b] = if stw_shrubs::fan::placed() { stw_shrubs::steppe::GROWN_M } else { [240.0, 300.0] };
                     m.sage_near.set(if snow_depth_m <= 0.0 { (a, b) } else { (0.0, 1.0) });
                 }
                 n.set_frame(gpu, &input, (snow_depth_m <= 0.0).then(|| day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32));

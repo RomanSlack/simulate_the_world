@@ -17,10 +17,15 @@ pub const RABBITS: u32 = 5;
 const SAGE_H: [f32; 5] = [0.32, 0.45, 0.60, 0.80, 1.08];
 const RABBIT_H: [f32; 5] = [0.36, 0.48, 0.60, 0.74, 0.92];
 
-/// On with `STW_SAGE_B2=1`.
+/// The grown form, on with `STW_SAGE_B2=1`.
 pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("STW_SAGE_B2").is_ok_and(|v| v != "0"))
+}
+
+/// Also stand them at the bushes of the materials' standing steppe: `STW_SAGE_B2_PLACE=1` on top.
+pub fn placed() -> bool {
+    on() && std::env::var("STW_SAGE_B2_PLACE").is_ok_and(|v| v != "0")
 }
 
 /// The individual for a plant of height `h`: the nearest age, one of its twins by hash.

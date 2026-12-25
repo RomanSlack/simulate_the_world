@@ -15,7 +15,7 @@ Two faults meet in the same bush.
 
 1. **Tips first, then wood.** `src/fan.rs` places the shoot tips of a plant in leaning tufts with flat tops plus a few low limbs. The skeleton is that set split in two across its widest spread, again and again, moving toward the middle of each part before the next fork. A branch fed by n tips is r0 n^p thick (p 0.50 to 0.56). Leaves stand only on the last shoots, which turn up.
 2. **Age.** Sagebrush has five ages (0.32 to 1.08 m) with two individuals each, rabbitbrush five. A plant takes the individual nearest its own height, so an old one is not a scaled young one.
-3. **Same bush at every distance.** `stw_materials::steppe::bushes` repeats on the CPU, in integers, what `march` in `steppe.slang` decides: cell, existence, height, radius, place, colour number and hand-over number. `shrubs` grows a plant there up to 160 to 220 m, and the marched bush appears at the same address where the grown one stops.
+3. **Same bush at every distance.** (Built, off: see Results.) `stw_materials::steppe::bushes` repeats on the CPU, in integers, what `march` in `steppe.slang` decides: cell, existence, height, radius, place, colour number and hand-over number. `shrubs` grows a plant there up to 160 to 220 m, and the marched bush appears at the same address where the grown one stops.
 4. **Light far away** follows the tuft a leaf belongs to, not one ball for the whole crown.
 
 ## Alternatives considered
@@ -31,6 +31,12 @@ Two faults meet in the same bush.
 - `shrubs` depends on `materials` for the placement. A change to `march` or `densities` needs the same change in `bushes`.
 - The far form knows no species: 6% of the bushes are rabbitbrush near by and sagebrush far away.
 - With snow on the ground nothing is grown (as in ADR 0126) and the marched bush remains.
+
+## Results so far (25 Dec, one night)
+
+- Points 1, 2 and 4 (`STW_SAGE_B2=1`) won both blind pairs against ADR 0126 in the same places, rendered without `--materials`. With `--materials` on the crown lattice they have not been rendered yet.
+- Point 3 (`STW_SAGE_B2_PLACE=1` on top) lost its blind pair very clearly: the standing steppe has fewer and smaller bushes near the eye than the crown lattice (30,190 plants against 67,494). To accept it, `densities` has to give the crown lattice's cover and sizes first. Until then the two populations of Context 2 remain.
+- Not measured: the step in brightness at the hand-over, the cost on the reference GPU, a flight.
 
 ## How we would know we were wrong
 
