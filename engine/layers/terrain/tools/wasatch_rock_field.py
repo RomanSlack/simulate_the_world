@@ -60,6 +60,22 @@ def read_cells(path):
     return {tuple(k): v[q] for q, k in enumerate(keys.tolist())}
 
 
+def rerank(before, change):
+    """New margin words after the score moved by `change`, with each cell's rock count kept."""
+    # Margins are stored in steps of 2 degrees: a fixed order decides between equal scores.
+    score = (before + change).reshape(-1, 256) + (np.arange(256) * 97 % 256) * 1e-4
+    rock = (before > 0).reshape(-1, 256)
+    count = rock.sum(1)
+    order = -np.sort(-score, 1)
+    k = np.arange(len(score))
+    score -= 0.5 * (order[k, count - 1] + order[k, count])[:, None]
+    fresh = np.array([br.encode_margin(s) for s in score], np.uint32)
+    after = br.decode_margins(fresh).reshape(-1, 256) > 0
+    if (after.sum(1) != count).any():
+        raise ValueError("A cell lost or gained rock")
+    return fresh, (after != rock).mean()
+
+
 def rebuild(survey, new, field, out):
     index = json.loads((new / "index.json").read_text())
     row = next(r for r in index["levels"] if r["level"] == 23)
@@ -86,17 +102,8 @@ def rebuild(survey, new, field, out):
                 scores.append(dq[b, a])
         print(name, len(ids), "cells ranked again", flush=True)
     ids = np.array(ids)
-    before = br.decode_margins(words[ids])
-    # Margins are stored in steps of 2 degrees: a fixed order decides between equal scores.
-    score = (before + np.array(scores)).reshape(-1, 256) + (np.arange(256) * 97 % 256) * 1e-4
-    count = (before > 0).reshape(-1, 256).sum(1)
-    order = -np.sort(-score, 1)
-    k = np.arange(len(ids))
-    score -= 0.5 * (order[k, count - 1] + order[k, np.minimum(count, 255)])[:, None]  # same rock share
-    fresh = np.array([br.encode_margin(s) for s in score], np.uint32)
-    after = br.decode_margins(fresh) > 0
-    print("share of sub-cells that changed class %.3f, rock count off in %d cells"
-          % ((after != (before > 0)).mean(), (after.reshape(-1, 256).sum(1) != count).sum()), flush=True)
+    fresh, changed = rerank(br.decode_margins(words[ids]), np.array(scores))
+    print("share of sub-cells that changed class %.3f" % changed, flush=True)
     words[ids] = np.concatenate([fresh, br.edge_offsets(fresh).view(np.uint32)[:, None]], 1)
     out.mkdir(parents=True, exist_ok=False)
     for f in field.iterdir():
