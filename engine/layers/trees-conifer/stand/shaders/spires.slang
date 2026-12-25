@@ -54,6 +54,12 @@ uint2 tree_word(int2 c)
     return tree_map[uint(c.y * MAP_N + c.x)];
 }
 
+// Low and bushy (variant 3 under 4.5 m): a round dome, not a spire.
+bool is_bush(uint2 w)
+{
+    return ((w.y >> 24u) & 3u) == 3u && ((w.x >> 16u) & 255u) < 36u && (w.y >> 29u) != 4u;
+}
+
 struct SpireHit
 {
     float hit;
@@ -139,8 +145,8 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     float down1 = saturate(Z / (H * (1.0 - cb)));
                     // the cone that has the crown's outline at this height
                     float zc = max(1.0 - down1, 0.02);
-                    float3 ol = OUTLINE[kind];
-                    float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), TIP_SLOPE);
+                    float3 ol = is_bush(w) ? float3(0.5, 0.5, 2.0) : OUTLINE[kind];
+                    float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), is_bush(w) ? 1.2 : TIP_SLOPE);
                     float ra = kk * Z;             // crown radius where the ray passes the axis
                     if (Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
                     {

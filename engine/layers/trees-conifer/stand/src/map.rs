@@ -260,7 +260,11 @@ impl NearPlacement {
             // Stragglers of the mixed-conifer belt in the oak, maple and aspen below and beside it.
             0.05 * smoothstep(1_650.0, 1_900.0, ground) * (1.0 - smoothstep(2_900.0, 3_200.0, ground))
         };
-        if cover < 0.01 {
+        // Low trees and tall bushes rooted in the joints and hollows of bare rock, one here and one
+        // there: from the air they are the dark dots on every quartzite slab.
+        let crack = 0.6 * conc(2, 0.5) + 0.4 * pocket + 0.4 * ledge;
+        let bush = rock.is_some_and(|r| r.f > 0.25) && unit(h[2].rotate_left(11)) < 0.95 * smoothstep(-0.60, 0.40, crack) * (1.0 - steep / 3.0);
+        if cover < 0.01 && !bush {
             return None;
         }
         let (la, lo) = geodetic_from_normal(normal);
@@ -277,7 +281,8 @@ impl NearPlacement {
         // Young trees seed the band's fringe and fill its gaps.
         let fringe = suit > cut - 0.9 && steep < 0.5 && unit(h2[0].rotate_left(5)) < 0.45;
         let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !(banded || fringe || rooted && unit(h[2]) < 0.45) {
+        let tree = cover >= 0.01 && (banded || fringe || rooted && unit(h[2]) < 0.45);
+        if !(tree || bush) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
@@ -288,6 +293,7 @@ impl NearPlacement {
         let u = unit(h2[2]);
         let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
+        let height_m = if tree { height_m } else { 1.4 + 3.0 * u * u };
         // Species (FIA, Wasatch counties, 195 plots): subalpine fir leads the conifers from about
         // 2,400 m and outnumbers spruce over two to one; Douglas fir and white fir share the
         // slopes below, all in patches.
@@ -297,7 +303,7 @@ impl NearPlacement {
         // stems over 12.7 cm the same plots count 22% dead for subalpine fir, 38% for spruce, 14%
         // for Douglas fir and 20% for white fir; the young trees are nearly all alive.
         let (single, patch) = if high { (0.12, 0.40) } else { (0.08, 0.28) };
-        let dead = unit(h2[1].rotate_left(13)) < (single + patch * smoothstep(0.3, 1.6, noise[1])) * smoothstep(3.0, 9.0, height_m);
+        let dead = tree && unit(h2[1].rotate_left(13)) < (single + patch * smoothstep(0.3, 1.6, noise[1])) * smoothstep(3.0, 9.0, height_m);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
         // A quarter of the dead firs have lost their top (10 / 50 / 90% of the height left: 0.15,
         // 0.4, 0.8).
@@ -311,7 +317,8 @@ impl NearPlacement {
             cj: c[1],
             jit,
             height_m,
-            radius_m: crown_dims(if dead { &SNAG } else { &CONIFERS[species as usize] }, variant as u32, height_m).0,
+            // nearly as wide as tall
+            radius_m: if tree { crown_dims(if dead { &SNAG } else { &CONIFERS[species as usize] }, variant as u32, height_m).0 } else { 0.45 * height_m },
             species,
             variant,
             fade: (h2[0] >> 8) as u8,
