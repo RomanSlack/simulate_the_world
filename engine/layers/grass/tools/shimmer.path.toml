@@ -1,14 +1,14 @@
 format = "stw.path/1"
 name = "motion"
 planet = "wgs84"
-description = "Millcreek motion control"
+description = "Millcreek motion control, eye 1.7 m over the v4 terrain"
 
 [[segment]]
 kind = "fly"
 name = "walk"
 key = [
-  { t = 0.00, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 0.55, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 1.35, position = [40.7012049525, -111.8587887057, 1311.9232], heading_deg = 151.000, pitch_deg = -5.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 2.00, position = [40.7011975500, -111.8587843740, 1311.9340], heading_deg = 145.000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 0.00, position = [40.7012140000, -111.8587940000, 1313.7500], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 0.55, position = [40.7012140000, -111.8587940000, 1313.7500], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 1.35, position = [40.7012049525, -111.8587887057, 1313.7632], heading_deg = 151.000, pitch_deg = -5.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 2.00, position = [40.7011975500, -111.8587843740, 1313.7740], heading_deg = 145.000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 40.0 },
 ]
