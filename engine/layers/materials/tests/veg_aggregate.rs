@@ -214,8 +214,7 @@ struct Case {
 #[test]
 fn gpu_matches_cpu() {
     if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (gpu_matches_cpu)\n");
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1\n"); // the harness hides eprintln
         return;
     }
     let mut rng = crowns::Rng(5);
@@ -229,7 +228,7 @@ fn gpu_matches_cpu() {
             cases.push(Case { form: [f.r, f.b, f.hc, u(0.0, 0.95)], v: v.extend(u(0.0, 0.95)).into(), l: l.extend(u(-2.0, 2.0)).into(), n: n.extend(u(0.0, f.hc + f.b)).into() });
         }
     }
-    let gpu = stw_render_core::GpuContext::headless().expect("gpu");
+    let Some(gpu) = stw_render_core::GpuContext::for_test() else { return };
     let got = probe(&gpu, &cases);
     let mut worst = 0.0f32;
     for (c, g) in cases.iter().zip(got.chunks(4)) {
@@ -305,12 +304,7 @@ fn run_probe(gpu: &stw_render_core::GpuContext, entry: &str, cases: &[Case], gro
 #[test]
 #[ignore]
 fn gpu_cost() {
-    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (gpu_cost)\n");
-        return;
-    }
-    let gpu = stw_render_core::GpuContext::headless().expect("gpu");
+    let Some(gpu) = stw_render_core::GpuContext::for_test() else { return };
     let mut rng = crowns::Rng(8);
     let mut u = |a: f32, b: f32| a + (b - a) * rng.f() as f32;
     let cases: Vec<Case> = (0..4096)

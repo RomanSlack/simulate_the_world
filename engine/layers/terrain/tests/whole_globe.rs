@@ -13,26 +13,12 @@ use stw_terrain::gpu::{Budget, TerrainGpu};
 use stw_terrain::view::{by_name, dive_cameras};
 use stw_terrain::{SelectParams, Terrain};
 
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 #[test]
 fn whole_globe_from_orbit() {
     let (w, h) = (960u32, 540u32);
-    if skip_gpu() {
-        return;
-    }
     let t = Terrain::open_default().expect("terrain pages under $STW_DATA");
     let cams = dive_cameras(&t, "dive-orbit-to-valley-wgs84", w, h);
-    let gpu = GpuContext::headless().expect("GPU");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut graph = FrameGraph::new(&gpu, 12);
     let mut look = by_name("twin-peaks-5km").unwrap().look();
     look.clear = [1.0, 0.0, 1.0];

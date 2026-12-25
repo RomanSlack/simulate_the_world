@@ -19,7 +19,7 @@ pub fn gpu() -> Option<Gpu> {
 
 pub fn gpu_with(features: wgpu::Features) -> Option<Gpu> {
     if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
-        eprintln!("STW_SKIP_GPU=1: GPU parity test skipped");
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1\n"); // the harness hides eprintln
         return None;
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {

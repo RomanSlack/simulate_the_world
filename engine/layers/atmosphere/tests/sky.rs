@@ -13,26 +13,6 @@ use stw_render_core::{
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
 /// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
-    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 /// A tilted local frame (up is not an axis), so the pass's basis code is exercised.
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();
@@ -77,10 +57,7 @@ fn sky_view_matches_cpu_ray_march_clean_summer_band() {
 
 fn sky_view_vs_cpu(p: AtmosphereParams) {
     const STEPS: usize = 1024;
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
     let mut stats = Vec::new();
@@ -169,8 +146,11 @@ const MARKER: [f64; 4] = [3.0, 2.0, 1.0, 1.0];
 const CLEAR_COLOR: &[ColorTarget] =
     &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color { r: MARKER[0], g: MARKER[1], b: MARKER[2], a: MARKER[3] }) }];
 
-fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
-    let gpu = ctx();
+/// Pixels, sky probe, pre-exposure.
+type Composite = (Vec<[f32; 4]>, Vec<[f32; 4]>, f32);
+
+fn composite_frame(depth: f32) -> Option<Composite> {
+    let gpu = GpuContext::for_test()?;
     let (w, h) = (160u32, 90u32);
     let (mut g, sky): (FrameGraph, _) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), w, h);
     register_pass(&mut g, Box::new(Clear { color: CLEAR_COLOR, depth }));
@@ -203,16 +183,13 @@ fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
     let probe = probe_sky(&gpu, &g, &sky, &dirs);
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
-    (px, probe, pre as f32)
+    Some((px, probe, pre as f32))
 }
 
 /// Sky pixels hold sky_radiance(dir) x pre_exposure (f16 output).
 #[test]
 fn composite_writes_sky_radiance_times_pre_exposure() {
-    if skip_gpu() {
-        return;
-    }
-    let (px, probe, pre) = composite_frame(0.0);
+    let Some((px, probe, pre)) = composite_frame(0.0) else { return };
 
     let mut worst = 0.0f32;
     for (a, b) in px.iter().zip(&probe) {
@@ -230,10 +207,7 @@ fn composite_writes_sky_radiance_times_pre_exposure() {
 /// tests/aerial.rs checks it at distance.
 #[test]
 fn composite_keeps_near_geometry_pixels() {
-    if skip_gpu() {
-        return;
-    }
-    let (px, _, _) = composite_frame(0.5);
+    let Some((px, _, _)) = composite_frame(0.5) else { return };
     for p in px {
         assert_eq!(p[3] as f64, MARKER[3], "alpha changed: {p:?}");
         for c in 0..3 {
@@ -251,10 +225,7 @@ fn sky_radiance_rmse_gate() {
     let r: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(refp).unwrap()).unwrap();
     let f = |v: &serde_json::Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
     let (vza, raz, sun) = (f(&r["meta"]["vza_deg"]), f(&r["meta"]["raz_deg"]), f(&r["meta"]["solar_toa_rgb_w_m2"]));
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), 16, 16);
     let uv = |c: [f64; 3]| {
         let x = 0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2];

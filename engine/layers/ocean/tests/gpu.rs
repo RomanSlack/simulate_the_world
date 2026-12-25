@@ -23,20 +23,10 @@ impl Rng {
     }
 }
 
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 #[test]
 fn cpu_gpu_brdf_agree() {
-    if skip_gpu() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") && std::env::var_os("STW_SOFTWARE").is_none() {
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1\n"); // the harness hides eprintln
         return;
     }
     let gpu = match OceanGpu::new() {

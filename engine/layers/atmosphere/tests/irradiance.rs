@@ -10,26 +10,6 @@ use stw_render_core::{FrameGraph, GpuContext};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
-    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 /// A tilted local frame (up is not an axis), so the basis code is exercised.
 fn frame() -> (DVec3, DVec3, DVec3) {
     let up = DVec3::new(0.3, -0.5, 0.8).normalize();
@@ -109,10 +89,7 @@ fn quadrature(gpu: &GpuContext, g: &FrameGraph, normals: &[DVec3]) -> ([[f64; 3]
 /// brightest near the horizon); that is the format's limit, not asserted tightly.
 #[test]
 fn sky_sh9_matches_quadrature() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), 16, 16);
     let normals: Vec<DVec3> = [(90.0, 0.0), (-90.0, 0.0), (0.0, 40.0), (0.0, 220.0), (45.0, 130.0), (30.0, 40.0)]
         .iter()
@@ -163,10 +140,7 @@ fn ground_irradiance_err_gate() {
     let r: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(refp).unwrap()).unwrap();
     let f = |v: &serde_json::Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
     let sun = f(&r["meta"]["solar_toa_rgb_w_m2"]);
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, sky) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), 16, 16);
     let (up, _, _) = frame();
     let mut worst: f64 = 0.0;
@@ -214,10 +188,7 @@ impl Rng {
 /// monochromatic, the band-integrated `sun_irradiance_at` is CPU only, atmosphere-0016).
 #[test]
 fn sun_radiance_matches_cpu_integrator() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let (up, east, north) = frame();

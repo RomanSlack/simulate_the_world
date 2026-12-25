@@ -10,23 +10,9 @@ const A: ResourceId = ResourceId::Shared("test.a");
 const B: ResourceId = ResourceId::Shared("test.b");
 const C: ResourceId = ResourceId::Shared("test.c");
 
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 #[test]
 fn headless_reference_device_has_required_features() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     assert!(gpu.features.contains(REQUIRED_FEATURES));
     assert!(gpu.has_timestamps());
     eprintln!("adapter: {} ({:?}) driver {}", gpu.adapter_info.name, gpu.adapter_info.device_type, gpu.adapter_info.driver_info);
@@ -34,8 +20,9 @@ fn headless_reference_device_has_required_features() {
 
 #[test]
 fn headless_software_device() {
-    let software = std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1");
-    if !software && skip_gpu() {
+    let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    if on("STW_SKIP_GPU") && !on("STW_SOFTWARE") {
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1\n"); // the harness hides eprintln
         return;
     }
     let gpu = GpuContext::new(&ContextDesc::software()).expect("software adapter (llvmpipe)");
@@ -75,10 +62,7 @@ fn undeclared_resources_are_reported() {
             let _ = (ctx.resources.buffer(A), ctx.resources.buffer(B), ctx.resources.buffer(B));
         }
     }
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 8);
     BusyPass::import_buffer(&mut g, &gpu, A, 64);
     BusyPass::import_buffer(&mut g, &gpu, B, 64);
@@ -89,10 +73,7 @@ fn undeclared_resources_are_reported() {
 
 #[test]
 fn timings_arrive_late_and_cover_the_frame() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = three_pass_graph(&gpu, 256);
     let mut got = Vec::new();
     for _ in 0..20 {
@@ -117,10 +98,7 @@ fn timings_arrive_late_and_cover_the_frame() {
 #[test]
 fn timing_groups_share_one_span_and_per_pass_mode_times_everything() {
     use stw_render_core::TimingMode;
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = three_pass_graph(&gpu, 256);
     g.set_timing_group("test.p1", "test.group");
     g.set_timing_group("test.p2", "test.group");
@@ -147,10 +125,7 @@ fn timing_groups_share_one_span_and_per_pass_mode_times_everything() {
 
 #[test]
 fn dispatch_guard_reports_in_report_mode() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 8);
     g.guard = GuardMode::Report;
     BusyPass::import_buffer(&mut g, &gpu, A, 256);
@@ -165,10 +140,7 @@ fn dispatch_guard_reports_in_report_mode() {
 #[test]
 #[should_panic(expected = "over its max_dispatches")]
 fn dispatch_guard_panics_in_panic_mode() {
-    if skip_gpu() {
-        panic!("skipped, so without the real text: over its max_dispatches"); // should_panic fails on a return
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 8);
     g.guard = GuardMode::Panic; // the debug default
     BusyPass::import_buffer(&mut g, &gpu, A, 256);
@@ -180,10 +152,7 @@ fn dispatch_guard_panics_in_panic_mode() {
 
 #[test]
 fn guard_default_depends_on_build() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let g = FrameGraph::new(&gpu, 8);
     let expected = if cfg!(debug_assertions) { GuardMode::Panic } else { GuardMode::Report };
     assert_eq!(g.guard, expected);
@@ -194,10 +163,7 @@ fn transients_with_disjoint_lifetimes_alias() {
     const T1: ResourceId = ResourceId::Transient("test.t1");
     const T2: ResourceId = ResourceId::Transient("test.t2");
     const T3: ResourceId = ResourceId::Transient("test.t3");
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 8);
     BusyPass::import_buffer(&mut g, &gpu, A, 4096);
     g.declare_transient(T1, BusyPass::buffer_desc(1024));
@@ -220,10 +186,7 @@ fn transients_with_disjoint_lifetimes_alias() {
 
 #[test]
 fn execution_order_follows_dependencies_not_registration() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let mut g = FrameGraph::new(&gpu, 8);
     for id in [A, B, C] {
         BusyPass::import_buffer(&mut g, &gpu, id, 256);
@@ -239,10 +202,7 @@ fn execution_order_follows_dependencies_not_registration() {
 #[test]
 fn visibility_buffer_matches_cpu_reference_and_is_deterministic() {
     let (w, h) = (480, 270);
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (set, view_proj) = scene::fixed_clusters(7, 400, w, h);
     let mut g = FrameGraph::new(&gpu, 8);
     vis::add_visibility(&mut g, &gpu, w, h);
@@ -269,10 +229,7 @@ fn visibility_buffer_matches_cpu_reference_and_is_deterministic() {
 fn culling_has_no_false_negatives_on_fixed_clusters() {
     use stw_render_core::cull::{self, CullMode};
     let (w, h) = (480, 270);
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (set, view_proj) = scene::fixed_clusters(7, 2000, w, h);
     let mut g = FrameGraph::new(&gpu, 16);
     let n = set.headers.len() as u32;
@@ -329,10 +286,7 @@ fn culling_has_no_false_negatives_on_fixed_clusters() {
 #[test]
 fn depth_ladder_orders_every_decade_and_detects_the_fault() {
     use stw_render_core::ladder::{self, LadderConfig};
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (w, h) = (320, 180);
     let ok = ladder::run(&gpu, &LadderConfig::default(), w, h);
     assert_eq!(ok.len(), 13);
@@ -355,10 +309,7 @@ fn taau_history_follows_the_exposure() {
     use wgpu::TextureUsages as U;
     const N: u32 = 32; // 256-byte rows
     const COLOR: ResourceId = ResourceId::Shared("test.color");
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().unwrap();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let size = wgpu::Extent3d { width: N, height: N, depth_or_array_layers: 1 };
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(N * 8), rows_per_image: None };
     let run = |ratio: f32, clip: f32| -> f32 {

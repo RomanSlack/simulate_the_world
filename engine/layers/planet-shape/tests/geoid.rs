@@ -41,17 +41,6 @@ fn grid() -> Option<&'static GeoidGrid> {
     g
 }
 
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 /// Same data, same bilinear scheme: identical to GeoidEval -l (printed to
 /// 0.1 mm), which checks the loader, the indexing and the pole handling.
 #[test]
@@ -95,11 +84,12 @@ fn bicubic_within_1cm_of_geoideval() {
 /// antimeridian.
 #[test]
 fn gpu_matches_cpu_on_same_grid() {
-    if skip_gpu() {
-        return;
-    }
     let Some(g) = grid() else { return };
     let g5 = g.subsample(2);
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") && std::env::var_os("STW_SOFTWARE").is_none() {
+        eprintln!("GPU part skipped: STW_SKIP_GPU=1");
+        return;
+    }
     let probe = match stw_planet_shape::gpu::GeoidProbe::new(&g5) {
         Ok(p) => p,
         Err(e) => {

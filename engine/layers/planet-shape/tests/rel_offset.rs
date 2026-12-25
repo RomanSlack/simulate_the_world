@@ -41,17 +41,6 @@ fn fixture() -> Vec<Row> {
         .collect()
 }
 
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 /// The f64 cancellation-free algebra reproduces the exact offset to near
 /// f64 resolution at every offset size, including vertices on a face edge
 /// and offsets across the face midline.
@@ -128,7 +117,8 @@ fn gpu_matches_truth_and_naive_fails() {
         worst_naive_small > 0.1,
         "naive f32 should be off by decimetres on short offsets: {worst_naive_small}"
     );
-    if skip_gpu() {
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") && std::env::var_os("STW_SOFTWARE").is_none() {
+        eprintln!("GPU part skipped: STW_SKIP_GPU=1");
         return;
     }
     let probe = match RelOffsetProbe::new() {

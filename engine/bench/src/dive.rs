@@ -158,6 +158,8 @@ impl DiveScene {
             rock: false,
             forest: false,
             shrubs: false,
+            flowers: false,
+            micro_plant: None,
             sky_horizon: false,
             // water-lakes-0003: on, month of the bench's world date (default October).
             lakes: Some(utc.and_then(|u| u.get(5..7)).and_then(|m| m.parse().ok()).unwrap_or(10)),

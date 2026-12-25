@@ -7,32 +7,9 @@ use stw_render_core::GpuContext;
 use stw_water_lakes::wave_pass::WaveGpu;
 use stw_water_lakes::waves::{N, Spectrum, WaveField, WaveInput, WaveTime};
 
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
-    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 #[test]
 fn gpu_slopes_match_cpu() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     for &(u, x) in &[(3.9, 76.0), (3.0, 2_000.0), (10.0, 50_000.0)] {
         let mut sp = Spectrum::fit(WaveInput { u10: u, wind_dir: 0.7, fetch_m: x, depth_m: f64::INFINITY, body: 1 });
         let cm = stw_ocean::brdf::slope_variance_total([u as f32, 0.0], 0.0);

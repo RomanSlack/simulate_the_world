@@ -10,26 +10,6 @@ use stw_atmosphere::AtmosphereParams;
 use stw_render_core::{FrameGraph, GpuContext, register_pass};
 
 /// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
-fn ctx() -> GpuContext {
-    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
-        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
-    } else {
-        GpuContext::headless().expect("GPU")
-    }
-}
-
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU; with `STW_SOFTWARE=1` they run on llvmpipe all the same.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let on = |k| std::env::var(k).is_ok_and(|v| v == "1");
-    let skip = on("STW_SKIP_GPU") && !on("STW_SOFTWARE");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 /// SplitMix64: deterministic pseudo-random numbers for the sample set.
 struct Rng(u64);
 impl Rng {
@@ -54,8 +34,8 @@ fn graph_with_luts(gpu: &GpuContext, p: AtmosphereParams) -> (FrameGraph, stw_at
 /// CPU integrator with 10,000 steps, at 1,000 random (height, direction) pairs that do
 /// not hit the ground (the LUT's domain). Heights uniform in [0, top), directions uniform
 /// on the sphere (rejecting ground hits).
-fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64, serde_json::Value) {
-    let gpu = ctx();
+fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> Option<(f64, f64, f64, serde_json::Value)> {
+    let gpu = GpuContext::for_test()?;
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);
@@ -109,7 +89,7 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
         "max_rel_t_above_1e-3": worst_visible.0, "worst_t_above_1e-3": worst_visible.1,
         "adapter": gpu.adapter_info.name,
     });
-    (max, p99, mean, info)
+    Some((max, p99, mean, info))
 }
 
 /// With the layered profile (atmosphere-0006) the gate holds where the transmittance is
@@ -120,10 +100,7 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
 /// single exponentials.
 #[test]
 fn transmittance_err_natural_present() {
-    if skip_gpu() {
-        return;
-    }
-    let (max, _, _, info) = transmittance_err(AtmosphereParams::natural_present_slc(), 1000, 20261210);
+    let Some((max, _, _, info)) = transmittance_err(AtmosphereParams::natural_present_slc(), 1000, 20261210) else { return };
     println!("{info}");
     let visible = info["max_rel_t_above_1e-3"].as_f64().unwrap();
     assert!(visible <= 0.005, "atmosphere.transmittance_err max {visible} > 0.5% where T >= 1e-3: {info}");
@@ -132,20 +109,14 @@ fn transmittance_err_natural_present() {
 
 #[test]
 fn transmittance_err_hillaire_constants() {
-    if skip_gpu() {
-        return;
-    }
-    let (max, _, _, info) = transmittance_err(AtmosphereParams::hillaire2020(), 1000, 20261210);
+    let Some((max, _, _, info)) = transmittance_err(AtmosphereParams::hillaire2020(), 1000, 20261210) else { return };
     println!("{info}");
     assert!(max <= 0.005, "atmosphere.transmittance_err max {max} > 0.5%: {info}");
 }
 
 #[test]
 fn pass_skips_when_params_unchanged() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, st) = graph_with_luts(&gpu, AtmosphereParams::natural_present_slc());
     for _ in 0..4 {
         g.run_frame(&gpu).unwrap();
@@ -167,10 +138,7 @@ fn pass_skips_when_params_unchanged() {
 #[test]
 fn multiscatter_gpu_matches_cpu() {
     let p = AtmosphereParams::natural_present_slc();
-    if skip_gpu() {
-        return;
-    }
-    let gpu = ctx();
+    let Some(gpu) = GpuContext::for_test() else { return };
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);

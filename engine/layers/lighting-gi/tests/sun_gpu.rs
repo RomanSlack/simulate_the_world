@@ -39,23 +39,9 @@ fn run_once(gpu: &GpuContext, scene: &sc::Scene, frame: u32) -> (Vec<f32>, Vec<f
     rig.read(gpu)
 }
 
-/// `STW_SKIP_GPU=1` keeps the tests off the GPU.
-fn skip_gpu() -> bool {
-    use std::io::Write;
-    let skip = std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1");
-    if skip {
-        // Not eprintln: the test harness hides that when a test passes.
-        let _ = writeln!(std::io::stderr(), "skipped, not tested: STW_SKIP_GPU=1 ({})", std::thread::current().name().unwrap_or("?"));
-    }
-    skip
-}
-
 #[test]
 fn history_free_sun_hash_is_identical_across_runs() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let scene = sc::gnomon();
     let (a, sa) = run_once(&gpu, &scene, 7);
     let (b, sb) = run_once(&gpu, &scene, 7);
@@ -74,10 +60,7 @@ fn history_free_sun_hash_is_identical_across_runs() {
 
 #[test]
 fn cloud_term_multiplies() {
-    if skip_gpu() {
-        return;
-    }
-    let gpu = GpuContext::headless().expect("reference device");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let scene = sc::gnomon();
     let cand: Vec<u32> = (0..scene.set.headers.len() as u32).collect();
     let mut rig = Rig::new(&gpu, &scene, W, H, LightingMode::HistoryFree { spp: 64 }, SunDesc::default(), true, 1);
