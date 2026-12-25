@@ -20,11 +20,11 @@ pub const PTAQ: Species = Species {
     leaf_m: [0.55, 0.66],
     head_m: 0.52,
     parts: 9,
-    density: 5.5,
+    density: 5.0,
     drift_share: 0.03,
     elev: [1400., 1700., 2450., 2600.],
     habitat: [0.0, 0.35, 0.30, 1.0, 0.15, 0.0],
-    // days with green fronds, for the engine's rule (later uphill); see `cured` for autumn
+    // days with green fronds, for the engine's rule (later uphill); see `cured_q16` for autumn
     bloom: [122., 148., 252., 274.],
     rgbt: [LEAF_GREEN, LEAF_GREEN, LEAF_GREEN, [0.150, 0.170, 0.060, 0.15], [0.210, 0.115, 0.050, 0.30]],
 };
@@ -32,10 +32,10 @@ pub const PTAQ_EXTRA: Extra = Extra {
     leafy: [122., 148., 252., 274.],
     height_range_m: [0.50, 1.20],
     leaf_range_m: [0.35, 0.98],
-    crown_r_m: 0.40,
+    crown_r_m: 0.62,
     open_per_stem: 0,
-    // where a patch stands: 11 fronds per m^2 and 56 % cover; patches fill 3 % of aspen ground
-    stands: &[("Aspen", 5.5, 0.56), ("Gambel Oak", 3.0, 0.36), ("Subalpine Meadow", 4.0, 0.45)],
+    // where a patch stands: 10 fronds per m^2 and 56 % cover; patches fill 3 % of aspen ground
+    stands: &[("Aspen", 5.0, 0.56), ("Gambel Oak", 3.0, 0.39), ("Subalpine Meadow", 4.0, 0.49)],
 };
 
 /// Brittle bladderfern: shaded, damp cracks and boulder feet.
@@ -43,7 +43,7 @@ pub const CYFR2: Species = Species {
     code: "CYFR2",
     name: "brittle bladderfern",
     form: Form::Fern,
-    stem_m: 0.17,
+    stem_m: 0.21,
     stems: 0,
     leaves: 8,
     leaf_m: [0.13, 0.055],
@@ -60,7 +60,7 @@ pub const CYFR2_EXTRA: Extra = Extra {
     leafy: [118., 140., 225., 250.],
     height_range_m: [0.06, 0.32],
     leaf_range_m: [0.06, 0.20],
-    crown_r_m: 0.14,
+    crown_r_m: 0.23,
     open_per_stem: 0,
     stands: &[("Spruce-Fir", 0.06, 0.003), ("Aspen", 0.02, 0.001)],
 };
@@ -122,7 +122,7 @@ pub const fn build_of(f: Fern) -> Build {
             widest: 0.0,
             taper: 0.58,
             angle: [1.13, 0.87],
-            sub: [(14, 0.34, 0.80), (8, 0.22, 0.60)],
+            sub: [(14, 0.34, 0.80), (8, 0.155, 0.60)],
             leaflet_w: 0.75,
         },
         Fern::Bladder => Build {
@@ -141,7 +141,7 @@ pub const fn build_of(f: Fern) -> Build {
         Fern::RockyCliff => Build {
             fronds: [10, 9, 9],
             pairs: [9, 9, 9],
-            blade_mm: [120, 260],
+            blade_mm: [130, 235],
             stalk_pct: [40, 70],
             pinna: 0.15,
             step: 0.91,
@@ -154,7 +154,7 @@ pub const fn build_of(f: Fern) -> Build {
         Fern::OregonCliff => Build {
             fronds: [6, 7, 7],
             pairs: [6, 5, 6],
-            blade_mm: [35, 160],
+            blade_mm: [36, 138],
             stalk_pct: [40, 80],
             pinna: 0.15,
             step: 0.89,
@@ -167,7 +167,7 @@ pub const fn build_of(f: Fern) -> Build {
         Fern::Cliffbrake => Build {
             fronds: [6, 8, 8],
             pairs: [6, 3, 4],
-            blade_mm: [50, 140],
+            blade_mm: [50, 138],
             stalk_pct: [40, 80],
             pinna: 0.16,
             step: 0.92,
@@ -192,7 +192,7 @@ pub struct Frond {
     pub foot: [f32; 2],
     pub azimuth: f32,
     pub rise: f32,
-    /// 0..65535: which fronds turn first in autumn (`cured`).
+    /// 0..65535: which fronds turn first in autumn (`turned`).
     pub turn: u32,
 }
 
@@ -228,7 +228,7 @@ pub fn frond(kind: Fern, addr: [u32; 3], n: u32, seed: u32, canopy_mm: u32) -> F
     let blade_m = middling(b.blade_mm, h[1]) as f32 * 0.001;
     if kind == Fern::Bracken {
         // the runners hold their fronds at one level: the stalk makes up what the blade lacks
-        let rise = 0.63 + 0.33 * unit(g[0]);
+        let rise = 0.75 + 0.35 * unit(g[0]);
         let top = canopy_mm as f32 * 0.001 * (0.92 + 0.16 * unit(g[1]));
         let stalk_m = (top - blade_m * lift(rise)).clamp(0.29, 0.91);
         // neighbours on a runner stand 0.2 to 0.35 m apart, one on each side of the plant's address
@@ -239,7 +239,7 @@ pub fn frond(kind: Fern, addr: [u32; 3], n: u32, seed: u32, canopy_mm: u32) -> F
     let stalk_m = blade_m * between(b.stalk_pct, h[2]) as f32 * 0.01;
     // a tuft: fronds spiral out of one crown, the outer ones lower
     let k = n as f32 + 0.5;
-    let rise = 0.75 + 0.60 * unit(g[0]);
+    let rise = 0.60 + 0.60 * unit(g[0]);
     Frond { kind, pairs: dice(b.pairs, h[0]), blade_m, stalk_m, foot: [0.0; 2], azimuth: k * 2.399_963 + 0.5 * unit(g[1]), rise, turn: g[3] >> 16 }
 }
 
@@ -392,9 +392,12 @@ pub fn leaflets(f: &Frond, cut: usize) -> Vec<Leaflet> {
 
 /// Mean leaf area of one bracken frond (m^2): Baer et al. 2020, shade fronds.
 pub const BRACKEN_FROND_M2: f32 = 0.126;
-/// Light extinction of a bracken canopy (Pitman 2000).
-const EXTINCTION: f32 = 0.6;
+/// Share of a leaf that shades the ground, of this form as drawn (Pitman 2000 measured 0.6 for light).
+const EXTINCTION: f32 = 0.66;
 
+/// A pinna drawn as one blade (cut 1) has no gaps between its pinnules: at the same area it hides more
+/// ground. Times this width the cover stays what cut 2 shows.
+pub const PINNA_BLADE_WIDTH: f32 = 0.88;
 /// Canopy cover seen from straight above for bracken plants (2 fronds each) per m^2.
 pub fn cover(plants_per_m2: f32) -> f32 {
     1.0 - (-EXTINCTION * BRACKEN_FROND_M2 * PTAQ.leaves as f32 * plants_per_m2).exp()
@@ -404,22 +407,23 @@ pub fn rock_cover(plants_per_m2: f32, tuft_leaf_m2: f32) -> f32 {
     1.0 - (-EXTINCTION * tuft_leaf_m2 * plants_per_m2).exp()
 }
 
-/// Share of the bracken fronds that have turned on a day of the year. Autumn comes DOWN the
-/// mountain (about 2.1 days earlier per 100 m up), spring goes up.
-pub fn cured(doy: f32, elev_m: f32) -> f32 {
-    let half = 280.0 - (elev_m - 2300.0) * 0.021;
-    let t = ((doy - half) / 44.0 + 0.5).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+/// Share (0..65536) of the bracken fronds that have turned on a day of the year. Autumn comes DOWN
+/// the mountain (about 2.1 days earlier per 100 m up), spring goes up. Integers: it decides fronds.
+pub fn cured_q16(doy: i32, elev_m: i32) -> u32 {
+    let past_half = (doy as i64 - 280) * 1000 + (elev_m as i64 - 2300) * 21; // thousandths of a day
+    let t = (past_half * 4096 / 44_000 + 2048).clamp(0, 4096);
+    ((t * t * (12_288 - 2 * t)) >> 20) as u32
 }
 /// Has this frond turned? 0 green, 1 golden (its first 10 days or so), 2 dead brown.
-pub fn turned(f: &Frond, doy: f32, elev_m: f32) -> u32 {
-    let is = |d: f32| ((cured(d, elev_m) * 65536.0) as u32 > f.turn) as u32;
-    is(doy) + is(doy - 10.0)
+pub fn turned(f: &Frond, doy: i32, elev_m: i32) -> u32 {
+    let is = |d: i32| (cured_q16(d, elev_m) > f.turn) as u32;
+    is(doy) + is(doy - 10)
 }
 
 /// Mean one-leaf reflectance of bracken fronds, for far views.
-pub fn mean_reflectance(doy: f32, elev_m: f32) -> [f32; 3] {
-    let (a, d) = (cured(doy, elev_m), cured(doy - 10.0, elev_m));
+pub fn mean_reflectance(doy: i32, elev_m: i32) -> [f32; 3] {
+    let share = |d: i32| cured_q16(d, elev_m) as f32 / 65_536.0;
+    let (a, d) = (share(doy), share(doy - 10));
     std::array::from_fn(|k| LEAF_GREEN[k] * (1.0 - a) + TURNED[k] * (a - d) + DEAD[k] * d)
 }
 
@@ -431,7 +435,7 @@ pub const UNITS_PER_M: i64 = 461;
 const PATCH_SHIFT: u32 = 15;
 const STAND_SHIFT: u32 = 17;
 const STAND_IN_16: u32 = 4;
-const PATCH_IN_16: u32 = 9;
+const PATCH_IN_16: u32 = 11;
 
 /// Bracken at a finest-unit address: canopy height, and how far inside the patch (0 rim, 255 heart).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -462,7 +466,7 @@ pub fn patch(face: u32, ci: i64, cj: i64, seed: u32) -> Option<([[i64; 3]; 6], u
         let off = |v: u32| (v >> 16) as i64 * 2 * r / 65536 - r;
         *d = [x + off(g[0]), y + off(g[1]), r * (90 + (g[2] >> 24) as i64 * 90 / 256) / 256];
     }
-    Some((d, 700 + (s[1] >> 8) % 401))
+    Some((d, 650 + (s[1] >> 8) % 351))
 }
 
 /// Integers only: the same answer on every machine.
@@ -484,7 +488,7 @@ pub fn bracken_at(face: u32, i: i64, j: i64, seed: u32) -> Option<Canopy> {
         }
     }
     // the rim is 0.6 as high as the heart, and thinner
-    best.map(|(q, h)| Canopy { height_mm: h * (154 + 102 * q as u32 / 255) / 256, inside: q as u32, fronds_q8: 1536 + 1536 * q as u32 / 255 })
+    best.map(|(q, h)| Canopy { height_mm: h * (154 + 102 * q as u32 / 255) / 256, inside: q as u32, fronds_q8: 1536 + 1280 * q as u32 / 255 })
 }
 
 /// Is there a bracken plant (2 fronds) in this cell of 128 x 128 finest units? `cell_mm2`: ground
@@ -565,13 +569,13 @@ mod tests {
         let mut f = Vec::new();
         for a in 0..N {
             for n in 0..2 {
-                f.push(frond(Fern::Bracken, [a, 7, a * 3], n, 1, 700 + (a * 37) % 401));
+                f.push(frond(Fern::Bracken, [a, 7, a * 3], n, 1, 650 + (a * 37) % 351));
             }
         }
         let g = |x: fn(&Frond) -> f32| f.iter().map(x).collect::<Vec<_>>();
         within("blade", &g(|f| f.blade_m), (0.50, 0.60), (0.35, 0.98));
-        within("stalk", &g(|f| f.stalk_m), (0.49, 0.72), (0.29, 0.91));
-        within("height", &g(top), (0.75, 1.0), (0.50, 1.20));
+        within("stalk", &g(|f| f.stalk_m), (0.44, 0.56), (0.29, 0.91));
+        within("height", &g(top), (0.74, 0.90), (0.50, 1.20));
         within("pinna pairs", &g(|f| f.pairs as f32), (9.0, 10.0), (6.0, 13.0));
         within("lowest pinna", &g(|f| f.blade_m * build_of(f.kind).pinna), (0.35, 0.41), (0.24, 0.54));
         within("second over first pinna", &g(|f| pinna(f.kind, node(1, f.pairs, 0.72))), (0.78, 0.86), (0.6, 0.95));
@@ -583,9 +587,9 @@ mod tests {
         // (kind, frond length range, pairs range) from the table
         for (kind, len, pairs) in [
             (Fern::Bladder, (0.075, 0.47), (7.0, 15.0)),
-            (Fern::RockyCliff, (0.16, 0.45), (9.0, 25.0)),
-            (Fern::OregonCliff, (0.05, 0.29), (6.0, 15.0)),
-            (Fern::Cliffbrake, (0.06, 0.26), (6.0, 11.0)),
+            (Fern::RockyCliff, (0.18, 0.40), (9.0, 25.0)),
+            (Fern::OregonCliff, (0.04, 0.25), (6.0, 15.0)),
+            (Fern::Cliffbrake, (0.06, 0.25), (6.0, 11.0)),
         ] {
             let mut l = Vec::new();
             let mut p = Vec::new();
@@ -634,7 +638,7 @@ mod tests {
     }
 
     /// Cover of a drawn stand from straight above, by rasterising its leaflets.
-    fn drawn_cover(plants_per_m2: f32, cut: usize) -> f32 {
+    fn drawn_cover(plants_per_m2: f32, cut: usize, wide: f32) -> f32 {
         const M: f32 = 6.0;
         const PX: usize = 1200;
         let mut hit = vec![false; PX * PX];
@@ -643,17 +647,21 @@ mod tests {
             let (x, y) = (unit(h[0]) * M, unit(h[1]) * M);
             for n in 0..2 {
                 for l in leaflets(&frond(Fern::Bracken, [a, 1, 1], n, 2, 850), cut) {
-                    let steps = ((l.len / M * PX as f32 * 2.0) as usize).max(2);
-                    for s in 0..steps {
-                        let u = (s as f32 + 0.5) / steps as f32;
-                        // parallel sides, then a point: area 0.72 of the box
-                        let w = l.half_w * (1.0f32).min((1.0 - u) / 0.56);
-                        let across = ((w / M * PX as f32 * 4.0) as i32).max(1);
-                        for t in -across..=across {
-                            let q = w * t as f32 / across as f32;
-                            let p = [0, 1].map(|c| l.base[c] + l.along[c] * l.len * u + l.across[c] * q);
-                            let px = [x + p[0], y + p[1]].map(|v| (v.rem_euclid(M) / M * PX as f32) as usize % PX);
-                            hit[px[1] * PX + px[0]] = true;
+                    // pixel middles inside the leaflet seen from above: parallel sides, then a point
+                    let q = PX as f32 / M;
+                    let (o, t, s) = ([(x + l.base[0]) * q, (y + l.base[1]) * q], [l.along[0] * l.len * q, l.along[1] * l.len * q], [l.across[0] * l.half_w * wide * q, l.across[1] * l.half_w * wide * q]);
+                    let det = t[0] * s[1] - t[1] * s[0];
+                    if det.abs() < 1e-6 {
+                        continue;
+                    }
+                    let r = |c: usize| (o[c] + t[c].min(0.0) - s[c].abs(), o[c] + t[c].max(0.0) + s[c].abs());
+                    for py in r(1).0.floor() as i32..=r(1).1.ceil() as i32 {
+                        for px in r(0).0.floor() as i32..=r(0).1.ceil() as i32 {
+                            let d = [px as f32 + 0.5 - o[0], py as f32 + 0.5 - o[1]];
+                            let (u, w) = ((d[0] * s[1] - d[1] * s[0]) / det, (t[0] * d[1] - t[1] * d[0]) / det);
+                            if (0.0..1.0).contains(&u) && w.abs() <= (1.0f32).min((1.0 - u) / 0.56) {
+                                hit[py.rem_euclid(PX as i32) as usize * PX + px.rem_euclid(PX as i32) as usize] = true;
+                            }
                         }
                     }
                 }
@@ -664,29 +672,35 @@ mod tests {
 
     #[test]
     fn bracken_stand_covers_what_mueggler_measured() {
-        let (near, mid, far) = (drawn_cover(5.5, 2), drawn_cover(5.5, 1), cover(5.5));
-        println!("cover at 11 fronds per m2: drawn {near:.3}, pinnae as blades {mid:.3}, far {far:.3}");
+        let (near, mid, far) = (drawn_cover(5.0, 2, 1.0), drawn_cover(5.0, 1, PINNA_BLADE_WIDTH), cover(5.0));
+        for p in [2.0, 3.0, 4.0, 7.0] {
+            println!("{p} plants: drawn {:.3}, far {:.3}", drawn_cover(p, 2, 1.0), cover(p));
+        }
+        println!("cover at 10 fronds per m2: drawn {near:.3}, pinnae as blades {mid:.3}, far {far:.3}");
         assert!((0.53..0.60).contains(&far));
         assert!((near - far).abs() < 0.03, "{near} {far}");
-        assert!((mid - far).abs() < 0.05, "{mid} {far}");
+        assert!((mid - far).abs() < 0.03, "{mid} {far}");
     }
 
     #[test]
     fn patches_are_tens_of_metres_wide_and_rare() {
         let step = 3 * UNITS_PER_M;
-        let (n, mut inside, mut heights) = (2400i64, 0u32, Vec::new());
+        let (n, mut inside, mut heights, mut fronds) = (2400i64, 0u32, Vec::new(), 0f64);
         for j in 0..n {
             for i in 0..n {
                 if let Some(c) = bracken_at(0, 1 << 30 | (i * step), 1 << 29 | (j * step), 11) {
                     inside += 1;
                     heights.push(c.height_mm as f32 * 0.001);
+                    fronds += c.fronds_q8 as f64 / 256.0;
                 }
             }
         }
         let share = inside as f32 / (n * n) as f32;
-        println!("share of ground: {share:.4}");
+        fronds /= inside as f64;
+        println!("share of ground: {share:.4}, fronds per m2 over whole patches {fronds:.2}");
+        assert!((9.0..10.6).contains(&fronds));
         assert!((0.022..0.038).contains(&share), "{share}");
-        within("canopy", &heights, (0.65, 0.90), (0.40, 1.11));
+        within("canopy", &heights, (0.65, 0.90), (0.38, 1.01));
         let mut wide = Vec::new();
         for c in 0..40_000i64 {
             if let Some((d, _)) = patch(0, c % 200, c / 200, 11) {
@@ -700,18 +714,25 @@ mod tests {
 
     #[test]
     fn bracken_density_in_the_heart_of_a_patch() {
-        let (mut cells, mut plants) = (0, 0);
-        for a in 0..4_000_000i64 {
-            let (i, j) = (a % 2000 + 40_000, a / 2000 + 40_000);
-            if bracken_at(0, i * 128 + 64, j * 128 + 64, 3).is_some_and(|c| c.inside == 255) {
-                cells += 1;
-                plants += bracken_plant(0, i, j, 77_000, 3).is_some() as u32;
+        let (mut cells, mut plants, mut found) = (0, 0, 0);
+        for c in 0..4000i64 {
+            let (pi, pj) = (300 + c % 60, 300 + c / 60);
+            if found == 12 || patch(0, pi, pj, 3).is_none() {
+                continue;
+            }
+            found += 1;
+            for a in 0..65_536i64 {
+                let (i, j) = (pi * 256 + a % 256, pj * 256 + a / 256);
+                if bracken_at(0, i * 128 + 64, j * 128 + 64, 3).is_some_and(|c| c.inside == 255) {
+                    cells += 1;
+                    plants += bracken_plant(0, i, j, 77_000, 3).is_some() as u32;
+                }
             }
         }
         assert!(cells > 5000, "{cells}");
         let per_m2 = 2.0 * plants as f32 / (cells as f32 * 0.077);
         println!("fronds per m2 in the heart: {per_m2:.2} over {cells} cells");
-        assert!((11.6..12.4).contains(&per_m2));
+        assert!((10.6..11.4).contains(&per_m2));
     }
 
     #[test]
@@ -742,18 +763,43 @@ mod tests {
     #[test]
     fn autumn_comes_down_the_mountain() {
         // dated photographs (table): half turned on 8 October at 2,300 m, green on 14 October at 1,400 m
-        assert!((0.40..0.65).contains(&cured(281.0, 2300.0)));
-        assert!(cured(287.0, 1400.0) < 0.35 && cured(200.0, 2300.0) == 0.0);
+        assert!((26_000..43_000).contains(&cured_q16(281, 2300)));
+        assert!(cured_q16(287, 1400) < 23_000 && cured_q16(200, 2300) == 0);
         let f: Vec<Frond> = (0..4000).map(|a| frond(Fern::Bracken, [a, 5, 5], 0, 1, 900)).collect();
-        for day in [262.0, 275.0, 285.0, 300.0] {
+        for day in [262, 275, 285, 300] {
             let mut near = [0f32; 3];
             for f in &f {
-                let c = [[LEAF_GREEN[0], LEAF_GREEN[1], LEAF_GREEN[2]], TURNED, DEAD][turned(f, day, 2300.0) as usize];
+                let c = [[LEAF_GREEN[0], LEAF_GREEN[1], LEAF_GREEN[2]], TURNED, DEAD][turned(f, day, 2300) as usize];
                 (0..3).for_each(|k| near[k] += c[k] / 4000.0);
             }
-            let far = mean_reflectance(day, 2300.0);
+            let far = mean_reflectance(day, 2300);
             println!("day {day}: near {near:.3?}, far {far:.3?}");
             (0..3).for_each(|k| assert!((near[k] / far[k] - 1.0).abs() < 0.03, "{near:?} {far:?}"));
+        }
+    }
+
+    #[test]
+    fn the_entries_say_what_the_form_draws() {
+        for (kind, s, x) in [(Fern::Bracken, PTAQ, PTAQ_EXTRA), (Fern::Bladder, CYFR2, CYFR2_EXTRA)] {
+            let h: Vec<Herb> = (0..N).map(|i| herb(kind, [i, 4, 2], 5, 650 + (i * 37) % 351)).collect();
+            let m = |g: fn(&Herb) -> f32| h.iter().map(g).sum::<f32>() / N as f32;
+            let (height, leaves, parts, crown) = (m(|h| h.height_m), m(|h| h.leaves as f32), m(|h| h.parts as f32), m(|h| h.crown_r_m));
+            let blade = (0..N).map(|i| frond(kind, [i, 4, 2], 0, 5, 850)).map(|f| f.blade_m).sum::<f32>() / N as f32;
+            println!("{}: height {height:.3}, leaves {leaves:.2}, pairs {parts:.2}, crown {crown:.3}, blade {blade:.3}", s.code);
+            assert!((height / s.stem_m - 1.0).abs() < 0.05, "{height}");
+            assert!((leaves - s.leaves as f32).abs() < 0.6 && (parts - s.parts as f32).abs() < 0.8);
+            assert!((crown / x.crown_r_m - 1.0).abs() < 0.10, "{crown}");
+            assert!((blade / s.leaf_m[0] - 1.0).abs() < 0.05, "{blade}");
+        }
+    }
+
+    #[test]
+    fn frond_widths_are_the_measured_ones() {
+        for (kind, lo, hi) in [(Fern::Bladder, 0.025, 0.08), (Fern::RockyCliff, 0.03, 0.07)] {
+            let w: Vec<f32> = (0..N).map(|i| frond(kind, [i, 8, 2], 0, 5, 0).blade_m * 2.0 * build_of(kind).pinna * build_of(kind).angle[0].sin()).collect();
+            let (m, a, b) = stats(&w);
+            println!("{kind:?} width: {m:.3}, {a:.3} to {b:.3}");
+            assert!(m > lo && m < hi && a > lo * 0.95 && b < hi * 1.25);
         }
     }
 }
