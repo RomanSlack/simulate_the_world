@@ -112,12 +112,19 @@ fn sun_at(t: &Terrain, a: &Anchor, az: f64, d: f64, el: f64, sun: [f64; 3]) -> f
     vis.clamp(0.0, 1.0) as f32
 }
 
-/// IEEE half from f32 (values here are normal and well inside the range).
+/// IEEE half from f32 (values well inside the range). Subnormals matter: 1 / distance falls
+/// below the smallest normal half at 16.4 km, and flushing it turned those mountains into sky.
 pub fn half(x: f32) -> u16 {
     let b = x.to_bits();
     let sign = ((b >> 16) & 0x8000) as u16;
     let e = ((b >> 23) & 0xff) as i32 - 112;
-    if e <= 0 { sign } else { sign | (((e as u32) << 10) | ((b >> 13) & 0x3ff)) as u16 }
+    if e > 0 {
+        sign | (((e as u32) << 10) | ((b >> 13) & 0x3ff)) as u16
+    } else if e > -11 {
+        sign | (((b & 0x7f_ffff) | 0x80_0000) >> (14 - e)) as u16
+    } else {
+        sign
+    }
 }
 
 /// Two rgba16f layers, row 0 at the horizon: (albedo x cover, cover / distance) and
@@ -207,6 +214,17 @@ mod tests {
     fn halves_round_trip() {
         for (x, h) in [(1.0f32, 0x3c00u16), (0.5, 0x3800), (-0.25, 0xb400), (0.0, 0)] {
             assert_eq!(half(x), h);
+        }
+    }
+
+    /// The mirror stores 1 / distance out to `RANGE_M`; 0 there reads as infinitely far.
+    #[test]
+    fn far_mountains_keep_their_distance() {
+        for d in [500.0f32, 16_000.0, 17_000.0, 30_000.0, RANGE_M as f32] {
+            let h = half(1.0 / d);
+            let (e, m) = (i32::from(h >> 10), f32::from(h & 0x3ff));
+            let back = if e == 0 { m * 2f32.powi(-24) } else { (1.0 + m / 1024.0) * 2f32.powi(e - 15) };
+            assert!((back * d - 1.0).abs() < 0.004, "{d} m stored as {} m", 1.0 / back);
         }
     }
 

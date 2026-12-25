@@ -12,6 +12,8 @@
 //! The GPU twin is `shaders/materials.slang`; [`Material::eval`] is the CPU twin (same
 //! f32 noise as procgen-core's shader).
 
+pub mod bands;
+pub mod measured;
 mod steppe;
 
 use std::cell::{Cell, RefCell};
