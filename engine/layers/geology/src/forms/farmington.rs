@@ -1,7 +1,7 @@
 #[path = "../formation.rs"] mod formation;
 use formation::*;
 // Farmington Canyon Complex: the layered gneiss of the range north of Salt Lake City and of Antelope
-// Island. Foliation that turns every 160 m, layers, white stringers, and the pegmatite, amphibolite
+// Island. Foliation that turns every 260 m or so, layers, white stringers, and the pegmatite, amphibolite
 // and green sheared bodies in it. Sources and the status of every number:
 // docs/research/rocks/farmington.md.
 //
@@ -81,7 +81,7 @@ const ATTITUDE: [[(i16, i16); 32]; 2] = [
 ];
 
 /// Panels of one attitude (jittered cells): neighbours 250 m apart must differ as measured.
-const PANEL: i32 = units(160);
+const PANEL: i32 = units(260);
 /// Trend of the fold axes: N 70 W, and along the main foliation on the island (degrees).
 const FOLD_TREND: [i32; 2] = [290, 18];
 
@@ -186,7 +186,7 @@ pub fn layer_at(f: &Foliation, place: Place, seed: u32) -> Layer {
     Layer { rock, from, to, id: h[1] }
 }
 
-/// White stringers along the foliation: one cell in ten by six holds one, 1 to 3 m long, 1 to 10 cm thick.
+/// White stringers along the foliation: six cells of ten hold one, 1 to 3 m long, 1 to 10 cm thick.
 const STRINGER: [i32; 2] = [units(3), 64];
 const STRINGER_ODDS: u32 = 60;
 pub fn in_stringer(f: &Foliation, seed: u32) -> bool {
@@ -452,7 +452,7 @@ const fn set(lo: f32, mid: f32, hi: f32, dip_az: f32, dip: f32) -> Option<JointS
 pub const WASATCH: Formation = Formation {
     name: "farmington-gneiss",
     class: 7,
-    beds: Some(range(0.10, 0.45, 1.3)),
+    beds: Some(range(0.15, 0.75, 1.7)),
     bed_dip: Some((35.0, 250.0)),
     joints: [set(0.2, 0.6, 1.8, 70.0, 55.0), set(0.3, 0.9, 2.5, 340.0, 85.0)],
     block: range(0.12, 0.35, 1.1),
@@ -580,6 +580,35 @@ mod tests {
             let (a, b) = (mid(250.0), mid(4000.0));
             println!("{place:?}: angle {a:.1} within 250 m, {b:.1} within 4 km");
             assert!((a - close).abs() < 7.0 && (b - far).abs() < 7.0);
+        }
+    }
+
+    #[test]
+    fn layers_lie_as_the_attitude_says() {
+        for place in PLACES {
+            // mean step of (along, across) for 4 m along the strike, down the dip and square to the layers
+            let (mut sum, mut n) = ([[0.0f64; 2]; 3], 0);
+            for k in 0..60_000 {
+                let (p, seed) = (point(k, 31), k as u32 % 1000);
+                let f = foliation(p, place, seed);
+                let (a, d) = ((f.dip_az as f32).to_radians(), (f.dip as f32).to_radians());
+                let steps = [[a.cos(), -a.sin(), 0.0], [a.sin() * d.cos(), a.cos() * d.cos(), -d.sin()], pole(&f)];
+                let to = steps.map(|s| foliation([0, 1, 2].map(|i| p[i] + (s[i] * 1024.0).round() as i32), place, seed));
+                if to.iter().any(|t| t.panel != f.panel) {
+                    continue;
+                }
+                n += 1;
+                for i in 0..3 {
+                    for j in 0..2 {
+                        sum[i][j] += (to[i].q[j] - f.q[j]) as f64 / 1024.0;
+                    }
+                }
+            }
+            let got = sum.map(|s| s.map(|x| (x / n as f64) as f32));
+            println!("{place:?}: steps {got:.3?}");
+            for (g, w) in got.into_iter().zip([[1.0, 0.0], [0.0, 0.0], [0.0, 1.0]]) {
+                assert!((g[0] - w[0]).abs() < 0.02 && (g[1] - w[1]).abs() < 0.02, "{place:?}: {got:?}");
+            }
         }
     }
 
