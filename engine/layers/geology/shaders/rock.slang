@@ -243,7 +243,11 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0);
+        // terrain.color's alpha on a stone: loose blocks (ADR 0112) write past * 127 / 255, a wall's
+        // blocks (ADR 0127) 128 + 8 * sky seen (0..15) + past (0..7)
+        uint code = stone ? uint(surface_ldr.Load(int3(int2(px), 0)).a * 255.0 + 0.5) : 0u;
+        bool wall = code > 127u;
+        RfOut r = rock_face(i, qj, N, lith, stone, wall ? float(code & 7u) / 7.0 : float(code) / 127.0, wall);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;
@@ -662,6 +666,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     // the normal only sets the footprint's grazing stretch: terrain's shading normal (ADR 0028)
     // where drawn, the depth normal (four more depth reads) elsewhere
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    if (tn.w > 0.2 && tn.w < 0.5) // a plant on a wall (terrain-micro cliff.slang, ADR 0127)
+    {
+        out_rock.Store(px, float4(0.0));
+        return;
+    }
     float3 n = tn.w > 0.5 ? tn.xyz * 2.0 - 1.0 : depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))) / max(length(n), 1e-6), 0.25);
 

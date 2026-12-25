@@ -105,7 +105,7 @@ TalusPixel fs_talus(TalusOut i)
     past = past * lerp(0.45, 1.0, i.tint.w) + 0.36 * i.tint.w * saturate(dot(n, F.up.xyz));
     past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
     TalusPixel o;
-    o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past));
+    o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past) * (127.0 / 255.0)); // above: walls (cliff.slang)
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
     return o;
 }
