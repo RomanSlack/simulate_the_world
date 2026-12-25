@@ -14,7 +14,8 @@ one() {
         # Every way a lane may import site.rs becomes one shared module.
         sed -E '/^[[:space:]]*#\[path *= *"(\.\/)?site\.rs"\]/d; s/^([[:space:]]*)(pub(\([a-z]+\))? )?mod site;/\1#[allow(unused_imports)] use crate::site;/' "$2" > "$d/gen.rs"
         raw=None; grep -qE "^ *pub fn raw\([a-z_]+: &Site, *[a-z_]+: \[u32; 4\]\) *-> *f32" "$d/gen.rs" && raw="Some(r#gen::raw)"
-        printf '#![allow(dead_code)]\nmod site;\nmod contract;\nmod r#gen;\nfn main() { contract::main_for("%s", (r#gen::relief, r#gen::weight, %s)) }\n' "$name" "$raw" > "$d/main.rs"
+        rel="use r#gen::relief;"; grep -q "^ *pub fn relief(" "$d/gen.rs" || rel="fn relief(s: &site::Site, seed: [u32; 4]) -> site::Relief { site::Relief { dh: site::zero_mean(s, |p| r#gen::raw(p, seed)), ..Default::default() } }"
+        printf '#![allow(dead_code)]\nmod site;\nmod contract;\nmod r#gen;\n%s\nfn main() { contract::main_for("%s", (relief, r#gen::weight, %s)) }\n' "$rel" "$name" "$raw" > "$d/main.rs"
     fi
     cd "$d" || return 1
     nice -n 10 rustc --edition 2024 -C opt-level=0 -C debug-assertions=on main.rs -o o0 2> err0 & p=$!
