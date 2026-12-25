@@ -105,6 +105,23 @@ fn white_canopy_under_the_sky() {
     }
 }
 
+/// The fill changes smoothly with the sun's height, also where the sun's ray and the scattered light
+/// fade equally fast (there it went to zero and below, one colour at a time).
+#[test]
+fn fill_sun_has_no_dark_band() {
+    let w: C = [0.13, 0.45, 0.7];
+    for tau in [0.3, 1.0, 3.0] {
+        let at = |m0: f32| f::fill_sun(w, tau, tau / m0);
+        for i in 0..4500 {
+            let m0 = 0.5 + i as f32 * 1e-4;
+            let (a, b) = (at(m0), at(m0 + 1e-3));
+            for c in 0..3 {
+                assert!(a[c] > 0.0 && (a[c] / b[c] - 1.0).abs() < 0.05, "w {} tau {tau} sun cosine {m0}: {} then {}", w[c], a[c], b[c]);
+            }
+        }
+    }
+}
+
 /// Resolved leaves and the closed form are one model: the light at each depth, summed over
 /// what the eye sees of that depth, is the canopy's.
 #[test]

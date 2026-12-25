@@ -152,9 +152,10 @@ pub fn fill_sun(w: C, tau: f32, ts: f32) -> C {
         let a = 2.0 * g;
         let deep = (-a * tau).exp();
         let d = 1.0 / m0 - a;
-        let d = if d.abs() < 0.02 { 0.02 } else { d };
+        // both rays fade alike: the limit, tau deep
+        let one = if d.abs() < 0.02 { tau * deep } else { (deep - direct) / d };
         let e = 1.0 / (1.0 + a * m0);
-        e * m0 * (0.5 * (1.0 - g) * deep + w * (deep - direct) / d)
+        e * m0 * (0.5 * (1.0 - g) * deep + w * one)
     })
 }
 

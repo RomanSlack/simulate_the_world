@@ -342,7 +342,9 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Aspen, maple, birch and chokecherry keep the closed layout (`shell`). As separate masses, 1 aspen shape in 5 had 48% of its leaves on the bare stem (`single_leaders_have_a_bare_stem`).
 - Far shadow heights are now over a plane fitted through the trees' feet. Half floats summed at 500 m above zero gave up to 1.9 m of error (p99, simulated); near zero it is 0.04 m.
 - Twigs end where their sagging leaves end and turn to the camera. The worst gap from a leaf to its nearest twig went from 0.31 to 0.13 m (cottonwood v0), but only the turn made twigs visible: flat ribbons vanished edge on. Blind: new, side (clearly at full size) and backlit (modestly). [Before and after](../../gallery/2026-12-25/valley-trees-05-twigs.jpg). No measurable draw cost.
-- Open, from the critic: twigs are straight and some run parallel. Leaves sit singly, not in bunches. Bark furrows are shallow. Long side limbs are bare and even in width.
+- Limbs: before colonisation one limb is led into each mass from the wood that needs the least turn, and a limb is at least 0.0095 x reach^1.15 m thick (reach: metres to its farthest twig), so masses no longer hang on wires. Fremont trunks went from 0.078 to 0.055 of the height. The measured 90th percentile is 0.037 ([crown-allometry](../../docs/research/crown-allometry.md)), but those are forest trees; 0.045 with the old thin limbs lost both blind reviews.
+- Twigs are chains of 2 to 4 straight pieces that bend under their load (size bytes 252 to 255, thick to thin, one length per crown). Leaves sit in bunches of 3 along a shoot and 5 at its tip, on petioles (`LeafShape::petiole`). About 3 boughs in 10 are nearly bare, so sky shows between the bunches. Blind, with the limbs: new, 3 of 3. [Before and after](../../gallery/2026-12-25/valley-trees-06-limbs-bunches.jpg).
+- Open, from the critic: few limbs show inside the crown, low masses look like pompoms on a bare hook, leaves look too big at 25 m, and leaves against the light do not glow (foliage-light).
 
 ### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
 
@@ -352,3 +354,14 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-25, leaves on the shared foliage light (proposed [ADR 0138](../../docs/decisions/0138-one-light-for-foliage.md))
+
+`leaves.slang` takes the light between leaves from `materials/shaders/include/foliage.slang`, near and far with the same code, from the depths `crown_path` gives. Each leaf states its straight and its bounced sunlight in the surface alpha (4 and more), so a shadow removes only what it blocks.
+
+- Blind against the swarm branch 0b4e29da: new in side, front, groves at noon and low sun, backlit and cloud shade, all by small margins. The autumn aspens (`STW_ASPEN=1`) lost by a hair: less shade between crowns. The hill view at 800 m was a tie one trial earlier.
+- A leaf's hue varies less than before (measured range), so crowns are green where they were olive. Two reviews miss some of the old variety.
+- Per colour, half of the sun and sky hue difference is used in the resolve. All of it made shaded leaves navy, none made them brown. Half is by eye: a glint is white, and one luminance share cannot say so. A few slate blue leaves remain near trunks (0.65% of the side view, 0.34% before).
+- Open, from the critic: no light and dark masses at the size of a branch, few soft sheens on lit leaves, lit leaves too saturated, backlit leaves too dark.

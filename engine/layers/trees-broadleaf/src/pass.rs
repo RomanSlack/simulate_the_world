@@ -39,8 +39,8 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 
 /// Trees are placed within this radius of the anchor.
 pub const RADIUS_M: f64 = 3_000.0;
-/// The first placement (blocking, first frame) covers this radius; the full radius
-/// follows on a thread.
+/// The first placement (blocking, first frame) covers this radius in the live app; the
+/// full radius follows on a thread. Deterministic runs place the full radius at once.
 pub const FIRST_RADIUS_M: f64 = 800.0;
 /// Deterministic mode: a background placement is applied exactly this many frames after
 /// it starts (waiting for it then if it is late), so what is drawn at a frame does not
@@ -262,7 +262,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
-        let arch = ext_base + t.archetype;
+        let arch = ext_base.wrapping_add(t.archetype); // a wrapped index is one of our own crowns
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
@@ -314,6 +314,8 @@ struct State {
     pending: Option<mpsc::Receiver<PlacementResult>>,
     /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
     extra_place: Option<(ExtraPlaceFn, f64)>,
+    /// Lake levels for the willow belts ([`crate::shore`]).
+    lakes: Option<crate::shore::LakeLevelFn>,
     extra_applied: Option<ExtAppliedFn>,
     fade_m: [f64; 2],
     ext_base: u32,
@@ -634,7 +636,7 @@ impl TreesBroadleaf {
             .iter()
             .map(|s| {
                 let v = |c: [f32; 3], w| [c[0], c[1], c[2], w];
-                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, 0.0) }
+                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, s.leaf.petiole()) }
             })
             .collect();
         let quads = leaf_ranges.iter().map(|r| r.1).max().unwrap_or(0);
@@ -684,7 +686,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -725,6 +727,11 @@ impl TreesBroadleaf {
 
     pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
         self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
+    }
+
+    /// Willow belts along these lakes, from the next placement on.
+    pub fn set_lakes(&self, level: crate::shore::LakeLevelFn) {
+        self.shared.state.borrow_mut().lakes = Some(level);
     }
 
     /// Reads `FAR_SHADOW` (`shaders/far_shadow_read.slang`): camera-relative ECEF to its map
@@ -788,11 +795,15 @@ impl TreesBroadleaf {
             let field = st.field.clone();
             let ground = st.ground.clone();
             let first = st.placed.is_none();
-            let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
+            // Deterministic runs place everything on the first frame: they would wait for
+            // the thread anyway, and that wait (0.3 to 10 s) was the tenth frame.
+            let near_only = first && !st.deterministic;
+            let radius = if near_only { FIRST_RADIUS_M } else { RADIUS_M };
             // A measured replay supplies its own stems. Do not also place
             // the independent ecology sample over the same flight.
             let measured = !st.canopy.is_empty();
             let extra = st.extra_place.clone();
+            let lakes = st.lakes.clone();
             let left = st.left;
             let run = move || {
                 let t0 = std::time::Instant::now();
@@ -801,18 +812,24 @@ impl TreesBroadleaf {
                 trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
+                if let Some(level) = lakes {
+                    let t1 = std::time::Instant::now();
+                    let w = crate::shore::willows(lat, lon, radius, &g, &level);
+                    eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
+                    trees.extend(w);
+                }
                 (lat.to_radians(), lon.to_radians(), trees, ext)
             };
             if first {
                 let (la, lo, trees, ext) = run();
                 if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
-                    f(la.to_degrees(), lo.to_degrees(), r.min(FIRST_RADIUS_M), &ext);
+                    f(la.to_degrees(), lo.to_degrees(), r.min(radius), &ext);
                 }
                 st.placed_count = trees.len() + ext.len();
                 st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
                 st.replaced = true;
                 st.placed_cell = cell;
-                st.full = false;
+                st.full = !near_only;
             } else {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
@@ -844,7 +861,9 @@ impl TreesBroadleaf {
         }
         // Casters outside the frustum use the same fixed sun geometry.
         // Do not also submit their camera LOD to the visible pass.
-        const BUCKETS: usize = LODS + 1;
+        // Visible trees outside the sun map (nearly all of them from the air) go in their own
+        // buckets, so the sun pass does not transform and clip them (ADR 0111).
+        const BUCKETS: usize = 2 * LODS + 1;
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
         // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
@@ -853,7 +872,12 @@ impl TreesBroadleaf {
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
-            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+            // The map is read at visible points only (app.slang direct_visibility): a caster
+            // counts if its sphere, swept down the sun ray through the map's 1024 m of depth,
+            // can reach the frustum (ADR 0111).
+            self.shared.shadow.is_some()
+                && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+                && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
@@ -889,7 +913,8 @@ impl TreesBroadleaf {
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             let visible = in_view(ecef, r);
-            if !visible && !in_shadow(ecef, r) {
+            let casts = in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
+            if !visible && !casts {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -916,12 +941,12 @@ impl TreesBroadleaf {
                     let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
                     leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
                 }
-                if in_shadow(ecef, r) {
+                if casts {
                     let blade = SPECIES[a.species as usize].blade_m;
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
-            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
         let mut roots = Vec::new();
@@ -936,7 +961,7 @@ impl TreesBroadleaf {
             }
             let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            if lod < LODS { st.drawn[lod] += list.len(); }
+            if lod < 2 * LODS { st.drawn[lod % LODS] += list.len(); }
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
@@ -962,10 +987,10 @@ impl TreesBroadleaf {
                 continue;
             }
             all.extend_from_slice(list);
-            let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
+            let r = if lod < 2 * LODS { st.ranges[arch][lod % LODS] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
-            let caster = st.ranges[arch][if arch < own { 2 } else { 1 }];
+            let caster = if lod >= LODS { st.ranges[arch][if arch < own { 2 } else { 1 }] } else { [Range::default(); 2] };
             st.draws.push(Draw { kind: Kind::Bark, range: r[0], caster: caster[0], instances: inst.clone() });
             if arch >= own {
                 st.draws.push(Draw { kind: Kind::Cards, range: r[1], caster: caster[1], instances: inst });
@@ -998,7 +1023,7 @@ impl TreesBroadleaf {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
             let visible = in_view(pos, patch.radius);
-            let casts = in_shadow(pos, patch.radius);
+            let casts = in_shadow(pos, patch.radius + 3.0);
             if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
                 continue;
             }
