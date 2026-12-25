@@ -586,76 +586,115 @@ fn sego(b: &mut B, s: &Species) {
     }
 }
 
-fn columbine(b: &mut B, s: &Species) {
-    // ternate leaves: three stalked groups of three lobed leaflets
-    for k in 0..s.leaves as usize {
-        let az = k as f32 * 2.399 + b.r.f() * 0.5;
-        let l = b.r.range(0.09, 0.22);
-        let hub = polar(az, b.r.range(0.7, 1.2)) * l;
-        if b.lod < 2 {
-            b.tube([Vec3::ZERO, hub * 0.5 + UP * 0.01, hub], 0.0013, 0.0009, STEM, [0.3, 0.6]);
-        }
-        for i in 0..3 {
-            let a = az + (i as f32 - 1.0) * 1.1;
-            let o = hub + polar(a, 0.25) * if i == 1 { 0.04 } else { 0.03 };
-            if b.lod < 2 {
-                b.tube([hub, (hub + o) * 0.5, o], 0.0008, 0.0006, STEM, [0.5, 0.6]);
-            }
-            let up = (UP + polar(a, 0.0) * 0.3).normalize();
-            let (n, seg) = b.pick([(3, (4, 5)), (3, (2, 2)), (2, (1, 1)), (1, (1, 1))]);
-            b.palmate(o, up, n, s.leaf_m[0], s.leaf_m[1] * 0.34 * b.pick([1.0, 1.0, 1.4, 2.6]), 2.5, 0.12, seg, 0.7, |v| (0.18 + v * 1.15).min(1.0) * (1.0 - v.powi(6) * 0.75));
-        }
+/// Stem leaves of a geranium or columbine, per stem (forms/geranium_columbine.rs).
+const STEM_LEAVES: usize = 2;
+
+/// A columbine leaf, twice in threes: three stalked groups of three lobed leaflets.
+fn columbine_leaf(b: &mut B, s: &Species, base: Vec3, az: f32, el: f32, l: f32, size: f32) {
+    let hub = base + polar(az, el) * l;
+    if b.lod < 2 {
+        b.tube([base, (base + hub) * 0.5 + UP * 0.01, hub], 0.0013, 0.0009, STEM, [0.3, 0.6]);
     }
-    for k in 0..s.stems as usize {
-        let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
-        let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.72, 1.15), 0.0012);
-        let dir = polar(az + b.r.range(-0.8, 0.8), b.r.range(0.45, 1.15));
-        let d = s.head_m * b.r.range(0.88, 1.1);
-        let fr = Frame::new(p[2], dir, vec3(0.2, 0.5, 0.8));
-        let ring = |th: f32| fr.n * th.cos() + fr.s() * th.sin();
-        for i in 0..5 {
-            let th = i as f32 * TAU / 5.0;
-            // the blue sepals spread flat behind the cup
-            let out = ring(th);
-            let (nu, nv) = b.pick([(6, 8), (3, 4), (2, 2), (1, 2)]);
-            let bl = Blade { len: d * 0.56, hw: d * 0.165, droop: 0.35, cup: 0.18, fold: 0.1, slot: ACCENT, ao: [0.7, 1.0], wave: 0.05, ..Default::default() };
-            b.blade(Frame::new(p[2], out + fr.t * 0.12, fr.t), bl, nu, nv, |v| oval(v, 0.45).max(0.25 * (1.0 - v)));
-            // white petal blades form the cup between them, each with a spur behind
-            let th = th + TAU / 10.0;
-            let out = ring(th);
-            let o = p[2] + out * (d * 0.05) + fr.t * (d * 0.02);
-            let bl = Blade { len: d * 0.27, hw: d * 0.100, droop: 0.5, cup: 0.45, fold: 0.0, slot: PETAL, ao: [0.75, 1.0], ..Default::default() };
-            b.blade(Frame::new(o, out * 0.75 + fr.t, fr.t - out * 0.75), bl, nu.min(4), nv.min(6), |v| (0.5 + 0.9 * v).min(1.0) * (1.0 - v.powi(4) * 0.8));
-            if b.lod < 3 {
-                let e = p[2] - fr.t * (d * 0.62) + out * (d * 0.26);
-                b.tube([o, p[2] - fr.t * (d * 0.3) + out * (d * 0.10), e], d * 0.035, d * 0.008, ACCENT, [0.8, 0.9]);
-            }
-        }
+    let side = |m: usize| [0.0f32, 1.0, -1.0][m];
+    let len = s.leaf_m[0] * size;
+    for g in 0..3 {
+        let group = az + side(g) * 0.95;
+        let fork = hub + polar(group, 0.25) * (l * 0.78 * if g == 0 { 0.50 } else { 0.42 });
         if b.lod < 2 {
-            for i in 0..b.pick([22, 9, 0, 0]) {
-                let th = i as f32 * 2.399;
-                let q = p[2] + ring(th) * (d * 0.045 * ((i as f32 + 0.5) / 22.0).sqrt());
-                b.anther(q, q + fr.t * (d * b.r.range(0.16, 0.25)), d * 0.010);
+            b.tube([hub, (hub + fork) * 0.5, fork], 0.0008, 0.0006, STEM, [0.5, 0.6]);
+        }
+        for m in 0..b.pick([3, 3, 3, 1]) {
+            let a = group + side(m) * 1.05;
+            let up = (UP + polar(a, 0.0) * b.r.range(0.0, 0.5)).normalize();
+            let o = fork + polar(a, 0.1) * (len * if m == 0 { 0.45 } else { 0.10 });
+            let (lobes, wide, seg) = b.pick([(3, 0.25, (3, 4)), (3, 0.25, (2, 2)), (1, 0.55, (1, 1)), (1, 1.1, (1, 1))]);
+            for k in 0..lobes {
+                let t = polar(a + (k as f32 - (lobes as f32 - 1.0) * 0.5) * 0.55, 0.05);
+                let bl = Blade { len: len * b.r.range(0.88, 1.06), hw: s.leaf_m[1] * size * wide, droop: 0.4, fold: 0.15, ao: [0.55, 0.75], ..Default::default() };
+                b.blade(Frame::new(o, t, up), bl, seg.0, seg.1, |v| (0.18 + v * 1.15).min(1.0) * (1.0 - v.powi(6) * 0.75));
             }
         }
     }
 }
 
-fn geranium(b: &mut B, s: &Species) {
-    for k in 0..s.leaves as usize {
+fn columbine(b: &mut B, s: &Species) {
+    // yellow and western columbine hang their flowers, stamens far out of the mouth
+    let nod = matches!(s.code, "AQFL" | "AQFO");
+    for k in 0..(s.leaves as usize).saturating_sub(STEM_LEAVES * s.stems as usize) {
         let az = k as f32 * 2.399 + b.r.f() * 0.5;
-        let l = b.r.range(0.08, 0.26);
-        let q = polar(az, b.r.range(0.7, 1.25)) * l;
-        if b.lod < 3 {
-            b.tube([Vec3::ZERO, q * 0.5 + UP * 0.01, q], 0.0014, 0.0011, STEM, [0.3, 0.6]);
+        let (el, l) = (b.r.range(0.75, 1.35), b.r.range(0.08, 0.19));
+        columbine_leaf(b, s, Vec3::ZERO, az, el, l, 1.0);
+    }
+    for k in 0..s.stems as usize {
+        let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
+        let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.72, 1.15), 0.0012);
+        for (v, size) in [(0.40, 0.75), (0.65, 0.5)] {
+            let (a, l) = (az + v * 9.0, 0.13 * size * b.r.range(0.7, 1.2));
+            columbine_leaf(b, s, lerp3(p, v), a, b.r.range(0.4, 0.9), l, size);
         }
-        let up = (UP + polar(az, 0.0) * 0.5).normalize();
-        let (n, seg) = b.pick([(5, (6, 7)), (5, (2, 3)), (3, (1, 1)), (2, (1, 1))]);
-        b.palmate(q, up, n, s.leaf_m[0], s.leaf_m[1] * 0.5 * b.pick([1.0, 1.0, 1.5, 2.4]), 5.0, 0.15, seg, 0.7, |v| (0.10 + v * 1.25).min(1.0) * (1.0 - ((v - 0.6) / 0.4).max(0.0) * 0.8));
+        let face = az + b.r.range(-0.8, 0.8);
+        let dir = polar(face, if nod { -b.r.range(0.6, 1.45) } else { b.r.range(0.45, 1.15) });
+        // a hanging flower sits on a hooked stalk
+        let c = if nod { p[2] + polar(face, 0.0) * 0.024 - UP * 0.004 } else { p[2] };
+        if nod && b.lod < 2 {
+            b.tube([p[2], p[2] + polar(face, 0.0) * 0.012 + UP * 0.018, c], 0.0008, 0.0007, STEM, [0.8, 0.9]);
+        }
+        let d = s.head_m * b.r.range(0.88, 1.1);
+        let fr = Frame::new(c, dir, vec3(0.2, 0.5, 0.8));
+        let ring = |th: f32| fr.n * th.cos() + fr.s() * th.sin();
+        for i in 0..5 {
+            let th = i as f32 * TAU / 5.0;
+            // the sepals spread flat behind the cup
+            let out = ring(th);
+            let (nu, nv) = b.pick([(6, 8), (3, 4), (2, 2), (1, 2)]);
+            let bl = Blade { len: d * 0.56, hw: d * 0.165, droop: 0.35, cup: 0.18, fold: 0.1, slot: ACCENT, ao: [0.7, 1.0], wave: 0.05, ..Default::default() };
+            b.blade(Frame::new(c, out + fr.t * 0.12, fr.t), bl, nu, nv, |v| oval(v, 0.45).max(0.25 * (1.0 - v)));
+            // petal blades form the cup between them, each with a spur behind
+            let th = th + TAU / 10.0;
+            let out = ring(th);
+            let o = c + out * (d * 0.05) + fr.t * (d * 0.02);
+            let bl = Blade { len: d * 0.27, hw: d * 0.100, droop: 0.5, cup: 0.45, fold: 0.0, slot: PETAL, ao: [0.75, 1.0], ..Default::default() };
+            b.blade(Frame::new(o, out * 0.75 + fr.t, fr.t - out * 0.75), bl, nu.min(4), nv.min(6), |v| (0.5 + 0.9 * v).min(1.0) * (1.0 - v.powi(4) * 0.8));
+            if b.lod < 3 {
+                let e = c - fr.t * (d * 0.62) + out * (d * 0.26);
+                b.tube([o, c - fr.t * (d * 0.3) + out * (d * 0.10), e], d * 0.035, d * 0.008, ACCENT, [0.8, 0.9]);
+            }
+        }
+        if b.lod < 2 {
+            for i in 0..b.pick([22, 9, 0, 0]) {
+                let th = i as f32 * 2.399;
+                let q = c + ring(th) * (d * 0.045 * ((i as f32 + 0.5) / 22.0).sqrt());
+                b.anther(q, q + fr.t * (d * (b.r.range(0.16, 0.25) + if nod { 0.28 } else { 0.0 })), d * 0.010);
+            }
+        }
+    }
+}
+
+fn geranium_leaf(b: &mut B, s: &Species, base: Vec3, az: f32, el: f32, l: f32, size: f32) {
+    let q = base + polar(az, el) * l;
+    if b.lod < 3 {
+        b.tube([base, (base + q) * 0.5 + UP * 0.01, q], 0.0014, 0.0011, STEM, [0.3, 0.6]);
+    }
+    let up = (UP + polar(az, 0.0) * 0.5).normalize();
+    let (n, seg) = b.pick([(5, (6, 7)), (5, (2, 3)), (3, (1, 1)), (2, (1, 1))]);
+    b.palmate(q, up, n, s.leaf_m[0] * size, s.leaf_m[1] * 0.5 * size * b.pick([1.0, 1.0, 1.5, 2.4]), 5.0, 0.15, seg, 0.7, |v| (0.10 + v * 1.25).min(1.0) * (1.0 - ((v - 0.6) / 0.4).max(0.0) * 0.8));
+}
+
+fn geranium(b: &mut B, s: &Species) {
+    for k in 0..(s.leaves as usize).saturating_sub(STEM_LEAVES * s.stems as usize) {
+        let az = k as f32 * 2.399 + b.r.f() * 0.5;
+        let l = b.r.range(0.08, 0.28);
+        let el = b.r.range(0.75, 1.35);
+        geranium_leaf(b, s, Vec3::ZERO, az, el, l, 1.0);
     }
     for k in 0..s.stems as usize {
         let az = k as f32 * 2.399 + b.r.range(-0.5, 0.5);
         let p = b.stem(az, 0.12 + 0.30 * k as f32 / s.stems as f32, s.stem_m * b.r.range(0.7, 1.15), 0.0013);
+        // the opposite pair at the fork lifts the leaf layer to half a metre
+        for i in 0..STEM_LEAVES {
+            let a = az + 1.2 + i as f32 * PI + b.r.range(-0.3, 0.3);
+            geranium_leaf(b, s, lerp3(p, 0.62), a, 0.5, 0.03, 0.62);
+        }
         for i in 0..2 {
             let a = az + i as f32 * 2.6 + b.r.f();
             let o = p[2] + polar(a, 0.9) * b.r.range(0.012, 0.035);
