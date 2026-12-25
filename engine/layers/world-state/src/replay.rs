@@ -74,7 +74,7 @@ pub trait Sim: Send + Sync {
     fn process_end(&self, ev: &Event) -> SimTime {
         ev.t
     }
-    /// Advance processes to world time `to`, in whole steps from the target's first event.
+    /// Advance processes to world time `to`, each in whole steps from the event that started it.
     fn advance(&self, s: &mut State, to: SimTime);
     fn apply(&self, s: &mut State, ev: &Event) -> Result<(), Orphan>;
     /// Canonical, integer-only encoding; `state_hash` = BLAKE3 of it.
@@ -165,8 +165,8 @@ enum Op {
     Checkpoint(StateId),
 }
 
-/// `state_id = BLAKE3("stw.state/1" || target words || attempted event ids || T)`, T quantized
-/// to the step and clamped to the end of the last started process.
+/// `state_id = BLAKE3("stw.state/1" || target words || attempted event ids || T)`, T clamped to
+/// the end of the last started process and quantized to the last step any process took.
 /// No live dependencies yet: every registered simulation is hermetic.
 pub fn state_id(target: &Target, ids: &[EventId], tq: SimTime) -> StateId {
     let mut h = blake3::Hasher::new();
@@ -196,6 +196,10 @@ impl Replayer<'_> {
         for e in &events {
             // Every event must name a registered version: a missing one is reported, not orphaned.
             self.reg.resolve(&e.sim)?;
+            // Also bounds every time difference below: all events lie between this one and `to`.
+            if to.0.checked_sub(e.t.0).is_none() {
+                return Err(ReplayError::Invalid { event: e.id, msg: format!("starts too long before the requested time {} for i64 ticks", to.0) });
+            }
             if e.sim == first.sim {
                 sim.validate(e).map_err(|msg| ReplayError::Invalid { event: e.id, msg })?;
             }
@@ -205,6 +209,14 @@ impl Replayer<'_> {
         let t0 = first.t.0;
         let q = |t: i64| SimTime(t0 + (t - t0).div_euclid(step) * step);
         let every = step * sim.checkpoint_every().max(1) as i64;
+        // The time in a state id: the last step any process of the first `n` events took at or
+        // before `t`. Each process steps on its own grid, so the first event's grid alone gave
+        // two different states one id, and the cache returned whichever was viewed first.
+        let last_step = |n: usize, t: i64| {
+            let started = events[..n].iter().filter(|e| sim.process_end(e) > e.t);
+            let grids = started.map(|e| e.t.0 + (t - e.t.0).div_euclid(step) * step);
+            SimTime(grids.fold(q(t).0, i64::max))
+        };
         let ids: Vec<EventId> = events.iter().map(|e| e.id).collect();
 
         // The plan. `horizon` is the end of every process started so far: past
@@ -216,10 +228,9 @@ impl Replayer<'_> {
         let mut horizon = t0;
         let boundaries = |cur: i64, upto: i64, applied: usize, ops: &mut Vec<Op>| {
             let mut m = (cur - t0).div_euclid(every) + 1;
-            while t0 + m * every <= upto {
-                let b = t0 + m * every;
+            while let Some(b) = m.checked_mul(every).and_then(|d| t0.checked_add(d)).filter(|b| *b <= upto) {
                 ops.push(Op::Advance(SimTime(b)));
-                ops.push(Op::Checkpoint(state_id(target, &ids[..applied], q(b))));
+                ops.push(Op::Checkpoint(state_id(target, &ids[..applied], last_step(applied, b))));
                 m += 1;
             }
         };
@@ -229,11 +240,11 @@ impl Replayer<'_> {
             ops.push(Op::Advance(SimTime(cur)));
             ops.push(Op::Apply(n));
             horizon = horizon.max(sim.process_end(e).0).max(cur);
-            ops.push(Op::Checkpoint(state_id(target, &ids[..=n], q(cur))));
+            ops.push(Op::Checkpoint(state_id(target, &ids[..=n], last_step(n + 1, cur))));
         }
         boundaries(cur, to.0.min(horizon), events.len(), &mut ops);
         ops.push(Op::Advance(to));
-        let final_id = state_id(target, &ids, q(to.0.min(horizon)));
+        let final_id = state_id(target, &ids, last_step(ids.len(), to.0.min(horizon)));
         ops.push(Op::Checkpoint(final_id));
         let plan_checkpoints = ops.iter().filter(|o| matches!(o, Op::Checkpoint(_))).count();
 
@@ -287,7 +298,7 @@ impl Replayer<'_> {
                 }
                 Op::Apply(n) => {
                     let e = events[*n];
-                    let r = if e.sim.family() == first.sim.family() {
+                    let r = if e.sim == first.sim {
                         sim.apply(&mut state, e)
                     } else {
                         Err(Orphan(format!("{} events are not applied by {}", e.sim, first.sim)))
