@@ -69,14 +69,26 @@ impl Site {
         let f = |v: u32| (v & ((1u32 << s) - 1)) as f32 / (1u32 << s) as f32;
         [f(self.i), f(self.j)]
     }
-    /// Metres (east, north) from the middle of any cell of `level`. Exact differences first, so it
-    /// is precise anywhere on the planet.
+    /// The 3 x 3 cells of `level` (31 or coarser) around the place. Never write `ci + a - 1` yourself: at
+    /// a cube-face edge it panics in a debug build. A cell past the edge gets the wrapped address, which
+    /// [`from_cell`](Self::from_cell) and [`hash`] accept.
+    pub fn around(&self, level: u32) -> [(u32, u32); 9] {
+        let (ci, cj) = self.cell(level);
+        std::array::from_fn(|k| (ci.wrapping_add(k as u32 % 3).wrapping_sub(1), cj.wrapping_add(k as u32 / 3).wrapping_sub(1)))
+    }
+    /// Metres (east, north) from the middle of any cell of `level` (31 or coarser). Exact wrapping
+    /// differences first, so it is precise anywhere on the planet and right for cells past a face edge.
     pub fn from_cell(&self, level: u32, ci: u32, cj: u32) -> [f32; 2] {
         let s = 32 - level;
-        let half = 1i64 << (s - 1);
-        let d = |v: u32, c: u32| (i64::from(v) - ((i64::from(c) << s) + half)) as f32 / (1u32 << SHIFT) as f32;
+        let d = |v: u32, c: u32| v.wrapping_sub(c << s).wrapping_sub(1 << (s - 1)) as i32 as f32 / (1u32 << SHIFT) as f32;
         let (a, b) = (d(self.i, ci), d(self.j, cj));
         [a * self.metric[0][0] + b * self.metric[1][0], a * self.metric[0][1] + b * self.metric[1][1]]
+    }
+    /// Narrowest width of a cell of `level`, m. Real cells are neither square nor right-angled, so a stamp
+    /// sized by one edge is cut off by the 3 x 3 rule: jitter + reach may be at most 1.5 widths.
+    pub fn width(&self, level: u32) -> f32 {
+        let [a, b] = self.metric;
+        (a[0] * b[1] - a[1] * b[0]).abs() / a[0].hypot(a[1]).max(b[0].hypot(b[1])) * (COARSE as f32 - level as f32).exp2()
     }
     pub fn slope(&self) -> f32 { self.grad[0].hypot(self.grad[1]) }
     /// Unit vector down the fall, or zero on level ground.
@@ -86,9 +98,30 @@ impl Site {
     }
     /// Compass direction the ground faces, radians from north, clockwise.
     pub fn aspect(&self) -> f32 { let d = self.down(); d[0].atan2(d[1]) }
-    /// The same place moved by whole level-32 steps; fields stay as they are.
+    /// The place moved by whole level-32 steps. Height, gradient and height above the channel follow the
+    /// slope and curvature; the other fields stay.
     pub fn moved(&self, di: i32, dj: i32) -> Site {
-        Site { i: self.i.wrapping_add_signed(di), j: self.j.wrapping_add_signed(dj), ..*self }
+        let (a, b) = (di as f32 / (1u32 << SHIFT) as f32, dj as f32 / (1u32 << SHIFT) as f32);
+        let x = a * self.metric[0][0] + b * self.metric[1][0];
+        let y = a * self.metric[0][1] + b * self.metric[1][1];
+        let d = self.down();
+        let (u, v) = (x * d[0] + y * d[1], y * d[0] - x * d[1]);
+        let (gu, gv) = (self.curv[0] * u, self.curv[1] * v);
+        let rise = self.grad[0] * x + self.grad[1] * y + 0.5 * (gu * u + gv * v);
+        Site {
+            i: self.i.wrapping_add_signed(di), j: self.j.wrapping_add_signed(dj),
+            elev: self.elev + rise, above_channel: (self.above_channel + rise).max(0.0),
+            grad: [self.grad[0] + gu * d[0] - gv * d[1], self.grad[1] + gu * d[1] + gv * d[0]], ..*self
+        }
+    }
+    /// 1 inside a cube face, falling to 0 with zero slope across the last level-18 cell before its edge.
+    /// The two faces have different cells and metrics there, so relief cannot join: it fades out.
+    pub fn face_fade(&self) -> f32 {
+        let f = |v: u32| {
+            let t = (v.min(!v) as f32 / (1u32 << SHIFT) as f32).min(1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        f(self.i) * f(self.j)
     }
 }
 
@@ -114,17 +147,23 @@ pub fn hash(seed: [u32; 4], face: u8, level: u32, ci: u32, cj: u32, stream: u32)
 
 pub fn unit(w: u32) -> f32 { (w >> 8) as f32 / (1u32 << 24) as f32 }
 
-/// Takes the mean of `f` over the level-18 cell out of `f(s)`. The mean is taken on an 8 x 8 lattice
-/// and removed with a bump that is zero, with zero slope, on the cell's edges, so neighbours join.
+/// Takes the mean of `f` over the level-18 cell out of `f(s)`. The mean is taken at 64 points (a
+/// rank-1 lattice: on an 8 x 8 grid every point is the middle of a level-21 cell, and features centred
+/// in cells were counted at their peaks) and removed with a bump that is zero, with zero
+/// slope, on the cell's edges, so neighbours join. Relief fades out at cube-face edges.
 /// Keep raw means small: a mean of 1 m leaves a bump 3.5 m high.
 pub fn zero_mean(s: &Site, f: impl Fn(&Site) -> f32) -> f32 {
-    let base = Site { i: s.i >> SHIFT << SHIFT, j: s.j >> SHIFT << SHIFT, ..*s };
-    let step = 1i32 << (SHIFT - 3);
+    let g = |p: &Site| f(p) * p.face_fade();
+    let low = (1u32 << SHIFT) - 1;
+    let to = |v: u32, t: u32| t as i32 - (v & low) as i32;
     let mut m = 0.0;
-    for b in 0..8 { for a in 0..8 { m += f(&base.moved(a * step + step / 2, b * step + step / 2)); } }
+    for k in 0..64u32 {
+        let (a, b) = (k << 8 | (k * 27 & 63) << 2 | 2, (k * 19 & 63) << 8 | (k * 45 & 63) << 2 | 2);
+        m += g(&s.moved(to(s.i, a), to(s.j, b)));
+    }
     let [u, v] = s.uv(COARSE);
     let k = |t: f32| 30.0 * t * t * (1.0 - t) * (1.0 - t);
-    f(s) - m / 64.0 * k(u) * k(v)
+    g(s) - m / 64.0 * k(u) * k(v)
 }
 
 /// The numbers a generator and the lidar are compared by. Same definitions as
@@ -161,14 +200,12 @@ pub mod stats {
 mod tests {
     use super::*;
     fn raw(s: &Site) -> f32 {
-        let (ci, cj) = s.cell(20);
         let mut h = 0.0;
-        for b in 0..3 { for a in 0..3 {
-            let (x, y) = (ci + a - 1, cj + b - 1);
+        for (x, y) in s.around(20) {
             let d = s.from_cell(20, x, y);
             let r = 1.0 - (d[0] * d[0] + d[1] * d[1]) / 64.0;
             if r > 0.0 { h += r * r * unit(hash([1, 2, 3, 4], s.face, 20, x, y, 0)[0]); }
-        } }
+        }
         h
     }
     #[test]
@@ -180,6 +217,38 @@ mod tests {
             assert!((m / 1024.0).abs() < 0.01, "cell {c}: mean {}", m / 1024.0);
             assert!((at(31.999, 9.0) - at(32.001, 9.0)).abs() < 0.01);
         }
+    }
+    #[test]
+    fn mean_is_kept_where_height_decides() {
+        // One bench on a 20 degree slope; and bumps in the middle of level-21 cells (4 m).
+        let bench = |s: &Site| 2.0 * (-((s.elev - 1800.0) / 6.0).powi(2)).exp();
+        let bump = |s: &Site| { let (i, j) = s.cell(21); let d = s.from_cell(21, i, j);
+            0.3 * (1.0 - (d[0] * d[0] + d[1] * d[1]) / 4.0).max(0.0) };
+        for f in [&bench as &dyn Fn(&Site) -> f32, &bump] { for c in 0..8 {
+            let mut m = 0.0;
+            for k in 0..4096 {
+                let (x, y) = ((k % 64) as f32 * 0.5 + 0.25, (k / 64) as f32 * 0.5 + 0.25);
+                let mut s = Site::flat(x.into(), y.into(), [0.36, 0.0], Ground::Till);
+                s.elev = 1784.0 + 2.0 * c as f32 + 0.36 * x;
+                m += zero_mean(&s, f) / 4096.0;
+            }
+            assert!(m.abs() < 0.02, "{c}: mean {m}");
+        } }
+    }
+    #[test]
+    fn cube_face_edges_are_quiet() {
+        for (i, j) in [(0, 9 << 20), (u32::MAX, 9 << 20), (9 << 20, 0), (9 << 20, u32::MAX), (0, 0), (u32::MAX, 0)] {
+            let s = Site { i, j, ..Site::flat(0.0, 0.0, [0.3, 0.0], Ground::Till) };
+            assert!(zero_mean(&s, raw).abs() < 1e-3);
+            let (ci, cj) = s.cell(20);
+            let d = s.from_cell(20, ci.wrapping_sub(1), cj.wrapping_add(1));
+            let e = s.from_cell(20, ci, cj);
+            assert_eq!([d[0], d[1]], [e[0] + 8.0, e[1] - 8.0]);
+        }
+    }
+    #[test]
+    fn same_hash_as_procgen_core() {
+        assert_eq!(pcg4d([1, 2, 3, 4]), [908250390, 4044648920, 3775961919, 45698095]);
     }
     #[test]
     fn numbers_of_known_surfaces() {
