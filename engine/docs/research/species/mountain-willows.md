@@ -61,7 +61,7 @@ Days are given as at 1,700 m, the shrub layer's rule (leaves 0.038 days later an
 
 ## What the tests hold
 
-Seven tests (plain rustc on the pod, 1,500 seeds for stems, 20,000 for heights, 40,000 addresses for the mix, 30 whole plants of each kind for leaves). The far-mean test was seen to fail on wrong constants. Unlit means of 24 plants of mean height:
+Seven tests (plain rustc on the pod, 1,500 seeds for stems, 20,000 for heights, 40,000 addresses for the mix, 30 whole plants of each kind for leaves). Wrong values put in on purpose (leaf width, mean height, foot circle, far means) each made a test fail. Unlit means of 24 plants of mean height (8 plants instead of 24 move the cover by up to 4%, so read the cover as +-0.02):
 
 | | Hidden share of the crown disc from above | Mean colour from above | Mean colour from the side | Lower faces among leaves seen from the side |
 |---|---|---|---|---|

@@ -554,6 +554,8 @@ mod tests {
     /// Crowns thrown at random at the given density close the canopy as measured.
     #[test]
     fn thickets_are_as_closed_as_measured() {
+        // Terraces 85%, creek banks 0.62 to 0.85 by lidar; the other two are estimates.
+        assert!((Site::Terrace.cover() - 0.85).abs() < 0.03 && (0.62..0.85).contains(&Site::Creek.cover()));
         for site in [Site::Creek, Site::Terrace, Site::Sedge, Site::Meadow] {
             let size = |s: [u32; 4]| radius_m(Booth, s, height_mm(Booth, s, site));
             let a = (0..20_000).map(|i| std::f32::consts::PI * size(seed(i)).powi(2)).sum::<f32>() / 20_000.0;
