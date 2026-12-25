@@ -107,3 +107,16 @@ fn coarse_thin_cloud_keeps_its_optical_depth() {
         assert!((o / truth - 1.0).abs() < 0.08, "tau {tau}: opacity {o:.3}, resolved clouds {truth:.3}");
     }
 }
+
+#[test]
+fn sun_path_of_a_coarse_sample_counts_its_cover_once() {
+    // An even medium, a tenth of it cloud, looking into the sun: the path in cloud is the
+    // in-cloud extinction times the distance.
+    let (mean, share, ds) = (1e-4, 0.1, 1000.0);
+    let (sig, tsc) = (mean / share, 1.0 / share);
+    let forward = 0.25;
+    quotes("lerp(extinction, sig / tsc, lerp(.25 * lc.forwardWeight, 1.0, ice))");
+    let extinction = mean + (sig / tsc - mean) * forward;
+    let tau: f64 = extinction * ds * tsc;
+    assert!((tau / (sig * ds) - 1.0).abs() < 1e-9, "sun path {tau:.2}, expected {:.2}", sig * ds);
+}

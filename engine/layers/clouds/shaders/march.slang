@@ -275,7 +275,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         // At a backlit boundary a long midpoint step can land completely
         // outside the cloud. Include the illuminated skin at the origin.
         if (k == 0u || (rain && k == start))
-            extinction = lerp(extinction, sig, lerp(.25 * lc.forwardWeight, 1.0, ice));
+            extinction = lerp(extinction, sig / tsc, lerp(.25 * lc.forwardWeight, 1.0, ice)); // tsc comes back below
         if (k >= 2u) extinction *= 1.0 - smoothstep(2000.0, 4000.0, ds);
         tau += extinction * span;
         dist += span;
