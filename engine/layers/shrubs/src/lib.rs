@@ -520,6 +520,23 @@ mod tests {
         assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);
     }
 
+    /// The crown walk starts at `hmax`: a crown taller than that loses its top at low views. And
+    /// a closed thicket (no patch edge) has its full domes in both passes, not only near.
+    #[test]
+    fn far_crowns_keep_their_tops() {
+        let src = include_str!("../shaders/shrubs.slang");
+        let line = src.lines().find(|l| l.contains("float hmax = ")).unwrap();
+        let factor: f32 = line.split_once("hmax = ").unwrap().1.split_once(' ').unwrap().0.parse().unwrap();
+        let site = Site { sage: false, occ_mean: 1.0, c_in: 0.92, keep: 1.0, rc: 1.4, hbar: H_3_6_M, cum: [0.0, 0.0, 1.0] };
+        let tallest = (0..20_000).map(|i| {
+            let hs = stw_procgen_core::noise::pcg3d([i, 7, 11]);
+            Crown::of([i as i32, 0, 0], hs, stw_procgen_core::noise::pcg3d(hs), [1, 2, 3], &site, 1.0, 10.0).h
+        }).fold(0.0, f32::max);
+        assert!(tallest > 1.45 * H_3_6_M, "{tallest}");
+        assert!(factor * H_3_6_M >= tallest, "crowns up to {tallest:.2} m, walk from {:.2} m", factor * H_3_6_M);
+        assert!(!src.contains("if (pa.zt > -9.0)\n"), "closed thickets are 1.2 times lower far than near");
+    }
+
     #[test]
     fn grass_cures_once_a_year() {
         assert_eq!((grass_cured(20), grass_cured(115), grass_cured(140), grass_cured(200), grass_cured(360)), (1.0, 0.0, 0.0, 1.0, 1.0));

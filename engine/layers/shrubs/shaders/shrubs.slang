@@ -398,8 +398,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                         float hk = uh < cum.x ? H_CLASS.x : uh < cum.y ? H_CLASS.y : uh < cum.z ? H_CLASS.z : H_CLASS.w;
                         hk *= (0.75 + 0.5 * float(hs.y & 1023u) / 1023.0) * lerp(0.45, 1.0, smoothstep(0.3, 0.9, pp));
                         // the thicket domes: tallest in the middle of a clone, low at its rim
-                        if (pa.zt > -9.0)
-                            hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
+                        hk *= lerp(0.70, 1.20, smoothstep(0.0, 1.6, pa.zn + dot(pa.gzn, base - (away ? cs : p0)) - pa.zt));
                         float rk = min(r * sqrt(hk / max(hbar, 0.5)), 1.4 * cell);
                         if (sage)
                         {
@@ -829,7 +828,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float cover_a = cs_v; // what a sage pixel hides of the ground
                     if (wc > 0.0)
                     {
-                        float hmax = 1.25 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
+                        float hmax = 1.5 * (qh.w > 0.12 ? H_CLASS.w : qh.z + qh.w > 0.08 ? H_CLASS.z : qh.y > 0.05 ? H_CLASS.y : H_CLASS.x);
                         if (sagey)
                             hmax = 1.45 * SAGE_H_M;
                         float3 shear = wind_shear(p, n);
