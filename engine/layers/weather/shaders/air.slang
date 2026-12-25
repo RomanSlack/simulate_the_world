@@ -120,16 +120,18 @@ float rain_at(float3 l, float4 g, float4 here, float2 along, float sink, float n
     // Where these drops left the cloud. The wind weakens towards the ground, so
     // a shaft trails behind its cloud and bends as it falls.
     float2 q = l.xy - af.wind.zw * max(fallen, 0.0) * (0.35 + 0.65 * saturate(fallen / 1600.0));
-    float src = (sky_map.SampleLevel(lin, map_uv(q - along / 3.0), 0.0).z + sky_map.SampleLevel(lin, map_uv(q), 0.0).z
-               + sky_map.SampleLevel(lin, map_uv(q + along / 3.0), 0.0).z) / 3.0;
-    if (src <= 0.0) return 0.0;
+    float src = sky_map.SampleLevel(lin, map_uv(q), 0.0).z;
+    // Steps longer than half a texel of the map average it.
+    if (dot(along, along) > 0.25 * af.grid.z * af.grid.z)
+        src = (src + sky_map.SampleLevel(lin, map_uv(q - along / 3.0), 0.0).z + sky_map.SampleLevel(lin, map_uv(q + along / 3.0), 0.0).z) / 3.0;
+    if (src <= 0.02) return 0.0;
     src = saturate(src * (0.85 + 1.5 * field(0u, float3(q, 0.0), 0.0).y));
     // The curtain is far finer than a march step, so sample it inside the step.
     float2 lean = along + af.wind.zw * sink;
-    float gap = length(lean) / 4.0;
+    float gap = length(lean) / 3.0;
     float t = 0.0;
-    [unroll] for (int i = 0; i < 4; i++)
-        t += threads(q + lean * ((float(i) + n) / 4.0 - n), gap) / 4.0;
+    [unroll] for (int i = 0; i < 2; i++)
+        t += threads(q + lean * ((float(i) + n) / 2.0 - n), gap) / 2.0;
     float core = src * src * t;
     // Light rain evaporates before it lands. Heavy cores reach the ground, at
     // about half their strength in this deep dry air.
