@@ -38,6 +38,12 @@ pub const CU_BILLOW_AMP: f64 = 0.2;
 pub fn cu_billow_amp_m(lambda_m: f64) -> f64 {
     CU_BILLOW_AMP * lambda_m * (1600.0 / lambda_m).powf(0.3)
 }
+/// clouds-0098 (ADR 0098) cumulus puffs: a cellular volume, bulges `1 - d^2 / R^2` around one jittered
+/// feature point per cell (round lobes meeting in sharp creases). Channels hold 8, 16 and 32
+/// cells per period, so one fetch returns three octaves a factor two apart.
+pub const PUFF_CELLS: [u32; 3] = [8, 16, 32];
+/// Largest wavelength (m) of each of the three puff fetches: 1600, 800, 400, then 200, 100, 50, then 25, 12.5 (6.25 unused).
+pub const PUFF_LAMBDA_M: [f64; 3] = [1600.0, 200.0, 25.0];
 /// Half-width of the never-realized uniform sub-pixel term nu that softens cloud edges.
 pub const NU_HALF_WIDTH: f64 = 0.05;
 /// Entries per CDF table.
@@ -48,6 +54,7 @@ pub const CDF_SAMPLES: usize = 1 << 20;
 const TAG_COVER: u32 = 0xC100_0000;
 const TAG_EROSION: u32 = 0xC200_0000;
 const TAG_CDF: u32 = 0xC300_0000;
+const TAG_PUFF: u32 = 0xC400_0000;
 
 /// Rotation, inverse period and offset of one octave: y = R x / P + o (periods).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,6 +121,11 @@ pub struct CloudNoise {
     pub cover: [[OctaveXf; 4]; 3],
     /// Per layer, erosion octaves (3D).
     pub erosion: [[OctaveXf; 3]; 3],
+    /// Cellular volume, same indexing as `texels` (channel 3 is 0), and its channel means (0 to 1).
+    pub puffs: Vec<u8>,
+    pub puff_mean: [f64; 3],
+    /// Per low and middle layer, the three puff fetches.
+    pub puff: [[OctaveXf; 3]; 2],
     /// cdf[s]: CDF of D_s = sum over coverage octaves k >= s of a_k n_k, plus nu (s = 0..=4).
     pub cdf: Vec<Cdf>,
     /// Inverse CDF of D_0 at u = j / (CDF_N - 1); end points are exactly -r0 and +r0.
@@ -214,7 +226,25 @@ impl CloudNoise {
                 octave_xf(ls, TAG_EROSION, l as u32, k as u32, EROSION_LAMBDA_M[k], EROSION_AMP[k], k)
             })
         });
+        let puffs = Self::puff_volume(ls);
+        let mut sums = [0u64; 3];
+        for t in puffs.chunks_exact(4) {
+            for (s, &q) in sums.iter_mut().zip(t) {
+                *s += q as u64;
+            }
+        }
+        let puff_mean = sums.map(|s| s as f64 / (255.0 * nt));
+        let puff = std::array::from_fn(|l| {
+            std::array::from_fn(|k| {
+                let mut o = octave_xf(ls, TAG_PUFF, l as u32, k as u32, PUFF_LAMBDA_M[k], 1.0, 0);
+                o.inv_period_m = 1.0 / (PUFF_CELLS[0] as f64 * PUFF_LAMBDA_M[k]);
+                o
+            })
+        });
         let mut me = CloudNoise {
+            puffs,
+            puff_mean,
+            puff,
             texels,
             channel_mean,
             cover,
@@ -244,6 +274,51 @@ impl CloudNoise {
                     }
                 }
             }
+        }
+        out
+    }
+
+    /// The cellular volume (ADR 0098): integer-hashed feature points, f64 basic ops, so the
+    /// texels are bit-identical everywhere whatever the thread count.
+    pub fn puff_volume(ls: &LayerSeed) -> Vec<u8> {
+        let mut out = vec![0u8; VOL_N * VOL_N * VOL_N * 4];
+        for (ch, &cells) in PUFF_CELLS.iter().enumerate() {
+            let n = cells as usize;
+            let unit = 1.0 / 4_294_967_296.0;
+            let base = ls.seed4_cell([TAG_PUFF, ch as u32, 1], 0);
+            // feature point (cells) and 1 / R^2
+            let points: Vec<[f64; 4]> = (0..n * n * n)
+                .map(|i| {
+                    let h = pcg4d([i as u32, ch as u32, base[0], base[1]]).map(|v| f64::from(v) * unit);
+                    let r = 0.6 + 0.4 * h[3]; // at most one cell: the 27 neighbours hold every bulge
+                    [h[0], h[1], h[2], 1.0 / (r * r)]
+                })
+                .collect();
+            let scale = f64::from(cells) / VOL_N as f64;
+            let points = &points;
+            std::thread::scope(|sc| {
+                for (z, slab) in out.chunks_exact_mut(VOL_N * VOL_N * 4 * 16).enumerate() {
+                    sc.spawn(move || {
+                        for (i, t) in slab.chunks_exact_mut(4).enumerate() {
+                            let c = [i % VOL_N, i / VOL_N % VOL_N, z * 16 + i / (VOL_N * VOL_N)].map(|v| (v as f64 + 0.5) * scale);
+                            let i0 = c.map(|v| v.floor());
+                            let mut best = 0.0f64;
+                            for k in 0..27 {
+                                let d = [k % 3, k / 3 % 3, k / 9].map(|v| v as f64 - 1.0);
+                                let q: [usize; 3] = std::array::from_fn(|a| (i0[a] + d[a]).rem_euclid(n as f64) as usize);
+                                let f = &points[(q[2] * n + q[1]) * n + q[0]];
+                                let mut d2 = 0.0;
+                                for a in 0..3 {
+                                    let x = i0[a] + d[a] + f[a] - c[a];
+                                    d2 += x * x;
+                                }
+                                best = best.max(1.0 - d2 * f[3]);
+                            }
+                            t[ch] = (255.0 * best).round() as u8;
+                        }
+                    });
+                }
+            });
         }
         out
     }
