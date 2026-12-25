@@ -25,7 +25,11 @@ pose() { # NAME:LAT,LON,HEADING,PITCH:EYE:FOV
     # Devils Castle above Cecret Lake (carbonate cliff, talus at its foot; photo ab082)
     castle) echo castle:40.5675,-111.6133,172,14:1.7:50 ;;
     castle-far) echo castle-far:40.5745,-111.6150,172,10:30:40 ;;
-    granite) echo granite:40.5700,-111.7560,20,-5:1.7:55 ;;
+    # sunlit at 18:00 UTC: talus west of the Olympus summit, above Lake Blanche, above Cecret Lake
+    west) echo west:40.64621,-111.77553,60,-6:1.7:55 ;;
+    blanche) echo blanche:40.60069,-111.69003,150,-4:1.7:55 ;;
+    blanche-toe) echo blanche-toe:40.6016,-111.6905,165,4:3:55 ;;
+    cecret) echo cecret:40.56643,-111.61288,10,-12:1.7:55 ;;
     *) echo "unknown view $1" >&2; exit 1 ;;
   esac
 }

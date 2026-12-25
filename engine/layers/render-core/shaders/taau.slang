@@ -8,7 +8,7 @@
 //      position q; the current colour is a Blackman-Harris weighted 3 x 3 around q;
 //   2. depth at q gives the camera-relative point, moved by the camera translation and
 //      projected with last frame's unjittered view-projection: the history position
-//      (camera motion only; per-object motion such as grass sway is left to the clamp);
+//      plus the surface's own motion from vis.motion (plants in the wind, ADR 0100);
 //   3. history (Catmull-Rom) is clipped to the 3 x 3 neighbourhood's colour box in YCoCg
 //      (variance clipping) and blended with the current colour, luminance weighted.
 // Sky pixels (depth 0) reproject as directions (w = 0), so camera rotation keeps them.
@@ -37,7 +37,7 @@ struct TaaParams
     float4x4 vp_prev;     // last frame's unjittered view-projection
     float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
-    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight, z: 1 uses vis.motion
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<TaaParams> tp;
@@ -45,6 +45,7 @@ struct TaaParams
 [[vk::binding(2, 0)]] Texture2D<float> taa_depth;  // vis.depth (reversed Z, 0 = sky)
 [[vk::binding(3, 0)]] Texture2D<float4> taa_hist;  // last frame's output
 [[vk::binding(4, 0)]] SamplerState taa_lin;
+[[vk::binding(5, 0)]] Texture2D<float2> taa_motion; // vis.motion: NDC, this frame to the last
 
 float3 rgb_to_ycocg(float3 c)
 {
@@ -137,7 +138,7 @@ float4 taa_fs(VsOut i) : SV_Target0
     if (pprev.w <= 1e-12 || pcur.w <= 1e-12)
         return cur;
     // motion of the depth sample between the two unjittered frames, applied to this pixel
-    float2 motion_ndc = pprev.xy / pprev.w - pcur.xy / pcur.w;
+    float2 motion_ndc = pprev.xy / pprev.w - pcur.xy / pcur.w + tp.tune.z * taa_motion.Load(int3(dpx, 0));
     float2 pndc = ndc + motion_ndc;
     float2 uv = float2(pndc.x * 0.5 + 0.5, 0.5 - pndc.y * 0.5);
     if (any(uv < 0.0) || any(uv > 1.0))

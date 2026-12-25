@@ -248,6 +248,7 @@ impl Talus {
             }
             const M: usize = N + 2; // one cell around the tile, so the blur below has no seam
             let mut dep = [vec![0f32; M * M], vec![0f32; M * M]];
+            let mut from = vec![0u8; M * M]; // rock type that came down last
             const WALKS: u32 = 3;
             for y in 1..w - 1 {
                 for x in 1..w - 1 {
@@ -290,7 +291,9 @@ impl Talus {
                         }
                         let (ox, oy) = (px - N as i64 + 1, py - N as i64 + 1);
                         if !gone && (0..M as i64).contains(&ox) && (0..M as i64).contains(&oy) && flat[(py * w + px) as usize].1 > 0.70 {
-                            dep[big][oy as usize * M + ox as usize] += (give / WALKS as f64) as f32;
+                            let k = oy as usize * M + ox as usize;
+                            dep[big][k] += (give / WALKS as f64) as f32;
+                            from[k] = lith;
                         }
                     }
                 }
@@ -309,18 +312,22 @@ impl Talus {
                         a / 16.0
                     };
                     let (f, cos) = (c.rock[k] as f64, c.cos[k] as f64);
-                    let bare = ramp(0.0, 0.45, f);
+                    // fallen rock keeps the rock type of its cliff on ground mapped as loose
+                    let came = (0..9).map(|q| from[(y as usize + q / 3) * M + x as usize + q % 3]).max().unwrap_or(0);
+                    let lith = if c.lith[k] >= 2 { c.lith[k] } else { came };
+                    // talus on mapped rock is bare; on mapped soil part of it is overgrown
+                    let bare = ramp(0.0, 0.45, f).max(if c.lith[k] == 1 { 0.45 } else { 0.0 });
                     // bare ground no steeper than loose rock lies: scree, or frost-shattered summits
-                    let field = ramp(0.25, 0.75, f) * ramp(0.74, 0.82, cos);
+                    let field = if c.lith[k] < 2 { 0.0 } else { 1.0 } * ramp(0.25, 0.75, f) * ramp(0.74, 0.82, cos);
                     let small = (1.0 - (-3.2 * blur(&dep[0])).exp()) * (0.10 + 0.90 * bare);
                     let big = (1.0 - (-2.4 * blur(&dep[1])).exp()) * (0.30 + 0.70 * bare);
-                    let on = if c.lith[k] >= 2 { 1.0 } else { 0.0 };
+                    let on = if lith >= 2 { 1.0 } else { 0.0 };
                     let small = (on * (small + 0.62 * field * (1.0 - small))) as f32;
                     let big = (on * (big + 0.30 * field * (1.0 - big))) as f32;
                     s.peak = s.peak.max(small).max(big);
                     s.small.push(small);
                     s.big.push(big);
-                    s.lith.push(c.lith[k]);
+                    s.lith.push(lith);
                 }
             }
             s
@@ -512,7 +519,7 @@ impl Talus {
         }
         let lith = self.cover(face, s.i, s.j).2;
         // b axis d; form classes of Sneed and Folk (1958): compact blocks to slabs
-        let round = lith == 5 && u(1) < 0.72 || u(1) < 0.04;
+        let round = lith == 5 && u(1) < 0.72 || u(1) < 0.01;
         let slab = if lith == 5 { 0.15 * u(2) } else { u(2) };
         let b = 0.5 * s.d;
         let half = DVec3::new(b / (0.55 + 0.42 * u(3)), b, b * (0.90 - 0.52 * slab - 0.12 * u(4)));
@@ -561,7 +568,7 @@ impl Talus {
         let a = if u(6) < 0.45 { 0.7 * (u(7) - 0.5) } else { std::f64::consts::TAU * u(7) };
         let x0 = fall * a.cos() + side * a.sin();
         let free = if class >= 5 { 0.35 } else { 0.62 };
-        let tip = if !perched && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else { free * u(9) * u(9) };
+        let tip = if !perched && u(8) < 0.13 { 0.7 + 0.6 * u(9) } else if perched && layer < CLASSES as u8 { 0.12 * u(9) } else { free * u(9) * u(9) };
         let mut turn = DQuat::from_axis_angle(x0 * (u(10) * 6.28).cos() + n.cross(x0) * (u(10) * 6.28).sin(), tip);
         let mut raise = 0.0;
         if let Some((oi, oj, od)) = lean.filter(|_| !perched) {
