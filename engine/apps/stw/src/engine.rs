@@ -1261,7 +1261,7 @@ impl Engine {
         // Wildflowers (flowers-0002): after grass, whose surface contract they share (ADR 0101).
         let flowers = if d.flowers && grass.is_some() {
             forest_field.clone().map_or_else(|| mountain_field("its wildflowers"), |f| Ok(Some(f)))?
-                .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field, trees.is_some()))
+                .map(|field| stw_flowers::Flowers::new(gpu, &mut graph, terrain.clone(), field, trees.is_some(), (d.width, d.height)))
         } else {
             None
         };
@@ -1434,7 +1434,7 @@ impl Engine {
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
         let alpine = crate::alpine::Alpine::new(gpu, terrain.clone(), level);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some(), season.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), alpine.view(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some(), season.is_some(), flowers.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         if let Some(x) = &wetland {

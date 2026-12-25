@@ -9,7 +9,7 @@ use stw_core_coords::CameraState;
 use stw_ecology::CommunityField;
 use stw_planet_shape::{cube::normal_to_key, offset::OffsetAnchor};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
-use stw_terrain::{Terrain, gpu::NORMAL};
+use stw_terrain::{Terrain, gpu::{COLOR, NORMAL}};
 use stw_water_lakes::Region;
 use wgpu::util::DeviceExt;
 
@@ -24,6 +24,9 @@ pub const PASS_DRAW: &str = "flowers.draw";
 /// ADR 0101: the near-vegetation surface, owned by grass, shared by flowers.
 const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 const NEAR_VEGETATION: ResourceId = ResourceId::Shared("grass.surface");
+/// The far tint alone: rgb its shade, a its cover. The resolve lays it over ground that replaces
+/// the terrain's colour (alpine, ADR 0107), which would otherwise bury it.
+pub const TINT: ResourceId = ResourceId::Shared("flowers.tint");
 const VISIBLE: ResourceId = ResourceId::Shared("flowers.visible");
 const ARGS: ResourceId = ResourceId::Shared("flowers.args");
 
@@ -45,6 +48,8 @@ const WINDOW_SNAP: i64 = 32;
 const SNOWED_IN_M: f32 = 0.05;
 const TREES: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 const APPLY_AFTER_FRAMES: u64 = 2;
+/// A background build that fails this often for one place is not tried again there.
+const BUILD_TRIES: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -121,6 +126,8 @@ struct Shared {
     sampler: wgpu::Sampler,
     current: Option<Built>,
     pending: Option<(Key, u64, mpsc::Receiver<Built>)>,
+    /// A key whose background build failed, and how often in a row.
+    failed: Option<(Key, u32)>,
     frame: u64,
     deterministic: bool,
     /// Snow deeper than [`SNOWED_IN_M`] lies on the plants.
@@ -151,7 +158,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, keep_ou
 
 impl Flowers {
     /// Adds the passes. Register after grass (whose `grass.surface` they share).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Arc<CommunityField>, trees: bool, size: (u32, u32)) -> Self {
         let d = &gpu.device;
         let module = gpu.shader_module("stw-flowers", SPIRV);
         let (mut vtx, mut idx, mut ranges, mut table) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), Vec::new());
@@ -181,6 +188,17 @@ impl Flowers {
         let empty = |label: &str, size: u64, usage| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         use wgpu::BufferUsages as U;
         let meshes = (SPECIES.len() * VARIANTS) as u64;
+        graph.import_texture(TINT, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(TINT.name()),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }));
         graph.import_buffer(VISIBLE, empty("flowers.visible", meshes * CAP_ALL * 4, U::STORAGE));
         graph.import_buffer(ARGS, empty("flowers.args", ranges.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST));
         let bloom = d.create_texture(&wgpu::TextureDescriptor {
@@ -221,6 +239,7 @@ impl Flowers {
             sampler: d.create_sampler(&wgpu::SamplerDescriptor { label: Some("flowers.linear"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             current: None,
             pending: None,
+            failed: None,
             frame: 0,
             deterministic: true,
             snowed_in: false,
@@ -273,14 +292,21 @@ impl Flowers {
             },
         });
         if let Some(b) = done {
-            s.pending = None;
+            let (key, ..) = s.pending.take().unwrap();
             match b {
-                Some(b) => s.apply(gpu, b),
-                None => eprintln!("stw: WARNING flowers: a background build failed, trying again"),
+                Some(b) => {
+                    s.failed = None;
+                    s.apply(gpu, b)
+                }
+                None => {
+                    let n = s.failed.filter(|f| f.0 == key).map_or(1, |f| f.1 + 1);
+                    s.failed = Some((key, n));
+                    eprintln!("stw: WARNING flowers: background build failed, try {n} of {BUILD_TRIES}");
+                }
             }
         }
         let cur = s.current.as_ref().unwrap();
-        if cur.key != want && s.pending.is_none() {
+        if cur.key != want && s.pending.is_none() && s.failed.is_none_or(|f| f.0 != want || f.1 < BUILD_TRIES) {
             let (tx, rx) = mpsc::channel();
             let (t, field, lakes, keep_out, old, doy) = (s.terrain.clone(), s.field.clone(), s.lakes.clone(), s.keep_out.clone(), cur.window.clone(), cur.key.3);
             std::thread::spawn(move || {
@@ -394,7 +420,7 @@ impl Pass for CullPass {
     }
 }
 
-const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }];
+const TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: TINT, clear: Some(wgpu::Color::TRANSPARENT) }];
 const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: NEAR_VEGETATION, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 /// Coverage-blended. `canopy`: also add to the canopy's coverage, the alpha of grass.surface
@@ -413,6 +439,8 @@ struct DriftPass {
 
 impl DriftPass {
     fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, shared: &Rc<RefCell<Shared>>) -> Self {
+        let mut drift = targets(true).to_vec();
+        drift.push(Some(wgpu::TextureFormat::Rgba16Float.into()));
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(PASS_DRIFT),
             layout: None,
@@ -420,7 +448,7 @@ impl DriftPass {
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &targets(true) }),
+            fragment: Some(wgpu::FragmentState { module: m, entry_point: Some("drift_fs"), compilation_options: Default::default(), targets: &drift }),
             multiview_mask: None,
             cache: None,
         });
@@ -431,7 +459,7 @@ impl DriftPass {
 impl Pass for DriftPass {
     fn desc(&self) -> PassDesc {
         // vis.depth is only sampled; declared written to keep the order after grass.draw
-        PassDesc { name: PASS_DRIFT, kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: None }), reads: if self.shared.borrow().trees { &[VIS_DEPTH, NORMAL, TREES] } else { &[VIS_DEPTH, NORMAL] }, writes: &[VIS_DEPTH], max_dispatches: 1 }
+        PassDesc { name: PASS_DRIFT, kind: PassKind::Raster(RasterTargets { color: TARGETS, depth: None }), reads: if self.shared.borrow().trees { &[VIS_DEPTH, NORMAL, COLOR, TREES] } else { &[VIS_DEPTH, NORMAL, COLOR] }, writes: &[VIS_DEPTH], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -454,6 +482,7 @@ impl Pass for DriftPass {
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&s.sampler) },
                     tv(8, r.view(NORMAL)),
                     tv(9, if s.trees { r.view(TREES) } else { &none }),
+                    tv(13, r.view(COLOR)),
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -594,6 +623,31 @@ mod tests {
         }
         let far = lost.iter().map(|l| l.3).fold(0.0, f32::max);
         assert!(lost.is_empty(), "{} plants in view are not drawn, up to {far} m away: {:?}", lost.len(), &lost[..lost.len().min(8)]);
+    }
+
+    /// Port of drift_fs for a closed stand of leaves past OWN_LEVEL: rule 4, the tint keeps the
+    /// brightness of the ground it covers. In their own colour the leaves drew a patch at half of it.
+    #[test]
+    fn far_leaves_keep_the_brightness_of_the_ground() {
+        let luma = Vec3::new(0.2126, 0.7152, 0.0722);
+        let (sun_w, sky_w) = (Vec3::new(1.0, 0.93, 0.82), Vec3::new(0.10, 0.13, 0.19));
+        let (mut worst, mut old) = (0f32, 1f32);
+        for s in SPECIES {
+            let cg = Vec3::from_slice(&s.rgbt[0][..3]);
+            for rho in [Vec3::new(0.16, 0.12, 0.08), Vec3::new(0.10, 0.11, 0.045), Vec3::splat(0.30)] {
+                for el in [20f32, 45., 65.] {
+                    let (gs, gk) = (el.to_radians().sin(), 1.0);
+                    let light = sun_w * gs + sky_w * gk;
+                    let ground = rho * light; // terrain.color
+                    let hue = cg * ((ground / light).dot(luma) / cg.dot(luma));
+                    worst = worst.max(((hue * light).dot(luma) / ground.dot(luma) - 1.0).abs());
+                    let own = cg * (sun_w * (0.14 + 0.34 * gs) + sky_w * 0.62);
+                    old = old.min(own.dot(luma) / ground.dot(luma));
+                }
+            }
+        }
+        assert!(worst < 0.1, "leaves change the brightness of far ground by {worst}");
+        assert!(old < 0.6, "the leaves' own colour was the fault this guards against: {old}");
     }
 
     /// Port of what the resolve makes of a drift over ground without grass (app.slang, the
