@@ -602,6 +602,8 @@ Changes:
 
 Limits: log-log count slopes from 100 m up, per doubling, are -1.2, -1.8, -3.0, -1.6 in that area against -1.70 below the break in Neggers et al.; one area of one snapshot. `MESO` 0.45 weakens the 8 and 4 km contrast that coarser views show, so the change from the coarse field (footprints 250 to 500 m) needs a look on descent. The light fit has one density profile and two sun heights behind it, and predates the rule for lone small clouds.
 
+Verdict: at the `owner` pose the clouds lane's q2 (cb32ec81), which stops the 2 and 1 km octaves from making clouds of their own, looks better than this field, which still scatters many small puffs. This branch is a tested alternative, not a replacement. The light fit has not been tried on q2.
+
 ### 2026-12-24, swarm night, cellular cumulus (ADR 0098, proposed)
 
 [ADR 0098](../../docs/decisions/0098-cumulus-puffs.md) holds the decision; every attempt is in `experiments.jsonl` (task `swarm-clouds`). What the next agent should know:
