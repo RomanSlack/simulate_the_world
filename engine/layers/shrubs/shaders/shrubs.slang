@@ -21,6 +21,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "../../wind/shaders/wind.slang"
 
 static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
@@ -56,12 +57,13 @@ struct ShrubFrame
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
     float4 limits;          // gap ratio min, max; canopy ratio min, max
-    float4 rock;            // x 1 reads geology.rock, y snow depth, zw filtered east/north wind (m/s)
+    float4 rock;            // x 1 reads geology.rock, y snow depth, zw unused
     float4 plant_snow;
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
     uint4 off[MAX_OCT];
     float4 shelter[18];
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ShrubFrame> F;
@@ -302,9 +304,9 @@ LatticePoint3 lattice_at(float3 prel)
 // Shear of the crowns by the wind (the ground plane stays fixed), per unit height.
 float3 wind_shear(float3 x, float3 n)
 {
-    float3 east = normalize(float3(-F.camera.y, F.camera.x, 0.) + float3(1e-8,0.,0.));
-    float3 air = F.rock.z * east + F.rock.w * cross(normalize(F.camera.xyz), east);
-    air *= wind_fraction(x);
+    // Stiff twigs: a crown shears as one, so read the wind a crown's width at a time.
+    float2 gust = wind_velocity(F.wind_field, x, 0u, 0.4) * wind_fraction(x);
+    float3 air = F.wind_field[0].xyz * gust.x + F.wind_field[1].xyz * gust.y;
     return (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
 }
 

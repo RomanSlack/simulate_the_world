@@ -34,7 +34,7 @@ static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FO
 static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
-#include "../../../weather/shaders/crown.slang"
+#include "../../../plant-motion/shaders/sway.slang"
 
 struct StandFrame
 {
@@ -60,8 +60,7 @@ struct StandFrame
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
-    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
-    float4 crown_gust[2];
+    float4 wind_field[WIND_ROWS]; // layers/wind; all zero holds the crowns still
     float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
     // The tree map (ADR 0090, spires.slang)
     float4 map_o;  // xyz: camera from the map's anchor (east, north, up m); w: 1 where a map is up
@@ -943,7 +942,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
                         // The wind leans the stems; the hashed base cells stay put.
-                        float3 crownCenter = form.z * (up + F.crown_sway.xyz * crown_pressure(p, F.crown_gust) * (form.z / (3. + form.z)));
+                        float3 crownCenter = form.z * up + stand_sway(F.wind_field, p, form.z);
                         float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float tm = member_threshold(occ, c_s, form.x);

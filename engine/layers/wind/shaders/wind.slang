@@ -1,0 +1,108 @@
+// The shared wind field (layers/wind, ADR 0100). A pure function of position, world clock and
+// seed, evaluated where a plant stands. CPU side: `field_rows` in src/lib.rs.
+//
+//   float4 wind[WIND_ROWS]:
+//     0, 1  xyz: camera-relative ECEF metres to map metres east, north; w: mean wind (m/s)
+//     2..4  this frame's lattice of eddy size k at the camera: xy fraction, zw integer cell
+//     5..7  the same for the previous frame (motion vectors)
+//     8     x, y: world clock this and the previous frame (s, wrapped at WIND_CLOCK),
+//           z: mean speed (m/s), w: unused
+//     9..26 terrain exposure around the camera, laid out as shelter.slang's grid: two rows
+//           projecting relative ECEF onto 8 by 8 cells of about 150 m, then the cells
+//
+// Three sizes of eddy travel downwind, each at its own share of the mean speed, so a gust front
+// crosses the meadow while its detail changes. Cells come from integer hashing only.
+#ifndef STW_WIND
+#define STW_WIND
+
+static const uint WIND_ROWS = 27u;
+static const float WIND_CLOCK = 512.0;
+static const float WIND_TAU = 6.2831853;
+static const float3 WIND_INV_CELL = float3(1.0 / 74.0, 1.0 / 27.0, 1.0 / 9.0); // cells (m)
+static const float3 WIND_CARRY = float3(1.0, 0.85, 0.7); // travel speed over the mean wind
+static const float3 WIND_AMP = float3(1.05, 0.75, 0.45); // on noise of RMS 0.17
+
+uint2 wind_hash(uint2 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    return v ^ (v >> 16u);
+}
+
+// Two independent gradient noises: along and across the wind.
+float2 wind_eddy(float4 lattice, float2 d, uint k)
+{
+    float2 x = lattice.xy + d * WIND_INV_CELL[k];
+    float2 c = floor(x);
+    float2 f = x - c;
+    float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    int2 cell = int2(lattice.zw) + int2(c);
+    float2 s = float2(0.0, 0.0);
+    [unroll] for (int j = 0; j < 4; j++)
+    {
+        int2 b = int2(j & 1, j >> 1);
+        uint2 h = wind_hash(uint2((cell + b) & 4095) + (k + 1u) * uint2(8192u, 40960u));
+        float4 g = float4(h & 0xffffu, h >> 16u) * (2.0 / 65535.0) - 1.0;
+        float2 r = f - float2(b);
+        float w = (b.x == 1 ? u.x : 1.0 - u.x) * (b.y == 1 ? u.y : 1.0 - u.y);
+        s += w * float2(dot(g.xy, r), dot(g.zw, r));
+    }
+    return s;
+}
+
+// Share of the mean wind reaching the ground's shape at `p`: over 1 on ridges, under 1 in
+// hollows, 1 beyond about 350 m of the camera.
+float wind_exposure(float4 w[WIND_ROWS], float3 p)
+{
+    float2 d = float2(dot(w[9].xyz, p), dot(w[10].xyz, p));
+    float weight = saturate(2.5 - max(abs(d.x), abs(d.y)));
+    float2 q = clamp(d + float2(w[9].w, w[10].w), 0.0, 6.9999);
+    uint2 a = uint2(q);
+    float2 f = frac(q);
+    float4 z;
+    [unroll] for (uint j = 0u; j < 4u; j++)
+    {
+        uint2 c = a + uint2(j & 1u, j >> 1u);
+        z[j] = w[11u + 2u * c.y + c.x / 4u][c.x & 3u];
+    }
+    return lerp(1.0, lerp(lerp(z.x, z.y, f.x), lerp(z.z, z.w, f.x), f.y), weight);
+}
+
+// Wind (m/s toward east, north) felt at `p` (camera-relative ECEF, m) by something that answers
+// with a first-order lag of `lag` seconds: small fast eddies pass a slow crown unnoticed.
+float2 wind_velocity(float4 w[WIND_ROWS], float3 p, uint prev, float lag)
+{
+    float2 mean = float2(w[0].w, w[1].w);
+    float speed = w[8].z;
+    if (speed < 0.01)
+        return float2(0.0, 0.0);
+    float2 d = float2(dot(w[0].xyz, p), dot(w[1].xyz, p));
+    float2 dir = mean / speed;
+    float3 slow = WIND_TAU * speed * WIND_CARRY * WIND_INV_CELL * lag * 0.5;
+    float3 amp = WIND_AMP / sqrt(1.0 + slow * slow);
+    // Gust fronts: two samples across the wind make them long, and moving the crests forward
+    // steepens the leading edge and leaves a slow lull behind.
+    uint o = 2u + 3u * prev;
+    float2 side = float2(-dir.y, dir.x) * 30.0;
+    float2 a = wind_eddy(w[o], d + side, 0u);
+    float2 b = wind_eddy(w[o], d - side - dir * (67.0 * a.x), 0u);
+    float2 n = (a + b) * (0.8 * amp.x);
+    n += wind_eddy(w[o + 1u], d - dir * (37.0 * a.x), 1u) * amp.y;
+    n += wind_eddy(w[o + 2u], d, 2u) * amp.z;
+    // Gusts are sharper than lulls (positive skew inside canopies), mean about 1.
+    float gust = 0.95 * exp(1.35 * n.x) * wind_exposure(w, p);
+    return mean * gust + float2(-mean.y, mean.x) * (0.6 * n.y);
+}
+
+// Unit oscillation (sin, cos) at about `hz`, snapped so that the clock's wrap is seamless.
+float2 wind_beat(float4 w[WIND_ROWS], uint prev, float hz, float phase)
+{
+    float t = prev == 0u ? w[8].x : w[8].y;
+    float a = WIND_TAU * frac(t * (round(hz * WIND_CLOCK) / WIND_CLOCK) + phase);
+    return float2(sin(a), cos(a));
+}
+#endif

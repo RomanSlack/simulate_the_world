@@ -12,6 +12,7 @@ glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 serde_json.workspace = true
 stw-render-core = { path = "../render-core" }
+stw-wind = { path = "../wind" }
 stw-procgen-core = { path = "../procgen-core" }
 stw-ecology = { path = "../ecology" }
 stw-planet-shape = { path = "../planet-shape" }

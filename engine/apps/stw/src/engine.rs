@@ -746,8 +746,11 @@ pub struct Engine {
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
     wind_override: Option<[f32; 2]>,
-    wind_heights: crate::wind::Heights,
+    wind_heights: stw_wind::Heights,
+    wind_ridges: stw_wind::Heights,
     wind_epoch: Option<(f64, DVec3)>,
+    /// The plants' wind field of the last frame (motion vectors).
+    wind_before: Option<stw_wind::Instant>,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
@@ -1378,9 +1381,11 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
-            wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
+            wind_override: std::env::var("STW_WIND").ok().as_deref().map(stw_wind::parse).transpose()?,
             wind_epoch: None,
+            wind_before: None,
             wind_heights: Default::default(),
+            wind_ridges: Default::default(),
             cloud_columns,
             cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
@@ -1737,7 +1742,7 @@ impl Engine {
             } else if load_spec.is_some() {
                 [plant_snow[1], plant_snow[2]]
             } else {
-                [0.6, -0.8] // background breeze
+                [3.2, -2.6] // afternoon valley breeze from the northwest (the lake), about 4 m/s
             }
         });
         plant_snow[1..3].copy_from_slice(&wind);
@@ -1746,27 +1751,36 @@ impl Engine {
         let wind_time_s = self.world_t - epoch;
         // Project the signed integral in a fixed frame. Using the current
         // camera basis would jump at every anchor change after a long walk.
-        let (travel_m, offset, wind_up) = if self.wind_override.is_none()
+        let (travel_m, wind_up) = if self.wind_override.is_none()
             && let Some((q, domain)) = event
         {
             let start = self.storm.as_ref().and_then(|s| s.at(epoch));
             let travel = q.travel_m - start.map_or(0., |a| a.travel_m);
-            let delta = std::array::from_fn(|i| q.wind_offset_m[i] - start.map_or(0., |a| a.wind_offset_m[i]));
-            (travel, delta, glam::Vec4::from_array(domain).truncate().as_dvec3().normalize())
+            (travel, glam::Vec4::from_array(domain).truncate().as_dvec3().normalize())
         } else if self.wind_override.is_none() && self.snowfall.is_none() && load_spec.as_deref() == Some("cycle") {
             let delta = crate::plant_snow::cycle_offset(epoch, self.world_t);
-            (delta[0].hypot(delta[1]), delta, initial_up)
+            (delta[0].hypot(delta[1]), initial_up)
         } else {
-            let delta = wind.map(|v| f64::from(v) * wind_time_s);
-            (wind_time_s * f64::from(wind[0].hypot(wind[1])), delta, initial_up)
+            (wind_time_s * f64::from(wind[0].hypot(wind[1])), initial_up)
         };
         let wind_east = DVec3::Z.cross(wind_up).try_normalize().unwrap_or(DVec3::Y);
         let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.shrubs.is_some() || self.snowfall.is_some()) {
             self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0)
         } else {
-            crate::wind::OPEN
+            stw_wind::OPEN
         };
-        let wind_offset = wind_east * offset[0] + wind_up.cross(wind_east) * offset[1];
+        let wind_field = {
+            // Displacement since the clock's zero, not since this run began: the same second
+            // always shows the same gust.
+            let travel_m = match event {
+                Some((q, _)) if self.wind_override.is_none() => q.wind_offset_m,
+                _ if self.wind_override.is_none() && self.snowfall.is_none() && load_spec.as_deref() == Some("cycle") => crate::plant_snow::cycle_offset(0., self.world_t),
+                _ => wind.map(|v| f64::from(v) * self.world_t),
+            };
+            let now = stw_wind::Instant { time_s: self.world_t, travel_m };
+            let exposure = if cs.d_raw_m < 3_000. { self.wind_ridges.exposure(up, |a, b| self.terrain.height_at(a, b, 21).0) } else { stw_wind::OPEN };
+            stw_wind::field_rows(cam.pos, up, wind, &exposure, now, self.wind_before.replace(now).unwrap_or(now))
+        };
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
             self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
@@ -1922,9 +1936,7 @@ impl Engine {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
         let tt = Instant::now();
-        let tree_wind = crate::wind::response(wind, self.world_t, 1.15);
         let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
-        let crown_gust = crate::wind::crown_gust(cam.pos, wind_offset, velocity);
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
@@ -1937,8 +1949,7 @@ impl Engine {
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     plant_snow,
-                    wind_response: tree_wind,
-                    crown_gust,
+                    wind_field,
                     snow_depth_m,
                 },
             );
@@ -1955,7 +1966,7 @@ impl Engine {
                 sun_dir: sun,
                 sun_w: sw,
                 sky_w: light.sky,
-                wind: tree_wind,
+                wind_field,
             });
         }
         if let Some(snowfall) = &mut self.snowfall {
@@ -2025,8 +2036,6 @@ impl Engine {
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(s) = &mut self.forest {
-            let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
-            let flow = east * f64::from(tree_wind[0]) + up.cross(east) * f64::from(tree_wind[1]);
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {
@@ -2040,8 +2049,7 @@ impl Engine {
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
-                    wind_response: flow.as_vec3().to_array(),
-                    crown_gust,
+                    wind_field,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
@@ -2052,7 +2060,7 @@ impl Engine {
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
                     near_leaves: self.near_shrubs.is_some() && snow_depth_m <= 0.0,
-                    wind_response: crate::wind::response(wind, self.world_t, 0.38),
+                    wind_field,
                     shelter,
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
@@ -2082,14 +2090,13 @@ impl Engine {
             let tg = std::time::Instant::now();
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
-                wind_response: crate::wind::response(wind, self.world_t, 0.12),
-                wind_time_s, wind_offset, shelter,
+                wind_field, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
-                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind: crate::wind::response(wind, self.world_t, 0.12), wind_time_s });
+                day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field });
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
@@ -2262,7 +2269,7 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, 0.0],
+                tune: [self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));
