@@ -54,8 +54,9 @@ impl GroundLitter {
                 let units = |m: f32| (m * 458.0).round() as u32;
                 Some(Plant { i: k.i, j: k.j, crown_r: units(crown), stem_r: units(stem), shed: shed_of(symbol)? }).filter(|_| k.face == c.face)
             });
-            // The brush sheds oak leaves (its lattice does not say which crown is a maple).
-            let brush = oaks.into_iter().flat_map(NearShrubs::oaks).filter_map(|(p, crown)| {
+            // The brush sheds oak leaves (its lattice does not say which crown is a maple), as far as
+            // its crowns shade the sun map: beyond, the shrub layer shades its own floor.
+            let brush = oaks.into_iter().flat_map(NearShrubs::oaks).filter(|(p, _)| p.distance(cam.pos) < 50.0).filter_map(|(p, crown)| {
                 let k = key(p);
                 Some(Plant { i: k.i, j: k.j, crown_r: (crown * 458.0).round() as u32, stem_r: 20, shed: shed_of("QUGA")? }).filter(|_| k.face == c.face)
             });

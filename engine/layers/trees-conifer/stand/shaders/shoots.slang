@@ -825,6 +825,13 @@ FsOut wood_fs(WOut i)
 
     float nl = dot(n, l);
     float facing = saturate(nl) * smoothstep(-0.05, 0.12, dot(ng, l));
+    // Inside the crown about a fifth of the sun gets through to the stem. The sun map holds that
+    // shade near the eye; past its range every stem stood in full sun and showed as a white pole.
+    float base = 2.0 * a.crown.y - a.crown.x;
+    float deep = (i.size.y - base) / max(a.crown.x - base, 1.0);
+    deep = smoothstep(-0.02, 0.12, deep) * (1.0 - smoothstep(0.75, 1.0, deep)) * step(0.02, r) * step(float(species), 3.5);
+    float away = length(cross(ecef(i.wp), fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
+    facing *= lerp(1.0, 0.2, deep * (1.0 - fr.misc.y * (1.0 - smoothstep(205.0, 250.0, away))));
     float top = a.crown.y + (a.crown.x - a.crown.y);
     float along_crown = saturate(i.size.y / max(top, 1.0));
     // The crown above and the stand around: sky from the sides at the foot, little inside.

@@ -109,10 +109,10 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: 0.35, live_m: 2.0 },
-        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: 0.0, live_m: 1.9 },
-        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.043, hang: 0.05, live_m: 1.7 },
-        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.043, hang: 0.60, live_m: 1.8 },
+        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.062, hang: 0.40, live_m: 2.0 },
+        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.070, hang: 0.10, live_m: 1.9 },
+        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.060, hang: 0.15, live_m: 1.7 },
+        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.054, hang: 0.65, live_m: 1.8 },
         _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: 0.2, live_m: 0.0 },
     }
 }
@@ -282,7 +282,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
         let l = l.max(0.045);
-        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.15, 0.2) };
+        let hang = if rng.f() < hb.hang { rng.range(0.5, 1.4) } else { rng.range(-0.55, 0.75) };
         let ang = rng.range(0.80, 1.08);
         let across = horizontal(d) * side;
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
@@ -367,7 +367,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         z += sp.whorl_m * rng.range(0.10, 0.32);
     }
     // Live whorls, with single boughs between them.
-    let mut z = if snag { base } else { 0.55 * base };
+    let mut z = if snag { base } else { 0.35 * base };
     let mut az0 = rng.range(0.0, TAU);
     let small = (h / 12.0).clamp(0.45, 1.0);
     while z < top_z - 0.25 {
@@ -376,20 +376,20 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         az0 += 137.5f32.to_radians();
         let ang = (sp.angle_base + (sp.angle_top - sp.angle_base) * t.powf(0.8)).to_radians();
         let miss = sp.missing.0 + (sp.missing.1 - sp.missing.0) * t;
-        let gap = 0.82 * sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
+        let gap = 0.66 * sp.whorl_m * small * rng.range(0.8, 1.2) * (1.0 - 0.35 * t);
         // Vigour of the year: some whorls reach out, others stay short.
         let year = rng.range(0.84, 1.08);
         for k in 0..n + 3 {
-            if rng.f() < miss.max(1.0 - (z / base).powi(2)) {
+            if rng.f() < miss.max(0.9 - z / base) {
                 continue;
             }
             let between = k >= n;
             let az = if between { rng.range(0.0, TAU) } else { az0 + k as f32 * TAU / n as f32 + rng.range(-0.3, 0.3) };
-            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.16, 0.16) };
+            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.4, 0.4) };
             if zb > top_z - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.24, 0.22);
+            let a = ang + rng.range(-0.32, 0.30);
             let r_stem = stem_r(zb);
             let len = (radius_at(((zb - base) / (h - base)).max(0.0)) * year * rng.range(0.78, 1.08) * if between { 0.72 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0032 + 0.0062 * len).min(0.5 * r_stem);
@@ -704,10 +704,10 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
-        s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
-        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
-        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.061, 0.080, 0.024], [0.068, 0.092, 0.046], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.118, 0.100, 0.084], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.068, 0.090, 0.042], [0.080, 0.106, 0.064], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
+        s([0.057, 0.075, 0.025], [0.066, 0.090, 0.048], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.061, 0.080, 0.029], [0.055, 0.074, 0.038], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
         s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.170, 0.150, 0.130], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
 }
@@ -1056,6 +1056,50 @@ impl Pass for ShootPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Share of a crown's outline that its shoots hide, seen from the side, between 0.1 and 0.9 of
+    /// the crown's length. The traced spire at the handover hides all of it.
+    fn cover(t: &Tree) -> f32 {
+        const PX: f32 = 0.05;
+        let sp = &CONIFERS[t.arch.species as usize];
+        let (r_max, base) = crown_dims(sp, t.arch.variant, t.arch.height_m);
+        let len = t.arch.height_m - base;
+        let needle = specs()[t.arch.species as usize].refl[3];
+        let fan = 1.1 * needle + 0.002;
+        let mut hit = std::collections::HashSet::new();
+        for s in &t.shoots {
+            if (s.c >> 16) & 15 > 1 {
+                continue;
+            }
+            let p = t.corner + t.edge * Vec3::new((s.a & 65535) as f32, (s.a >> 16) as f32, (s.b & 65535) as f32) / 65535.0;
+            let d = unoct([(s.b >> 16) & 255, s.b >> 24]);
+            let l = ((s.c >> 8) & 255) as f32 * 0.0006 + 0.55 * needle;
+            let across = Vec3::new(0.0, -d.z, d.y).normalize_or_zero();
+            for i in 0..=(l / 0.02) as i32 {
+                for j in -1..=1 {
+                    let q = p + d * (i as f32 * 0.02) + across * (j as f32 * 0.35 * fan);
+                    hit.insert(((q.y / PX).floor() as i32, (q.z / PX).floor() as i32));
+                }
+            }
+        }
+        let (mut all, mut n) = (0, 0);
+        for iz in ((base + 0.1 * len) / PX) as i32..((base + 0.9 * len) / PX) as i32 {
+            let r = crown_radius(sp, r_max, len, (iz as f32 * PX - base) / len);
+            for iy in (-r / PX) as i32..=(r / PX) as i32 {
+                all += 1;
+                n += hit.contains(&(iy, iz)) as i32;
+            }
+        }
+        n as f32 / all as f32
+    }
+
+    #[test]
+    fn crowns_hide_their_outline() {
+        for t in library().iter().filter(|t| (t.arch.species as usize) < CONIFERS.len()) {
+            let c = cover(t);
+            assert!(c > 0.6, "species {} variant {} {} m hides {c:.2} of its outline", t.arch.species, t.arch.variant, t.arch.height_m);
+        }
+    }
 
     /// The buried foot of a sapling must not spread into a plate that a steep slope lays bare.
     #[test]
