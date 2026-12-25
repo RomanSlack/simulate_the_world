@@ -1953,6 +1953,7 @@ dependencies = [
  "glam",
  "libm",
  "rayon",
+ "stw-core-coords",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",

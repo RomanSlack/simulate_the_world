@@ -222,12 +222,12 @@ fn units(m: f32) -> i64 {
 /// the two percentiles.
 pub fn butt(l: &Load, u: f32) -> f32 {
     let [a, b] = l.butt_m;
-    a * (b / a).powf((u - 0.1) / 0.8 + 0.7 * (u - 0.88).max(0.0) / 0.12)
+    a * libm::powf(b / a, (u - 0.1) / 0.8 + 0.7 * (u - 0.88).max(0.0) / 0.12)
 }
 
 /// Height (m) of a tree of butt diameter `d`: 10 m at 14 cm, 24 m at 45 cm.
 fn height_of(d: f32, k: Kind) -> f32 {
-    (if k.conifer() { 32.0 } else if k == Kind::Oak { 14.0 } else { 26.0 }) * (1.0 - (-3.0 * d).exp())
+    (if k.conifer() { 32.0 } else if k == Kind::Oak { 14.0 } else { 26.0 }) * (1.0 - libm::expf(-3.0 * d))
 }
 
 impl Ctx<'_> {
@@ -304,8 +304,9 @@ impl Ctx<'_> {
     fn fall(&self, s: &Slot, i: i64, j: i64, t: u32) -> Option<usize> {
         let g = s.more(20 + t);
         const D: i64 = 2048;
-        // whole centimetres, so the choice below is one of integers
-        let z = |i, j| self.at(i, j).map(|p| libm::rint(p.z * 100.0) as i64);
+        // whole centimetres of the ground's own height, not of the height over this window's
+        // anchor: the choice below is one of integers and the same from every window
+        let z = |i: i64, j: i64| self.ground.height(self.face, i as u64, j as u64).map(|z| libm::rint(z * 100.0) as i64);
         let grad = [z(i + D, j)? - z(i - D, j)?, z(i, j + D)? - z(i, j - D)?];
         let steep = (grad[0].abs().max(grad[1].abs()) * 256 / 894).min(200) as u32;
         let spread = ((g[1] >> 8) % 9 + (g[2] >> 8) % 9) as i64 - 8;
@@ -456,7 +457,7 @@ impl Ctx<'_> {
             return;
         }
         let g = s.more(2);
-        let r = 0.015 * (2.4f32).powf(r01(g[0]));
+        let r = 0.015 * libm::powf(2.4, r01(g[0]));
         let half = BRANCH_M * (0.25 + 0.5 * r01(g[1]));
         let d = self.dirs[(g[2] >> 8) as usize % 64].map(|v| v * units(half) / 1024);
         let (a, b) = ([s.i - d[0], s.j - d[1]], [s.i + d[0], s.j + d[1]]);

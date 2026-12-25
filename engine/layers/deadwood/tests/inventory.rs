@@ -60,15 +60,14 @@ fn windows_and_order_agree() {
     stems.reverse();
     let (o2, b) = place(&slope, &stems, 4, I0 + 40_000, J0 - 25_000);
     let world = |o: &stw_planet_shape::offset::OffsetAnchor, i: &Item| o.origin() + o.basis * glam::DVec3::new(i.pos[0] as f64, i.pos[1] as f64, i.pos[2] as f64);
-    let key = |i: &Item| (i.info, i.pos[3].to_bits() >> 12);
+    let key = |i: &Item| i.info;
     let there: std::collections::HashMap<_, _> = b.iter().map(|i| (key(i), world(&o2, i))).collect();
     let mut seen = 0;
     for i in a.iter().filter(|i| is_log(i) && i.pos[0].abs() < 120.0 && i.pos[1].abs() < 120.0) {
-        let Some(p) = there.get(&key(i)) else { continue };
+        let p = there.get(&key(i)).expect("every log of one window is in the other");
         assert!((*p - world(&off, i)).length() < 0.02);
         seen += 1;
     }
-    let all = a.iter().filter(|i| is_log(i) && i.pos[0].abs() < 120.0 && i.pos[1].abs() < 120.0).count();
-    assert!(seen * 100 > all * 97 && all > 1000, "{seen} of {all}");
+    assert!(seen > 1000, "{seen}");
     assert!(a.iter().all(|i| (i.info[0] as usize) < stw_deadwood::mesh::SHAPES * VARIANTS));
 }

@@ -174,8 +174,11 @@ fn main() {
         let height = (eye.z - SLOPE * eye.y) * nrm.dot(b.z_axis);
         gpu.queue.write_buffer(&params, 0, bytemuck::bytes_of(&BenchGpu { inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(), sun_proj: sun_proj.as_mat4().to_cols_array_2d(), normal: v4(nrm, height), sun: v4(sun, 0.0), sun_w: rgb(sun_w), sky_w: rgb(sky_w) }));
         // twice: a new stand is placed in the background
+        let mut cpu = f64::MAX;
         for _ in 0..8 {
+            let t = std::time::Instant::now();
             wood.set_frame(&gpu, &DeadwoodFrame { trees: &input, sun_proj, stems: &stems, stems_gen: n as u64, snag_enu: DMat3::from_cols(b.x_axis, b.y_axis, b.z_axis), snags: &rel });
+            cpu = cpu.min(t.elapsed().as_secs_f64() * 1e3);
             graph.run_frame(&gpu).unwrap();
         }
         let row = (SIZE.x * 4).next_multiple_of(256);
@@ -189,6 +192,6 @@ fn main() {
         let mut out = format!("P6 {} {} 255\n", SIZE.x, SIZE.y).into_bytes();
         out.extend(px.chunks(4).flat_map(|c| [c[0], c[1], c[2]]));
         std::fs::write(dir.join(format!("{name}.ppm")), out).unwrap();
-        println!("{name}");
+        println!("{name}: set_frame {cpu:.2} ms");
     }
 }

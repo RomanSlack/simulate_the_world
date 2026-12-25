@@ -26,6 +26,8 @@ const MESHES: usize = SHAPES * VARIANTS * LODS;
 /// Placed again when the camera has moved this many finest units (about 18 m).
 const SNAP: u64 = 8192;
 const APPLY_AFTER_FRAMES: u64 = 4;
+/// Half a window step, and what the camera flies while the next window is placed (m).
+const FAR_M: f32 = 40.0;
 /// Half the side of the trees' sun map (m).
 const SUN_MAP_M: f32 = 256.0;
 
@@ -95,7 +97,14 @@ pub struct Deadwood {
 
 fn build_at(ground: &dyn Ground, stems: &[Stem], key: Key) -> Built {
     let (off, mut items) = place(ground, stems, key.0, key.1, key.2);
-    items.truncate(MAX_LYING);
+    // A piece is drawn up to its own reach only; the camera is at most FAR_M from the anchor.
+    let far = |i: &Item| (Vec3::from_slice(&i.pos) + Vec3::from_slice(&i.axis) * 0.5 * i.pos[3]).length();
+    items.retain(|i| far(i) < i.info[3] as f32 + FAR_M);
+    if items.len() > MAX_LYING {
+        eprintln!("deadwood: {} pieces, only the nearest {MAX_LYING} are drawn", items.len());
+        items.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        items.truncate(MAX_LYING);
+    }
     Built { key, off, items }
 }
 
