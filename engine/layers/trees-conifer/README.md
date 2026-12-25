@@ -363,8 +363,20 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 
 ### 2026-12-24, volume crowns in the stand (lane conifer-b)
 
-[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.35 pixels radius (was 0.7). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
+[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.5 pixels radius (was 0.7; 0.35 in the first step). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
 
 Blue foliage: with exposure fixed, vv014's dark foliage leaves the surface at b/g 0.36 to 0.42 (green) and arrives at about 1.0, because path radiance (b/g 1.5 to 1.6) is half of its signal at 2 to 3 km. Needle albedo is not the cause of the blue. The camera's toe and saturation account for the photo's 0.48.
 
-Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest gully, an isolated conifer patch on a pale oval in vv001.
+Second step, same night. All flicker numbers are mean 8-bit change between registered frames of a slow owner telephoto pan (0.0125 degrees per frame, L40S); the slope without forest reads 1.11.
+
+| Crowns drawn from (pixels of radius) | one sample per pixel | with pixel coverage |
+|---|---|---|
+| 0.7 to 2.0 | 1.41 | 1.28 |
+| 0.5 to 1.2 | not run | 1.52 (default) |
+| 0.35 to 0.9 | 2.34 | 1.71 |
+
+- A ray stands for a pixel: a crown and its shadow grow by half a pixel and count by the share they cover. Fading a crown by its depth over the pixel size was tried first and thinned the forest to a quarter.
+- Shares and light come from materials' `veg_view` (lane scout-farfield), leaf optics are measured (CABO), and the stand's mean is no longer pinned to Lambert at the current view. Shares at the reference geometry are a table behind the forms, because the rock cover solve called `veg_view` 10 times per pixel.
+- Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
+
+Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.

@@ -86,6 +86,98 @@ void crest_main(uint3 id : SV_DispatchThreadID)
     }
 }
 
+static const float BAND_M = 26.0;      // crowns stand this far before and behind the crest line
+static const float BEND_M = 150.0;     // radius of the crest's fall to either side
+
+// Crowns the map does not hold (broadleaf trees, oak, conifers past it) on the crest of pixel
+// (px.x, row). Trees stand on the planet-fixed cells of the tree map's lattice, one at most in
+// each. Whether a tree exists, its size and its foot (the crest where the tree itself stands, not
+// where this pixel looks) do not depend on the pixel, so a tree is one shape.
+float4 crest_crowns(int2 px, uint2 size, float3 pe, float3 off, float3 dir, float t, float foot, float back, RimStand st)
+{
+    float4 o = float4(0.0, 0.0, 0.0, 0.0);
+    float3x3 enu = float3x3(F.map_e.xyz, F.map_n.xyz, F.map_u.xyz);
+    MapPoint m = map_point(pe);
+    float3 d = mul(enu, dir), q = mul(enu, off);
+    float hl = max(length(d.xy), 0.05);
+    float2 e = d.xy / hl;
+    float g = d.z / hl;
+    float det = m.je.x * m.jn.y - m.jn.x * m.je.y;
+    float area = 1.0 / max(abs(det), 1e-6);
+    // Trees per cell; where one per cell is too few, wider crowns keep the cover.
+    float need = -log(1.0 - st.cover) * area;
+    float r0 = max(st.form.x, sqrt(need / PI));
+    float pe_cell = need / (PI * r0 * r0);
+    float2 dc = m.je * e.x + m.jn * e.y;
+    bool swap = abs(dc.y) > abs(dc.x);
+    float2 L = swap ? m.cell.yx : m.cell;
+    float2 D = swap ? dc.yx : dc;
+    float reach = BAND_M + 6.0;
+    int ks = D.x > 0.0 ? 1 : -1;
+    int k0 = int(floor(L.x - abs(D.x) * reach * float(ks)));
+    int n = min(int(2.0 * abs(D.x) * reach) + 2, 18);
+    float grow = 0.5 * foot;
+    for (int i = 0; i < n * 5; i++)
+    {
+        int k = k0 + ks * (i / 5);
+        float along = (float(k) + 0.5 - L.x) / D.x;
+        int c1 = int(floor(L.y + D.y * along)) + i % 5 - 2;
+        int2 c = swap ? int2(c1, k) : int2(k, c1);
+        uint3 h = pcg3d(uint3(asuint(c + F.map_cell.xy), F.crown_seed.x));
+        // A tree at the edge of the cover fades instead of being cut.
+        float w = saturate((pe_cell * 1.04 - float(h.x >> 8u) / 16777216.0) / 0.08);
+        float2 rel = float2(c) + (float2(float(h.y & 65535u), float(h.y >> 16u)) + 0.5) / 65536.0 - m.cell;
+        float2 x = float2(m.jn.y * rel.x - m.jn.x * rel.y, -m.je.y * rel.x + m.je.x * rel.y) / det; // metres east, north
+        float a = dot(x, e), b = e.y * x.x - e.x * x.y; // along the ray, to the right of it
+        float sz = 0.6 + 0.6 * float(h.z >> 8u) / 16777216.0;
+        float R = r0 * (0.75 + 0.25 * sz / 0.9);
+        if (w > 0.0 && abs(b) < R * 1.4 + grow && o.a < 0.99)
+        {
+            // The crest in the tree's own column.
+            int cx = clamp(px.x + int(round(b / foot)), 0, int(size.x) - 1);
+            uint rows = crest_rows.Load(int3(cx, px.y, 0));
+            float3 foot_p = pe;
+            float best = 60.0;
+            for (int s = 0; s < 3; s++)
+            {
+                uint row = s < 2 ? (rows >> (16u * uint(s))) & 0xffffu : uint(px.y);
+                if (row != 0xffffu)
+                {
+                    float3 pc = rel_at(int2(cx, int(row)), size);
+                    float gap = abs(dot(pc, dir) - t);
+                    if (gap < best)
+                    {
+                        best = gap;
+                        foot_p = pc;
+                    }
+                }
+            }
+            float3 f = mul(enu, foot_p - pe);
+            float dist = a - dot(f.xy, e); // the tree behind (+) or before the crest line
+            w *= (1.0 - smoothstep(0.75 * BAND_M, BAND_M, abs(dist))) * (a < back ? 1.0 : 0.0);
+            float z = q.z + (a - dot(q.xy, e)) * g - f.z + dist * dist / (2.0 * BEND_M);
+            float H = (st.form.z + st.form.y) * sz;
+            bool cone = float(h.z & 255u) >= st.dec * 256.0;
+            float hb = max(st.form.z - st.form.y, 0.0) * sz * (cone ? 0.45 : 1.0);
+            float zn = clamp((z - hb) / max(H - hb, 0.5), 0.0, 1.0);
+            // Uneven outline: every limb tier reaches out by its own amount on either side.
+            float tier = max(0.22 * (H - hb), 0.5);
+            float side = b > 0.0 ? 1.0 : 0.0;
+            float tz = z / tier;
+            float u0 = float(pcg3d(uint3(h.y, uint(int(floor(tz)) + 64), uint(side))).x >> 8u) / 16777216.0;
+            float u1 = float(pcg3d(uint3(h.y, uint(int(floor(tz)) + 65), uint(side))).x >> 8u) / 16777216.0;
+            float lump = 0.72 + 0.5 * lerp(u0, u1, smoothstep(0.0, 1.0, frac(tz)));
+            float2 dome = float2(2.0 * zn - 1.0, 0.0);
+            float Rz = R * lump * (cone ? 1.25 * (1.0 - zn) : sqrt(max(1.0 - dome.x * dome.x, 0.0)));
+            float cov = saturate(0.5 + (Rz - abs(b)) / foot) * saturate(0.5 + (H - z) / foot) * saturate(0.5 + (z - hb) / foot) * w;
+            // Lit tops over shaded skirts, mean 1 over the crown.
+            float shade = lerp(0.62, 1.3, zn) * (0.85 + 0.3 * float((h.x ^ h.z) & 255u) / 255.0);
+            o += float4(st.light * shade, 1.0) * (cov * (1.0 - o.a));
+        }
+    }
+    return o;
+}
+
 // Trees of the crest pixel (px.x, row) as pixel px sees them: hazed light times opacity, opacity.
 float4 crest_trees(int2 px, uint2 size, int row, float behind)
 {
@@ -105,6 +197,28 @@ float4 crest_trees(int2 px, uint2 size, int row, float behind)
     rim.dx = (normalize(wx.xyz / wx.w) - dir) * t;
     rim.dy = (normalize(wy.xyz / wy.w) - dir) * t;
     float4 c = stand_pixel(e, size, rim);
+    RimStand st = rim_stand;
+    if (st.cover * st.weight > 1e-3 && c.a < 0.99)
+    {
+        float foot = t * F.camera.w;
+        float wc = F.map_o.w > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, st.form.x / foot) : 0.0;
+        float4 b = float4(0.0, 0.0, 0.0, 0.0);
+        if (wc > 0.0)
+            b = crest_crowns(px, size, pe, rim.off, dir, t, foot, rim.back, st) * wc;
+        if (wc < 1.0)
+        {
+            // Crowns below a pixel: their mean opacity over the pixel's height.
+            float z = dot(rim.off, normalize(F.camera.xyz + pe)), top = st.form.z + st.form.y;
+            float a = 0.0;
+            for (int q = 0; q < 3; q++)
+            {
+                float zq = z + foot * (float(q) / 3.0 - 0.8333);
+                a += zq < top ? veg_skyline(st.cover, st.form, max(zq, 0.0), BEND_M) / 3.0 : 0.0;
+            }
+            b += float4(st.light, 1.0) * (a * (1.0 - wc));
+        }
+        c += b * (st.weight * (1.0 - c.a));
+    }
     if (c.a > 0.0)
     {
         c.a = min(c.a, 1.0);
@@ -117,7 +231,7 @@ float4 crest_trees(int2 px, uint2 size, int row, float behind)
         if (cs.x > 1u)
         {
             int2 b = e / 2;
-            float best = 1e30;
+            float best = 0.1 * t;
             float4 cl = float4(0.0, 0.0, 0.0, 1.0);
             for (int k = 0; k < 6; k++)
             {

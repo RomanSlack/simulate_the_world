@@ -77,6 +77,7 @@ struct StandFrame {
     map_rho: [f32; 4],
     map_tau: [f32; 4],
     rim: [f32; 4],
+    map_cell: [i32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -182,6 +183,7 @@ struct MapFrame {
     h0: f64,
     cell_i: [f32; 6],
     cell_j: [f32; 6],
+    origin: [i32; 2],
 }
 
 /// The map is rebuilt around the camera when it has moved this far from the map's middle (m),
@@ -216,9 +218,9 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
-/// the June mean holds the maple and oak among them). Raised with the measured needles, which are
-/// darker than the modelled ones: the product is 0.93 of the earlier one, its blue 0.7.
-const NEEDLE_LIT: [f32; 3] = [0.62, 0.65, 0.15];
+/// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
+/// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
+const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.12];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
@@ -332,6 +334,29 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         out[i + 3 + COVER_TABLE_N / 4][3] = (is_needle(&f) && !thicket && f.name != crate::PINYON_JUNIPER.name) as u32 as f32;
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
+    }
+    for c in 0..n {
+        let f = comms.iter().find(|q| q.id as usize == c && !q.nonvegetated).map(|q| form_of(&q.name).0);
+        out.extend(reference_rows(f.as_ref()));
+    }
+    out
+}
+
+/// Covers (0 to [`MAX_CLUMP_COVER`]) and sun zenith angles (10 degree steps) of [`reference_rows`].
+const REF_C: usize = 17;
+const REF_Z: usize = 8;
+
+/// The stand's shares at the reference geometry (level ground seen from above) behind the forms:
+/// two rows per cover, covers within zenith angles. The shader solved them 12 times per pixel.
+fn reference_rows(f: Option<&crate::Form>) -> Vec<[f32; 4]> {
+    let mut out = vec![[0.0; 4]; 2 * REF_C * REF_Z];
+    let Some(f) = f else { return out };
+    for (i, row) in out.chunks_mut(2).enumerate() {
+        let c = (i % REF_C) as f32 / (REF_C - 1) as f32 * MAX_CLUMP_COVER;
+        let z = ((i / REF_C) as f32 * 10.0).to_radians();
+        let w = crate::fractions(c, f, glam::Vec3::Z, glam::Vec3::new(z.sin(), 0.0, z.cos()), glam::Vec3::Z, glam::Vec3::Z);
+        row[0] = [w.gv, w.kg, w.dg, w.kc_dir];
+        row[1] = [w.kc_sky, w.kc_fill, w.kc_tr, 0.0];
     }
     out
 }
@@ -478,7 +503,7 @@ impl Stand {
         }
         if let Some((m, _)) = self.uploading.take_if(|(m, done)| *done == m.words.len()) {
             self.shared.front.set(back);
-            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j });
+            self.map = Some(MapFrame { anchor: m.anchor, enu: m.enu, h0: m.h0, cell_i: m.cell_i, cell_j: m.cell_j, origin: m.origin });
         }
     }
 
@@ -521,6 +546,7 @@ impl Stand {
             u.map_o = q.as_vec3().extend(1.0).to_array();
             u.map_axes = [m.enu.x_axis, m.enu.y_axis, m.enu.z_axis].map(|a| a.as_vec3().extend(0.0).to_array());
             u.map_axes[0][3] = m.h0 as f32;
+            u.map_cell = [m.origin[0], m.origin[1], 0, 0];
             u.map_i[..6].copy_from_slice(&m.cell_i);
             u.map_j[..6].copy_from_slice(&m.cell_j);
             u.map_rho = [self.needle_rho[0] * NEEDLE_LIT[0], self.needle_rho[1] * NEEDLE_LIT[1], self.needle_rho[2] * NEEDLE_LIT[2], 0.0];
