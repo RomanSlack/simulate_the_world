@@ -56,7 +56,7 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     uint code = uint(rk.z * 255.0 + 0.5);
     uint lith = min(code & 15u, 8u);
     float4 ar = ends[lith];
-    ar.rgb *= formation_tint(code); // the class's measured mean, shared out over its formations (ADR 0253)
+    ar.rgb *= formation_tone(code); // the class's measured mean, shared out over its formations (ADR 0253)
     if (rk.w <= 0.0 || lith == 0u || ar.w < 0.5 || rk.y <= 0.0)
         return r; // no field, no end member, or no rock: e = f = 0
     float3 rho_p = max(rho, 1e-4);

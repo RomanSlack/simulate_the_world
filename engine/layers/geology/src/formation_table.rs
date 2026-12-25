@@ -52,30 +52,31 @@ pub fn find(class: usize, form: usize) -> Option<&'static Entry> {
     TABLE.iter().find(|e| (e.class, e.form) == (class, form))
 }
 
-/// Colour of a formation over the mean of the named formations of its class, by rock area, so
-/// that the class keeps the mean the satellite measured. 1 where the table has no entry.
-pub fn tint(class: usize, form: usize) -> [f32; 3] {
-    let Some(e) = find(class, form) else { return [1.0; 3] };
+/// Brightness of a formation over the mean of the named formations of its class, by rock area, so
+/// that the class keeps the mean the satellite measured. 1 where the table has no entry. Only
+/// brightness: the hue of a 38 m cell is also its plants' (Weber and Thaynes read green).
+pub fn tone(class: usize, form: usize) -> f32 {
+    let Some(e) = find(class, form) else { return 1.0 };
     let of = || TABLE.iter().filter(|x| x.class == class);
-    let area: f32 = of().map(|x| x.rock_cells).sum();
-    std::array::from_fn(|k| e.seen[k] * area / of().map(|x| x.seen[k] * x.rock_cells).sum::<f32>())
+    luminance(e.seen) * of().map(|x| x.rock_cells).sum::<f32>() / of().map(|x| luminance(x.seen) * x.rock_cells).sum::<f32>()
+}
+
+fn luminance(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
 /// The Slang copy.
 pub fn slang() -> String {
     let mut s = String::from("// Generated from src/formation_table.rs (ADR 0253): do not edit.\n");
-    s += "// Colour of a rock formation over the mean of its lithology class, by the low 7 bits of\n";
+    s += "// Brightness of a rock formation over the mean of its lithology class, by the low 7 bits of\n";
     s += "// geology.rock's code: class | formation << 4.\n";
-    s += &format!("static const float3 FORMATION_TINT[{}] = {{\n", CLASSES * FORMS);
+    s += &format!("static const float FORMATION_TONE[{}] = {{\n", CLASSES * FORMS);
     for class in 0..CLASSES {
-        for form in 0..FORMS {
-            let [r, g, b] = tint(class, form);
-            let name = find(class, form).map_or(String::new(), |e| format!(" // {}", e.name));
-            s += &format!("    float3({r:.3}, {g:.3}, {b:.3}),{name}\n");
-        }
+        let tones: Vec<String> = (0..FORMS).map(|form| format!("{:.3}", tone(class, form))).collect();
+        s += &format!("    {}, // class {class}\n", tones.join(", "));
     }
-    s += "};\n\nfloat3 formation_tint(uint code)\n{\n";
-    s += &format!("    return FORMATION_TINT[min(code & 15u, {}u) * {FORMS}u + ((code >> 4u) & 7u)];\n}}\n", CLASSES - 1);
+    s += "};\n\nfloat formation_tone(uint code)\n{\n";
+    s += &format!("    return FORMATION_TONE[min(code & 15u, {}u) * {FORMS}u + ((code >> 4u) & 7u)];\n}}\n", CLASSES - 1);
     s
 }
 
@@ -91,19 +92,17 @@ mod tests {
             }
             assert!((1..CLASSES).contains(&e.class) && (1..FORMS).contains(&e.form) && e.rock_cells > 0.0, "{}", e.name);
             assert_eq!(TABLE.iter().filter(|x| (x.class, x.form) == (e.class, e.form)).count(), 1, "{}", e.name);
-            for k in 0..3 {
-                let of = || TABLE.iter().filter(|x| x.class == e.class);
-                let mean = of().map(|x| tint(x.class, x.form)[k] * x.rock_cells).sum::<f32>() / of().map(|x| x.rock_cells).sum::<f32>();
-                assert!((mean - 1.0).abs() < 1e-3, "class {}: mean tint {mean}", e.class);
-            }
+            let of = || TABLE.iter().filter(|x| x.class == e.class);
+            let mean = of().map(|x| tone(x.class, x.form) * x.rock_cells).sum::<f32>() / of().map(|x| x.rock_cells).sum::<f32>();
+            assert!((mean - 1.0).abs() < 1e-3, "class {}: mean tone {mean}", e.class);
         }
     }
 
-    /// Olympus: the steep Mutual cliffs are darker than the Tintic slabs below them, and not greener.
+    /// Olympus: the steep Mutual cliffs are darker than the Tintic slabs below them.
     #[test]
     fn mutual_is_darker_than_tintic() {
-        let (t, m) = (tint(2, 1), tint(2, 2));
-        assert!((0.78..0.88).contains(&(m[1] / t[1])) && m[1] / m[0] < 1.01 * t[1] / t[0], "{t:?} {m:?}");
+        let r = tone(2, 2) / tone(2, 1);
+        assert!((0.78..0.88).contains(&r), "{r}");
     }
 
     #[test]
