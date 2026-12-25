@@ -58,6 +58,7 @@ const BARK_ASPEN: Rgb = [0.400, 0.370, 0.300]; // below bark_birch, the measured
 const BARK_OAK: Rgb = [0.098, 0.085, 0.058]; // bark_oak
 const BARK_MAPLE: Rgb = [0.179, 0.156, 0.111]; // bark_maple
 
+#[allow(clippy::too_many_arguments)]
 const fn s(symbol: &'static str, form: Form, len_mm: f32, fresh: Rgb, old: Rgb, load: usize, cone_mm: Option<(f32, f32)>, bark: Rgb) -> Shed {
     Shed { symbol, form, len_mm, fresh, old, load, cone_mm, bark }
 }

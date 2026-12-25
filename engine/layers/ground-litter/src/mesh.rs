@@ -433,7 +433,7 @@ mod tests {
                 let mut last = usize::MAX;
                 for lod in 0..LODS {
                     let m = build(s, v, lod);
-                    assert!(!m.idx.is_empty() && m.idx.len() % 3 == 0 && m.idx.iter().all(|&i| (i as usize) < m.vtx.len()));
+                    assert!(!m.idx.is_empty() && m.idx.len().is_multiple_of(3) && m.idx.iter().all(|&i| (i as usize) < m.vtx.len()));
                     assert!(m.idx.len() < last, "{s:?} level {lod} is not cheaper");
                     last = m.idx.len();
                     for p in &m.vtx {

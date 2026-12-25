@@ -63,7 +63,7 @@ pub const REACH_M: f64 = 130.0;
 /// Branch pieces: mean length (m, assumed), thick end 30 mm x 2.4^u, thin end 0.55 of that. Their
 /// mean section (m2) turns the measured volume into a count.
 const BRANCH_M: f32 = 0.6;
-const BRANCH_M2: f32 = 0.785 * 0.0009 * 2.718 * 0.6175;
+const BRANCH_M2: f32 = 0.785 * 0.0009 * (4.76 / 1.751) * 0.6175;
 /// Stumps per log over 22.9 cm. Assumed: most down trees snap at the root or uproot, and
 /// inventory plots do not count natural stumps.
 const STUMPS_PER_LOG: f32 = 0.35;
@@ -286,6 +286,7 @@ impl Ctx<'_> {
         // a fixed scale: the unit is within 20% of it everywhere, and it must not vary by window
         libm::rint(m as f64 * 458.0) as i64
     }
+    #[allow(clippy::too_many_arguments)]
     fn item(&self, c: &Class, shape: Shape, pos: Vec3, len: f32, axis: Vec3, r: [f32; 2], rgb: Rgb, h: u32, decay: f32) -> Item {
         let bare = (self.sc.leaf_off && shape == Shape::Sprout) as u32;
         Item {
@@ -296,6 +297,7 @@ impl Ctx<'_> {
         }
     }
     /// A piece of wood lying between two points of the ground, clear of the standing stems.
+    #[allow(clippy::too_many_arguments)]
     fn lying(&self, c: &Class, s: &Slot, shape: impl Fn(f32) -> Shape, (d, len): (f32, f32), taper: f32, rgb: Rgb, decay: f32, lean: bool) -> Option<Item> {
         let g = s.more(1);
         let (half, r) = (self.units(len) / 2, self.units(d) / 2);

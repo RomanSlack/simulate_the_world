@@ -61,7 +61,7 @@ fn dead_wood_matches_the_inventory() {
         let count = logs.len() as f32 / ha;
         let len = logs.iter().map(|i| i.pos[3]).sum::<f32>() / ha;
         let v = logs.iter().map(|i| vol(i)).sum::<f32>() / ha;
-        let fine = items.iter().filter(|i| is(i, Shape::Branch) && within(i, 25.0)).map(|i| vol(i)).sum::<f32>() / (std::f32::consts::PI * 625.0 / 1e4 * drive);
+        let fine = items.iter().filter(|i| is(i, Shape::Branch) && within(i, 25.0)).map(vol).sum::<f32>() / (std::f32::consts::PI * 625.0 / 1e4 * drive);
         let seed = items.iter().filter(|i| (is(i, Shape::Sapling) || is(i, Shape::Sprout)) && within(i, 40.0)).count() as f32 / (std::f32::consts::PI * 1600.0 / 1e4 * drive);
         let want: f32 = l.logs.iter().sum();
         println!(

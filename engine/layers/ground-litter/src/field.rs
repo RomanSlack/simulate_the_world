@@ -121,8 +121,8 @@ impl Field {
                     let a = &mut acc[y as usize * N + x as usize];
                     a.fall[g] += w;
                     a.twig += w * twig;
-                    for c in 0..3 {
-                        a.rgb[g][c] += w * rgb[c];
+                    for (sum, c) in a.rgb[g].iter_mut().zip(rgb) {
+                        *sum += w * c;
                     }
                     a.len[g] += w * (s.len_mm as u32).min(124);
                     if g == 1 {
