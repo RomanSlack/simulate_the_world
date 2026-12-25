@@ -707,6 +707,8 @@ impl LiveWeather {
 
 pub struct Engine {
     pub weather: LiveWeather,
+    /// `cloud_time_s` and `weather` at startup (`restart_scene`).
+    scene_start: (f64, LiveWeather),
     blocks: Option<crate::blocks::Blocks>,
     ground_grain: bool,
     forest_floor: bool,
@@ -849,6 +851,24 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
     }
 }
 
+/// The rock field at a point (finest cube units), for the conifers' tree map (ADR 0090).
+fn rock_at(f: &stw_geology::RockField, face: u32, i: u32, j: u32) -> Option<stw_trees_conifer_stand::map::RockAt> {
+    let level = (12..=18usize).rev().find(|&l| f.word(l, face, i >> (32 - l), j >> (32 - l)).is_some())?;
+    let sh = 32 - level;
+    let c = stw_geology::decode(f.word(level, face, i >> sh, j >> sh)?);
+    // 4-bit margin of the 2.4 m sub-cell, 2 degrees a step (geology MASK_WORDS)
+    let margin = c.mask.and_then(|m| {
+        let l = f.levels[level].as_ref()?;
+        let slot = l.slots[(((j >> sh) / 64 - l.pj0) * l.npi + ((i >> sh) / 64 - l.pi0)) as usize];
+        let base = f.mask_base[slot as usize];
+        let (x, y) = ((i >> (sh - 4)) & 15, (j >> (sh - 4)) & 15);
+        let k = y * 16 + x;
+        let word = f.masks.get(base as usize + m as usize * stw_geology::MASK_WORDS + (k >> 3) as usize).filter(|_| base != u32::MAX)?;
+        Some((((word >> ((k & 7) * 4)) & 15) as f32 - 7.5) * 2.0)
+    });
+    Some(stw_trees_conifer_stand::map::RockAt { f: c.f, on_rock: c.stand_on_rock, cover: f.cover(level, face, i >> sh, j >> sh), margin })
+}
+
 fn forest_calibration(store: Option<&AlbedoStore>) -> (Vec<stw_trees_conifer_stand::JuneCommunity>, f32) {
     let idx = store.map(|a| &a.index);
     let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
@@ -946,20 +966,20 @@ impl Engine {
         let near_conifers = match (&forest_field, d.trees) {
             (Some(field), true) => {
                 let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
-                let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
                 let th = terrain.clone();
                 let ta = terrain.clone();
                 let reference = AlbedoStore::dir_for_day(173).map(|(path, _, _)| path);
                 let pages = placement_pages(ta.albedo.as_ref(), reference.as_deref())?;
                 let (cover, cover_day) = forest_calibration(pages.as_ref().or(ta.albedo.as_ref()));
+                // The rock field's word at a tree (ADR 0090): the finest cell that has one.
+                let rock_field = if d.rock { stw_geology::RockField::open(&stw_geology::RockField::default_dir()).ok() } else { None };
                 Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
                     field: field.clone(),
                     forms: stw_trees_conifer_stand::pass::forms_table(&near, &cover, cover_day, true),
                     octaves,
                     crown_seed,
-                    topo,
-                    edge,
-                    height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
+                    height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
+                    rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
                         (land > 0.0).then_some(rgb)
@@ -1059,6 +1079,7 @@ impl Engine {
                         near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
                         near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
                         near_footprint: crate::horizon::hzk(9, 1.0) as f32,
+                        near_start_footprints: crate::horizon::hzk(11, 1.0) as f32,
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1143,7 +1164,7 @@ impl Engine {
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
-                s.handover = Some(hand_slot.clone());
+                s.placement = near_conifers.clone();
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             if shrubs.is_some() {
@@ -1159,7 +1180,8 @@ impl Engine {
         graph.add_pass(Box::new(resolve));
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
-        let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        if let Some(l) = &mut lakes { l.set_terrain(terrain.clone()); }
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
         // Reconstruct cloud radiance before water for same-frame sky reflections.
@@ -1280,6 +1302,12 @@ impl Engine {
         // A wet start places the advancing shelf over the valley, while
         // the forecast walk still begins ahead of the front.
         let wet_front = start_rain && cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
+        let scene_start = (
+            if wet_front { 900. } else { 0. },
+            if start_rain {
+                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
+            } else { LiveWeather::default() },
+        );
         Ok(Self {
             width: w,
             height: h,
@@ -1320,7 +1348,7 @@ impl Engine {
             wind_epoch: None,
             wind_heights: Default::default(),
             cloud_columns,
-            cloud_time_s: if wet_front { 900. } else { 0. },
+            cloud_time_s: scene_start.0,
             clock_rate: 0.0,
             moonlight: true,
             moon_key: false,
@@ -1331,9 +1359,8 @@ impl Engine {
             walk_contact: false,
             snow,
             storm,
-            weather: if start_rain {
-                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
-            } else { LiveWeather::default() },
+            weather: scene_start.1,
+            scene_start,
             materials,
             geology,
             rock_debug: 0,
@@ -1395,7 +1422,7 @@ impl Engine {
     /// top-of-atmosphere irradiance, by height, through sunset. Cached.
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> SunBeam {
         if let Some(b) = self.sun_cache
-            && (b.up - up).length() < 1e-3
+            && (b.up - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
             && (b.dir - sun).length() < 1e-4
             && b.toa == toa
         {
@@ -1413,7 +1440,7 @@ impl Engine {
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
         // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
         // The lifted table stays valid while the sun sinks (same elevation, any azimuth).
-        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && (b.up - up).length() < 1e-3);
+        let kept = self.sun_cache.filter(|b| el < SUN_LIFT_DEG && b.lifted && b.toa == toa && (b.up - up).length() < 1e-4);
         let day = kept.map_or_else(|| stw_atmosphere::sun_by_height(up.to_array(), lifted.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N), |b| b.day.to_vec());
         let e_ref = day[0].map(f64::from);
         let mut colour: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
@@ -1487,6 +1514,18 @@ impl Engine {
     pub fn reset_light_history(&mut self) {
         self.meter_after = Some(self.frame);
         self.taa_reset = true;
+    }
+
+    /// Everything that carries over from earlier frames back to its state at startup, so each
+    /// still of a list (`--shots A,B`) is the image it would be on its own.
+    pub fn restart_scene(&mut self) {
+        self.reset_light_history();
+        self.exposure.eye_active = false;
+        self.sun_cache = None;
+        self.albedo_cache = None;
+        self.wind_epoch = None;
+        self.grass_time_s = 0.0;
+        (self.cloud_time_s, self.weather) = self.scene_start;
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
@@ -1586,20 +1625,20 @@ impl Engine {
             column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
         } else { 1. };
         let (rain, snow) = (rain * region * rain_edge, snow * region);
-        if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
-            if timed_deck || adjusting {
-                let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
-                let deck = forecast * base + coverage;
-                let mut st = state.lock().unwrap();
-                // A static density cache cannot follow changing coverage.
-                st.settings.clip.enabled = false;
-                st.params.deck_fraction = deck;
-                let deck = 1. + (deck - 1.) * region;
-                for layer in &mut col.layers {
-                    layer.cover *= f64::from(deck);
-                    layer.cover_lod0 *= f64::from(deck);
-                    layer.water_path_g_m2 *= f64::from(deck);
-                }
+        if let (Some(state), Some(col)) = (&self.clouds, &mut column)
+            && (timed_deck || adjusting)
+        {
+            let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
+            let deck = forecast * base + coverage;
+            let mut st = state.lock().unwrap();
+            // A static density cache cannot follow changing coverage.
+            st.settings.clip.enabled = false;
+            st.params.deck_fraction = deck;
+            let deck = 1. + (deck - 1.) * region;
+            for layer in &mut col.layers {
+                layer.cover *= f64::from(deck);
+                layer.cover_lod0 *= f64::from(deck);
+                layer.water_path_g_m2 *= f64::from(deck);
             }
         }
         let mut water_sky = None;

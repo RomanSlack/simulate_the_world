@@ -218,9 +218,9 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
         // Deflect fine structure more at the edge of the large packets.
         sc += drift;
         float3 coarse = gnoise(sc / float2(0.5, 0.45), 61u, 4095);
-        sc += 0.063 * float2(-coarse.z, coarse.y);
+        sc += 0.020 * float2(-coarse.z, coarse.y);
         float3 mid = k_c > 0.0 ? k_c * gnoise(sc / float2(0.125, 0.14), 63u, 16383) : 0.0;
-        sc += 0.018 * float2(-mid.z, mid.y);
+        sc += 0.006 * float2(-mid.z, mid.y);
         float3 fine = k_f > 0.0 ? k_f * gnoise(sc / float2(0.0625, 0.045), 65u, 32767) : 0.0;
         float n_C = coarse.x;
         float n_c = mid.x;
@@ -254,9 +254,9 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
             a_soft = lerp(a_soft, a_body, w_body);
         }
         a_soft = lerp(a_soft, 1.0, saturate((p - WW_P_CAP) / (1.0 - WW_P_CAP)));
-        // In high-power rapids, mix in the resolved 18 cm eddies
-        // instead of stretching all structure by transit time.
-        float blend18 = .52 * rapid * w_body;
+        // Break the foam up by eddies in metres. Structure in transit time stretches
+        // with speed and reads as marbled strands (swarm water-snow, 2026-12-24).
+        float blend18 = lerp(.7, .85, rapid) * w_body;
         float packet = p + min(p, 1. - p) * clamp(4.4 * smallPacket, -1., 1.);
         float cover = lerp(a_soft, packet, blend18);
         float energy = lerp(a_soft * a_soft, packet * ww_albedo_weight(p), blend18);
@@ -294,12 +294,15 @@ float ww_soft_th(float p, int table)
     return lerp(WW_TH_BODY[i], WW_TH_BODY[i + 1], f);
 }
 
-// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
-// water-lakes uses.
+// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
+// is Schlick's grazing term: the 2% that water reflects straight down (R0) is added here.
+// Twin of the one in src/pass.rs tests.
 float mean_fresnel(float cos_v, float sigma2)
 {
+    const float R0 = 0.0204;
     float s = sqrt(sigma2);
-    return pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    float grazing = pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    return R0 + (1.0 - R0) * grazing;
 }
 
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
@@ -643,9 +646,14 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // bubbles. In particular the falling sheet loses mesh coverage on
     // steep breaks, right where the roller is most active.
     float impactZone = saturate(2. * plume + smoothstep(.15, .65, s.grade));
-    float grains = max(hit, impactZone) * (1.0 - smoothstep(.009,.028,face_foot));
+    float grains = 1.0 - smoothstep(.009,.028,face_foot);
     if (grains > .001 && aer > .001)
     {
+        // Foam ends in clusters of bubbles, not in an edge: strongest at half cover, mean kept.
+        float fine = 1.0 - smoothstep(.004,.011,face_foot);
+        float dots = flow_wave(q,vel,.061,t,343u).x + (fine > 0.0 ? .8 * fine * flow_wave(q,vel,.022,t,345u).x : 0.0);
+        aer = lerp(aer, saturate(aer + 5.0 * aer * (1.0 - aer) * dots), grains);
+        grains *= max(hit, impactZone);
         float3 bubbles = flow_wave(q,vel,.059,t,341u);
         float holes = smoothstep(-.35,.24,.65 * boil + bubbles.x + .17*froth.y);
         float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
