@@ -257,7 +257,10 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
                 let k = 1.0 - (-DT / EYE_TAU_S).exp();
                 (body.eye_h + (target - body.eye_h) * k).clamp(target - 0.5, target + 0.5).max(g + 0.2)
             } else {
-                target
+                // In the air the eye moves with the feet and what it lagged behind fades out.
+                let k = 1.0 - (-DT / EYE_TAU_S).exp();
+                let eye_h = body.eye_h + vz * DT;
+                (eye_h + (target - eye_h) * k).clamp(target - 0.5, target + 0.5).max(g + 0.2)
             };
             cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, body.eye_h);
             body.vel = vh + u * vz;
