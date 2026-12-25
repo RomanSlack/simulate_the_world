@@ -777,7 +777,7 @@ FsOut bark_fs(VOut i)
     float2 uvx = ddx(uv), uvy = ddy(uv);
     float2 filter = abs(uvx) + abs(uvy);
     // Old cottonwood and willow bark splits into long interlacing ridges.
-    int around = uint(s.refl.w) == 4u ? 24 : 38;
+    int around = uint(s.refl.w) == 4u ? 24 : AROUND;
     float2 plates = float2(float(around), uint(s.refl.w) == 4u ? 4.7 : 1.9);
     float span = max(filter.x * plates.x, filter.y * plates.y);
     if (span < 1.2)
@@ -832,7 +832,7 @@ FsOut bark_fs(VOut i)
             float over = sign(det) / max(abs(det), 1e-10);
             float deep = s.bark.w * old * min(.085 * i.girth, .04) * (1.0 + .3 * exp(-1.2 * base_height));
             Furrows w = bark_furrows(uv * plates + warp, gx * over, gy * over, n, -normalize(i.wp), fr.sun.xyz,
-                                     deep * shown, 1.0 - smoothstep(.006, .014, fp), filter * plates, around, i.seed);
+                                     deep * shown, 1.0 - smoothstep(.006, .014, fp), filter * plates, i.seed);
             n = w.n;
             float top = smoothstep(.2, .8, w.r.h);
             // Weathered grey tops, some freshly flaked and tan, over red-brown furrows.
