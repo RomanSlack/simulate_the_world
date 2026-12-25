@@ -161,6 +161,14 @@ void lean_of(float3 root, float z, out float3 now, out float3 before)
     }
 }
 
+// A vertex of a triangle that is not drawn: most of a plant's last level, so before the light.
+VOut dropped()
+{
+    VOut o = (VOut)0;
+    o.pos = float4(2.0, 2.0, 0.5, 1.0);
+    return o;
+}
+
 struct Out
 {
     float4 shade : SV_Target0;
@@ -180,11 +188,10 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] float4 rot, [[vk::location(4)]] uint4 id)
 {
     VOut o;
-    uint c = vid % 6u;
-    uint corner = c < 3u ? c : (c == 3u ? 0u : c - 2u);
+    uint corner = vid % 4u;
     Arch a = archs[id.y];
-    Leaf l = leaves[vid / 6u];
-    float e = float(vid / 6u - a.range.x);
+    Leaf l = leaves[vid / 4u];
+    float e = float(vid / 4u - a.range.x);
     float full = tint.w, drawn = rot.z;
     uint kind = l.info & 15u;
     float sky = float((l.info >> 8u) & 255u) / 255.0;
@@ -193,6 +200,8 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     float2 season = F.season[kind].xy;
     bool caster = F.sky_w.w > 0.5;
     bool gone = e >= min(drawn, full) || h.x >= season.x;
+    if (gone)
+        return dropped();
 
     float3 p = l.p * q.scale;            // plant frame, world metres
     float3 along = snorm(l.dir), n = snorm(l.n);
@@ -262,7 +271,7 @@ VOut leaf_vs(uint vid : SV_VulkanVertexID,
     lean_of(pos.xyz, p.z, lean, lean0);
     float3 w = still + lean;
     o.motion = object_motion(F.view_proj, w, still + lean0);
-    gone = gone || (!caster && dot(w, w) < 0.0225); // no leaf against the lens
+    gone = !caster && dot(w, w) < 0.0225; // no leaf against the lens
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     o.wp = w;
     o.n = to_world(q, nn);
@@ -379,16 +388,19 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(2)]] float4 tint, [[vk::location(3)]] float4 rot, [[vk::location(4)]] uint4 id)
 {
     VOut o;
-    uint c = vid % 6u;
-    uint corner = c < 3u ? c : (c == 3u ? 0u : c - 2u);
+    uint corner = vid % 4u;
     Arch a = archs[id.y];
-    Seg s = segs[vid / 6u];
-    float e = float(vid / 6u - a.range.z);
+    Seg s = segs[vid / 4u];
+    float e = float(vid / 4u - a.range.z);
     Place q = place_of(pos, up_r, rot);
     bool caster = F.sky_w.w > 0.5;
     uint kind = s.info & 15u;
     float sky = float((s.info >> 8u) & 255u) / 255.0;
     float3 h = rnd3(s.info >> 16u, id.x);
+    float present = kind == 3u ? F.season[6].x : (kind == 4u ? F.season[5].x : 1.0);
+    // half a stalk's blooms are not left hanging: the stalk and its heads share the season
+    if (e >= rot.w || h.x >= present)
+        return dropped();
     bool end = corner >= 2u;
     float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
     float3 lp = end ? s.b : s.a;
@@ -404,9 +416,6 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     float r = (end ? s.rb : s.ra) * lerp(1.0, q.scale.x, 0.7);
     float wide = max(r, 0.30 * px);
     w += across * (sd * wide);
-    float present = kind == 3u ? F.season[6].x : (kind == 4u ? F.season[5].x : 1.0);
-    // half a stalk's blooms are not left hanging: the stalk and its heads share the season
-    bool gone = e >= rot.w || h.x >= present;
     float3 sun = to_plant(q, F.sun.xyz);
     float thick = tint.w / (float(a.range.y) * q.scale.x * q.scale.y * q.scale.z);
     float3 mid = 0.5 * (s.a + s.b);
@@ -424,7 +433,7 @@ VOut wood_vs(uint vid : SV_VulkanVertexID,
     o.trans = float3(0.0, 0.0, 0.0);
     o.uv = float2(sd, s.along + (end ? length(s.b - s.a) : 0.0));
     o.more = float4(1.0, h.z, r, kind <= 2u ? 1.0 : 0.0);
-    o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
+    o.pos = mul(F.view_proj, float4(w, 1.0));
     o.wp = w;
     o.across = across;
     o.n = normalize(cross(across, tg));
