@@ -298,3 +298,9 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 - Review views: `layers/weather/tools/set.sh OUT all`.
 
 Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.
+
+### 2026-12-25. The hours after rain (ADR 0307)
+
+`after_rain::at(showers, now, up)` gives one state from the rains so far: a haze factor, damp air, low cloud and the water left on leaf, rock, bark and soil by slope. The app uses the haze factor and the water on rock, soil and loose stone. `--weather auto,rained=H` puts a 15 mm rain before H hours solar time, `--weather storm` brings its own. Measurements: [air-wet.md](../../docs/research/air/air-wet.md). Pairs: `tools/after_rain.sh`.
+
+Open: plants have no wet state. Damp air, low cloud and `steam_extinction` have no reader yet. Drying ignores cloud, wind and cast shadow. Cost was not timed.
