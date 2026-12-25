@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-24
-**Affects:** trees-broadleaf, water-rivers (one CPU query), ecology (placement along creeks), apps/stw
+**Affects:** trees-broadleaf, grass, water-rivers (one CPU query), ecology (placement along creeks), apps/stw
 
 ## Context
 
@@ -24,6 +24,12 @@ its strip is wider than the belt, often beside the creek, and holds every specie
 3. New species: redosier dogwood, thinleaf alder. Herbs (lady fern, thimbleberry, cow parsnip)
    are made of the same leaf records without a wood mesh, and are drawn to 115 m.
 4. No conifer placed by the near stand roots closer than 1 m to the water.
+5. The near ecology window of `grass` takes a new profile, `canyon creek bank` (bluejoint and
+   small-winged sedge, leaf area about 3.5, both estimates), within 12 m of the water and 2.5 m
+   above it, fading out by 28 m and 6 m. Its ground is the forest floor of ADR 0113.
+6. The channel mask of `grass` marks creek beds, and the canopy pass paints them as gravel and
+   cobbles. Before, no layer drew ground there, and the far colour of the surrounding community
+   (oak, conifer) showed on the bed and as a black strip along the water.
 
 ## Alternatives considered
 

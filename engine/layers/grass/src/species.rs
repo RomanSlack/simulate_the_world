@@ -243,3 +243,15 @@ fn riparian_mix_depends_on_community() {
     assert_eq!(community_profile("Inter-Mountain Basins Montane Riparian Systems"), Some((1, 255)));
     assert_eq!(community_profile("Greasewood"), Some((2, 255)));
 }
+
+/// ADR 0129: a creek bank carries the leaf area of wet herbage, and none of it cures in June.
+#[test]
+fn creek_bank_is_dense_and_green() {
+    let p = &PROFILES[CREEK_BANK];
+    let lai: f32 = p.slots.iter().map(|(c, w)| {
+        let s = &SPECIES[species_index(c)];
+        assert!(*w == 0.0 || s.cured_share < 0.0, "{c}");
+        w * p.density * s.leaves as f32 * s.leaf_m * s.width_m * 0.7
+    }).sum();
+    assert!((2.0..5.0).contains(&lai), "leaf area {lai}");
+}
