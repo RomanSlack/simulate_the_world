@@ -92,6 +92,8 @@ pub const CROWN_CELL_M: f32 = 4.0;
 /// Crown radius in pixels over which the explicit crown term fades in (below: statistics only).
 /// Crowns are 3 to 5 times taller than their radius, so at 0.5 px a tree still spans two or more
 /// pixels of height (ADR 0091; 0.7 and 2.0 left bare smooth slopes past about 8 km).
+/// Below 0.7 only because crowns count by pixel coverage (`tree_trace` in stand.slang): without it
+/// they sparkle against bright rock (vv001's gully).
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.5, 1.2];
 
 /// Radii of the explicit crown term (CPU twin of the shader's crown block): the stand's
