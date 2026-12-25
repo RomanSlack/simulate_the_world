@@ -9,7 +9,7 @@ use glam::{DVec3, UVec2};
 use stw_core_coords::CameraState;
 use stw_planet_shape::{geodetic_to_ecef, normal_from_geodetic};
 use stw_render_core::{FrameGraph, GpuContext, vis::VIS_DEPTH};
-use stw_terrain_micro::soil::{MATERIAL, SURFACE, SoilDetail};
+use stw_terrain_micro::soil::{MATERIAL, SURFACE, SoilDetail, TUFTS, TuftGrid};
 
 const SIZE: [u32; 2] = [1280, 720];
 /// name, lat, lon, heading, pitch, eye (m), vertical fov, sun azimuth, sun elevation (deg)
@@ -100,7 +100,28 @@ fn main() {
     let normal = tex("terrain.normal", wgpu::TextureFormat::Rgb10a2Unorm);
     graph.import_texture(VIS_DEPTH, depth.clone());
     graph.import_texture(stw_terrain::gpu::NORMAL, normal.clone());
-    let mut soil = SoilDetail::new(&gpu, &mut graph, w, h);
+    // STW_GROUND_HISTORY=1: with the history of ADR 0182, on a slope of STW_LAB_SLOPE (rise toward
+    // the north) among STW_LAB_TUFTS made-up tufts a square metre
+    let var = |n: &str, d: f64| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let history = var("STW_GROUND_HISTORY", 0.0) == 1.0;
+    let slope = var("STW_LAB_SLOPE", 0.06);
+    let per_cell = var("STW_LAB_TUFTS", 2.0) / 16.0;
+    let grid: Vec<u32> = (0..384 * 384)
+        .map(|i| {
+            let h = stw_terrain_micro::history::hash([i % 384, i / 384], 77);
+            let (r, l) = (6 + (h >> 24 & 15), 90 + (h >> 16 & 127));
+            if f64::from(h & 1023) < 1024.0 * per_cell { l << 22 | r << 16 | (h.rotate_left(9) & 0xffff) } else { 0 }
+        })
+        .collect();
+    let tufts = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("tufts"), size: 384 * 384 * 4, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    gpu.queue.write_buffer(&tufts, 0, bytemuck::cast_slice(&grid));
+    graph.import_buffer(TUFTS, tufts);
+    let normal = move |lat: f64, lon: f64| {
+        let up = normal_from_geodetic(lat.to_radians(), lon.to_radians());
+        let east = DVec3::new(-lon.to_radians().sin(), lon.to_radians().cos(), 0.0);
+        (up - up.cross(east) * slope).normalize()
+    };
+    let mut soil = SoilDetail::new(&gpu, &mut graph, w, h, history.then(|| Box::new(normal) as _));
     for (name, [lat, lon, head, pitch, eye, fov, saz, sel]) in VIEWS {
         if !names.is_empty() && !names.iter().any(|n| n == name) {
             continue;
@@ -138,8 +159,8 @@ fn main() {
         let q = |v: f64| ((v * 0.5 + 0.5) * 1023.0).round() as u32;
         put(&normal, &vec![q(up.x) | q(up.y) << 10 | q(up.z) << 20 | 3 << 30; (w * h) as usize]);
         let t = std::time::Instant::now();
-        for _ in 0..if turn == 0 { 80 } else { 2 } {
-            soil.set_frame(&gpu, &cam, sun, *eye);
+        for _ in 0..if turn == 0 { if history { 160 } else { 80 } } else { 2 } {
+            soil.set_frame(&gpu, &cam, sun, *eye, Some(TuftGrid { origin: geodetic_to_ecef(la, lo, 1400.0), east, north }));
             graph.run_frame(&gpu).unwrap();
         }
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());

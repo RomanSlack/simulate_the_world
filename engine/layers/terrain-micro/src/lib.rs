@@ -8,6 +8,7 @@
 
 pub mod block_shape;
 pub mod ground;
+pub mod history;
 pub mod pass;
 pub mod recipe;
 pub mod soil;

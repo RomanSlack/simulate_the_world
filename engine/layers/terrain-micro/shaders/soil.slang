@@ -27,6 +27,12 @@ struct SoilFrame
 
 struct Job { int4 at; Soil corner[4]; };   // level, tile x, tile y, region seed; SW SE NW NE
 
+// One 2 m cell of the history (ADR 0182): cell x, y, region seed; then 4 x 4 nodes, one cell
+// apart from one cell before it: slope east, north (1/64 mm a texel), stone cover, roundness (x 1024)
+struct HistJob { int4 at; int4 node[16]; };
+// Where the tuft grid lies: region units of its middle, 1 on; region metres -> its east and north
+struct Tufts { int4 at; float4 to; float4 frac_; };
+
 [[vk::binding(0, 0)]] ConstantBuffer<SoilFrame> F;
 [[vk::binding(1, 0)]] StructuredBuffer<Job> jobs;
 [[vk::binding(2, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> height_w;
@@ -39,6 +45,140 @@ struct Job { int4 at; Soil corner[4]; };   // level, tile x, tile y, region seed
 [[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_surface;
 [[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_material;
 
+[[vk::binding(11, 0)]] StructuredBuffer<HistJob> hist_jobs;
+[[vk::binding(12, 0)]] ConstantBuffer<Tufts> tufts_at;
+[[vk::binding(13, 0)]] StructuredBuffer<int4> state;
+[[vk::binding(14, 0)]] RWStructuredBuffer<int4> state_w;
+[[vk::binding(15, 0)]] StructuredBuffer<uint> tufts;     // grass.emergent (grass's contract)
+[[vk::binding(16, 0)]] [[vk::image_format("rg32ui")]] WTexture2D<uint2> hist_w;
+[[vk::binding(17, 0)]] Texture2D<uint2> hist;            // HIST_CELLS x HIST_CELLS cells, wrapped
+
+static const int HIST_CELLS = 48;
+static const int TUFT_N = 384;       // grass::EMERGENT_N, its cell of 0.25 m
+static const float TUFT_CELL = 0.25;
+
+// ------------------------------------------------------------------ the history
+int4 hist_node(HistJob j, int2 t)    // t: texel of the patch
+{
+    int2 u = (t - GH_RIM) * 64 + 32 + 4096;
+    int2 i = u >> 12, f = u & 4095;
+    int k = i.y * 4 + i.x;
+    int4 a = (j.node[k] * (4096 - f.x) + j.node[k + 1] * f.x) >> 12;
+    int4 b = (j.node[k + 4] * (4096 - f.x) + j.node[k + 5] * f.x) >> 12;
+    return (a * (4096 - f.y) + b * f.y) >> 12;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void hist_start(uint3 id : SV_DispatchThreadID)
+{
+    HistJob j = hist_jobs[id.z];
+    int2 t = int2(id.xy);
+    int2 p = j.at.xy * 4096 + (t - GH_RIM) * 64 + 32;
+    uint seed = uint(j.at.z);
+    float stands = 0.0, shelter = 0.0;
+    if (tufts_at.at.z == 1)
+    {
+        float2 m = float2(p - tufts_at.at.xy) * UNIT - tufts_at.frac_.xy;
+        float2 g = float2(dot(tufts_at.to.xy, m), dot(tufts_at.to.zw, m)) / TUFT_CELL + float(TUFT_N / 2);
+        int2 c0 = int2(floor(g));
+        for (int k = 0; k < 25; k++)
+        {
+            int2 c = c0 + int2(k % 5 - 2, k / 5 - 2);
+            uint key = all(c >= 0) && all(c < TUFT_N) ? tufts[c.y * TUFT_N + c.x] : 0u;
+            if (key != 0u)
+            {
+                float2 root = float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0;
+                float d = length(root - g) * TUFT_CELL;
+                float r = 0.012 + 0.28 * float((key >> 16u) & 63u) * 0.01;     // stem base, from the crown
+                stands = max(stands, saturate(1.5 - d / r));
+                shelter = max(shelter, saturate(1.0 - (d - r) / (1.6 * r + 0.09)));
+            }
+        }
+    }
+    int4 n = hist_node(j, t);
+    float cob = s_cobbles(p, float(n.z) / 1024.0, seed), worn = float(n.w) / 1024.0;
+    float cover[2] = { 0.06, 0.10 };
+    for (int i = 0; i < 2; i++)
+    {
+        float c = cover[i] * cob;
+        if (c > 0.002)
+        {
+            SGrain q = s_grains(p, uint(8 - i), seed ^ (0xA001u + uint(i) * 0x101u), c, i == 0 ? 0.42 : 0.50, worn, 0.30, 0.0);
+            if (q.id != 0u && q.h > 0.0) { stands = max(stands, 0.9); shelter = max(shelter, 0.5); }
+        }
+    }
+    state_w[(id.z * uint(GH_SIDE) + id.y) * uint(GH_SIDE) + id.x] = gh_start(p, seed, int(round(255.0 * stands)), int(round(255.0 * shelter)));
+}
+
+void hist_step(uint3 id, int s)
+{
+    int2 t = int2(id.xy);
+    int base = int(id.z) * GH_SIDE * GH_SIDE;
+    int4 a = state[base + t.y * GH_SIDE + t.x];
+    int2 slope = hist_node(hist_jobs[id.z], t).xy;
+    GhMove sum;
+    sum.bed = 0; sum.stone = 0; sum.litter = 0; sum.water = 0; sum.moved = 0;
+    for (int k = 0; k < 9; k++)
+    {
+        if (k != 4)
+        {
+            int2 o = int2(k % 3 - 1, k / 3 - 1);
+            int2 q = clamp(t + o * s, int2(0), int2(GH_SIDE - 1));
+            GhMove m = gh_move(a, state[base + q.y * GH_SIDE + q.x], o, s, slope);
+            sum.bed += m.bed; sum.stone += m.stone; sum.litter += m.litter; sum.water += m.water; sum.moved += m.moved;
+        }
+    }
+    state_w[base + t.y * GH_SIDE + t.x] = gh_apply(a, sum);
+}
+[shader("compute")] [numthreads(8, 8, 1)] void hist_step4(uint3 id : SV_DispatchThreadID) { hist_step(id, 4); }
+[shader("compute")] [numthreads(8, 8, 1)] void hist_step2(uint3 id : SV_DispatchThreadID) { hist_step(id, 2); }
+[shader("compute")] [numthreads(8, 8, 1)] void hist_step1(uint3 id : SV_DispatchThreadID) { hist_step(id, 1); }
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void hist_store(uint3 id : SV_DispatchThreadID)
+{
+    int2 t = int2(id.xy);
+    int2 c = hist_jobs[id.z].at.xy;
+    int2 at = ((c % HIST_CELLS) + HIST_CELLS) % HIST_CELLS * GH_CORE + t;
+    hist_w.Store(uint2(at), gh_pack(state[(int(id.z) * GH_SIDE + t.y + GH_RIM) * GH_SIDE + t.x + GH_RIM]));
+}
+
+// The history at p, through a quadratic B-spline: its means stay, its texels do not show.
+History hist_at(int2 p)
+{
+    int2 c = p >> int2(6);
+    float2 f = (float2(p & int2(63)) + 0.5) / 64.0;
+    float2 w[3] = { 0.5 * (1.0 - f) * (1.0 - f), 0.75 - (f - 0.5) * (f - 0.5), 0.5 * f * f };
+    float2 d[3] = { f - 1.0, 1.0 - 2.0 * f, f };
+    History h = gh_none();
+    h.stone = 0.0; h.litter = 0.0; h.water = 0.0;
+    float moved = 0.0;
+    float2 grad = float2(0.0);
+    int side = HIST_CELLS * GH_CORE;
+    for (int k = 0; k < 9; k++)
+    {
+        int2 o = int2(k % 3, k / 3);
+        int2 q = (((c + o - 1) % side) + side) % side;
+        uint2 v = hist.Load(int3(q, 0));
+        float ww = w[o.x].x * w[o.y].y;
+        float l = float(v.x >> 24) / 32.0;
+        h.h += ww * (float(v.x & 0xffffu) - 32768.0) / 64000.0;
+        h.stone += ww * float((v.x >> 16) & 255u) / 32.0;
+        h.litter += ww * l;
+        h.water += ww * float(v.y & 255u) / 40.0;
+        moved += ww * float((v.y >> 8) & 255u) * 128.0;
+        h.stands += ww * float((v.y >> 16) & 255u) / 255.0;
+        grad += l * float2(d[o.x].x * w[o.y].y, w[o.x].x * d[o.y].y);
+    }
+    h.still = saturate(1.15 - moved / 7000.0);
+    float steep = length(grad);
+    h.along = steep > 1e-4 ? float2(-grad.y, grad.x) / steep * saturate(2.5 * steep) : float2(0.0);
+    h.on = true;
+    return h;
+}
+
 int2 level_origin(int L) { return int2(L & 1, L >> 1) * SIZE; }
 
 Soil soil_mix(Soil a, Soil b, float w)
@@ -49,9 +189,7 @@ Soil soil_mix(Soil a, Soil b, float w)
     return s;
 }
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void soil_bake(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
+void bake(uint3 gid, uint3 lid, bool with_history)
 {
     Job j = jobs[gid.y];
     int L = j.at.x;
@@ -59,11 +197,21 @@ void soil_bake(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     int2 texel = j.at.yz * TILE + tx;
     float2 w = (float2(tx) + 0.5) / float(TILE);
     Soil s = soil_mix(soil_mix(j.corner[0], j.corner[1], w.x), soil_mix(j.corner[2], j.corner[3], w.x), w.y);
-    Ground g = soil_eval((texel << L) + ((1 << L) >> 1), UNIT * float(1 << L), s, uint(j.at.w));
+    int2 p = (texel << L) + ((1 << L) >> 1);
+    History past = gh_none();
+    if (with_history) past = hist_at(p);
+    Ground g = soil_eval(p, UNIT * float(1 << L), s, uint(j.at.w), past);
     int2 at = level_origin(L) + (texel & (SIZE - 1));
     height_w.Store(uint2(at), g.h);
     colour_w.Store(uint2(at), sqrt(float4(g.rgb, g.litter)));
 }
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void soil_bake(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) { bake(gid, lid, false); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void soil_bake_history(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) { bake(gid, lid, true); }
 
 // ------------------------------------------------------------------ sampling
 // xy: metres from the camera in the region plane. Integer camera, so no large floats.

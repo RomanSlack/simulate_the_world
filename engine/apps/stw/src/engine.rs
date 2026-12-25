@@ -1119,7 +1119,12 @@ impl Engine {
             add_slot(&mut graph, "terrain_micro.raster");
             None
         };
-        let soil = glue::soil().then(|| stw_terrain_micro::soil::SoilDetail::new(gpu, &mut graph, w, h));
+        let soil = glue::soil().then(|| {
+            // ADR 0182: STW_GROUND_HISTORY=1 gives the ground its history (needs the grass's tuft grid)
+            let history = d.grass && std::env::var("STW_GROUND_HISTORY").as_deref() == Ok("1");
+            let t = terrain.clone();
+            stw_terrain_micro::soil::SoilDetail::new(gpu, &mut graph, w, h, history.then(|| Box::new(move |lat, lon| t.height_at(lat, lon, 21).1) as _))
+        });
         // Lighting (lighting-gi-0004): the real `lighting.sun` without cascades (no caster
         // geometry in render-core's pools yet), so contact, horizon and cloud terms from
         // `vis.depth`; the other four lighting passes are the layer's stubs. Horizon pages
@@ -1975,9 +1980,6 @@ impl Engine {
             tree_far: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
-        if let Some(s) = &mut self.soil {
-            s.set_frame(gpu, &cam, sun, cs.d_raw_m.max(0.0));
-        }
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
@@ -2152,6 +2154,13 @@ impl Engine {
         }
         if let Some(m) = &self.micro_plant {
             m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
+        }
+        if let Some(s) = &mut self.soil {
+            let tufts = self.grass.as_ref().and_then(|g| g.emergent_frame()).map(|e| {
+                let v = |a: [f32; 3]| glam::Vec3::from(a).as_dvec3();
+                stw_terrain_micro::soil::TuftGrid { origin: cam.pos + v(e.anchor_rel), east: v(e.basis_e), north: v(e.basis_n) }
+            });
+            s.set_frame(gpu, &cam, sun, cs.d_raw_m.max(0.0), tufts);
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
         if let Some(s) = &self.snow {
