@@ -2,7 +2,7 @@
 # Close conifer poses: tools/remote layers/trees-conifer/tools/near_shots.sh OUT WARM "name|stw flags" ...
 # or named poses (noon low bark ...). BUILD=1 builds first.
 set -uo pipefail
-export CARGO_TARGET_DIR=/root/target/conifer-near-x # /dev/shm is noexec
+export CARGO_TARGET_DIR=${NEAR_TARGET:-/root/target/conifer-near-x} # /dev/shm is noexec
 OUT=$(realpath -m "$1"); WARM=$2; shift 2; mkdir -p "$OUT"
 if [ "${BUILD:-1}" = 1 ]; then CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^(STW|error|warning: unused)|panicked|slangc failed|error\[|error:" -A12 | head -60; fi
 BIN=$CARGO_TARGET_DIR/release/stw

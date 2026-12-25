@@ -582,9 +582,9 @@ Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed
     float ridge = 1.0;
     if (furrowed > 0.0)
     {
-        int n = max(int(girth / (species == 0u ? 0.115 : 0.085)), 3);
-        float w = vnoise(float2(uv.x * n, uv.y * 2.6), n, seed) + 0.45 * vnoise(float2(uv.x * n * 2, uv.y * 7.0), n * 2, seed + 1u) + 0.18 * mid;
-        ridge = lerp(1.0, smoothstep(0.02, 0.42, abs(w)), furrowed);
+        int n = max(int(girth / (species == 0u ? 0.066 : 0.058)), 3);
+        float w = vnoise(float2(uv.x * n, uv.y * 3.4), n, seed) + 0.5 * vnoise(float2(uv.x * n * 2, uv.y * 9.0), n * 2, seed + 1u) + 0.18 * mid;
+        ridge = lerp(1.0, smoothstep(0.0, 0.10 + 0.16 * saturate(0.5 + 0.7 * wide), abs(w)), furrowed);
     }
     // Loose scales over the ridges, each lifted along its lower edge.
     float size = species == 3u ? 0.021 : 0.026;
@@ -681,7 +681,7 @@ float4 wood_fs(WOut i) : SV_Target0
     int wn = max(int(6.2831853 * i.foot * 6.0), 2);
     float patch = vnoise(float2(i.uv.x * wn, i.uv.y * 2.3), wn, seed + 31u);
     float3 rho = s.bark.rgb * lerp(0.72, 1.0, old) * (0.76 + 0.48 * b.id) * (1.0 + 0.20 * patch) * (0.86 + 0.28 * h01(i.seed + 3u));
-    float3 deep = species == 0u ? float3(0.105, 0.055, 0.032) : (species == 3u ? float3(0.075, 0.048, 0.038) : (species == 4u ? float3(0.05, 0.043, 0.036) : float3(0.085, 0.07, 0.055)));
+    float3 deep = species == 0u ? float3(0.072, 0.050, 0.036) : (species == 3u ? float3(0.075, 0.048, 0.038) : (species == 4u ? float3(0.05, 0.043, 0.036) : float3(0.085, 0.07, 0.055)));
     rho = lerp(rho, deep, saturate(b.crack * 0.85) * detail);
     if (species == 3u)
         rho = lerp(rho, float3(0.21, 0.105, 0.065), b.extra * 0.75);
