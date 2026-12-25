@@ -22,7 +22,7 @@
 //!     a photographer's grade for shots to post, never scored)
 //! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
 //! `--meter light` and `--ev-comp 0.33`; `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
-//! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to AOD 0.050 and no
+//! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to the clean AOD of the month (0.050 in June) and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
 //! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
@@ -749,9 +749,9 @@ impl Run {
         let flag = |f: &str| std::env::args().any(|a| a == f);
         let clean = flag("--clean-camera") || !(VIEWING_CAMERA || flag("--photo-camera"));
         if args.stand.is_some() {
-            // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
+            // Valley View profile (atmosphere-0013): the month's clean aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
-            engine.set_clean_summer_sky();
+            engine.set_clean_sky();
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
             engine.exposure.awb = true;
