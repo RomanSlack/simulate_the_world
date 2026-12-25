@@ -326,7 +326,7 @@ pub struct RiversGpu {
 }
 
 impl RiversGpu {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, rivers: Rivers) -> Result<Self, String> {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, rivers: impl Into<Arc<Rivers>>) -> Result<Self, String> {
         Self::new_with_stones(gpu, graph, rivers, None)
     }
 
@@ -336,7 +336,7 @@ impl RiversGpu {
     pub fn new_with_stones(
         gpu: &GpuContext,
         graph: &mut FrameGraph,
-        rivers: Rivers,
+        rivers: impl Into<Arc<Rivers>>,
         stones: Option<ResourceId>,
     ) -> Result<Self, String> {
         Self::new_with_scene(gpu, graph, rivers, stones, None)
@@ -346,7 +346,7 @@ impl RiversGpu {
     pub fn new_with_scene(
         gpu: &GpuContext,
         graph: &mut FrameGraph,
-        rivers: Rivers,
+        rivers: impl Into<Arc<Rivers>>,
         stones: Option<ResourceId>,
         scene: Option<ResourceId>,
     ) -> Result<Self, String> {
@@ -357,11 +357,12 @@ impl RiversGpu {
     pub fn new_with_profile(
         gpu: &GpuContext,
         graph: &mut FrameGraph,
-        rivers: Rivers,
+        rivers: impl Into<Arc<Rivers>>,
         stones: Option<ResourceId>,
         scene: Option<ResourceId>,
         ground: Option<&dyn Fn(f64, f64) -> f64>,
     ) -> Result<Self, String> {
+        let rivers: Arc<Rivers> = rivers.into();
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::FRAGMENT;
         let tex = |binding| wgpu::BindGroupLayoutEntry {
@@ -532,7 +533,7 @@ impl RiversGpu {
             reads: Box::leak(reads.into_boxed_slice()),
             bind: None,
         }));
-        Ok(RiversGpu { shared, rivers: Arc::new(rivers) })
+        Ok(RiversGpu { shared, rivers })
     }
 
     /// Refresh when the channel stone working set changes. Inputs are
