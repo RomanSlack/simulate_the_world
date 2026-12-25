@@ -85,6 +85,11 @@ pub fn register_pass(graph: &mut FrameGraph, pass: Box<dyn Pass>);
 // resources (buffer / binding / view by id), and compute() / raster() / encoder().
 ```
 
+`TransientDesc` is the argument of `declare_transient`, for any layer that needs a texture or buffer within one frame (today `water-lakes`, `water-rivers`, `lighting-gi`, `camera-optics`): `TransientDesc::Buffer { size, usage }` (bytes) or `TransientDesc::Texture { size, format, usage }` (always 2D, one mip, one sample).
+- `usage` must name every use by every pass, readers in other layers included: the graph adds nothing except the flags of transients that share the allocation.
+- The contents are undefined at the first use in a frame, because the memory may have served another transient. Write before reading; what must survive a frame is an imported `Shared` resource.
+- Declaring the same id again replaces the earlier description, and the size does not follow the render size by itself.
+
 Frame graph guarantees (implemented, `src/graph.rs`):
 - **Order.** For each resource, passes that write it without reading it run first, then passes that read and write it, then passes that only read it. Raster attachments count as writes, and a loaded (not cleared) attachment also counts as a read. Ties, including passes in the same phase, keep registration order. A cycle is an error.
 - **One wgpu pass per registered pass**, with timestamps at its begin and end (copy passes get encoder timestamps). The whole command buffer is bracketed by two encoder timestamps, so `gpu_ms_total` includes work outside passes and `render.timer_coverage` exposes it.
