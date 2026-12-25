@@ -49,7 +49,7 @@ fn channel_grade(segment: &stw_water_rivers::SegmentGpu) -> f64 {
 // Exposed bedrock can continue through a cliff where loose stones
 // cannot lodge. Fade it toward flat ground and away from the channel.
 fn outcrop_exposure(up_dot: f64, bank_m: f64) -> f64 {
-    ((0.96 - up_dot) / 0.18).clamp(0., 1.) * ((10. - bank_m) / 4.).clamp(0., 1.)
+    ((0.90 - up_dot) / 0.15).clamp(0., 1.) * ((10. - bank_m) / 4.).clamp(0., 1.)
 }
 
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
@@ -85,7 +85,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let channel = if let Some(r) = river {
                     let pt = p + origin;
                     if wall {
-                        if n.dot(up) >= 0.96 { continue; }
+                        if n.dot(up) >= 0.90 { continue; }
                         bank_m = r.distance_to_water_m(pt, 10.) as f64;
                         face = outcrop_exposure(n.dot(up), bank_m);
                         if face <= 0. { continue; }
@@ -124,7 +124,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                         let energy = (slope / 0.09).sqrt().min(1.0);
                         // A block can lodge on a step, but not on a free fall.
                         let grade = channel_grade(&r.segments[ch.segment as usize]);
-                        let support = ((1.15 - grade.max(slope)) / 0.80).clamp(0.0, 1.0);
+                        // Nor does the line through a lake carry any: it has no fall.
+                        let support = ((1.15 - grade.max(slope)) / 0.80).clamp(0.0, 1.0) * (grade / 0.004 - 0.5).clamp(0.0, 1.0);
                         let exposure = 0.45 + 0.55 * (ch.across.abs() as f64).powi(2);
                         let size = (0.18 + 1.35 * energy) / diameter;
                         support * exposure * size.min(1.0) * (0.58 + 0.68 * joint)
@@ -133,7 +134,20 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                         (1.0 - d / 1.25).max(0.0) * (0.55 / diameter).min(1.0)
                     };
                     let ledge = ((n.dot(up) - 0.45) / 0.40).clamp(0.0, 1.0);
-                    (apron * ledge, std::f64::consts::PI * u(4), 0.43 + 0.47 * u(9))
+                    // The current carries the small ones off: few stay in the main flow,
+                    // about a third on the wet margin.
+                    let keep = match (level, channel) {
+                        (25.., Some(ch)) => 0.05 + 0.30 * f64::from(ch.across.abs()).powi(2),
+                        (24, Some(_)) => 0.45,
+                        (_, Some(_)) => 0.8,
+                        (..=24, None) => 0.6,
+                        _ => 0.35,
+                    };
+                    if u(18) > keep { continue; }
+                    // Bedded: a third of its height is in the ground.
+                    let thickness = 0.43 + 0.47 * u(9);
+                    sink = 0.35 * diameter * 0.6 * apron * ledge * thickness;
+                    (apron * ledge, std::f64::consts::PI * u(4), thickness)
                 } else if bank {
                     // Hydroflattened lidar is the surface of open water. Use the
                     // source scale before micro-relief to select dry roots.
@@ -162,8 +176,14 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 };
                 let radius = diameter * (0.42 + 0.39 * u(3)) * weight * ((1.0 - rim) * 5.0).min(1.0);
                 if radius <= 0.0 { continue; }
-                let strike = if bank && !wall { DVec3::Z.cross(n) } else { up.cross(n) }.normalize_or_zero();
-                let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else { n };
+                if let (false, Some(ch)) = (wall, channel) {
+                    // The hydrographic surface can lie under the terrain sample. A stone in
+                    // the main flow reaches below it. At the edges that ground is dry bank.
+                    if ch.across.abs() < 0.7 { sink = sink.max(h - ch.surface_h + 0.35 * radius * thickness); }
+                }
+                // Loose stones come to rest near level, not along a steep bank.
+                let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else if river.is_some() { (n + 2.0 * up).normalize() } else { n };
+                let strike = if bank && !wall { DVec3::Z.cross(outward) } else { up.cross(n) }.normalize_or_zero();
                 let dip = outward.cross(strike);
                 let (s, c) = angle.sin_cos();
                 let axis = |v: DVec3, w: f64| v.as_vec3().extend(w as f32).to_array();
@@ -204,7 +224,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     let e = DVec3::new(-lon.sin(), lon.cos(), 0.0);
                     let down = e * ch.dir[0] as f64 + up.cross(e) * ch.dir[1] as f64;
                     let slope = channel_grade(&r.segments[ch.segment as usize]).min(2.0);
-                    axis(up + down * slope, (h - ch.surface_h).clamp(-0.1, 0.45))
+                    axis(up + down * slope, (h - sink - ch.surface_h).clamp(-2.0, 0.45))
                 } else if bank && river.is_none() {
                     axis(up, h - sink - BLANCHE.2)
                 } else { [0.0, 0.0, 0.0, 1.0] };
