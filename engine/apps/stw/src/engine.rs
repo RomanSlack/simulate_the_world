@@ -1161,6 +1161,10 @@ impl Engine {
         for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::COMPOSITE_PASS] {
             graph.set_timing_group(p, "atmosphere");
         }
+        if grass.is_some() {
+            graph.add_pass(Box::new(crate::blade_haze::BladeHaze::new(gpu, trees.is_some())));
+            graph.set_timing_group(crate::blade_haze::PASS, "atmosphere");
+        }
 
         // Celestial (celestial-0007): Sun and Moon discs, stars and the Milky Way added
         // into sky pixels after `atmosphere.composite`, attenuated by the atmosphere's own

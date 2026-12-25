@@ -17,6 +17,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../layers/water-lakes/shaders/rain_impacts.slang");
     println!("cargo:rerun-if-changed=../../layers/geology/shaders/rock_unmix.slang");
     println!("cargo:rerun-if-changed=../../layers/trees-broadleaf/shaders/far_shadow_read.slang");
+    println!("cargo:rerun-if-changed=../../layers/atmosphere/shaders");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {
@@ -26,20 +27,24 @@ fn main() {
     if !slangc.is_file() {
         panic!("\n\nstw-app: slangc not found at {}. Install Slang {SLANG_VERSION} (ADR 0001) or set SLANGC.\n\n", slangc.display());
     }
-    let src = dir.join("app.slang");
-    let result = Command::new(&slangc)
-        .arg(&src)
-        .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-I"])
-        .arg(&dir)
-        .arg("-I")
-        .arg(dir.join("../../../layers/geology/shaders"))
-        .arg("-I")
-        .arg(dir.join("../../../layers/water-lakes/shaders"))
-        .arg("-o")
-        .arg(out.join("app.spv"))
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
-    if !result.status.success() {
-        panic!("slangc failed on app.slang:\n{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+    for name in ["app", "blade_haze"] {
+        let src = dir.join(format!("{name}.slang"));
+        let result = Command::new(&slangc)
+            .arg(&src)
+            .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-I"])
+            .arg(&dir)
+            .arg("-I")
+            .arg(dir.join("../../../layers/geology/shaders"))
+            .arg("-I")
+            .arg(dir.join("../../../layers/water-lakes/shaders"))
+            .arg("-I")
+            .arg(dir.join("../../../layers/atmosphere/shaders"))
+            .arg("-o")
+            .arg(out.join(format!("{name}.spv")))
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
+        if !result.status.success() {
+            panic!("slangc failed on {name}.slang:\n{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+        }
     }
 }
