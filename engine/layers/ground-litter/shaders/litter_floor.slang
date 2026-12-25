@@ -294,7 +294,9 @@ LitterOut litter_floor(LitterIn i)
             lf_lay(s, drawn, max(dark, drawn), nm, nm * 1.75, rho, i.needle_rgb, lf_back(c, tilt), nk);
         }
 
-    float lk = lf_keep((form > 2u ? 0.6 : 0.85) * R, i.foot);
+    // R is half a leaf. Round and lobed leaves stay drawn to 2 pixels a leaf (lane band-10-3cm: aspen
+    // contrast at a 22 mm pixel 0.56, as the true 0.56; with 0.85 here it was 0.06).
+    float lk = lf_keep((form > 2u ? 0.6 : 2.1) * R, i.foot);
     if (lm > 1e-4)
         [unroll] for (uint k = 0u; k < 5u; k++)
         {
