@@ -15,6 +15,7 @@
 
 mod falls;
 mod obstacles;
+pub mod planform;
 mod surface;
 pub mod pass;
 
@@ -148,6 +149,8 @@ pub struct Rivers {
     pub cell_items: Vec<u32>,
     pub reaches: Vec<Reach>,
     pub mouths: Vec<Mouth>,
+    /// The regenerated valley river and its cut-off loops (empty until [`Rivers::naturalize`]).
+    pub natural: planform::Planform,
 }
 
 fn read_u32(dir: &Path, name: &str) -> Result<Vec<u32>, String> {
@@ -265,6 +268,7 @@ impl Rivers {
             cell_items,
             reaches,
             mouths,
+            natural: Default::default(),
         })
     }
 
@@ -370,6 +374,16 @@ impl Rivers {
                     let d = ((along - ac).powi(2) + across * across).sqrt() - s.b[2] as f64;
                     best = best.min(d);
                 }
+            }
+        }
+        // Still water in cut-off loops counts as water too (wetland-0001).
+        for o in &self.natural.oxbows {
+            let (ce, cn, _) = o.pts[o.pts.len() / 2];
+            if (ce - e).abs().max((cn - n).abs()) > 300.0 + max_m {
+                continue;
+            }
+            for &(x, y, w) in &o.pts {
+                best = best.min((x - e).hypot(y - n) - w);
             }
         }
         if best > max_m { f32::MAX } else { best as f32 }

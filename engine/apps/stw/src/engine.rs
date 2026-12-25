@@ -739,6 +739,8 @@ pub struct Engine {
     lakes: Option<stw_water_lakes::pass::Lakes>,
     /// water-rivers-0004 rivers when `--rivers`, using the same clock as waves.
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
+    /// wetland-0001: marsh and carved banks, with `--rivers` (`STW_WETLAND=0` turns it off).
+    wetland: Option<stw_wetland::Wetland>,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
@@ -854,10 +856,33 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
-        let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        let mut river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        // wetland-0001: the valley river takes a natural course before anything reads it.
+        let wet_field = match (&mut river_data, std::env::var("STW_WETLAND").as_deref()) {
+            (Some(Ok(r)), v) if v != Ok("0") => {
+                let t0 = Instant::now();
+                let plane = r.plane_axes();
+                let ground = |e: f64, n: f64| {
+                    let (lat, lon) = plane.geodetic(e, n);
+                    terrain.height_at(lat, lon, 20).0
+                };
+                r.naturalize(&ground);
+                let f = stw_wetland::field::WetField::build(r, &ground);
+                eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
+                if let Ok(p) = std::env::var("STW_WETDUMP") { // TEMP
+                    let mut o = String::new();
+                    for c in r.natural.course.iter().step_by(4) { let g = plane.geodetic(c.e, c.n); o += &format!("c {:.6} {:.6} {:.2} {:.1} {:.2} {:.0} {:.0}\n", g.0, g.1, c.h, c.half_width, c.bend, c.e, c.n); }
+                    for x in &r.natural.oxbows { let m = x.pts[x.pts.len() / 2]; let g = plane.geodetic(m.0, m.1); o += &format!("o {:.6} {:.6} {:.2} {:.2}\n", g.0, g.1, x.h, x.fill); }
+                    let _ = std::fs::write(p, o);
+                }
+                Some((Arc::new(f), plane))
+            }
+            _ => None,
+        };
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         graph.add_pass(Box::new(TerrainBridge));
+        let wetland = wet_field.map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
         let add_slot = |graph: &mut FrameGraph, name: &str| {
@@ -1101,6 +1126,9 @@ impl Engine {
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
+        if let Some(x) = &wetland {
+            x.add_ground(&mut graph);
+        }
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
         let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
@@ -1120,6 +1148,12 @@ impl Engine {
             l.register_surface(&mut graph, d.clouds.then_some(clouds_pass::RADIANCE));
         } else {
             add_slot(&mut graph, "water.surface");
+        }
+        if let Some(x) = &wetland {
+            x.add_plants(&mut graph);
+            for p in [stw_wetland::pass::GEOMETRY, stw_wetland::pass::GROUND, stw_wetland::pass::PLANTS] {
+                graph.set_timing_group(p, "wetland");
+            }
         }
         let entrances = match (&lakes, &rivers) {
             (Some(l), Some(r)) if std::env::var("STW_INLETS").as_deref() == Ok("1") =>
@@ -1294,6 +1328,7 @@ impl Engine {
             grass_time_s: 0.0,
             lakes,
             rivers,
+            wetland,
             forest,
             shrubs,
             star_profile,
@@ -1952,6 +1987,21 @@ impl Engine {
             );
         }
 
+        if let Some(x) = &self.wetland {
+            x.set_frame(
+                gpu,
+                &stw_wetland::WetlandFrame {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_vis: self.sun_vis,
+                    pre_exposure: pre,
+                    time_s: self.world_t,
+                    wind: velocity,
+                },
+            );
+        }
         if let Some(r) = &self.rivers {
             r.set_frame(
                 gpu,
