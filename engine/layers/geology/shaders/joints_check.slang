@@ -27,7 +27,7 @@ void joints_check_main(uint3 id : SV_DispatchThreadID)
     i.wiggle = q.wiggle;
     i.pinch = q.pinch.x;
     i.sun = q.sun.xyz;
-    i.levels = 6u;
+    i.levels = uint(q.pinch.y);
     i.seed = F.count.y;
     JnOut o = jn_eval(i);
     A a;

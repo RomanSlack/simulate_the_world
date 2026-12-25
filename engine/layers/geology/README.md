@@ -138,10 +138,12 @@ the facet change. The extra 27-cell search needs a valid budget run.
 
 `src/joints.rs` and its twin `shaders/joints.slang` cut rock by three sets of planes (dip joints, strike joints, beds), hierarchically from 64 m to 0.1 m. A block is split only inside itself, so a younger joint always ends on an older one. One walk returns height, slope, opening, occlusion, step shadow, tones and a block hash per level. `STW_QZ_WEATHERED=3` lets it draw the 64, 20 and 6 m blocks and leaves the rest to the cells of ADR 0093; the default is unchanged.
 
-Measured by `tools/joint_survey.py`: 48 mapped bedding symbols within 2 km average dip 48.4 toward 338.0 (UGS M-285DM); the lidar's dominant steep plane within 1.5 km dips 52.7 toward 340.1, so the great slabs are bedding planes. Along strike a cleft deeper than 0.3 m crosses the slabs every 36 m, deeper than 1 m every 102 to 188 m. The network gives one over 0.1 m wide every 62 m and over 0.33 m every 206 m.
+Measured by `tools/joint_survey.py`: 48 mapped bedding symbols within 2 km average dip 48.4 toward 338.0 (UGS M-285DM); the lidar's dominant steep plane within 1.5 km dips 52.7 toward 340.1, so the great slabs are bedding planes. Along strike a cleft deeper than 0.3 m crosses the slabs every 36 m, deeper than 1 m every 102 to 188 m. The network gives one over 0.1 m wide every 46 m and over 0.33 m every 118 m.
 
 Learned the hard way:
 
 - A joint lying along the surface has zero width. The slope of its wall was 0/0, and the face got black patches. The twin test passed, because every comparison with NaN is false. It now counts NaN as a miss.
 - The whole network down to 0.1 m reads as smooth hide at 20 m. Planar joints carry the large shapes; the cells carry the surface.
 - Shut joints need a dark groove. With only a step they read as pale raised seams.
+
+Before and after: `gallery/2026-12-25/scout-fracture-01-joint-network.jpg` (RTX 4090, one build before the last level switch). Seen by the author only, no blind review: at 300 m the clefts run straight and end on each other; at 20 m the rock is calmer than r19 and lacks its large dark breaks. Material p50 in shared runs, indicative only: vv014 0.25 to 0.31 ms, 300 m 0.42 to 0.49 ms. Still open: the 1 m cells read as scales at 300 m, and lane cliffs bends its blocks with another noise, so its edges and these clefts can part by metres.

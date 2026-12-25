@@ -88,7 +88,7 @@ pub struct JointIn {
     /// 8 m noise value: the great joints pinch and swell along their length.
     pub pinch: f32,
     pub seed: u32,
-    /// How many levels to walk: 3 stops at the 6 m blocks and leaves the rest to the caller.
+    /// How many levels to walk, 3 to 6: 3 stops at the 6 m blocks and leaves the rest to the caller.
     pub levels: usize,
 }
 

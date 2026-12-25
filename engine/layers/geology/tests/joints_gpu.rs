@@ -58,7 +58,7 @@ fn joints_gpu_matches_twin() {
                 sun: (Vec3::from_array(r(8)) + Vec3::Z * 0.6).normalize(),
                 pinch: r(6)[0],
                 seed: 1,
-                levels: LEVELS,
+                levels: LEVELS - (k / 4 % 4) as usize,
             }
         })
         .collect();
@@ -72,7 +72,7 @@ fn joints_gpu_matches_twin() {
             fall: v4(i.fall, 0.0),
             bend: [i.bend.0, i.bend.1.x, i.bend.1.y, i.bend.1.z],
             wiggle: [i.wiggle.0, i.wiggle.1.x, i.wiggle.1.y, i.wiggle.1.z],
-            pinch: [i.pinch, 0.0, 0.0, 0.0],
+            pinch: [i.pinch, i.levels as f32, 0.0, 0.0],
             sun: v4(i.sun, 0.0),
         })
         .collect();
