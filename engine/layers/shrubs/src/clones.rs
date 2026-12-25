@@ -37,7 +37,9 @@ pub fn on() -> bool {
 }
 
 pub fn split_table() -> Vec<[f32; 4]> {
-    let v: Vec<f32> = include_str!("clone_split.txt").split_whitespace().map(|x| x.parse().expect("number")).collect();
+    // `STW_CLONE_SPLIT`: a table not built in yet (tools/clones_all.sh)
+    let text = std::env::var("STW_CLONE_SPLIT").ok().and_then(|p| std::fs::read_to_string(p).ok());
+    let v: Vec<f32> = text.as_deref().unwrap_or(include_str!("clone_split.txt")).split_whitespace().map(|x| x.parse().expect("number")).collect();
     let t: Vec<[f32; 4]> = v.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
     assert_eq!(t.len(), SPLIT.iter().product::<usize>());
     t
@@ -177,7 +179,7 @@ pub fn canopy_top(cl: &Clones, at: &At, q: Vec3, wl: f32) -> Top {
     let slope = if m > 0.0 { DOME_K * cl.top_of(i1) * (0.45 / CLONE_EDGE_M * (-m / CLONE_EDGE_M).exp() + 0.22 / CLONE_RIM_M * (-m / CLONE_RIM_M).exp()) } else { 0.0 };
     let hdome = DOME_K * hd * inside;
     let mut t = Top { h: hdome, hk: hd, m, grad: gm * slope, lum: cl.a[i1][2], tone: cl.a[i1][3] };
-    if wl > 0.0 {
+    if wl > 0.0 && m > -4.6 {
         let (mut best, mut grad, mut hk1, mut lum1, mut tone1) = (LUMP_FILL * hd * inside, Vec3::ZERO, hd, t.lum * 0.95, t.tone);
         let u = at.sub + q * 256.0;
         let pt = at.p + u.floor().as_ivec3();

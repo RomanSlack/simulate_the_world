@@ -152,7 +152,7 @@ Top canopy_top(in Clones cl, int3 P, float3 sub, float3 q, float wl, float4 eye)
     t.grad = gm * (m.x > 0.0 ? DOME_K * cl.a[i1].y * (0.45 / CLONE_EDGE_M * exp(-m.x / CLONE_EDGE_M) + 0.22 / CLONE_RIM_M * exp(-m.x / CLONE_RIM_M)) : 0.0);
     float hdome = DOME_K * hd * inside;
     t.h = hdome;
-    if (wl > 0.0)
+    if (wl > 0.0 && m.x > -4.6) // no crown reads its clone from farther away
     {
         bool leaves = eye.w > 0.5;
         float best = LUMP_FILL * hd * inside * (leaves ? smoothstep(NEAR_FADE_M.y, NEAR_FADE_M.x, length(eye.xyz + q)) : 1.0);
