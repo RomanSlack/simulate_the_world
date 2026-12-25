@@ -1177,10 +1177,12 @@ impl Engine {
             }
             None => None,
         };
+        // What the resolve shows without reading materials, the shrubs or the stand.
+        let hiders: Vec<_> = [trees.as_ref().map(|_| stw_trees_broadleaf::pass::SURFACE), grass.as_ref().map(|_| stw_grass::GRASS_SURFACE)].into_iter().flatten().collect();
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
-            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt, &hiders);
             if grass.is_some() {
                 m.steppe_near.set((30.0, 60.0));
             }
