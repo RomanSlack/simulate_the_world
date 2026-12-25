@@ -933,10 +933,13 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     uint sp = c.info.x & 0xffu;
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
-    if (sp == 129u) return fallen_vertex(c,blade,seg,cs);
-    if (sp == 131u) return wisp_vertex(c, blade, cs);
-    bool sage = sp == 130u;
-    bool forest = sp == 128u || sage;
+    // Constant per pipeline: place_cs puts forest plants, forbs and fallen wood in buckets 0 and 1,
+    // far tufts in 3, and buckets 2 and 3 start 20 m away. What cannot occur is compiled out.
+    bool close = bucket < 2u;
+    if (close && sp == 129u) return fallen_vertex(c,blade,seg,cs);
+    if (bucket == 3u && sp == 131u) return wisp_vertex(c, blade, cs);
+    bool sage = close && sp == 130u;
+    bool forest = close && (sp == 128u || sage);
     Species S = species[forest ? 0u : sp];
     float hs = float(c.info.w & 0xffffu) / 16384.0;
     float fcn = float(c.info.w >> 16u) / 256.0;
@@ -1169,7 +1172,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // The leaves of a tuft are spread across the slope. Place each
     // foot on the same height field used for its parent clump.
     float dz = 0.;
-    if (!forest && dot(c.pos.xyz,c.pos.xyz) < 144.)
+    if (close && !forest && dot(c.pos.xyz,c.pos.xyz) < 144.)
     {
         float2 offset = float2(cos(ang), sin(ang)) * rad;
         float2 foot = units + float2(dot(fr.l2f.xy,offset), dot(fr.l2f.zw,offset));
@@ -1209,7 +1212,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // Solve the unbent quadratic height for its first snow crossing. Start
     // the strip there even at one segment, so clipping cannot move its foot.
     float2 relief = 0.;
-    if (fr.bed[0].w > 0. && !forest && dot(base,base)<36.)
+    if (close && fr.bed[0].w > 0. && !forest && dot(base,base)<36.)
     {
         float4 root = float4(base,1.);
         float2 uv = float2(dot(fr.bed[0],root),dot(fr.bed[1],root));
@@ -1273,7 +1276,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 away = 0.;
     float weights = 0.;
     float3 pivot = shrub ? c.pos.xyz - up*.028 : bez(p0,p1,p2,buried);
-    if (fr.trail[0].w > 0. && dot(pivot,pivot) < 36.)
+    if (close && fr.trail[0].w > 0. && dot(pivot,pivot) < 36.)
     {
         float3 reach = shrub ? float3(0.) : (p2-pivot)*.78;
         reach -= up*dot(up,reach);
