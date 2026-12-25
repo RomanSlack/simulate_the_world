@@ -1,4 +1,8 @@
-//! Contract: at each spot one layer owns the large plant (`docs/research/plant-ownership.md` has
+//! Contract: at each s        let inside = |p: DVec3| {
+            let (f, i, j) = key(p);
+
+        };
+        plants.retain(|p| inside(p.base));ot one layer owns the large plant (`docs/research/plant-ownership.md` has
 //! the rules as a table). These tests wire conifers, broadleaf trees, shrubs, lake willows, marsh
 //! and loose blocks as `apps/stw/src/engine.rs` does and look at what stands there, in a made-up
 //! landscape that needs no data and, where the data is present, at five real places.
@@ -14,13 +18,13 @@ use stw_ecology::pages::PageSet;
 use stw_ecology::{CommunityField, communities};
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_shrubs::{ShrubCover, Site, near::NearPlacement as Shrubs};
-use stw_terrain_micro::talus::{CLASSES, Talus, class_size, size_class, tile_level};
+use stw_terrain_micro::talus::{CLASSES, Talus, size_class, tile_level};
 use stw_trees_broadleaf::place::{Tree, place};
 use stw_trees_broadleaf::shore::{LakeLevelFn, willows};
 use stw_trees_broadleaf::species::{GAMBEL_OAK, SPECIES, community_species};
 use stw_trees_conifer_stand::map::{RockAt, RockFn};
 use stw_trees_conifer_stand::near::{CONIFERS, NearPlacement as Conifers, SNAG};
-use stw_trees_conifer_stand::pass::{forms_table, seeds, state_filtered};
+use stw_trees_conifer_stand::pass::{forms_table, seeds, stand_forms};
 
 /// Lidar cells (level 18, 38 m) per side of a place.
 const SIDE: u32 = 9;
@@ -56,7 +60,6 @@ struct Plant {
     /// Trunk and crown radius (m).
     trunk: f32,
     crown: f32,
-    height: f32,
 }
 
 /// The plants of one place, the window's first level-18 cell and its face.
@@ -65,6 +68,7 @@ struct Stand {
     face: u32,
     c0: [u32; 2],
     centre: DVec3,
+    oaks: Vec<DVec3>,
 }
 
 fn key(p: DVec3) -> (u32, u32, u32) {
@@ -75,7 +79,7 @@ fn key(p: DVec3) -> (u32, u32, u32) {
 
 fn broad(t: &Tree, kind: Kind) -> Plant {
     let s = &SPECIES[t.species as usize];
-    Plant { kind, base: t.base, trunk: 0.5 * s.dbh_over_h * t.height_m, crown: 0.5 * s.crown_w_over_h * t.height_m, height: t.height_m }
+    Plant { kind, base: t.base, trunk: 0.5 * s.dbh_over_h * t.height_m, crown: 0.5 * s.crown_w_over_h * t.height_m }
 }
 
 impl World {
@@ -91,7 +95,7 @@ impl World {
         let mut plants = Vec::new();
         for (base, t) in self.conifers.trees_around(lat, lon, reach) {
             let sp = CONIFERS.get(t.species as usize).unwrap_or(&SNAG);
-            plants.push(Plant { kind: Kind::Conifer, base, trunk: 0.5 * sp.dbh_over_h * t.height_m, crown: t.radius_m, height: t.height_m });
+            plants.push(Plant { kind: Kind::Conifer, base, trunk: 0.5 * sp.dbh_over_h * t.height_m, crown: t.radius_m });
         }
         // `leave(GAMBEL_OAK)`: the app's filter, trees-broadleaf pass.rs
         let trees = place(&self.broadleaf, lat, lon, reach, &|a: f64, b: f64| (self.ground)(a, b));
@@ -100,13 +104,15 @@ impl World {
             plants.extend(willows(lat, lon, reach, &*self.ground, level).iter().map(|t| broad(t, Kind::Willow)));
         }
         for (base, s, _) in self.shrubs.place(centre, reach) {
-            plants.push(Plant { kind: Kind::Shrub, base, trunk: 0.06, crown: s.up_r[3], height: s.pos_h[3] });
+            plants.push(Plant { kind: Kind::Shrub, base, trunk: 0.06, crown: s.up_r[3] });
         }
-        plants.retain(|p| {
-            let (f, i, j) = key(p.base);
+        let inside = |p: DVec3| {
+            let (f, i, j) = key(p);
             f == k.face as u32 && (c0[0]..c0[0] + SIDE).contains(&(i >> 14)) && (c0[1]..c0[1] + SIDE).contains(&(j >> 14))
-        });
-        Stand { plants, face: k.face as u32, c0, centre }
+        };
+        plants.retain(|p| inside(p.base));
+        let oaks = trees.iter().filter(|t| t.species == GAMBEL_OAK && inside(t.base)).map(|t| t.base).collect();
+        Stand { plants, face: k.face as u32, c0, centre, oaks }
     }
 
     fn rock(&self, p: DVec3) -> Option<RockAt> {
@@ -114,12 +120,11 @@ impl World {
         self.conifers.rock.as_ref().and_then(|r| r(f, i, j))
     }
 
-    /// What `shrubs` may draw at a point, by the near rule (`near.rs`: this cell's cover and
-    /// community) or the far one (`shrubs.slang`: both blended between cell centres).
-    fn site(&self, p: DVec3, far: bool) -> Option<Site> {
+    /// What `shrubs` draws at a point (`near.rs`, `Site::of`).
+    fn site(&self, p: DVec3) -> Option<Site> {
         let (face, i, j) = key(p);
         let h = ecef_to_geodetic(p).2 as f32;
-        let wd = if far { state_filtered(&self.shrubs.field, face, i, j, 20) } else { self.shrubs.field.state_word(face, i, j, 20) };
+        let wd = self.shrubs.field.state_word(face, i, j, 20);
         let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
         if id0 >= W_WATER {
             return None;
@@ -128,24 +133,7 @@ impl World {
         let forms = FORMS.get_or_init(stw_shrubs::forms_table);
         let f0 = forms[id0 as usize * stw_shrubs::FORM_STRIDE];
         let f1 = if id1 < W_WATER { forms[id1 as usize * stw_shrubs::FORM_STRIDE] } else { f0 };
-        let cell = |a: u32, b: u32| self.shrubs.cover.cell(face, a, b);
-        let cv = if far {
-            let at = |v: u32| (v as f32 / 16_384.0 - 0.5, (v as f32 / 16_384.0 - 0.5).floor());
-            let ((x, x0), (y, y0)) = (at(i), at(j));
-            // f32 keeps 1/64 of a cell here, enough for a cover
-            let (fx, fy) = (x - x0, y - y0);
-            let (mut sum, mut ws) = ([0.0f32; 4], 0.0f32);
-            for (a, b, w) in [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)] {
-                if let Some(t) = cell(x0 as u32 + a, y0 as u32 + b) {
-                    (0..4).for_each(|k| sum[k] += w * t[k]);
-                    ws += w;
-                }
-            }
-            (ws > 1e-4).then(|| sum.map(|v| v / ws))
-        } else {
-            cell(i >> 14, j >> 14)
-        };
-        Site::of([f0, f1], ((wd >> 20) & 255) as f32 / 255.0, cv, h)
+        Site::of([f0, f1], ((wd >> 20) & 255) as f32 / 255.0, self.shrubs.cover.cell(face, i >> 14, j >> 14), h)
     }
 }
 
@@ -165,8 +153,12 @@ struct Report {
     shrubs_on_rock1: usize,
     /// Shrubs and conifers in the conifers' groves.
     shrubs_in_groves: usize,
-    /// Mean shrub cover near and far, and the mean difference at a point.
-    shrub_cover: [f32; 3],
+    /// Conifers whose trunk is on ground the shrubs own, off rock.
+    conifers_on_shrubs: usize,
+    /// Oaks trees-broadleaf leaves to the shrubs, and those where the shrubs draw nothing although
+    /// the lidar saw woody plants or never looked.
+    oaks_left: usize,
+    oaks_lost: usize,
     in_block: std::collections::BTreeMap<Kind, usize>,
     blocks: usize,
     in_marsh: std::collections::BTreeMap<Kind, usize>,
@@ -210,11 +202,20 @@ fn report(w: &World, st: &Stand) -> Report {
                 }
             }
         }
+        if p.kind == Kind::Conifer && w.shrubs.cover.owns(p.base) && !w.rock(p.base).is_some_and(|r| r.on_rock) {
+            r.conifers_on_shrubs += 1;
+        }
         if let Some(m) = &w.marsh {
             if m(p.base) > 0.5 {
                 *r.in_marsh.entry(p.kind).or_default() += 1;
             }
         }
+    }
+    r.oaks_left = st.oaks.len();
+    for &o in &st.oaks {
+        let (f, i, j) = key(o);
+        let woody = w.shrubs.cover.cell(f, i >> 14, j >> 14).is_none_or(|c| c[0] + c[1] + c[2] > 0.1);
+        r.oaks_lost += (woody && w.site(o).is_none()) as usize;
     }
     let on1: HashMap<(u32, u32), bool> = (0..SIDE * SIDE)
         .map(|k| {
@@ -255,17 +256,6 @@ fn report(w: &World, st: &Stand) -> Report {
             r.bare_far.push(cell);
         }
     }
-    // the shrubs' cover by both rules, on an 8 m grid
-    let n = SIDE * 5;
-    for k in 0..n * n {
-        let at = |c0: u32, x: u32| (c0 << 14) as u64 + (x as u64 * 2 + 1) * (SIDE as u64 * 16_384) / (2 * n as u64);
-        let (la, lo) = geodetic_from_normal(finest_to_normal(st.face as u8, at(st.c0[0], k % n), at(st.c0[1], k / n)));
-        let p = geodetic_to_ecef(la, lo, (w.shrubs.height)(la.to_degrees(), lo.to_degrees()));
-        let s = [false, true].map(|far| w.site(p, far).map_or(0.0, |s| s.occ_mean * s.c_in));
-        for (o, v) in r.shrub_cover.iter_mut().zip([s[0], s[1], (s[0] - s[1]).abs()]) {
-            *o += v / (n * n) as f32;
-        }
-    }
     if let Some(t) = &w.talus {
         blocks(t, st, &mut r);
     }
@@ -276,7 +266,6 @@ fn report(w: &World, st: &Stand) -> Report {
 fn blocks(t: &Talus, st: &Stand, r: &mut Report) {
     let g = grid(&st.plants, 4.0);
     for layer in (0..stw_terrain_micro::talus::LAYERS as u8).filter(|&l| size_class(l) >= 5 && size_class(l) < CLASSES as u8) {
-        let _ = class_size(layer);
         let sh = 32 - tile_level(layer);
         let tiles = |c: u32| ((c as u64) << 14 >> sh) as u32..=((((c + SIDE) as u64) << 14) - 1 >> sh) as u32;
         for tj in tiles(st.c0[1]) {
@@ -534,4 +523,52 @@ fn all() -> &'static [(&'static str, bool, Stand, Report)] {
 #[test]
 fn report_all() {
     all();
+}
+
+/// Oak ground for the count above, and how much of the lidar box is grove ground of a community
+/// without needles: there the shrubs step back and the tree map plants only stragglers.
+#[test]
+fn census() {
+    let Some(w) = real() else { return };
+    let c = &w.shrubs.cover;
+    let forms = &w.conifers.forms;
+    let (mut zone, mut tall, mut holes) = (0, 0, 0);
+    let mut oak = 0;
+    for k in 0..c.ni * c.nj {
+        let (i, j) = (c.ci0 + k % c.ni, c.cj0 + k / c.ni);
+        let Some([a, b, t, _]) = c.cell(c.face, i, j) else { continue };
+        let mid = |c: u32| (c << 14) + (1 << 13);
+        let (la, lo) = geodetic_from_normal(finest_to_normal(c.face as u8, mid(i) as u64, mid(j) as u64));
+        let h = (w.shrubs.height)(la.to_degrees(), lo.to_degrees());
+        let id = w.shrubs.field.state_word(c.face, mid(i), mid(j), 20) & 1023;
+        if id >= W_WATER || !(1_650.0..2_300.0).contains(&h) {
+            continue;
+        }
+        let name = &communities()[id as usize].name;
+        zone += 1;
+        oak += name.contains("Gambel Oak") as usize;
+        let rock = w.conifers.rock.as_ref().and_then(|r| r(c.face, mid(i), mid(j))).is_some_and(|r| r.on_rock);
+        if t < 0.3 || rock {
+            continue;
+        }
+        tall += 1;
+        let needle = forms[id as usize * stw_trees_conifer_stand::pass::FORM_STRIDE + 7][3] > 0.5;
+        holes += (!needle && !stw_shrubs::draws_canopy(name) && a + b < 0.3) as usize;
+    }
+    eprintln!("census: {zone} foothill cells, {oak} oak, {tall} with over 30% tall trees off rock, {holes} of those neither needle nor thicket and under 30% brush");
+}
+
+#[test]
+fn far_stand_draws_every_needle_community() {
+    let forms = stand_forms(&|n| community_species(n).is_some(), &[], 173.0, true);
+    let left: Vec<_> = communities()
+        .iter()
+        .filter(|c| !c.nonvegetated)
+        .filter(|c| {
+            let row = forms[c.id as usize * stw_trees_conifer_stand::pass::FORM_STRIDE + 7];
+            row[3] > 0.5 && row[1] > 0.0
+        })
+        .map(|c| c.name.as_str())
+        .collect();
+    assert!(left.is_empty(), "past the tree map stand.slang gives these no canopy (cover x (1 - row 7 y)): {left:?}");
 }

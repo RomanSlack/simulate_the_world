@@ -336,6 +336,11 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     out
 }
 
+/// [`forms_table`] as the far stand uploads it, before [`Stand::leave_to`].
+pub fn stand_forms(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool) -> Vec<[f32; 4]> {
+    forms_table(near_drawn, june, centre_doy, instances)
+}
+
 impl Stand {
     /// Uploads the community field (state pages only are read; cover comes from the table) and
     /// the forms table, imports `trees_conifer.stand` and adds the pass. `june`: terrain's June
@@ -364,7 +369,7 @@ impl Stand {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let forms_cpu = forms_table(near_drawn, june, centre_doy, instances);
+        let forms_cpu = stand_forms(near_drawn, june, centre_doy, instances);
         let needle_rho = stw_ecology::table::communities().iter().find(|c| !c.nonvegetated && form_of(&c.name).0.name == crate::MIXED_CONIFER.name)
             .map_or(crown_reflectance(&crate::MIXED_CONIFER), |c| { let r = forms_cpu[c.id as usize * FORM_STRIDE + 1]; [r[0], r[1], r[2]] });
         let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_cpu));
