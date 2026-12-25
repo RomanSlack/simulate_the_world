@@ -7,15 +7,18 @@
 //! Where a tree stands (all terms from the terrain's own heights, no screen data):
 //! - the cover the cell should carry: lidar tree cover on rock (ADR 0025 decision 7), the June
 //!   cover of the conifer communities elsewhere, a few stragglers in the communities below;
-//! - a suitability from the ground: draws and gullies at 8, 30 and 100 m, ledges (ground gentler
-//!   than the face around it), soil pockets (the rock field's margin), shaded aspects, less on
-//!   steep slabs, plus planet-fixed noise. The cover sets how much of the suitability's
-//!   distribution holds trees, so trees pack into bands and the ground between stays bare.
+//! - ecology's stands (`stw_ecology::stand`): each 71 m root cell takes its stem count from that
+//!   cover and shares it out by cohort patches of like-sized trees, so neighbours are alike in
+//!   size and small trees keep to their own patches, as the lidar of these slopes shows;
+//! - a mild preference inside a root for draws, ledges, soil pockets and against steep slabs.
+//!
+//! A cell keeps the tallest of the up to four stems in it.
 
 use std::sync::Arc;
 
 use glam::{DMat3, DVec2, DVec3, Vec2};
 use stw_ecology::field::W_WATER;
+use stw_ecology::stand::{self, CONIFER, Site, Stem, quota};
 use stw_planet_shape::ellipsoid::enu_basis;
 use stw_planet_shape::{ecef_to_geodetic, finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_procgen_core::noise::pcg3d;
@@ -33,10 +36,10 @@ pub const MAP_N: usize = 2560;
 pub const BLOCK: usize = 4;
 /// Heights kept around a window for the ground terms (cells).
 const PAD: usize = 25;
-/// Tree cover inside a fully stocked band.
-const BAND_COVER: f32 = 0.48;
-/// Share of the cells of a fully stocked band that hold a tree.
-const BAND_FILL: f32 = 0.97;
+/// Edge of a tree cell (m), for spacing and stocking: 4.1 to 4.6 here.
+const CELL_M: f32 = 4.4;
+/// Tree cells per side of a root cell of ecology's stands.
+const ROOT: u32 = quota::SITE_SIDE as u32;
 /// Tallest tree the map stores (m).
 pub const MAX_TREE_M: f32 = 28.0;
 
@@ -78,6 +81,16 @@ pub struct MapTree {
     pub ground: f32,
 }
 
+/// The data at a cell where conifers grow.
+#[derive(Clone, Copy, Debug)]
+struct Plot {
+    site: Site,
+    /// Ground height (m).
+    ground: f32,
+    /// Spruce and subalpine fir rather than Douglas and white fir.
+    high: bool,
+}
+
 /// Trees of the cells `[i0, i0 + n) x [j0, j0 + n)` of a cube face.
 pub struct Window {
     pub face: u8,
@@ -90,10 +103,6 @@ pub struct Window {
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-fn phi_inv(p: f32) -> f32 {
-    (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
 fn unit(h: u32) -> f32 {
@@ -174,8 +183,12 @@ impl Ground {
 impl NearPlacement {
     /// The trees of a window of cells. A pure function of the cells, the seeds and the data:
     /// any two windows agree where they overlap.
-    pub fn trees(&self, face: u8, i0: u32, j0: u32, n: usize) -> Window {
-        let g = Ground::new(&self.height_key, face, i0, j0, n);
+    pub fn trees(&self, face: u8, wi: u32, wj: u32, n: usize) -> Window {
+        // Whole root cells around the window, with room for the stems that push its edge trees.
+        let down = |c: u32| c.saturating_sub(2) & !(ROOT - 1);
+        let (i0, j0) = (down(wi), down(wj));
+        let m = ((wi - i0).max(wj - j0) + n as u32 + 2).next_multiple_of(ROOT) as usize;
+        let g = Ground::new(&self.height_key, face, i0, j0, m);
         // Cell axes in metres east and north, per planet-fixed tile of cells: the ground gradient
         // (rise per metre east, north) from height steps along them must not depend on the window.
         const TILE: u32 = 6;
@@ -191,31 +204,52 @@ impl NearPlacement {
             [axis(at(1, 0) - o), axis(at(0, 1) - o)]
         };
         let (ti0, tj0) = (i0 >> TILE, j0 >> TILE);
-        let nt = (n as u32 >> TILE) + 2;
+        let nt = (m as u32 >> TILE) + 2;
         let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
-        let trees = rows(n, |y| {
-            let mut out = Vec::new();
-            for x in 0..n {
-                let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
-                let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
-                if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
-                    out.push(t);
-                }
-            }
-            out
+        let plots = rows(m, |y| {
+            (0..m)
+                .map(|x| {
+                    let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
+                    let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
+                    self.plot(&g, face, [i0, j0], [x as u32, y as u32], &grad)
+                })
+                .collect::<Vec<_>>()
         })
         .concat();
-        Window { face, i0, j0, n, trees }
+        let plot = |ci: u32, cj: u32| {
+            let (x, y) = (ci.wrapping_sub(i0) as usize, cj.wrapping_sub(j0) as usize);
+            if x < m && y < m { plots[y * m + x] } else { None }
+        };
+        let site = |ci: u32, cj: u32| plot(ci, cj).map_or(Site::default(), |p| p.site);
+        // The window in bands of four roots.
+        let band = 4 * ROOT;
+        let first = wj / band;
+        let bands = ((wj + n as u32).div_ceil(band) - first) as usize;
+        let seed = self.crown_seed[0] ^ self.crown_seed[1].rotate_left(11) ^ self.crown_seed[2].rotate_left(22);
+        let trees = rows(bands, |b| {
+            let y0 = ((first + b as u32) * band).max(wj);
+            let y1 = ((first + b as u32 + 1) * band).min(wj + n as u32);
+            let (at, size) = ([2 * wi, 2 * y0], [2 * n, 2 * (y1 - y0) as usize]);
+            let stems = stand::stems(&CONIFER, seed, face as u32, at, size, 0.5 * CELL_M, &site);
+            stand::tallest(&stems, at, size)
+                .iter()
+                .filter_map(|t| {
+                    let (ci, cj) = (t.ci / 2, t.cj / 2);
+                    let p = plot(ci, cj)?;
+                    let mut tree = self.tree(face, t, &p);
+                    tree.ground = g.within((ci - i0) as i64, (cj - j0) as i64, tree.jit);
+                    (tree.ci, tree.cj) = (ci - wi, cj - wj);
+                    Some(tree)
+                })
+                .collect::<Vec<_>>()
+        })
+        .concat();
+        Window { face, i0: wi, j0: wj, n, trees }
     }
 
-    fn tree(&self, g: &Ground, face: u8, origin: [u32; 2], c: [u32; 2], grad: &impl Fn(f32, f32) -> Vec2) -> Option<MapTree> {
+    /// What the data says at a cell, if conifers grow there.
+    fn plot(&self, g: &Ground, face: u8, origin: [u32; 2], c: [u32; 2], grad: &impl Fn(f32, f32) -> Vec2) -> Option<Plot> {
         let (ci, cj) = (origin[0] + c[0], origin[1] + c[1]);
-        let s = self.crown_seed;
-        let h = pcg3d([ci ^ s[0], cj ^ s[1], (face as u32) ^ s[2]]);
-        let h2 = pcg3d([h[0] ^ s[2], h[1] ^ s[0], h[2] ^ s[1]]);
-        if unit(h[0]) > BAND_FILL {
-            return None;
-        }
         let (fi, fj) = (centre(ci) as u32, centre(cj) as u32);
         let wd = self.field.state_word(face as u32, fi, fj, 20);
         let id0 = wd & 1023;
@@ -263,38 +297,41 @@ impl NearPlacement {
         if cover < 0.01 {
             return None;
         }
-        let (la, lo) = geodetic_from_normal(normal);
-        let noise = self.noise(geodetic_to_ecef(la, lo, ground as f64));
-        let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
-        let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
-        // Cracks and pockets of the bare face between the bands: single small trees.
-        let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.45;
-        // Young trees seed the band's fringe and fill its gaps.
-        let fringe = suit > cut - 0.9 && steep < 0.5 && unit(h2[0].rotate_left(5)) < 0.45;
-        let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !(banded || fringe || rooted && unit(h[2]) < 0.45) {
-            return None;
-        }
-        // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
-        // mixed ages everywhere, a few old trees standing over the rest.
-        let vigour = if banded { smoothstep(-0.2, 1.5, suit - cut) } else { 0.0 };
-        let site = if on_rock { 0.75 } else { 1.0 };
-        let tall = (if group > 0.5 { 18.0 } else { 20.0 }) * site * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
-        let u = unit(h2[2]);
-        let age = 0.27 + 0.65 * u + if u > 0.93 { 0.40 } else { 0.0 };
-        let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
+        // Preference inside a root: the lidar shows little of it on soil (ecology README, "Stands"),
+        // more where rock leaves only cracks and pockets.
+        let hold = if on_rock { 0.8 * pocket + 0.5 * ledge + 0.5 * conc(2, 0.5) } else { 0.2 * ledge };
+        let prefer = 90.0 * (0.4 * conc(7, 2.5) + 0.3 * conc(24, 9.0) + 0.2 * shade + hold) - 256.0 * steep;
+        // Usual height of grown trees: taller where the cover closes, on moist ground up from the
+        // foothills, stunted on rock and near timberline (fit to the lidar tree tops).
+        let closed = 24.0 * cover * smoothstep(1_950.0, 2_600.0, ground);
+        let height_m = (8.0 + closed) * if on_rock { 0.85 } else { 1.0 } * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
+        Some(Plot {
+            site: Site { stems_q8: stand::stems_for_cover(cover, height_m, CELL_M * CELL_M), prefer_q8: prefer as i32, height_m },
+            ground,
+            high: if needle { group > 0.5 } else { ground > 2_700.0 },
+        })
+    }
+
+    fn tree(&self, face: u8, t: &Stem, p: &Plot) -> MapTree {
+        let (ci, cj) = (t.ci / 2, t.cj / 2);
+        let s = self.crown_seed;
+        let h = pcg3d([ci ^ s[0], cj ^ s[1], (face as u32) ^ s[2]]);
+        let h2 = pcg3d([h[0] ^ s[2], h[1] ^ s[0], h[2] ^ s[1]]);
+        let (la, lo) = geodetic_from_normal(finest_to_normal(face, centre(ci), centre(cj)));
+        let patch = self.noise(geodetic_to_ecef(la, lo, p.ground as f64))[1];
+        let height_m = t.height_m.clamp(1.8, MAX_TREE_M);
         // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
-        let high = if needle { group > 0.5 } else { ground > 2_700.0 };
-        let second = 0.5 + 0.22 * noise[1] > unit(h[1]);
+        let second = 0.5 + 0.22 * patch > unit(h[1]);
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
-        let dead = unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, noise[1]);
-        let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
-        // bushy while short, broad at the bands' edges, slim inside
-        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
-        let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
-        Some(MapTree {
-            ci: c[0],
-            cj: c[1],
+        let dead = unit(h2[1].rotate_left(13)) < 0.015 + 0.2 * smoothstep(1.1, 1.9, patch);
+        let species = if dead { CONIFERS.len() as u8 } else { 2 * p.high as u8 + second as u8 };
+        // bushy while short, broad where young trees have room, slim under others
+        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (t.cohort_q8 < 0 && !t.under) as u32 } as u8;
+        // Position in the 2 x 2 stem cells of this cell.
+        let jit = [((t.ci & 1) * 128) as u8 + t.jit[0] / 2, ((t.cj & 1) * 128) as u8 + t.jit[1] / 2];
+        MapTree {
+            ci,
+            cj,
             jit,
             height_m,
             radius_m: crown_dims(if dead { &SNAG } else { &CONIFERS[species as usize] }, variant as u32, height_m).0,
@@ -302,8 +339,8 @@ impl NearPlacement {
             variant,
             fade: (h2[0] >> 8) as u8,
             hash: h[1] ^ h2[2],
-            ground: g.within(x, y, jit),
-        })
+            ground: p.ground,
+        }
     }
 
     /// Unit-variance noise at ECEF `p`: the bands' residual (16 to 64 m) and the patches of
@@ -411,6 +448,13 @@ impl NearPlacement {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use stw_ecology::field::{CommunityField, pack_state};
+    use stw_ecology::pages::PageSet;
+    use stw_ecology::stand::pattern;
+    use stw_planet_shape::cube::CellKey;
+
     use super::*;
 
     #[test]
@@ -426,5 +470,58 @@ mod tests {
     #[test]
     fn rows_come_back_in_order() {
         assert_eq!(rows(100, |k| k * k), (0..100).map(|k| k * k).collect::<Vec<_>>());
+    }
+
+    /// A slope of draws and spurs under one conifer community, a third of it rock.
+    fn slope() -> (NearPlacement, CellKey) {
+        let (at, _) = normal_to_key(normal_from_geodetic(40.66f64.to_radians(), (-111.78f64).to_radians()), TREE_LEVEL as u8);
+        let (pi, pj) = (at.i >> 7, at.j >> 7);
+        let keys: Vec<_> = (pi - 4..pi + 12).flat_map(|a| (pj - 4..pj + 12).map(move |b| (at.face as u32, a, b))).collect();
+        let data = vec![pack_state(5, 5, 255); keys.len() * 64 * 64];
+        let mut field = CommunityField::default();
+        field.state.insert(20, PageSet { level: 20, words: 1, keys, data });
+        let mut forms = vec![[0.0; 4]; 6 * FORM_STRIDE];
+        forms[5 * FORM_STRIDE][3] = 0.5; // cover
+        forms[5 * FORM_STRIDE + 7] = [0.0, 0.0, 0.0, 1.0]; // conifers
+        let (octaves, crown_seed) = crate::pass::seeds();
+        let rock: RockFn = Arc::new(|_, i, _| ((i >> 19) % 3 == 0).then_some(RockAt { f: 0.5, on_rock: true, cover: Some(0.2), margin: None }));
+        let height_key: HeightKeyFn = Arc::new(|_, i, j| {
+            let (x, y) = ((i % (1 << 24)) as f64 * 4.4 / 2048.0, (j % (1 << 24)) as f64 * 4.4 / 2048.0);
+            2_300.0 + 0.4 * x + 14.0 * (y / 31.0).sin() + 3.0 * (x / 13.0 + y / 9.0).sin()
+        });
+        (NearPlacement { field: Arc::new(field), forms, octaves, crown_seed, height_key, albedo: Arc::new(|_| None), rock: Some(rock) }, at)
+    }
+
+    #[test]
+    fn windows_hold_the_same_trees() {
+        let (p, at) = slope();
+        let trees = |i0: u32, j0: u32, n: usize| -> BTreeMap<[u32; 2], MapTree> {
+            p.trees(at.face, i0, j0, n).trees.iter().map(|t| ([i0 + t.ci, j0 + t.cj], MapTree { ci: 0, cj: 0, ..*t })).collect()
+        };
+        let a = trees(at.i, at.j, 300);
+        assert!((0.15..0.95).contains(&(a.len() as f32 / 90_000.0)), "{} trees", a.len());
+        for (di, dj, n) in [(77, 53, 200), (1, 0, 96), (131, 200, 64), (5, 290, 9)] {
+            let b = trees(at.i + di, at.j + dj, n);
+            let inside = |c: &[u32; 2]| (at.i + di..at.i + di + n as u32).contains(&c[0]) && (at.j + dj..at.j + dj + n as u32).contains(&c[1]);
+            let in_a = |c: &[u32; 2]| (at.i..at.i + 300).contains(&c[0]) && (at.j..at.j + 300).contains(&c[1]);
+            let cut: BTreeMap<_, _> = a.iter().filter(|t| inside(t.0)).map(|(c, t)| (*c, *t)).collect();
+            let b: BTreeMap<_, _> = b.into_iter().filter(|t| in_a(&t.0)).collect();
+            assert!(!cut.is_empty());
+            assert_eq!(cut, b, "window {di} {dj} {n}");
+        }
+    }
+
+    #[test]
+    fn neighbours_are_alike_in_height() {
+        let (p, at) = slope();
+        let pts: Vec<pattern::Pt> = p
+            .trees(at.face, at.i, at.j, 300)
+            .trees
+            .iter()
+            .map(|t| pattern::Pt { x: (t.ci as f32 + t.jit[0] as f32 / 256.0) * CELL_M, y: (t.cj as f32 + t.jit[1] as f32 / 256.0) * CELL_M, h: t.height_m })
+            .collect();
+        let r = pattern::height_correlation(&pts, 300.0 * CELL_M, 300.0 * CELL_M, &[7.0, 10.0, 100.0, 110.0]);
+        println!("height correlation at 7 to 10 m {:.2}, at 100 to 110 m {:.2} (lidar 0.47 at 7 to 10 m, independent sizes 0.02)", r[0], r[2]);
+        assert!(r[0] > 0.3 && r[0] > r[2] + 0.2);
     }
 }
