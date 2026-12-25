@@ -15,8 +15,14 @@
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
-//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field]
-//! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
+//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide|balanced|field|photo]
+//!     [--photo-camera|--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
+//!     [--noise-nr B|off] [--lens-falloff K1|off] [--meter light|frame] [--wb-keep 0..1] [--ev-comp STOPS]  (camera-optics-0015: the camera's photo signature, on with `--photo-camera`;
+//!     `--clean-camera` is the camera for camera-neutral photo scoring, ADR 0035. `--look photo`:
+//!     a photographer's grade for shots to post, never scored)
+//! `--photo-camera` (ADR 0116; default if `VIEWING_CAMERA`) is the signature, `--response camera`,
+//! `--meter light` and `--ev-comp 0.33`; `--clean-camera` keeps the scoring camera: frame meter, neutral, and with
+//! `--stand` `--response dorf`. With `--stand` the Valley View profile defaults to the clean AOD of the month (0.050 in June) and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
 //! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
@@ -203,14 +209,17 @@ fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     let (d, t) = s.split_once('T').expect("utc as YYYY-MM-DDTHH:MM");
     let d: Vec<&str> = d.split('-').collect();
     let t: Vec<&str> = t.split(':').collect();
-    (
+    assert!(d.len() == 3 && (2..=3).contains(&t.len()), "utc as YYYY-MM-DDTHH:MM[:SS], not {s}");
+    let u = (
         d[0].parse().unwrap(),
         d[1].parse().unwrap(),
         d[2].parse().unwrap(),
         t[0].parse().unwrap(),
         t[1].parse().unwrap(),
         t.get(2).map_or(0.0, |x| x.parse().unwrap()),
-    )
+    );
+    assert!(clock::exists(u), "no such date and time: {s}");
+    u
 }
 
 /// The first `--flag` given more than once. Every flag is read once, at its first
@@ -258,6 +267,13 @@ impl TimeLapse {
     }
 }
 
+/// The value after flag `name`, if the flag is there.
+fn flag_value(a: &[String], name: &str) -> Option<String> {
+    let i = a.iter().position(|x| x == name)?;
+    let value = a.get(i + 1).filter(|x| !x.starts_with("--")).unwrap_or_else(|| panic!("{name} needs a value"));
+    Some(value.clone())
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
@@ -272,7 +288,7 @@ fn parse_args() -> Args {
         eprintln!("stw: {f} does nothing without {needs}");
         std::process::exit(2);
     }
-    let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
+    let val = |name: &str| flag_value(&a, name);
     let has = |name: &str| a.iter().any(|x| x == name);
     let headless = has("--headless");
     Args {
@@ -297,6 +313,7 @@ fn parse_args() -> Args {
         utc: val("--utc").map(|s| parse_utc(&s)),
         date: val("--date").map(|s| {
             let v: Vec<u32> = s.split('-').map(|x| x.parse().expect("--date YYYY-MM-DD")).collect();
+            assert!(v.len() == 3 && clock::exists((v[0] as i32, v[1], v[2], 0, 0, 0.0)), "--date {s}: no such date");
             (v[0] as i32, v[1], v[2])
         }),
         at: val("--at"),
@@ -461,14 +478,23 @@ fn stops_path(stops: &str, surface: &TerrainSurface) -> PathFile {
     PathFile::parse_with_planet(&text, planet).expect("stops path")
 }
 
+/// One `--poses` entry `NAME:LAT,LON,HEAD,PITCH:EYE:FOV`: name, standpoint, eye, fov.
+fn parse_pose(p: &str) -> (&str, (f64, f64, f64, f64), f64, f64) {
+    let v: Vec<&str> = p.split(':').collect();
+    let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
+    let &[name, at, eye, fov] = v.as_slice() else { panic!("--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;..., not {p}") };
+    let (&[lat, lon, heading, pitch], &[eye], &[fov]) = (&n(at)[..], &n(eye)[..], &n(fov)[..]) else { panic!("--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;..., not {p}") };
+    (name, (lat, lon, heading, pitch), eye, fov)
+}
+
 /// Live start at a standpoint: from the still path into the interactive camera, on foot
 /// at eye height `walk_eye` (or flying, for an aerial standpoint more than 10 m up).
 fn enter_stand(ctl: &mut Controller, walk_eye: Option<f64>, fov_deg: Option<f64>, surface: &TerrainSurface) {
     ctl.next(0.0, surface);
     ctl.toggle_mode();
     ctl.walk = walk_eye.filter(|&e| e <= 10.0);
-    if let (Some(f), Some(cam)) = (fov_deg, ctl.fly.as_mut()) {
-        cam.fov_y_rad = f.to_radians();
+    if let Some(cam) = ctl.fly.as_mut() && (fov_deg.is_some() || walk_eye.is_some()) {
+        cam.fov_y_rad = fov_deg.unwrap_or(60.0).to_radians(); // live standpoints start at 60
     }
 }
 
@@ -644,6 +670,10 @@ fn season_key(args: &Args, w: clock::Utc) -> String {
     format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
 }
 
+/// Whether pictures default to the viewing camera of ADR 0116 (`--photo-camera`) or to the scoring
+/// camera (`--clean-camera`).
+const VIEWING_CAMERA: bool = false;
+
 impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
@@ -736,13 +766,26 @@ impl Run {
             f.set_deterministic(!args.live());
         }
         engine.set_utc(world).expect("utc");
+        // Scoring keeps the neutral camera below; every other view is developed as the median of 92
+        // real cameras develops its own raw files (camera-optics-0016).
+        // `VIEWING_CAMERA` false: that camera needs `--photo-camera` (ADR 0116 is Proposed).
+        let flag = |f: &str| std::env::args().any(|a| a == f);
+        let clean = flag("--clean-camera") || !(VIEWING_CAMERA || flag("--photo-camera"));
         if args.stand.is_some() {
-            // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
+            // Valley View profile (atmosphere-0013): the month's clean aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
-            engine.set_clean_summer_sky();
+            engine.set_clean_sky();
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
             engine.exposure.awb = true;
+        }
+        if !clean {
+            engine.exposure.response = stw_camera_optics::CameraResponse::CameraMedian;
+            // Where those cameras put sunlit scenes over their own meter (measured, ADR 0116).
+            engine.exposure.ev_comp = stw_camera_optics::exposure::SUNLIT_COMPENSATION_EV;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--ev-comp").nth(1) {
+            engine.exposure.ev_comp = a.parse().expect("--ev-comp <stops, positive = brighter>");
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--exif").nth(1) {
             let v: Vec<f64> = a.split(',').map(|x| x.parse().expect("--exif N,T,ISO")).collect();
@@ -800,7 +843,53 @@ impl Run {
                 highlight: [1.5, 5.5, 0.72],
                 ..stw_camera_optics::Look::AGX
             }),
-            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field, not {x}"),
+            Some("photo") => engine.exposure.look = Some(stw_camera_optics::Look::PHOTO),
+            Some(x) => panic!("--look off|agx|cinematic|wide|balanced|field|photo, not {x}"),
+        }
+        // camera-optics-0015: the camera's photo signature, part of `--photo-camera`; each part has its own
+        // flag, `--clean-camera` turns all of them off (photo-matched scoring, ADR 0035).
+        if clean {
+            engine.exposure.photo = stw_camera_optics::PhotoCamera::CLEAN;
+            engine.exposure.light_meter = false;
+        }
+        // The scoring camera is neutral (ADR 0116); the default camera keeps part of the light's colour.
+        if flag("--clean-camera") {
+            engine.exposure.wb_keep = 0.0;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--wb-keep").nth(1) {
+            engine.exposure.wb_keep = a.parse().expect("--wb-keep <0..1>");
+        }
+        match std::env::args().skip_while(|a| a != "--meter").nth(1).as_deref() {
+            None => {}
+            Some("light") => engine.exposure.light_meter = true,
+            Some("frame") => engine.exposure.light_meter = false,
+            Some(x) => panic!("--meter light|frame, not {x}"),
+        }
+        let num = |flag: &str| -> Option<Vec<f64>> {
+            let a = std::env::args().skip_while(|a| a != flag).nth(1)?;
+            Some(if a == "off" { vec![0.0, 0.0] } else { a.split(',').map(|x| x.trim().parse().unwrap_or_else(|_| panic!("{flag} <number>|off"))).collect() })
+        };
+        if let Some(v) = num("--lens-psf") {
+            engine.exposure.photo.lens_sigma_px = v[0];
+        }
+        if let Some(v) = num("--chroma-psf") {
+            engine.exposure.photo.chroma_sigma_px = v[0];
+        }
+        if let Some(v) = num("--lateral-ca") {
+            assert!(v.len() == 2, "--lateral-ca R,B|off");
+            engine.exposure.photo.lateral_ca = [v[0], v[1]];
+        }
+        if let Some(v) = num("--glare") {
+            engine.exposure.photo.veiling_glare = v[0];
+        }
+        if let Some(v) = num("--sharpen") {
+            engine.exposure.photo.sharpen = v[0];
+        }
+        if let Some(v) = num("--noise-nr") {
+            engine.exposure.photo.noise_chroma = v[0];
+        }
+        if let Some(v) = num("--lens-falloff") {
+            engine.exposure.photo.lens_falloff = (v[0] != 0.0).then_some([v[0], 0.0, 0.0]);
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--look-wb").nth(1) {
             // Fraction of the white-balance gains the look applies (0 = daylight preset).
@@ -853,7 +942,7 @@ impl Run {
         let season = season_key(&args, world);
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
-        let stops = std::env::args().skip_while(|a| a != "--stops").nth(1);
+        let stops = flag_value(&std::env::args().collect::<Vec<_>>(), "--stops");
         let path = match args.stand {
             Some(_) if stops.is_some() => stops_path(&stops.unwrap(), &surface),
             Some(mut st) => {
@@ -1145,10 +1234,13 @@ impl Run {
         if !self.args.exif {
             self.engine.meter_orbit(self.args.orbit_ev, cs.position, cs.d_raw_m);
         }
-        self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
         let hud = self.engine.overlay_on.get();
-        self.engine.overlay_on.set(hud || self.flight_guide || self.creative_hint());
+        let shown = hud || self.flight_guide || self.creative_hint();
+        self.engine.overlay_on.set(shown);
+        if shown {
+            self.build_hud(&cs);
+        }
         let frame = self.engine.render(gpu, &cs, sim_dt, &self.hud, target);
         self.engine.overlay_on.set(hud);
         let info = match frame {
@@ -1510,11 +1602,10 @@ impl Run {
     fn replay(&mut self) -> bool {
         let now = Instant::now();
         let t = (now - *self.t0.get_or_insert(now)).as_secs_f64();
-        let dt = t - self.t_last;
         self.t_last = t;
         let Some(sc) = self.script.as_mut() else { return true };
         let due = sc.due(t);
-        let (dx, dy) = sc.mouse(dt, self.ctl.sens);
+        let (dx, dy) = sc.mouse(self.ctl.sens);
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
@@ -2071,7 +2162,7 @@ fn headless(args: Args) -> Result<(), String> {
         run.ctl.looping = true;
         // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
         // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
-        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses = flag_value(&std::env::args().collect::<Vec<_>>(), "--poses").unwrap_or_default();
         let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
         let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
             run.args.shots.iter().map(|&f| (None, f)).collect()
@@ -2082,13 +2173,11 @@ fn headless(args: Args) -> Result<(), String> {
         for (pose, f) in stills {
             let mut name = String::new();
             if let Some(p) = pose {
-                let v: Vec<&str> = p.split(':').collect();
-                let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
-                let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
-                let path = stand_path((at[0], at[1], at[2], at[3]), eye, fov, &run.surface);
+                let (label, at, eye, fov) = parse_pose(p);
+                let path = stand_path(at, eye, fov, &run.surface);
                 let end = path.frame_count();
                 run.ctl = Controller::new(path, 0, end, run.args.step, true);
-                name = format!("{}-", v[0]);
+                name = format!("{label}-");
             }
             run.ctl.looping = true;
             run.ctl.path_frame = f;
@@ -2096,6 +2185,18 @@ fn headless(args: Args) -> Result<(), String> {
             // without this the next still keeps the last one's exposure (0.24 s of adaptation in
             // 24 frames), cloud drift and TAA history, so images depend on the list's order
             run.engine.restart_scene();
+            // STW_RUN_UP=N (lighting-gi-0016): fly the N path frames before the shot first, to
+            // see what a moving camera has not finished yet.
+            let run_up: u64 = std::env::var("STW_RUN_UP").map_or(0, |v| v.parse().expect("STW_RUN_UP frames"));
+            run.ctl.path_frame = f.saturating_sub(run_up * run.args.step.max(1));
+            run.ctl.paused = false;
+            while run.ctl.path_frame < f {
+                let view = target.create_view(&Default::default());
+                if !run.frame(&gpu, (view, w, h)) {
+                    return Err(format!("shot {f}: the run-up ended early"));
+                }
+            }
+            run.ctl.path_frame = f;
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
@@ -2123,7 +2224,7 @@ fn headless(args: Args) -> Result<(), String> {
                 // STW_DUMP_EVERY=N (lighting-gi-0016): light.sun_vis of every Nth warm frame
                 // (raw R16Float), to measure how fast shadows fill in.
                 if let Some(n) = dump_every
-                    && (wi + 1) % n == 0
+                    && (wi == 0 || (wi + 1) % n == 0)
                 {
                     let raw = dump_texture(&gpu, run.engine.graph.resources().texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
                     std::fs::write(run.args.shots_dir.join(format!("shot-{f:05}.sunvis.w{:04}.f16", wi + 1)), raw).unwrap();
@@ -2163,6 +2264,8 @@ fn headless(args: Args) -> Result<(), String> {
             let i = &run.last_info;
             eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
             eprintln!("stw: light e_sun {:.2} e_sky {:.2} W m^-2 (green), sun_el {:.2} deg, pre_exposure {:.4e}, wb {:?}", i.e_sun_g, i.e_sky_g, i.sun_el_deg, i.pre_exposure, i.white_balance);
+            let x = &run.engine.exposure;
+            eprintln!("stw: meter frame {:.0} light {:.0} cd/m^2, light share {:.2}, used {:.0}", x.metered, x.light.0, x.light.1, x.observer.adapt_luminance());
             if run.args.debug_levels {
                 let pl: Vec<String> = (0..32).filter(|&l| i.sel.per_level[l] > 0).map(|l| format!("{l}:{}", i.sel.per_level[l])).collect();
                 eprintln!("stw: per_level {} cap {} missing {} stale {} overflow {}", pl.join(" "), i.sel.cap, i.sel.missing, i.sel.stale, i.sel.overflow);
@@ -2364,6 +2467,17 @@ mod tests {
     }
 
     #[test]
+    fn a_crescent_from_orbit_keeps_the_daylight_exposure() {
+        let day = |el: f64, d| super::engine::visible_day(el.to_radians().sin(), d);
+        // 10,000 km up the horizon is 67 deg away: half the globe in view is still sunlit.
+        assert_eq!(day(-40.0, 1e7), 1.0);
+        assert_eq!(day(-80.0, 1e7), 0.0); // nothing sunlit in view
+        assert_eq!(day(30.0, 1e7), 1.0);
+        // Low down only the sun overhead counts.
+        assert_eq!(day(-10.0, 1e3), 0.0);
+    }
+
+    #[test]
     fn orbit_exposure_releases_the_meter() {
         let mut camera = super::engine::Exposure::new(3000.0);
         camera.meter_orbit(14.8, 4.0e6, 1.0);
@@ -2417,6 +2531,39 @@ mod tests {
     fn live_clock_runs_in_real_time() {
         assert_eq!(default_clock_rate(false), 1.0);
         assert_eq!(default_clock_rate(true), 0.0);
+    }
+
+    fn rejects<T>(f: impl FnOnce() -> T + std::panic::UnwindSafe) -> bool {
+        std::panic::catch_unwind(f).is_err()
+    }
+
+    /// A date or time that does not exist used to roll over in silence (February 31 rendered
+    /// March 3), so the picture showed another day than the one asked for.
+    #[test]
+    fn impossible_dates_are_rejected() {
+        assert_eq!(super::parse_utc("2028-02-29T23:59:30"), (2028, 2, 29, 23, 59, 30.0));
+        for bad in ["2026-02-31T10:00", "2026-13-01T10:00", "2026-06-21T24:30", "2026-06-21T10:75", "2026-06-21T10:00:61", "2026-06-21T10:00:00:9", "2026-06-21-3T10:00"] {
+            assert!(rejects(|| super::parse_utc(bad)), "{bad} accepted");
+        }
+    }
+
+    /// `--stand ... --fov` with the number lost rendered the default 40 degrees, and
+    /// `--record --headless` recorded to a file called `--headless`.
+    #[test]
+    fn a_flag_without_its_value_is_rejected() {
+        let a = v(&["stw", "--stand", "40.6,-111.7,148", "--eye", "-1", "--record", "--headless", "--fov"]);
+        assert_eq!(super::flag_value(&a, "--eye").as_deref(), Some("-1"));
+        assert_eq!(super::flag_value(&a, "--utc"), None);
+        assert!(rejects(|| super::flag_value(&a, "--record")));
+        assert!(rejects(|| super::flag_value(&a, "--fov")));
+    }
+
+    #[test]
+    fn poses_need_exactly_their_fields() {
+        assert_eq!(super::parse_pose("a:40.6,-111.7,148,-6:1.7:40"), ("a", (40.6, -111.7, 148.0, -6.0), 1.7, 40.0));
+        for bad in ["a:40.6,-111.7,148:1.7:40", "a:40.6,-111.7,148,-6,9:1.7:40", "a:40.6,-111.7,148,-6:1.7,2:40", "a:40.6,-111.7,148,-6:1.7:40:24", "a:40.6,-111.7,148,-6:1.7"] {
+            assert!(rejects(|| super::parse_pose(bad)), "{bad} accepted");
+        }
     }
 
     fn v(a: &[&str]) -> Vec<String> {
