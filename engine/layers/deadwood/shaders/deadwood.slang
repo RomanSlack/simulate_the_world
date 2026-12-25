@@ -185,9 +185,9 @@ Surf surface_at(float2 uv, float r0, float left, float decay, uint kind, uint se
         if (kind == 3u)
         {
             // aspen: smooth, with dark scars lying across the stem
-            int na = max(int(girth / 0.11), 3);
-            float sc = vnoise(float2(uv.x * na, uv.y * 13.0), na, seed + 31u);
-            bc = smoothstep(0.45, 0.62, sc) * 0.9;
+            int na = max(int(girth / 0.09), 3);
+            float sc = vnoise(float2(uv.x * na, uv.y * 38.0), na, seed + 31u) + 0.25 * mid * vnoise(float2(uv.x * na * 4, uv.y * 90.0), na * 4, seed + 35u);
+            bc = smoothstep(0.58, 0.80, sc) * 0.9;
             bh = 0.003 * bc + 0.0006 * s.fib;
         }
         else
@@ -239,8 +239,8 @@ Lit wood_fs(VOut i)
 
     // The share of bark left: lost from the sunny side first, and within about ten years.
     float left = saturate(1.15 - 2.6 * decay) * (0.75 + 0.5 * h01(seed + 5u));
+    if (kind == 3u) left = saturate(1.05 - 1.4 * decay);
     if (mat == LIMB) left *= 0.6;
-    if (kind == 3u) left = saturate(1.25 - 1.5 * decay);
 
     if (mat == SOIL || mat == ROOT)
     {
@@ -328,7 +328,7 @@ Lit wood_fs(VOut i)
         float rot = lying || shape == STUMP ? smoothstep(0.52, 0.84, decay + 0.16 * streak + 0.12 * (0.5 - up)) : 0.0;
         bare = lerp(bare, ROT, rot * lerp(0.85, 0.45, up)); // the sunny top stays grey
         bare *= (1.0 + 0.20 * s.fib + 0.18 * streak) * (1.0 - 0.72 * keep * (s.bark < 0.5 ? 1.0 : 0.0)) * (1.0 - 0.5 * s.cube);
-        float3 bark = bark_of(kind) * (kind == 3u ? lerp(1.0, 0.10, s.crack) : 1.12 - 0.42 * s.crack) * (1.0 + 0.2 * streak);
+        float3 bark = bark_of(kind) * (kind == 3u ? lerp(1.0, 0.22, s.crack) : 1.12 - 0.42 * s.crack) * (1.0 + 0.2 * streak);
         rho = lerp(bare, bark, s.bark);
         if (mat == LIMB) rho = lerp(rho, TWIG, 0.7);
         if (mat == BROKEN)

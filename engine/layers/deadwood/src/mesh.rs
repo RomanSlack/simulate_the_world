@@ -387,9 +387,9 @@ fn aspen(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize) {
         let [my, mz] = mid(x);
         let full = 0.16 * (1.0 - x) + 0.03;
         let len = full * g.range(0.08, 1.0);
-        let r0 = (0.045 * full).min(0.55 * bole(x));
+        let r0 = (0.026 * full).min(0.40 * bole(x));
         let pts = line(vec3(x, my, mz) + out * bole(x) * 0.8, out + Vec3::X * g.range(0.4, 1.0), len, Vec3::X * 0.35, 0.09, [6, 3, 2][lod], g);
-        m.limb(0.0, &pts, [r0, r0 * (1.0 - 0.8 * len / full)], [6, 4, 3][lod], 0.0, LIMB, r0);
+        m.limb(0.0, &pts, [r0, r0 * (1.0 - 0.85 * (len / full).max(0.7))], [6, 4, 3][lod], 0.0, LIMB, r0);
         for q in 0..(5.0 * len / full) as usize {
             let i = 1 + q % (pts.len() - 1);
             let d = (pts[i] - pts[i - 1]).normalize();

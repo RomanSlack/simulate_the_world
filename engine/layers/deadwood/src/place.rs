@@ -379,7 +379,7 @@ impl Ctx<'_> {
                 out.push(it);
             }
         } else if how < l.thrown + l.snapped {
-            let h = (0.25 + 1.5 * r01(e[3]) * r01(g[1])) * (1.15 - decay);
+            let h = ((0.25 + 1.5 * r01(e[3]) * r01(g[1])) * (1.15 - decay)).min(0.12 + 2.2 * d0);
             out.push(self.item(Shape::Stump, base, h, Vec3::Z, [0.52 * d0; 2], e[3], (decay + 0.1).min(1.0), kind, reach(0.4 * d0)));
             if class < 2 && g[2] & 1 == 0 {
                 butt_up = 0.9 * h; // still hangs on its stump
