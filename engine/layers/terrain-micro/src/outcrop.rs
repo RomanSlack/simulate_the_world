@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use glam::{DMat3, DVec2, DVec3, IVec3, Vec3};
+use stw_geology::joint_net::{self, Net};
 use stw_planet_shape::{finest_to_normal, geodetic_from_normal, geodetic_to_ecef};
 use stw_procgen_core::noise::pcg3d;
 
@@ -106,6 +107,8 @@ pub struct Cell {
     lo: DVec3,
     hi: DVec3,
     h: [u32; 3],
+    /// The network block it is, with `STW_OUTCROP_NET=1`.
+    net: Option<joint_net::Cell>,
 }
 
 impl Cell {
@@ -115,7 +118,7 @@ impl Cell {
 
     /// Whether p (joint frame) lies between this cell's joints.
     pub fn holds(&self, p: DVec3) -> bool {
-        self.side.iter().all(|s| p.dot(s[0].n) >= s[0].d && p.dot(s[1].n) < s[1].d)
+        self.sides().iter().all(|s| p.dot(s[0].n) >= s[0].d && p.dot(s[1].n) < s[1].d)
     }
 
     /// One size down. The joints of a set inside share a skew, so they do not meet the others at
@@ -181,10 +184,66 @@ pub fn roots(lo: DVec3, hi: DVec3, f: &mut impl FnMut(Cell)) {
         for (kx, x) in slabs(0, bed) {
             let row = pcg3d([kx as u32, bed, 0x62])[0];
             for (ky, y) in slabs(1, row) {
-                f(Cell { side: [x, y, z], lo: DVec3::new(x[0].d, y[0].d, z[0].d), hi: DVec3::new(x[1].d, y[1].d, z[1].d), h: pcg3d([ky as u32, row, 0x63]) });
+                f(Cell { side: [x, y, z], lo: DVec3::new(x[0].d, y[0].d, z[0].d), hi: DVec3::new(x[1].d, y[1].d, z[1].d), h: pcg3d([ky as u32, row, 0x63]), net: None });
             }
         }
     }
+}
+
+/// The joint network's planes, shared with the drawn cracks (geology `joint_net`).
+fn net() -> &'static Net {
+    static NET: std::sync::OnceLock<Net> = std::sync::OnceLock::new();
+    NET.get_or_init(Net::new)
+}
+
+impl Cell {
+    /// A block of the network. Its planes are only worked out where they are needed ([`Cell::sides`]).
+    fn of_net(c: &joint_net::Cell) -> Cell {
+        let half = 0.5 * c.metres();
+        let mid = net().place(c, half);
+        let none = Joint { n: DVec3::ZERO, d: 0.0, gap: 0.0 };
+        Cell { side: [[none; 2]; 3], lo: mid - half, hi: mid + half, h: c.h, net: Some(*c) }
+    }
+
+    /// The six joints. In the network each bent side is taken as a plane, and the opening follows the
+    /// joint's own hash word, so both neighbours open alike.
+    fn sides(&self) -> [[Joint; 2]; 3] {
+        let Some(c) = &self.net else { return self.side };
+        let planes = net().planes(c);
+        std::array::from_fn(|a| {
+            std::array::from_fn(|s| {
+                let (joint, (n, d)) = (c.side[a][s], planes[a][s]);
+                let u = rnd(joint.word, joint.level as u32, 0x53);
+                let gap = match joint.level {
+                    0 | 1 => 0.05 + 0.42 * u[0].powi(5) + 0.10 * u[1] * u[1],
+                    2 => 0.20 * (0.12 + 0.88 * u[0].powi(3)),
+                    _ => 0.035 * (0.12 + 0.88 * u[0].powi(3)),
+                };
+                let up = if s == 0 { -1.0 } else { 1.0 };
+                Joint { n: n * up, d: d * up, gap }
+            })
+        })
+    }
+
+    /// One size down in the network.
+    fn net_parts(c: &joint_net::Cell) -> Vec<Cell> {
+        let mut out = Vec::new();
+        c.split(&mut |k| out.push(Cell::of_net(&k)));
+        out
+    }
+
+    /// The small blocks a broken one falls into.
+    fn parts(&self) -> Vec<Cell> {
+        match &self.net {
+            Some(c) => Cell::net_parts(c),
+            None => self.split(SMALL, 0.05, 0.035, 0x200),
+        }
+    }
+}
+
+/// The network's 20 m blocks that meet [lo, hi], in place of [`roots`].
+fn net_roots(lo: DVec3, hi: DVec3, f: &mut impl FnMut(Cell)) {
+    joint_net::roots(lo, hi, &mut |c| Cell::net_parts(&c).into_iter().for_each(&mut *f));
 }
 
 /// The terrain around a tile in the joint frame, sampled once on the global 1.2 m lattice.
@@ -255,12 +314,14 @@ pub struct Outcrops {
     margin: MarginFn,
     anchor: DVec3,
     axes: [DVec3; 3],
+    /// Block planes from the shared joint network; `STW_OUTCROP_NET=1`.
+    net: bool,
 }
 
 impl Outcrops {
     pub fn new(ground: GroundFn, margin: MarginFn) -> Self {
         let (anchor, axes) = frame();
-        Outcrops { ground, margin, anchor, axes }
+        Outcrops { ground, margin, anchor, axes, net: std::env::var("STW_OUTCROP_NET").as_deref() == Ok("1") }
     }
 
     pub fn joint(&self, v: DVec3) -> DVec3 {
@@ -347,10 +408,13 @@ impl Outcrops {
             let q = p.origin + p.fwd * DVec3::new(c(1, -1.0, p.n as f64 + 1.0), c(2, -1.0, p.n as f64 + 1.0), c(4, p.lo - 4.0, p.hi + 4.0));
             (lo, hi) = (lo.min(q), hi.max(q));
         }
-        let half = 0.5 * DVec3::from_array(ROOT).length() + 4.0;
-        roots(lo, hi, &mut |root| {
+        let mut each = |root: Cell| {
             let here = p.at(root.mid());
-            let pad = 9.0;
+            let (half, pad) = match &root.net {
+                // a network root is as large as its joints make it
+                Some(_) => (0.5 * (root.hi - root.lo).length() + 4.0, 0.5 * (root.hi - root.lo).length()),
+                None => (0.5 * DVec3::from_array(ROOT).length() + 4.0, 9.0),
+            };
             let (e, n) = (here.at, p.n as f64);
             // a root this far off, or beside the tile, has no cell in it
             if here.s.abs() > 1.6 * half || e.x < -pad || e.y < -pad || e.x > n + pad || e.y > n + pad {
@@ -359,7 +423,11 @@ impl Outcrops {
             // calm roots stay in a few large slabs, broken ones fall into small blocks
             let r = rnd(root.h[0], root.h[1], 0x73);
             let size = (1.9 - 1.15 * Self::busy(root.mid(), r[1])) * (0.8 + 0.5 * r[2]);
-            for c in root.split(MID.map(|m| m * size), 0.03, 0.20, 0x100) {
+            let cells = match &root.net {
+                Some(c) => Cell::net_parts(c),
+                None => root.split(MID.map(|m| m * size), 0.03, 0.20, 0x100),
+            };
+            for c in cells {
                 let m = c.mid();
                 let ext = 0.5 * (c.hi - c.lo).length();
                 if p.at(m).s.abs() > 1.5 * ext + LIFT_MAX {
@@ -372,7 +440,8 @@ impl Outcrops {
                     f(&root, &c, foot, here);
                 }
             }
-        });
+        };
+        if self.net { net_roots(lo, hi, &mut each) } else { roots(lo, hi, &mut each) }
     }
 
     /// The blocks of a tile. Detail 0 breaks the edges of the solids too; detail 2 leaves the
@@ -449,8 +518,10 @@ impl Outcrops {
         let base = foot.dot(n);
         let mut one = |c: &Cell, drop: f64, small: bool| {
             let origin = (c.mid() * 512.0).round() / 512.0;
-            let mut s = Solid::cube(9.0);
-            for j in &c.side {
+            // the network's blocks can be longer
+            let reach = if c.net.is_some() { (0.75 * (c.hi - c.lo).max_element() as f32).max(9.0) } else { 9.0 };
+            let mut s = Solid::cube(reach);
+            for j in &c.sides() {
                 s.cut(-j[0].n.as_vec3(), -(j[0].d + j[0].gap - origin.dot(j[0].n)) as f32, JOINT);
                 s.cut(j[1].n.as_vec3(), (j[1].d - j[1].gap - origin.dot(j[1].n)) as f32, JOINT);
             }
@@ -487,7 +558,7 @@ impl Outcrops {
         if !broken {
             return one(c, 0.0, false);
         }
-        for s in c.split(SMALL, 0.05, 0.035, 0x200) {
+        for s in c.parts() {
             let u = rnd(s.h[0], s.h[1], 0x75);
             let drop = 0.22 * u[0] * u[0] + if u[1] < 0.14 { 0.35 + 0.5 * u[2] } else { 0.0 };
             one(&s, drop, true);
@@ -688,6 +759,35 @@ mod tests {
             println!("detail {detail}: {} blocks, {bad} with an open edge", blocks.len());
             // corners less than 4 mm apart are merged, which can leave a hair on a face beside them
             assert!(bad * 100 <= blocks.len(), "{bad} of {} open", blocks.len());
+        }
+    }
+
+    /// On the network's planes neighbours fit flat sides to a bent joint each for itself: how
+    /// often a point lies in no block or in two.
+    #[test]
+    fn net_cells_nearly_fill_space() {
+        let (_, axes) = frame();
+        assert!((0..3).all(|a| axes[a].distance(net().axes[a]) < 1e-9) && frame().0.distance(net().anchor) < 1e-3);
+        let (mut mid, mut small) = (Vec::new(), Vec::new());
+        // sides lean and bend past the straight box
+        let near = |c: &Cell| (0..3).all(|a| c.lo[a] < 13.0 && c.hi[a] > -13.0);
+        net_roots(DVec3::splat(-14.0), DVec3::splat(14.0), &mut |r| {
+            if near(&r) {
+                mid.extend(Cell::net_parts(r.net.as_ref().unwrap()).into_iter().filter(near));
+            }
+        });
+        for c in &mid {
+            small.extend(c.parts().into_iter().filter(near));
+        }
+        for (name, cells) in [("6 m", &mid), ("1.6 m", &small)] {
+            let mut n = [0u32; 3];
+            let cells: Vec<Cell> = cells.iter().map(|c| Cell { side: c.sides(), net: None, ..*c }).collect();
+            for k in 0..4000u32 {
+                let p = 20.0 * (DVec3::from_array(rnd(k, 1, 2)) - 0.5);
+                n[cells.iter().filter(|c| c.holds(p)).count().min(2)] += 1;
+            }
+            println!("{name} blocks: of 4000 points {} in none, {} in one, {} in two or more", n[0], n[1], n[2]);
+            assert!(n[1] > 3200);
         }
     }
 
