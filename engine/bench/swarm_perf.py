@@ -12,7 +12,7 @@ def load(d):
             r = json.loads(line)
             (gpu if r["type"] == "gpu" else wall if r["type"] == "frame" else []).append(r)
         if not gpu: continue
-        tail = gpu[60:] if f.parent.name.startswith("dive") else gpu[-LAST:]  # a flight counts whole
+        tail = gpu[-LAST:]
         names = {k for r in tail for k in r["passes"]}
         med = {k: st.median(r["passes"].get(k, 0.0) for r in tail) for k in names}
         q = lambda v, p: sorted(v)[int((len(v) - 1) * p)]
