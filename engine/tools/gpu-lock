@@ -10,6 +10,7 @@
 # Inside a run that already holds the lock, a second gpu-lock runs its command under the same
 # hold (waiting would be for itself); asking for exclusive inside shared is an error.
 set -euo pipefail
+[ "${1:-}" = --shared ] && [ $# -lt 2 ] || [ $# -lt 1 ] && { echo "usage: gpu-lock [--shared] COMMAND..." >&2; exit 2; }
 if [[ "${1:-}" == "--shared" ]]; then MODE=shared; else MODE=exclusive; fi
 if [ -n "${STW_GPU_LOCK_HELD:-}" ]; then
   if [ "$STW_GPU_LOCK_HELD" = shared ] && [ $MODE = exclusive ]; then
@@ -31,6 +32,9 @@ if [ $MODE = shared ]; then
   # STW_GPU_SLOTS=0 skips the queue (the merging lead).
   slots=${STW_GPU_SLOTS:-8}
   if [ "$slots" -gt 0 ]; then
+    # One waiter at a time looks for a free slot; the others sleep in the kernel, about first come first served.
+    exec 6>>/tmp/stw-gpu.queue
+    flock 6
     while :; do
       for n in $(seq "$slots"); do
         exec 7>>"/tmp/stw-gpu.slot$n"
@@ -38,6 +42,7 @@ if [ $MODE = shared ]; then
       done
       sleep 0.5
     done
+    exec 6>&-
   fi
   flock -x 8            # wait if a timing run is queued
   flock -s 9

@@ -30,8 +30,19 @@ POD=${STW_POD:-$(cat "$LOCAL_DATA/runpod/pod-of/$NAME" 2>/dev/null || echo stw-p
 RDIR=${STW_REMOTE_WT:-/workspace/wt}/$NAME
 EXCL=(--exclude=/target --exclude=.git --exclude=/.claude --exclude=/gallery)
 
-$SSH $POD "mkdir -p $RDIR /workspace/stw"
-rsync -az --delete "${EXCL[@]}" -e "$SSH" "$ROOT/" "$POD:$RDIR/"
+# What another run of this worktree wrote there in the last hour is not deleted: it may still be running.
+mkdir -p "$ROOT/out"; MARK=$ROOT/out/.pushed-$POD; NOW=$MARK.$$; touch "$NOW"
+KEEP=$($SSH $POD "mkdir -p $RDIR /workspace/stw; cd $RDIR && { find out -type f -mmin -60 2>/dev/null || true; }" | sed "s|^|P /|")
+SENT=$(rsync -az --delete --out-format="%i %n" --exclude="/out/.pushed-*" --filter=". -" "${EXCL[@]}" -e "$SSH" "$ROOT/" "$POD:$RDIR/" <<< "$KEEP" | sed -n "s/^<f[^ ]* //p")
+# A source swapped for an older one (git checkout keeps no times, cp -p and tar do) is new to cargo only with a new time.
+if [ -e "$MARK" ] && [ -n "$SENT" ]; then
+  OLD=$(while read -r f; do [ "$ROOT/$f" -ot "$MARK" ] && echo "$f"; done <<< "$SENT" || true)
+  if [ -n "$OLD" ]; then
+    (cd "$ROOT" && xargs -d "\n" touch -c <<< "$OLD")
+    rsync -az --files-from=- -e "$SSH" "$ROOT/" "$POD:$RDIR/" <<< "$OLD"
+  fi
+fi
+mv "$NOW" "$MARK"; NOW=$MARK.start.$$; touch "$NOW"
 for p in ${STW_PUSH_DATA:-}; do
   $SSH $POD "mkdir -p /workspace/stw/$(dirname "$p")"
   rsync -az -e "$SSH" "$LOCAL_DATA/$p" "$POD:/workspace/stw/$(dirname "$p")/"
@@ -43,7 +54,10 @@ $SSH -t $POD ". /workspace/env.sh && cd $RDIR && export CARGO_TARGET_DIR=/worksp
 rc=$?
 set -e
 
-rsync -az --update "${EXCL[@]}" -e "$SSH" "$POD:$RDIR/" "$ROOT/"
+# Tracked files edited here since the push stay as they are, also when the pod changed them too.
+MINE=$(cd "$ROOT" && git ls-files -m . | while read -r f; do [ "$f" -nt "$NOW" ] && echo "/$f"; done || true)
+[ -z "$MINE" ] || echo "remote: edited here during the run, not pulled:" $MINE >&2
+rsync -az --update --exclude-from=- --exclude="/out/.pushed-*" "${EXCL[@]}" -e "$SSH" "$POD:$RDIR/" "$ROOT/" <<< "$MINE"
 for p in ${STW_PULL_DATA:-}; do
   mkdir -p "$LOCAL_DATA/$(dirname "$p")"
   rsync -az --update -e "$SSH" "$POD:/workspace/stw/$p" "$LOCAL_DATA/$(dirname "$p")/"
