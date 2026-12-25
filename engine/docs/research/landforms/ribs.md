@@ -49,8 +49,20 @@ Relief per octave (m) and slope quantiles (degrees), mean of three seeds. Lidar 
 
 Margins set before the first look: 25% and 4 degrees. Inside: 7 of 8 octaves and 3 of 4 slopes on the test windows, 9 of 12 and 5 of 6 on the fresh ones. **The test windows are not blind:** after their first look the bend, the block length and the gains were changed, for faults also seen on the fit windows. The fresh ones are.
 
+**Ribs alone or with the neighbours** (final version, one seed, mean of the two test windows, ground over 45 degrees):
+
+| | Lidar | Ribs alone | 0.85 ribs + 0.35 ledges + 0.2 gullies |
+|---|---|---|---|
+| height difference across the fall at 1, 4, 16 m | 1.03, 3.41, 7.51 | 1.06, 3.36, 6.30 | 0.98, 3.06, 5.55 |
+| along over across at 1, 4, 16 m | 1.12, 1.07, 1.02 | 1.10, 0.96, 0.92 | 1.17, 0.99, 0.95 |
+| slope p50, p90 | 58.9, 70.8 | 60.4, 70.8 | 59.6, 71.5 |
+| kurtosis of curvature at 4 m | 4.0 | 15.5 | 11.7 |
+
+Adding the other two brings nothing on bare quartzite, except a little less spikiness. Ledges and gullies here are their working copies of 00:23.
+
 ## Misses
 
+- Relief sits in too few places: kurtosis of curvature at 4 m is 15.5, the lidar's 4.0.
 - Up to 0.25 m of mean is left in a level-18 cell (relief 1.3 to 2.0 m rms). The 64 points of `site::zero_mean` are too few for blocks 28 m long. `landform-contract` fails on this rule only.
 - The longest octave is 23% and 29% low on the two test windows.
 - Clean dip slabs (E434698, north of E434506) come out too rough and streaky. Fading where the ground lies along the beds is the next step.
