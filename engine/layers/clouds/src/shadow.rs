@@ -53,8 +53,10 @@ pub const LOW_SUN_FACTOR: u32 = 4;
 /// about 20 steps at 64 deg sun and the cap (about 10 km of path) below 15 deg.
 pub const STEPS: u32 = 64;
 pub const MAX_STEP_M: f64 = 150.0;
-/// Density footprint as a multiple of the texel (octaves finer than about 2 footprints fade).
-pub const FP_TEXELS: f64 = 1.0;
+/// Density footprint as a multiple of the texel (octaves finer than about 2 footprints fade). At a
+/// whole texel the clouds lost their fine rims: the ground error against the full march was 2.5
+/// times larger and the shade 1.5% too light (examples/shadow_truth.rs), for 0.007 ms less.
+pub const FP_TEXELS: f64 = 0.5;
 const SUN_EPS_RAD: f64 = 0.1 * std::f64::consts::PI / 180.0;
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const PARTIAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
