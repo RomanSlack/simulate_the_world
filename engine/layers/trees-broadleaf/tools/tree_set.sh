@@ -1,6 +1,6 @@
 #!/bin/bash
 # Review views of the valley trees (pod): tools/remote layers/trees-broadleaf/tools/tree_set.sh OUT "NAMES" [stw flags]
-# NAMES: any of near15 front side foot backlit creek tele, or owner olympus vv014 ("" for all). BUILD=1 builds first.
+# NAMES: any of near15 front side foot backlit creek tele, or groves grovesnoon owner olympus vv014 ("" for the first seven). BUILD=1 builds first.
 set -uo pipefail
 OUT=$(realpath -m "$1"); NAMES=${2:-near15 front side foot backlit creek tele}; shift 2; mkdir -p "$OUT"
 if [ "${BUILD:-1}" = 1 ]; then
@@ -34,6 +34,8 @@ for n in $NAMES; do
 import json;v=json.load(open('bench/mountains/views.json'))['vv014'];p=v['pose'];W,H=v['size']
 print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))") "$@" & ;;
     creek) one $n --stand 40.697200,-111.859700,190,4 --utc $DAY "$@" & ;;
+    groves) one $n --stand 40.701214,-111.858794,200,-7 --eye 70 --fov 40 --utc 2012-06-26T00:30 "$@" & ;;
+    grovesnoon) one $n --stand 40.701214,-111.858794,200,-7 --eye 70 --fov 40 --utc $DAY "$@" & ;;
     tele) one $n --stand 40.701214,-111.858794,200,1 --fov 15 --utc $DAY "$@" & ;;
   esac
 done
