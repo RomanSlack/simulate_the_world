@@ -69,27 +69,7 @@ struct SunUniform
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
     float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: and in footprints
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
-    float4 key_h[4]; // ADR 0040: luminance of the direct sun at heights 0, step, ... over the reference sun (used up to 1)
-    float4 key_info; // x: step (m), y: camera height above the atmosphere's ground (m), z: 1 on, w: |camera| (m)
-    float4 key_up;   // xyz: unit geocentric direction of the camera
 };
-
-// ADR 0040: the direct sun at the point's height over the frame's reference sun (luminance):
-// 0 where the sun is below that height's horizon, so the sun sets per point.
-float key_height_factor(float3 p)
-{
-    if (su.key_info.z < 0.5)
-        return 1.0;
-    // height of p over the camera's, from camera-relative quantities (no f32 ECEF):
-    // |c + p| - |c| = u + (|p|^2 - u^2) / (2 |c|) to first order, u = dot(p, up)
-    float u = dot(p, su.key_up.xyz);
-    float h = su.key_info.y + u + (dot(p, p) - u * u) / (2.0 * su.key_info.w);
-    float x = clamp(h / su.key_info.x, 0.0, 15.0);
-    uint i = min(uint(x), 14u);
-    float a = su.key_h[i >> 2u][i & 3u];
-    float b = su.key_h[(i + 1u) >> 2u][(i + 1u) & 3u];
-    return min(lerp(a, b, x - float(i)), 1.0); // above 1: the resolve's sun_height_k has the rest
-}
 
 [[vk::binding(0, 0)]] ConstantBuffer<SunUniform> su;
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;
@@ -994,8 +974,6 @@ FsOut fs_sun(VsOut i)
     case 5u: v = vnear; break;
     default: break;
     }
-    if (su.flags.w == 0u)
-        v *= key_height_factor(p);
     o.sun_vis = v;
     o.resolved_scale = min(scale, 65504.0);
     return o;
