@@ -71,7 +71,7 @@ So a white valley floor is about an even chance in January and unusual in March;
 
 ## 4. Slope limit and depletion curve
 
-**Slope [M].** Sentinel-2 L2A, 41 clear February and March scenes 2016 to 2026, open sunlit 10 m pixels above 2,400 m, slope from the USGS 3DEP 10 m model; share of pixels that are mostly snow (NDSI > 0.4, green > 0.15). In August the same test finds at most 0.2% on slopes over 50 degrees, so bare rock is not misread.
+**Slope [M].** Sentinel-2 L2A (its tile ends at 40.65 N, so the southern half of the box), 41 clear February and March scenes 2016 to 2026, open sunlit 10 m pixels above 2,400 m, slope from the USGS 3DEP 10 m model; share of pixels that are mostly snow (NDSI > 0.4, green > 0.15). In August the same test finds at most 0.2% on slopes over 50 degrees, so bare rock is not misread.
 
 | Slope (degrees) | 30-35 | 40-45 | 45-50 | 50-55 | 55-60 | 60-65 | 65-70 | 70-75 |
 |---|---|---|---|---|---|---|---|---|
