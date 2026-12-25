@@ -263,8 +263,8 @@ impl HorizonFeed {
         let next = centers.clone().chain(pages).chain(&wanted[clip..])
             .find(|id| !self.pages.contains_key(id)).copied();
         if sweep_on() {
-            // lighting-gi-0016: sweep pages cost about 0.2 ms whole, so several per frame,
-            // in screen order: clipmap pages in view (coarsest first), the targets (nearest
+            // lighting-gi-0016: a whole sweep page a frame (0.12 ms at L9 to 0.44 ms at L23 on the
+            // 4070 SUPER, lighting-gi-0009), in screen order: clipmap pages in view (coarsest first), the targets (nearest
             // first), then the clipmap pages out of view.
             let vp = view.map(|v| v.inv_view_proj.inverse());
             let in_view = |id: &PageId| vp.is_none_or(|vp| page_in_view(&src, *id, camera, &vp));
