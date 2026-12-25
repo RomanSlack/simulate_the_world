@@ -525,10 +525,10 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     }
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
     let wood_r = nodes.iter().map(|k| (k.p - mid).length()).fold(0.0f32, f32::max);
-    pack(species, variant, h, (c, Vec3::new(rxy, rxy, rz)), shoot_m, bark, wood_r, raw, &mut rng)
+    pack(species, variant, h, (c, Vec3::new(rxy, rxy, rz)), 1.03 * piece, bark, wood_r, raw, &mut rng)
 }
 
-/// Packs leaves (position, blade direction, normal, size; size 0 is a twig) into a crown of
+/// Packs leaves (position, blade direction, normal, size; twig pieces: minus their class less one) into a crown of
 /// centre and radii `(c, r)`.
 #[allow(clippy::too_many_arguments)]
 fn pack(species: u8, variant: u32, h: f32, (c, crown_r): (Vec3, Vec3), shoot_m: f32, bark: [Mesh; LODS], wood_r: f32, mut raw: Vec<(Vec3, Vec3, Vec3, f32)>, rng: &mut Rng) -> Crown {
@@ -566,7 +566,7 @@ fn pack(species: u8, variant: u32, h: f32, (c, crown_r): (Vec3, Vec3), shoot_m: 
 
     let volume = 4.0 / 3.0 * std::f32::consts::PI * crown_r.x * crown_r.y * crown_r.z;
     let blades = raw.iter().filter(|l| l.3 > 0.0).count();
-    let leaf_area = raw.iter().map(|l| l.3 * l.3).sum::<f32>() * one;
+    let leaf_area = raw.iter().filter(|l| l.3 > 0.0).map(|l| l.3 * l.3).sum::<f32>() * one;
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
     let bound_r = raw.iter().map(|l| (l.0 - mid).length()).fold(wood_r, f32::max) + 0.3;
     Crown {
@@ -587,7 +587,7 @@ fn pack(species: u8, variant: u32, h: f32, (c, crown_r): (Vec3, Vec3), shoot_m: 
         leaves,
         origin: lo,
         extent,
-        shoot_m: 1.03 * piece,
+        shoot_m,
     }
 }
 
@@ -608,7 +608,7 @@ fn grow_herb(species: u8, variant: u32, h: f32) -> Crown {
         let n = ((b - a).length() / twig).ceil().max(1.0);
         for k in 0..n as u32 {
             let d = (b - a).normalize_or(Vec3::Z);
-            raw.push((a.lerp(b, (k as f32 + 0.5) / n), d, frame(d).0, 0.0));
+            raw.push((a.lerp(b, (k as f32 + 0.5) / n), d, frame(d).0, -2.0));
         }
     };
     if species == LADY_FERN {

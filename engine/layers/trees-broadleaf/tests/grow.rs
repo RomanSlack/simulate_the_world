@@ -1,7 +1,7 @@
 //! Crown sanity: leaf area honours the species' LAI, wood is bounded, growth is
 //! deterministic, and any prefix of the leaf list is a fair sample of the crown.
-use stw_trees_broadleaf::crown::{Crown, grow_crown, library};
-use stw_trees_broadleaf::species::SPECIES;
+use stw_trees_broadleaf::crown::{Crown, TWIG, grow_crown, library};
+use stw_trees_broadleaf::species::{LADY_FERN, SPECIES};
 
 #[test]
 fn leaf_area_matches_lai() {
@@ -57,5 +57,18 @@ fn single_leaders_have_a_bare_stem() {
         let share = low as f32 / c.leaves.len() as f32;
         eprintln!("{:22} v{} h {:4.1}: {:.1}% of the leaves below {bare:.1} m", sp.name, a.variant, a.height_m, 100.0 * share);
         assert!(sp.scaffolds.1 > 0 || share < 0.02, "{} v{} (h {}): {:.0}% of the leaves on the stem", sp.name, a.variant, a.height_m, 100.0 * share);
+    }
+}
+
+/// Herbs have no wood mesh: their stalks are twig records. A record of size zero draws nothing.
+#[test]
+fn herbs_keep_their_stalks() {
+    for c in library() {
+        let sizes: Vec<u32> = c.leaves.iter().map(|l| l.0[2] >> 8 & 255).collect();
+        let name = SPECIES[c.arch.species as usize].name;
+        assert!(sizes.iter().all(|&s| s > 0), "{name}: records of size zero");
+        if c.arch.species >= LADY_FERN {
+            assert!(sizes.iter().any(|&s| s >= TWIG), "{name}: no stalks");
+        }
     }
 }
