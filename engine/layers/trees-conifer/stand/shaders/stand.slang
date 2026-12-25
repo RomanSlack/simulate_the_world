@@ -652,6 +652,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float thicket1 = !on_rock && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float cover = m0 + m1;
+                if (on_rock)
+                    cover = min(cover * floor(F.crowns_v.z) * 0.1, 0.85);
                 if (cover > 1e-3)
                 {
                     // Cover-weighted form and crown colour of the two communities.
@@ -666,7 +668,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
                     // trees root in the hollows and draws, not evenly over the slabs.
-                    float occ_mean = min(max(pow(max(cover, 1e-6), F.crowns_v.z), cover / F.shape.y), 1.0);
+                    float occ_mean = min(max(pow(max(cover, 1e-6), frac(F.crowns_v.z) * 2.0), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
