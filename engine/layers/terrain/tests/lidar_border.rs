@@ -138,6 +138,11 @@ fn the_lidar_joins_the_ground_beside_it() {
             let ok = ph <= limits[0] && pg <= limits[1];
             println!("{v:5}  {name:7} {ph:8.4} {:8.4} {:8.4}    {pg:8.4} {:8.4} {:8.4}   {worst:8.4}  {}", quantile(&mut h, 1.0), limits[0], quantile(&mut g, 1.0), limits[1], if ok { "ok" } else { "TOO MUCH" });
             if name == "after" && !ok { bad.push(v); }
+            if v == FINEST {
+                let mut top: Vec<_> = s.iter().zip(&all).map(|(s, (d, side))| (s.h.last().copied().unwrap_or(0.0), s.g.iter().copied().fold(0.0, f64::max), s.h.iter().filter(|h| **h > 0.5).count(), d.pi, d.pj, *side)).collect();
+                top.sort_by(|a, b| b.0.total_cmp(&a.0));
+                println!("       {} of {} points step more than 0.5 m; worst sides (height, slope, points, pi, pj, side): {:.3?}", h.iter().filter(|h| **h > 0.5).count(), h.len(), &top[..top.len().min(4)]);
+            }
         }
     }
     assert!(bad.is_empty(), "too big a step at levels {bad:?}");

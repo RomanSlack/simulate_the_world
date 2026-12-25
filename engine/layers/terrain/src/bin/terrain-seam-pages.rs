@@ -134,9 +134,7 @@ fn main() -> Result<(), String> {
     let [base, out] = &a[..] else { return Err("usage: terrain-seam-pages BASE_DIR OUT_DIR".into()) };
     let err = |e: std::io::Error| e.to_string();
     let base = base.canonicalize().map_err(err)?;
-    let store = PageStore::open(&base)?;
-    let mut index = store.index.clone();
-    let t = Terrain { store, ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3), albedo: None };
+    let mut index = PageStore::open(&base)?.index;
     std::fs::create_dir(out).map_err(|e| format!("{}: {e} (give a new folder)", out.display()))?;
     for f in std::fs::read_dir(&base).map_err(err)? {
         let f = f.map_err(err)?;
@@ -144,7 +142,12 @@ fn main() -> Result<(), String> {
             std::os::unix::fs::symlink(f.path(), out.join(f.file_name())).map_err(err)?;
         }
     }
+    let save = |index: &serde_json::Value| std::fs::write(out.join("index.json"), serde_json::to_string_pretty(index).expect("json")).map_err(err);
+    index["seams"] = format!("terrain-seam-pages over {}", base.display()).into();
+    save(&index)?;
     for level in FIRST..=LAST {
+        // with the coarser levels as already joined: a finer page may end beside one of those
+        let t = Terrain { store: PageStore::open(out)?, ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3), albedo: None };
         let Some(lp) = t.store.levels.get(&level) else { continue };
         let at = |d: &PageDir| (Level { t: &t, level, face: d.face }, i64::from(d.pi), i64::from(d.pj));
         // pages at the edge of the coverage, and those that hold cells of such pages in their border
@@ -158,8 +161,8 @@ fn main() -> Result<(), String> {
             return Err(format!("level {level} of {} already has an overlay", base.display()));
         }
         entry["overlay"] = name.into();
+        save(&index)?;
         println!("level {level}: {} pages at the edge, {} written of {}", edge.len(), pages.len(), lp.dir.len());
     }
-    index["seams"] = format!("terrain-seam-pages over {}", base.display()).into();
-    std::fs::write(out.join("index.json"), serde_json::to_string_pretty(&index).map_err(|e| e.to_string())?).map_err(err)
+    Ok(())
 }
