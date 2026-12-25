@@ -11,12 +11,13 @@
 // CPU twin: src/blocks.rs, same constants. Levels finer than the footprint return the mean of
 // their light instead (ADR 0010, rb_mean_light).
 
-static const float3 RB_SHAPE = float3(1.0, 2.2, 0.62); // block edges over the level's size: strike, down dip, across beds
+static const float3 RB_SHAPE = float3(1.0, 1.2, 0.62); // block edges over the level's size: strike, down dip (plus S / 11 m: the great blocks are long), across beds
 static const float RB_JITTER = 0.72;                   // spread of a joint's position, in cells
 static const float RB_TOP = 11.0;                      // size of the largest blocks (m), each level a third of the last
 static const float RB_AMP = 0.30;                      // spread of the blocks' offsets over the level's size
 static const float RB_TURN = 0.22;                     // turn of a block's own joints against its parent's
-static const float RB_TONE_MEAN = 0.93;                 // mean of RbOut.tone near
+static const float RB_LEVEL_TONE = 0.982;              // mean darkening of one level's joints
+static const float RB_TONE_MEAN = 0.913;               // of all five
 static const uint RB_LEVELS = 5u;
 static const uint RB_EYE_STEPS = 10u;
 static const uint RB_SUN_STEPS = 6u;
@@ -114,7 +115,7 @@ struct RbOut
     float3 n;      // face normal, joint frame
     float3 move;   // from the smooth surface to the face (m, joint frame)
     float sun;     // direct light over that of the face alone
-    float tone;    // block tone and joints, mean 1
+    float tone;    // block tone and joints, mean RB_TONE_MEAN
     float iron, varnish, edge;
 };
 
@@ -151,7 +152,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
         {
             float quiet = 0.3 + 0.7 * busy;
             float amp = RB_AMP * S * quiet;
-            float3 size = S * RB_SHAPE, inv = 1.0 / size;
+            float3 size = S * (RB_SHAPE + float3(0.0, S / RB_TOP, 0.0)), inv = 1.0 / size;
             float3 slope = a * size;
             float3 v = mul(M, x) * inv;
             float h0 = -dot(slope, v);
@@ -182,7 +183,7 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
                 float wide = 0.05 * S * quiet * saturate(2.2 * rb_u(h1) - 1.0);
                 float crack = saturate((wide + 0.5 * fp - de) / fp) * min(1.0, 2.0 * wide / fp);
                 float tone = (1.0 + 0.16 * (2.0 * rb_u(h2) - 1.0)) * (1.0 - 0.8 * crack);
-                o.tone *= lerp(1.0, tone, ww);
+                o.tone *= lerp(RB_LEVEL_TONE, tone, ww);
                 o.sun *= lerp(far, lit, ww);
                 o.n = normalize(lerp(o.n, fn, ww));
                 o.move += ww * (xh - x);
@@ -196,7 +197,10 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
                 seed = h;
             }
             else
+            {
                 o.sun *= far;
+                o.tone *= RB_LEVEL_TONE;
+            }
             uint3 r0 = pcg3d(uint3(seed, seed + 1u, seed + 2u)), r1 = pcg3d(uint3(seed + 3u, seed + 7u, seed + 5u)), r2 = pcg3d(uint3(seed + 13u, seed + 17u, seed + 15u));
             float k = 2.0 * RB_TURN;
             M[0] = normalize(float3(1.0, 0.0, 0.0) + k * (float3(r0 >> 8u) / 16777216.0 - 0.5));
@@ -204,7 +208,10 @@ RbOut rock_blocks(LatticePoint3 q, float3 bend, float3 n, float3 e, float3 s, fl
             M[2] = normalize(float3(0.0, 0.0, 1.0) + k * (float3(r2 >> 8u) / 16777216.0 - 0.5));
         }
         else
+        {
             o.sun *= far;
+            o.tone *= RB_LEVEL_TONE;
+        }
         S *= 1.0 / 3.0;
     }
     return o;

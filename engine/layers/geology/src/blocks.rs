@@ -4,7 +4,10 @@
 
 use glam::{IVec3, Mat3, Vec3};
 
-const SHAPE: Vec3 = Vec3::new(1.0, 2.2, 0.62);
+/// Block edges over the level's size `s`: strike, down dip, across the beds.
+fn shape(s: f32) -> Vec3 {
+    Vec3::new(1.0, 1.2 + s / TOP, 0.62)
+}
 const JITTER: f32 = 0.72;
 pub const TOP: f32 = 11.0;
 pub const AMP: f32 = 0.30;
@@ -82,16 +85,16 @@ impl Level {
 
     pub fn new(joints: Mat3, s: f32, amp: f32, seed: u32, n: Vec3) -> Self {
         let edges = joints.inverse();
-        Level { joints, s, amp, seed, slope: edges.transpose() * n * s * SHAPE, edges }
+        Level { joints, s, amp, seed, slope: edges.transpose() * n * s * shape(s), edges }
     }
 
     /// Area of each set's faces per area of surface, signed by the side they face.
     pub fn areas(&self) -> Vec3 {
-        self.slope / (self.s * SHAPE)
+        self.slope / (self.s * shape(self.s))
     }
 
     pub fn walk(&self, x: Vec3, d: Vec3, t0: f32, steps: usize) -> Hit {
-        let inv = 1.0 / (self.s * SHAPE);
+        let inv = 1.0 / (self.s * shape(self.s));
         let (v, dv) = (self.joints * x * inv, self.joints * d * inv);
         let eps = 1e-3 * self.s;
         let solid = |c: &Cell| self.slope.dot(0.5 * (c.lo + c.hi)) < self.amp * offset(c.k, self.seed);
@@ -119,7 +122,7 @@ impl Level {
 
     /// The block hash that seeds the smaller blocks, and its corner (m).
     pub fn child(&self, c: &Cell) -> (u32, Vec3) {
-        (hash(c.k.x as u32, c.k.y as u32, c.k.z as u32, self.seed ^ 0x51ed_270b), self.edges * (c.lo * self.s * SHAPE))
+        (hash(c.k.x as u32, c.k.y as u32, c.k.z as u32, self.seed ^ 0x51ed_270b), self.edges * (c.lo * self.s * shape(self.s)))
     }
 }
 
