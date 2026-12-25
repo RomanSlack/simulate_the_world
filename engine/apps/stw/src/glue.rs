@@ -422,7 +422,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 32, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) } else { &dv }
                     ) },
-                    wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::TextureView(
+                    wgpu::BindGroupEntry { binding: 49, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_terrain_micro::TALUS_SUN) { r.view(stw_terrain_micro::TALUS_SUN) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(

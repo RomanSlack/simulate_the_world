@@ -127,7 +127,7 @@ float3 shading_normal(int2 px, float3 n_face)
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
-[[vk::binding(40, 0)]] Texture2D<float> talus_depth; // terrain_micro.talus_sun
+[[vk::binding(49, 0)]] Texture2D<float> talus_depth; // terrain_micro.talus_sun
 
 float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, bool contact, out float high_cover)
 {

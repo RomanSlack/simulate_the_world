@@ -147,6 +147,19 @@ if __name__ == "__main__":
             a, b = (r * e).mean(0), (w * e).mean(0)
             print(f"  lith {lith} fp {fp:5}: stone refl {r.mean(0).round(3)} sun {sh.mean():.2f} colour {a.round(3)} | cliff refl {w.mean(0).round(3)} sun {shw.mean():.2f} | "
                   f"stone/cliff Y {a@Y/(b@Y):.3f} r/g {a[0]/a[1]/(b[0]/b[1]):.3f} | talus.slang grey {grey.mean(0).round(3)} grey/cliff Y {grey.mean(0)@Y/(b@Y):.2f}")
+    print("\n3. Scree: gain over the bare slope by cover and footprint")
+    for cov in (.1, .3, .6, .9):
+        for fp in (.03, .1, .3, 1, 3):
+            t = []
+            for el, az in SUNS:
+                sun = sun_dir(el, az)
+                n, tilt, gain, tone = scree(cov, fp, sun, SKY[el])
+                e = light(n.astype(float) / np.linalg.norm(n, axis=1)[:, None], np.ones(len(n)), sun, SKY[el]) * tone[:, None]
+                g = light(G[None], np.ones(1), sun, SKY[el])[0]
+                rel = (e @ Y) / (g @ Y)
+                t.append(f"{rel.mean():.2f}/{(rel < .3).mean():.2f}")
+            print(f"  cover {cov} fp {fp:4}: stones on {np.mean(tilt > 0):.2f} tone {tone.mean():.3f} | " + " ".join(t))
+
     if not os.path.exists(f"{OUT}/c0_k0.f32"):
         sys.exit()
     print("\n2. Patch of real blocks, smallest class drawn k: cover, light per unit albedo over the bare slope's")
@@ -168,15 +181,3 @@ if __name__ == "__main__":
                     txt.append(f"{rel.mean():.2f}/{(rel < .3).mean():.2f}")
                 print(f"  small {small} big {big} k>={k} {vn:6}: cover {st.mean():.3f} | light/dark share, sun 20f 20b 45f 45b 65f 65b: " + " ".join(txt))
     np.save(f"{OUT}/rows.npy", rows, allow_pickle=True)
-    print("\n3. Scree: gain over the bare slope by cover and footprint")
-    for cov in (.1, .3, .6, .9):
-        for fp in (.03, .1, .3, 1, 3):
-            t = []
-            for el, az in SUNS:
-                sun = sun_dir(el, az)
-                n, tilt, gain, tone = scree(cov, fp, sun, SKY[el])
-                e = light(n.astype(float) / np.linalg.norm(n, axis=1)[:, None], np.ones(len(n)), sun, SKY[el]) * tone[:, None]
-                g = light(G[None], np.ones(1), sun, SKY[el])[0]
-                rel = (e @ Y) / (g @ Y)
-                t.append(f"{rel.mean():.2f}/{(rel < .3).mean():.2f}")
-            print(f"  cover {cov} fp {fp:4}: stones on {np.mean(tilt > 0):.2f} tone {tone.mean():.3f} | " + " ".join(t))
