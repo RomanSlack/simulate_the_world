@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 
 /// Compiles `source` with `main` (C++ inside namespace `slang`, ending in a function
 /// `void cpu_main()`). `edits` replace text first, for what a CPU cannot do; each must be found.
+/// `STW_SHADER_EDIT="from=>to"` breaks the shader on purpose, to see a test fail without a rebuild.
 /// `None` when this machine has no C++ compiler.
 pub fn compile(name: &str, source: &str, edits: &[(&str, &str)], main: &str) -> Option<PathBuf> {
     if Command::new("c++").arg("--version").output().is_err() {
@@ -16,6 +17,11 @@ pub fn compile(name: &str, source: &str, edits: &[(&str, &str)], main: &str) -> 
     let mut text = source.to_string();
     for (from, to) in edits {
         assert!(text.contains(from), "{name}: the shader no longer has `{from}`: update the test");
+        text = text.replace(from, to);
+    }
+    if let Ok(e) = std::env::var("STW_SHADER_EDIT") {
+        let (from, to) = e.split_once("=>").expect("from=>to");
+        assert!(text.contains(from), "STW_SHADER_EDIT: no `{from}` in {name}");
         text = text.replace(from, to);
     }
     let mut body = String::new();

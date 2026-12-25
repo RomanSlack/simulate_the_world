@@ -311,7 +311,7 @@ struct OpticsParams {
     lens: [f32; 4],
     look: [f32; 4],
     look_hl: [f32; 4],
-    moon: [f32; 4],
+    pub(crate) moon: [f32; 4],
     focus: [f32; 4],
 }
 
