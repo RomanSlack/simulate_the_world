@@ -12,6 +12,7 @@ wgpu = { workspace = true, features = ["spirv"] }
 glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 pollster.workspace = true
+rayon.workspace = true
 serde_json.workspace = true
 # Depth ladder (render-core-0007): the blessed f64 to f32 path and depth policy.
 stw-core-coords = { path = "../core-coords" }

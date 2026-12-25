@@ -36,8 +36,8 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 
 /// Trees are placed within this radius of the anchor.
 pub const RADIUS_M: f64 = 3_000.0;
-/// The first placement (blocking, first frame) covers this radius; the full radius
-/// follows on a thread.
+/// The first placement (blocking, first frame) covers this radius in the live app; the
+/// full radius follows on a thread. Deterministic runs place the full radius at once.
 pub const FIRST_RADIUS_M: f64 = 800.0;
 /// Deterministic mode: a background placement is applied exactly this many frames after
 /// it starts (waiting for it then if it is late), so what is drawn at a frame does not
@@ -630,7 +630,10 @@ impl TreesBroadleaf {
             let field = st.field.clone();
             let ground = st.ground.clone();
             let first = st.placed.is_none();
-            let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
+            // Deterministic runs place everything on the first frame: they would wait for
+            // the thread anyway, and that wait (0.3 to 10 s) was the tenth frame.
+            let near_only = first && !st.deterministic;
+            let radius = if near_only { FIRST_RADIUS_M } else { RADIUS_M };
             // A measured replay supplies its own stems. Do not also place
             // the independent ecology sample over the same flight.
             let measured = !st.canopy.is_empty();
@@ -646,16 +649,16 @@ impl TreesBroadleaf {
             if first {
                 let (la, lo, trees, ext) = run();
                 if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
-                    f(la.to_degrees(), lo.to_degrees(), r.min(FIRST_RADIUS_M), &ext);
+                    f(la.to_degrees(), lo.to_degrees(), r.min(radius), &ext);
                 }
                 st.placed_count = trees.len() + ext.len();
                 st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
                 st.placed_cell = cell;
-                st.full = false;
+                st.full = !near_only;
             } else {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
-                    let _ = tx.send(run());
+                    let _ = tx.send(stw_render_core::background::background().install(run));
                 });
                 st.pending = Some(rx);
                 st.pending_frame = st.frame;

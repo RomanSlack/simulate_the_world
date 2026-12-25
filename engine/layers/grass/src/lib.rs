@@ -277,7 +277,7 @@ impl Worker {
             .name("grass-windows".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
-                    job();
+                    stw_render_core::background::background().install(job);
                 }
             })
             .expect("grass worker thread");
