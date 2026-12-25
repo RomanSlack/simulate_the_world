@@ -255,3 +255,10 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-25, air-distance: haze by distance held to measurements (ADR 0301 proposed)
+
+The clean summer preset had the right haze column and 1.8 times too much haze at the valley floor (19.6 against 8.8 to 12.6 1/Mm at
+seven IMPROVE sites on days with that column). `with_stirred_haze` spreads it through 3 km: floor 10.7 1/Mm, visual range 189 km instead
+of 132, column unchanged. `tests/distance.rs` checks ground, height, contrast at 1 to 80 km and the limit at the horizon.
+`STW_HAZE_STIRRED=0` gives the old picture. Tables: `docs/research/air/air-distance.md`.
