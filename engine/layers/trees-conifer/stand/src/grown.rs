@@ -56,15 +56,10 @@ fn habit(species: usize) -> Habit {
     }
 }
 
-/// Numbers from an environment variable (comma separated), for tuning renders.
-pub(crate) fn knobs<const N: usize>(name: &str, mut v: [f32; N]) -> [f32; N] {
-    if let Ok(s) = std::env::var(name) {
-        v.iter_mut().zip(s.split(',')).for_each(|(v, s)| *v = s.parse().unwrap_or(*v));
-    }
-    v
-}
-
 const VOX: f32 = 0.25;
+/// Silhouette of a spray over its outline. Neighbouring sprays overlap near the stem, so this is
+/// less than one spray alone has (judged: crowns stay closed at 30 m).
+const SPRAY_COVER: f32 = 0.62;
 /// Slanted light: six rays at 40 degrees, and the weight of the one from above.
 const RAYS: usize = 6;
 const ZENITH: f32 = 0.34;
@@ -167,14 +162,7 @@ fn half_width(hb: &Habit, x: f32, len: f32) -> f32 {
 /// Grows live conifer `species` (index into [`CONIFERS`]), `variant`, `h` m tall.
 pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
     let sp: &ConiferSpecies = &CONIFERS[species as usize];
-    let mut hb = habit(species as usize);
-    let tune = knobs("STW_GROW", [1.0; 6]);
-    hb.shade *= tune[0];
-    hb.between = (hb.between as f32 * tune[1]) as u32;
-    hb.reach *= tune[2];
-    hb.spacing *= tune[3];
-    hb.sag *= tune[4];
-    hb.rough *= tune[5];
+    let hb = habit(species as usize);
     let mut rng = Rng::new([crate::LAYER_ID as u32, 0x4752_4f57 ^ species as u32, variant ^ (h * 16.0) as u32, 1]);
     let (r_max, base) = crown_dims(sp, variant, h);
     let envelope = |z: f32| crown_radius(sp, r_max, h - base, ((z - base) / (h - base)).max(0.0));
@@ -215,7 +203,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
                 let w = half_width(&hb, len - s, len);
                 let across = horizontal(d);
                 for o in [-0.6, 0.0, 0.6] {
-                    shade.add(p + across * o * w, 0.2 * 2.0 * w * 1.15 / 3.0);
+                    shade.add(p + across * o * w, 0.2 * 2.0 * w * SPRAY_COVER / 3.0);
                 }
                 s += 0.2;
             }
@@ -316,7 +304,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
         }
         let d = depth.at(s.p + s.dir * 0.5 * s.len);
         let light = 0.45 * (-d[4]).exp() + 0.1375 * d[..4].iter().map(|v| (-v).exp()).sum::<f32>();
-        if light < hb.shade * rng.range(0.25, 0.8) {
+        if light < hb.shade * rng.range(0.02, 0.10) {
             s.kind = Kind::Dead;
             return rng.f() < 0.35;
         }
@@ -516,19 +504,20 @@ mod tests {
         }
     }
 
-    /// Needles live on the outside: the inner half of the crown's radius holds few of them.
+    /// What the shade killed lies inside of what still has needles.
     #[test]
-    fn the_core_of_a_wide_crown_is_bare() {
+    fn dead_twigs_are_inside() {
         let t = grow(0, 2, 17.0);
-        let (r, base) = crown_dims(&CONIFERS[0], 2, 17.0);
-        let (mut inner, mut all) = (0, 0);
+        let mut mean = [(0.0f32, 0u32); 2];
         for s in &t.sprays {
             let p = Vec3::new((s.a & 65_535) as f32, (s.a >> 16) as f32, (s.b & 65_535) as f32) / 65_535.0 * t.edge + t.corner;
-            if (s.c >> 16) & 15 <= 1 && p.z > base && p.z < 8.0 {
-                all += 1;
-                inner += (p.truncate().length() < 0.4 * r) as usize;
+            let kind = (s.c >> 16) & 15;
+            if kind <= Kind::Dead as u32 && p.z > 0.3 * t.arch.height_m {
+                let m = &mut mean[(kind > Kind::Tip as u32) as usize];
+                *m = (m.0 + p.truncate().length(), m.1 + 1);
             }
         }
-        assert!(all > 1000 && inner * 8 < all, "{inner} of {all}");
+        let [live, dead] = mean.map(|(sum, n)| sum / n as f32);
+        assert!(dead < 0.8 * live, "dead {dead} m, live {live} m from the stem");
     }
 }

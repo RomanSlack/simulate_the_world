@@ -89,7 +89,7 @@ fn main() {
     m.albedo = [albedo; 3];
     let t = build_transmittance_lut(&p, 512, 128, 500);
     let [mw, mh] = MULTISCATTER_SIZE;
-    let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, 8, 20);
+    let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, stw_atmosphere::lut_pass::MULTISCATTER_DIRS as usize, stw_atmosphere::lut_pass::MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
     let obs = [0.0, 0.0, m.bottom + 1.7];
     let sun_el: f64 = arg(&a, "--sun-el").map_or(SUN_EL, |s| s.parse().unwrap());
