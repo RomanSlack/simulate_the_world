@@ -96,6 +96,8 @@ pub const WORLD_SEED: u64 = stw_terrain::height::WORLD_SEED;
 /// Four of blades, small forbs and far wisps, then one per tussock level (tussock.rs).
 const BUCKETS: u64 = 9;
 const CAPACITY: u64 = 131_072;
+/// Groups of blades drawn per bucket.
+const INSTANCES: u64 = 262_144;
 /// Buckets far to near (order.rs sorts within one).
 const DRAW_ORDER: [usize; BUCKETS as usize] = [3, 8, 7, 2, 6, 5, 1, 4, 0];
 const CLUMP_BYTES: u64 = 32;
@@ -423,7 +425,7 @@ impl Grass {
             ARGS,
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("grass.args"),
-                size: BUCKETS * 16,
+                size: BUCKETS * (16 + 20), // counters, then DrawIndexedIndirectArgs (clamp_cs)
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
@@ -970,8 +972,14 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
     out
 }
 
-fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 7] {
-    let depth = ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+/// The views by binding. `depth`: whether the pass reads `vis.depth` (placement does not and must
+/// not touch it: the frame graph would see an undeclared read).
+fn views(s: &Shared, ctx: &PassContext, depth: bool) -> [wgpu::TextureView; 7] {
+    let depth = if depth {
+        ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
+    } else {
+        s.heights.create_view(&Default::default())
+    };
     [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default()), s.wet.create_view(&Default::default()), s.far.create_view(&Default::default())]
 }
 
@@ -985,7 +993,7 @@ impl Pass for PlacePass {
             return;
         }
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let v = views(&s, ctx);
+            let v = views(&s, ctx, false);
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
@@ -1081,7 +1089,7 @@ impl Pass for CanopyPass {
             return;
         }
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let v = views(&s, ctx);
+            let v = views(&s, ctx, true);
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -1099,15 +1107,38 @@ impl Pass for CanopyPass {
 struct DrawPass {
     shared: Rc<RefCell<Shared>>,
     pipelines: Vec<wgpu::RenderPipeline>,
+    indices: wgpu::Buffer,
     bind: Option<(u64, Vec<wgpu::BindGroup>)>,
+}
+
+/// (blades, segments) per drawn group and bucket (shader GROUP_BLADES, BUCKET_SEGS).
+const GROUP_SHAPE: [(u16, u16); BUCKETS as usize] =
+    [(8, 6), (8, 4), (8, 2), (6, 1), (8, tussock::SEGS[0]), (8, tussock::SEGS[1]), (8, tussock::SEGS[2]), (8, tussock::SEGS[3]), (8, tussock::SEGS[4])];
+
+/// Two triangles per blade segment over shared vertices: 2 (side) x (segments + 1) per blade,
+/// buckets one after the other (ADR 0111). The triangles and their order are those of the
+/// unindexed draw this replaces, which ran the vertex shader 6 times per segment.
+fn blade_indices() -> Vec<u16> {
+    let mut v = Vec::new();
+    for (blades, segs) in GROUP_SHAPE {
+        for blade in 0..blades {
+            for seg in 0..segs {
+                let a = blade * 2 * (segs + 1) + 2 * seg;
+                v.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+            }
+        }
+    }
+    v
 }
 
 impl DrawPass {
     fn new(gpu: &GpuContext, g: &Grass) -> Self {
         let m = &g.module;
-        let pipelines = ["vs_b0", "vs_b1", "vs_b2", "vs_b3", "vs_t0", "vs_t1", "vs_t2", "vs_t3", "vs_t4"]
+        // Past 20 m every element is a plain leaf, stalk or far wisp: a shader without the near
+        // plants' branches, over half the cost of the pass.
+        let pipelines = [("vs_b0", "blade_fs"), ("vs_b1", "blade_fs"), ("vs_b2", "straw_fs"), ("vs_b3", "straw_fs"), ("vs_t0", "straw_fs"), ("vs_t1", "straw_fs"), ("vs_t2", "straw_fs"), ("vs_t3", "straw_fs"), ("vs_t4", "straw_fs")]
             .iter()
-            .map(|vs| {
+            .map(|(vs, fs)| {
                 gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(PASS_DRAW),
                     layout: None,
@@ -1123,7 +1154,7 @@ impl DrawPass {
                     multisample: Default::default(),
                     fragment: Some(wgpu::FragmentState {
                         module: m,
-                        entry_point: Some("blade_fs"),
+                        entry_point: Some(fs),
                         compilation_options: Default::default(),
                         // coverage-blended (analytic edge and thin-line coverage); grass.surface
                         // keeps the canopy's coverage in alpha
@@ -1138,7 +1169,13 @@ impl DrawPass {
                 })
             })
             .collect();
-        Self { shared: g.shared.clone(), pipelines, bind: None }
+        use wgpu::util::DeviceExt;
+        let indices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grass.indices"),
+            contents: bytemuck::cast_slice(&blade_indices()),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        Self { shared: g.shared.clone(), pipelines, indices, bind: None }
     }
 }
 
@@ -1158,7 +1195,7 @@ impl Pass for DrawPass {
             return;
         }
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let v = views(&s, ctx);
+            let v = views(&s, ctx, true);
             let bgs = self
                 .pipelines
                 .iter()
@@ -1172,12 +1209,13 @@ impl Pass for DrawPass {
         }
         let args = ctx.resources.buffer(ARGS).clone();
         let mut e = ctx.raster();
+        e.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         // far buckets first, as the clumps inside each (order.rs)
         for b in DRAW_ORDER {
             let p = &self.pipelines[b];
             e.set_pipeline(p);
             e.set_bind_group(0, &self.bind.as_ref().unwrap().1[b], &[]);
-            e.draw_indirect(&args, b as u64 * 16);
+            e.draw_indexed_indirect(&args, BUCKETS * 16 + b as u64 * 20);
         }
     }
 }

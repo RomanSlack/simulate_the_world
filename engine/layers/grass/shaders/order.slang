@@ -14,16 +14,26 @@ struct Clump
     uint4 info;
 };
 
-static const uint BUCKETS = 9u;
+static const uint BUCKETS = 9u;       // from 4 on: tussock levels
 static const uint CAPACITY = 131072u; // src/lib.rs CAPACITY
+static const uint INSTANCES = 262144u; // src/lib.rs INSTANCES
 static const uint BINS = 2048u;       // src/order.rs BINS
 
 [[vk::binding(0, 0)]] StructuredBuffer<Clump> clumps;
-[[vk::binding(1, 0)]] StructuredBuffer<uint> args;     // BUCKETS x (vertices, instances, 0, 0)
-[[vk::binding(2, 0)]] RWStructuredBuffer<uint> order;  // BUCKETS x CAPACITY: clump index in its bucket
+[[vk::binding(1, 0)]] RWStructuredBuffer<uint> args;   // BUCKETS x (vertices, clumps, 0, 0), then BUCKETS x indexed draw
+[[vk::binding(2, 0)]] RWStructuredBuffer<uint> order;  // BUCKETS x INSTANCES: clump index in its bucket, group << 18
 [[vk::binding(3, 0)]] RWStructuredBuffer<uint> bins;   // BUCKETS x BINS
 [[vk::binding(4, 0)]] RWStructuredBuffer<uint> groups; // indirect dispatch
 [[vk::binding(5, 0)]] ConstantBuffer<uint4> mode;      // x: 1 far first, 0 as placed, 2 near first (checks)
+
+// Drawn instances of a clump: groups of 8 blades (6 for the far tufts), as many as it keeps.
+uint groups_of(uint b, Clump c)
+{
+    if (b >= 4u) return ((c.info.w >> 16u) + 7u) / 8u; // tussock.slang: strips of its level
+    uint sp = c.info.x & 0xffu;
+    uint n = sp == 129u ? 64u : ((c.info.x >> 8u) & 0xffu) + ((c.info.x >> 16u) & 0xffu); // 129: a fallen bole
+    return b == 3u ? 1u : (min(n, b == 0u ? 128u : b == 1u ? 64u : 16u) + 7u) / 8u; // at most BUCKET_BLADES
+}
 
 uint bin_of(float3 p)
 {
@@ -73,7 +83,10 @@ void order_count_cs(uint3 tid : SV_DispatchThreadID)
 {
     uint b, k;
     if (clump_at(tid.x, b, k))
-        InterlockedAdd(bins[b * BINS + bin_of(clumps[b * CAPACITY + k].pos.xyz)], 1u);
+    {
+        Clump c = clumps[b * CAPACITY + k];
+        InterlockedAdd(bins[b * BINS + bin_of(c.pos.xyz)], groups_of(b, c));
+    }
 }
 
 groupshared uint runs[256];
@@ -101,6 +114,8 @@ void order_scan_cs(uint3 gid : SV_GroupID, uint t : SV_GroupIndex)
         bins[base + i] = sum;
         sum += n;
     }
+    if (t == 255u)
+        args[BUCKETS * 4u + gid.x * 5u + 1u] = min(sum, INSTANCES);
 }
 
 [shader("compute")]
@@ -110,8 +125,11 @@ void order_place_cs(uint3 tid : SV_DispatchThreadID)
     uint b, k;
     if (clump_at(tid.x, b, k))
     {
-        uint slot;
-        InterlockedAdd(bins[b * BINS + bin_of(clumps[b * CAPACITY + k].pos.xyz)], 1u, slot);
-        order[b * CAPACITY + slot] = k;
+        Clump c = clumps[b * CAPACITY + k];
+        uint n = groups_of(b, c), slot;
+        InterlockedAdd(bins[b * BINS + bin_of(c.pos.xyz)], n, slot);
+        for (uint g = 0u; g < n; g++)
+            if (slot + g < INSTANCES)
+                order[b * INSTANCES + slot + g] = k | (g << 18u);
     }
 }

@@ -4,7 +4,6 @@
 
 static const uint TUFT_LEVELS = 5u;
 static const uint TUFT_VARIANTS = 5u;
-static const uint TUFT_STRIPS[5] = { 448u, 160u, 96u, 48u, 16u };
 static const uint TUFT_SEGS[5] = { 5u, 3u, 2u, 2u, 2u };
 // Points of the six along a strip that a level uses.
 static const uint TUFT_NODE[5][6] = {
@@ -48,12 +47,13 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     o.shine = 1.0;
     o.ext = float4(0.0);
 
-    uint per = TUFT_SEGS[level] * 6u;
+    uint per = 2u * (TUFT_SEGS[level] + 1u);
     uint entry = vid / per, rest = vid - entry * per;
-    uint seg = rest / 6u, corner = rest - seg * 6u;
-    uint2 cs = corner == 0u ? uint2(0u, 0u) : corner == 1u ? uint2(1u, 0u) : corner == 2u ? uint2(0u, 1u) : corner == 3u ? uint2(0u, 1u) : corner == 4u ? uint2(1u, 0u) : uint2(1u, 1u);
+    uint point = rest >> 1u, edge = rest & 1u;
     uint bucket = TUFT_BUCKET + level;
-    Clump c = clumps_ro[bucket * CAPACITY + clump_order[bucket * CAPACITY + inst]];
+    uint group = clump_order[bucket * INSTANCES + inst]; // plant, first strip / 8 << 18
+    entry += (group >> 18u) * 8u;
+    Clump c = clumps_ro[bucket * CAPACITY + (group & 0x3ffffu)];
     uint sp = c.info.x & 255u;
     uint hd = TUFT_HEAD + ((sp * TUFT_VARIANTS + ((c.info.x >> 8u) & 7u)) * TUFT_LEVELS + level) * 4u;
     uint count = tuft_lists[hd + 1u];
@@ -98,9 +98,9 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     if (kind == 1u) fade *= smoothstep(.0, .2, .25 + 1.15 * age - rnd);
     if (fade <= 0.0) return o;
 
-    uint knot = TUFT_NODE[level][seg + cs.y];
-    uint before = seg + cs.y > 0u ? TUFT_NODE[level][seg + cs.y - 1u] : knot;
-    uint after = seg + cs.y < TUFT_SEGS[level] ? TUFT_NODE[level][seg + cs.y + 1u] : knot;
+    uint knot = TUFT_NODE[level][point];
+    uint before = point > 0u ? TUFT_NODE[level][point - 1u] : knot;
+    uint after = point < TUFT_SEGS[level] ? TUFT_NODE[level][point + 1u] : knot;
     float4 nd = tuft_strips[at + knot];
     float3 q = nd.xyz, tg = tuft_strips[at + after].xyz - tuft_strips[at + before].xyz;
     float3 foot = tuft_strips[at].xyz;
@@ -184,7 +184,7 @@ BladeOut tuft_vertex(uint level, uint vid, uint inst)
     float fp = length(pc) / fr.anchor_rel.w;
     float wg = max(width, fp);
     float wd = wg + fp;
-    float sgn = float(cs.x) * 2.0 - 1.0;
+    float sgn = float(edge) * 2.0 - 1.0;
     float t = float(knot) / 5.0;
     o.aa = width / wg * a7.w * fade * explicit_weight(length(to_local(c.pos.xyz).xy));
     // nothing right in front of the lens

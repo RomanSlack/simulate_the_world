@@ -11,9 +11,9 @@ use crate::species::{SPECIES, species_index};
 pub const VARIANTS: usize = 5;
 pub const LEVELS: usize = 5;
 pub const SECTORS: usize = 8;
-/// Strips and segments drawn per plant at each level (shader TUFT_STRIPS, TUFT_SEGS).
+/// Strips and segments drawn per plant at each level (segments: shader TUFT_SEGS, BUCKET_SEGS).
 pub const STRIPS: [usize; LEVELS] = [448, 160, 96, 48, 16];
-pub const SEGS: [u32; LEVELS] = [5, 3, 2, 2, 2];
+pub const SEGS: [u16; LEVELS] = [5, 3, 2, 2, 2];
 const HEAD: usize = 16;
 /// Points along a strip.
 const NODES: usize = 6;
