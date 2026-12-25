@@ -77,6 +77,22 @@ impl GpuContext {
         Self::new(&ContextDesc::reference())
     }
 
+    /// The device for a test, or `None` when the test must not open a physical card:
+    /// `STW_SOFTWARE=1` gives llvmpipe (no GPU lock needed), else `STW_SKIP_GPU=1` gives `None` with a
+    /// notice, else the reference device. Panics when the device that was asked for is absent, so a
+    /// test never passes silently. Use as `let Some(gpu) = GpuContext::for_test() else { return };`.
+    pub fn for_test() -> Option<Self> {
+        let on = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+        if on("STW_SOFTWARE") {
+            return Some(Self::new(&ContextDesc::software()).expect("STW_SOFTWARE=1: software adapter (llvmpipe)"));
+        }
+        if on("STW_SKIP_GPU") {
+            eprintln!("skipped: STW_SKIP_GPU=1");
+            return None;
+        }
+        Some(Self::headless().expect("reference device"))
+    }
+
     /// Headless device as described by `desc`.
     pub fn new(desc: &ContextDesc) -> Result<Self, String> {
         let instance = new_instance();
