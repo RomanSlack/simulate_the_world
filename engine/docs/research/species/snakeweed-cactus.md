@@ -90,7 +90,7 @@ From afar it changes little: 0.5% cover on average. Only the densest plots (7.5%
 
 ## Wiring
 
-For `col-shrubs`: `pub mod snakeweed_cactus;` in `src/forms/mod.rs`, and replace the two `#[path]` lines and `use kinds::*;` by `use crate::kinds::*;` (in the tests too it comes through `super::*`). **Do not add `SNAKEWEED` to `table::KINDS`**: its share is 0 and the 2 m crown lattice would draw it five times too sparse and too large. In the steppe drawer, for each 0.5 m cell within about 40 m, `face`, `i`, `j` being the cell on the cube face:
+For `col-shrubs`: `pub mod snakeweed_cactus;` in `src/forms/mod.rs`, and replace the two `#[path]` lines and `use kinds::*;` by `use crate::kinds::*;` (in the tests too it comes through `super::*`). **Do not add `SNAKEWEED` to `table::KINDS`**: its share is 0, and the 2 m crown lattice holds at most 0.25 plants per m2, where the densest plots have 1.48. In the steppe drawer, for each 0.5 m cell within about 40 m, `face`, `i`, `j` being the cell on the cube face:
 
 ```rust
 let c = [face, i, j];
@@ -101,7 +101,7 @@ if let Some(p) = plant(c, seed, elev_m) {            // skip cells under a sageb
 }
 ```
 
-Far cover of a kind: `density_m2(p, elev_m) * MEAN_CROWN_M2[p] * CROWN_FILL[p]`, colour `mean_colour(p, day)`. `elev_m` must come from integer data: a rounded float could let two machines disagree on a plant at a limit. `plant` hashes 11 times per cell; `density` depends only on the stretch, so a drawer can look it up once per 2 m and compare `u` itself.
+Far cover of a kind: `density_m2(p, elev_m) * MEAN_CROWN_M2[p] * CROWN_FILL[p]`, colour `mean_colour(p, day)`. `elev_m` must come from integer data: a rounded float could let two machines disagree on a plant at a limit. `plant` hashes 13 addresses per cell; `density` depends only on the stretch, so a drawer can look it up once per 2 m and compare `u` itself.
 
 ## Tests
 
