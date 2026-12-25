@@ -1,5 +1,5 @@
 // shrubs.near (src/near.rs, ADR 0095): crowns of the shrub lattice near the camera as stems and
-// single leaves, from the vertex index alone. Six vertices per element: the first elements are
+// single leaves, from the vertex index alone. Four vertices per element: the first elements are
 // stems from the root to the foliage lobes, the rest leaves on the lobes' shells, in hash order,
 // so drawing the first k of them at sqrt(full / k) times the size keeps the leaf area.
 // Output: trees_broadleaf.surface units, rgb shade, a = 1 + direct share.
@@ -62,6 +62,14 @@ float2 leaf_lod(float rank, float k, float full)
     return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
 }
 
+// Camera-relative position of a point of the crown frame: seated on the slope, bent by the wind.
+float3 placed(float3 p, float4 pos_h, float3 ex, float3 ey, float3 up, float2 slope)
+{
+    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / pos_h.w));
+    float hz = max(p.z, 0.0);
+    return pos_h.xyz + ex * p.x + ey * p.y + up * p.z + F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+}
+
 [shader("vertex")]
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
@@ -69,10 +77,9 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(4)]] float full, [[vk::location(5)]] float drawn, [[vk::location(6)]] float closed,
              [[vk::location(7)]] float2 slope)
 {
-    VOut o;
-    uint e = vid / 6u;
-    uint c = vid % 6u;
-    uint corner = c < 3u ? c : (c == 3u ? 0u : c - 2u); // 0 1 2, 0 2 3
+    VOut o = (VOut)0;
+    uint e = vid >> 2u;
+    uint corner = vid & 3u;
     uint kind = uint(tint.w + 0.5);
     float h = pos_h.w, r = up_r.w;
     float3 up = up_r.xyz;
@@ -81,6 +88,12 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     uint lobes = kind == 0u ? 11u : 17u;
     uint segs = kind == 0u ? 4u : 2u; // oak ramets are crooked
     uint stems = segs * lobes;
+    // Instances share a draw with crowns that need up to 1.4 times as many leaves (src/near.rs).
+    if (e >= stems && float(e) >= drawn)
+    {
+        o.pos = float4(2.0, 2.0, 0.5, 1.0);
+        return o;
+    }
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float3 sun = float3(dot(F.sun.xyz, ex), dot(F.sun.xyz, ey), dot(F.sun.xyz, up)); // crown frame
@@ -171,6 +184,14 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
             n = normalize(outw + 0.7 * sphere(h2.yz));
             len = 0.075; wid = 0.008;
         }
+        // A leaf wholly outside the picture ends here. Every corner tests the same point, so all agree.
+        float4 at = mul(F.view_proj, float4(placed(p, pos_h, ex, ey, up, slope), 1.0));
+        float rim = 2.0 * max(len, wid) * scale * (1.0 + length(slope)), rw = length(F.view_proj[3].xyz);
+        if (gone || (!caster && (abs(at.x) > at.w + rim * (length(F.view_proj[0].xyz) + rw) || abs(at.y) > at.w + rim * (length(F.view_proj[1].xyz) + rw))))
+        {
+            o.pos = float4(2.0, 2.0, 0.5, 1.0);
+            return o;
+        }
         along = normalize(along - n * dot(along, n));
         float3 across = cross(n, along);
         float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.5);
@@ -208,10 +229,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     }
     if (caster && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
-    p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
-    float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
-    float hz = max(p.z, 0.0);
-    w += F.wind.xyz * (0.004 * hz * hz / (1.0 + 0.05 * length(F.wind.xyz)));
+    float3 w = placed(p, pos_h, ex, ey, up, slope);
     o.pos = gone ? float4(2.0, 2.0, 0.5, 1.0) : mul(F.view_proj, float4(w, 1.0));
     o.wp = w;
     o.n = ex * n.x + ey * n.y + up * n.z;
