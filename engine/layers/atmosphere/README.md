@@ -255,3 +255,23 @@ This treatment is for ground views below 80 km. Orbit needs a separate
 test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
+
+### 2026-12-25 | Audit: haze between froxel slices, and the test crash (atmosphere-0012)
+
+`ap_froxel` interpolated in-scatter between slices linearly in sqrt(distance). Haze grows linearly
+in distance at close range, so it was right on a slice and too bright between two: +11% at 0.28 km,
++4% at 0.78 km, +2% at 1 km, under 0.5% from 3 km. Now linear in distance between slices, no extra
+cost worth a timing. `tests/aerial.rs` samples 0.2 and 0.78 km too.
+
+Checked and found right, on software Vulkan: no NaN, negative or over-range value for 13 heights
+(-500 m to 400,000 km), the sun from zenith to nadir and views from zenith to nadir; haze against
+the CPU march across the horizon from 1.7 m to 3 km, mean 1.3% and worst 7.8% (200 km, exactly
+level from 1.7 m, sun 2 deg); Moon plus twilight equals the sum of both. Known and left: above
+the atmosphere the sky SH9 stays at its value from the top (what is drawn has fallen to 0.58 of it
+at 2,000 km), used there only for up-facing surfaces, where it is 0.
+
+atmosphere-0012: each test made and dropped its own device. When the last one goes, the Vulkan
+loader is unloaded in the middle of the run (seen with `LD_DEBUG=files`). The NVIDIA libraries
+register thread-exit handlers and are not marked NODELETE, so a test thread that ends later can
+call code that is gone. That is the suspected cause, not proven: no crash was reproduced here
+(software Vulkan stays loaded). `tests/aerial.rs` now uses one device for all its tests.

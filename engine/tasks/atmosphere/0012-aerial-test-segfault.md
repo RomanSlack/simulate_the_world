@@ -17,3 +17,7 @@ After the atmosphere-0006 re-merge (2026-12-11), `cargo test -p stw-atmosphere -
 ## Acceptance
 
 - 20 of 20 parallel runs pass on the L40S; cause written in the README log.
+
+## Notes
+
+- 2026-12-25 (audit-atmosphere): the five tests of `tests/aerial.rs` share one device now, which removes both suspects (devices created in parallel, driver unloaded under a live thread; see the README log). Passes on software Vulkan. Still to do: 20 parallel runs on the L40S. If they pass, do the same in `sky.rs`, `orbit.rs`, `irradiance.rs` and `gpu.rs`.

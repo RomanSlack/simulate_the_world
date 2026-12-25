@@ -13,8 +13,8 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-/// One device for all tests of this file, never dropped (atmosphere-0012): `GpuContext` is meant
-/// to exist once per process, and dropping the last one unloads the driver under other threads.
+/// One device for all tests of this file (atmosphere-0012): `GpuContext` is meant to exist once per
+/// process, and creating and dropping several in parallel crashed in the NVIDIA driver now and then.
 fn ctx() -> &'static GpuContext {
     static GPU: OnceLock<GpuContext> = OnceLock::new();
     GPU.get_or_init(|| {
