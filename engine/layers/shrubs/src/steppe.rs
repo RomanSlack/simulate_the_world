@@ -260,6 +260,8 @@ impl SteppePlacement {
             };
             out.push(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2) });
         }
+        // nearest first: whatever a full instance buffer drops is the farthest
+        out.sort_by(|a, b| (a.base - centre).length_squared().total_cmp(&(b.base - centre).length_squared()));
         out
     }
 }
@@ -272,7 +274,7 @@ pub fn season(day: f32) -> [[f32; 4]; 16] {
     let up = |a: f32, b: f32| step(a, b, day);
     let win = |a: f32, b: f32, c: f32, d: f32| up(a, b) * (1.0 - up(c, d));
     let mut s = [[0.0f32; 4]; 16];
-    s[0] = [1.0 - 0.25 * up(200.0, 250.0) + 0.25 * up(330.0, 365.0) - 0.25 * (1.0 - up(80.0, 130.0)), 0.0, 0.0, 0.0];
+    s[0] = [1.0 - 0.25 * up(200.0, 250.0) - 0.25 * (1.0 - up(80.0, 130.0)), 0.0, 0.0, 0.0];
     s[1] = [0.12 + 0.88 * win(95.0, 140.0, 300.0, 335.0), up(275.0, 310.0), 0.0, 0.0];
     s[2] = [0.25 + 0.75 * win(90.0, 130.0, 290.0, 330.0), up(265.0, 300.0) * 0.7, 0.0, 0.0];
     s[3] = [win(105.0, 135.0, 285.0, 315.0), up(255.0, 290.0), 0.0, 0.0];
@@ -512,6 +514,7 @@ impl SteppeShrubs {
         let mut lists: Vec<Vec<Inst>> = vec![Vec::new(); 5 * na * LEVELS];
         let first: Vec<usize> = KINDS.iter().map(|k| sh.lib.iter().position(|l| l.kind == *k).unwrap()).collect();
         let level = |n: f32, k: f32| ((n / (k + 1.0).min(n)).log2().floor().max(0.0) as usize).min(LEVELS - 1);
+        let nocast = std::env::var_os("STW_STEPPE_NOCAST").is_some(); // TEMP diagnosis
         let mut count = 0;
         for s in &st.list {
             let rel = s.base - f.camera_ecef;
@@ -532,7 +535,7 @@ impl SteppeShrubs {
             };
             let bound = (s.h.max(2.0 * s.r) * 0.8) as f64;
             let c = rel + s.up.as_dvec3() * 0.5 * s.h as f64;
-            if f.sun_proj.is_some() && (dist as f32) < CASTER_M {
+            if f.sun_proj.is_some() && (dist as f32) < CASTER_M && !nocast {
                 let k = CASTER_LEAVES[((dist as f32) > 40.0) as usize].min(full);
                 let mut j = i;
                 j.rot[2] = k;
@@ -643,5 +646,42 @@ impl Pass for SteppePass {
             e.set_pipeline(if *wood { &pipes.wood } else if *cut { pipes.shape.as_ref().unwrap_or(&pipes.leaf) } else { &pipes.leaf });
             e.draw(verts.clone(), inst.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two centres give the same plants where they overlap, nearest first. Needs the cover and
+    /// community data; skipped without them.
+    #[test]
+    fn placement_does_not_depend_on_the_centre() {
+        let (Ok(cover), Ok(field)) = (ShrubCover::open(&ShrubCover::default_dir()), CommunityField::load(&CommunityField::default_dir())) else {
+            eprintln!("skipped: no cover or community data");
+            return;
+        };
+        let height: HeightFn = Arc::new(|lat, lon| 1500.0 + 6.0 * (lat * 9000.0).sin() + 4.0 * (lon * 7000.0).cos());
+        let p = SteppePlacement::new(cover, Arc::new(field), height);
+        let c = geodetic_to_ecef(40.6700f64.to_radians(), (-111.7900f64).to_radians(), 1500.0);
+        let e = DVec3::Z.cross(up_of(c)).normalize();
+        let (a, b) = (p.place(c, 60.0), p.place(c + e * 32.0, 60.0));
+        assert!(a.windows(2).all(|w| (w[0].base - c).length() <= (w[1].base - c).length()));
+        let mut seen = 0;
+        for s in a.iter().filter(|s| (s.base - c).length() < 25.0) {
+            let t = b.iter().find(|t| t.base == s.base).expect("same plant from both centres");
+            assert!(t.kind == s.kind && t.h == s.h && t.r == s.r && t.seed == s.seed && t.u == s.u);
+            seen += 1;
+        }
+        assert!(seen > 20, "{seen} plants compared");
+    }
+
+    /// Flowers and berries keep to their season.
+    #[test]
+    fn bloom_follows_the_calendar() {
+        let share = |day: f32, k: u32| season(day)[k as usize][0];
+        assert!(share(260.0, leaf::RABBIT_FLOWER) > 0.9 && share(170.0, leaf::RABBIT_FLOWER) == 0.0);
+        assert!(share(145.0, leaf::BITTER_FLOWER) > 0.9 && share(200.0, leaf::BITTER_FLOWER) == 0.0);
+        assert!((1..=365).all(|d| season(d as f32).iter().all(|s| (0.0..=1.0).contains(&s[0]))));
     }
 }
