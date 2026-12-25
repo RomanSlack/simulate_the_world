@@ -31,11 +31,13 @@ the tilt of the 16 to 32 m forms: from 1 to 4 m it nearly doubles per octave, as
 
 ## Generator
 Stamps in 3 x 3 cells: swales of level 18 and 19, pit and mound of level 20 and 21, lumps of level 22, terracettes
-(25 to 40 degrees, soil grounds, patches), slumps (one cell in eight, 25 to 40 degrees). Terracette and slump strengths are estimates.
-Per raw() call: 63 feature hashes and 8 for patches. The mean of a cell needs 64 raw calls: take it once per cell.
+(25 to 40 degrees, soil grounds, patches). Slips with a scar belong to form-landslides. The strength of terracettes is an estimate.
+Per raw() call: 54 feature hashes and 8 for patches. The mean of a cell needs 64 raw calls: take it once per cell.
 
 ## Tried
 1. Broad swales of 45 m wave: matched the 16 m octave, drew 32 m pillows (the zero-mean bump). Hillshade showed it. Dropped.
 2. Swales alone: matched every plane-free band within 11%, looked like scratches down the fall. Pits and lumps now carry the fine bands.
 3. Narrow young pits: read as small craters. Widened.
 4. Patches of 0.4 log strength: 99% slope 2.3 degrees too steep, against 4.9 in try 1. Lowered to 0.3.
+5. Swales within 50 degrees of the fall: across over down 2.4 at 27.5 degrees. Within 70: 1.45, and the 8 m plane-free band fell to 0.86.
+   Kept 60, a longer wave (38 m) and less spread between stamps: fewer scratches in the hillshade.
