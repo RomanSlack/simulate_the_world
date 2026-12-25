@@ -16,9 +16,9 @@ pub const CLONE_LEVEL: u8 = 17;
 pub const GROVE_Q8: u32 = 200;
 const SALT: u32 = 0x4153_504e;
 
-/// Whether aspen groves, canyon maples and birches are planted (`STW_ASPEN=1`). Off by default
-/// (train F3): beyond the near groves the crowns read as floating plates on white stilts, too
-/// large, too bright in shade, and stand on bare rock.
+/// Whether aspen groves and canyon maples are planted (`STW_ASPEN=1`). Off by default: the stand
+/// gives these communities up near the camera over the whole mountain field, while trees are placed
+/// only from the valley and dive fields, and the cost of the stems has no timing yet.
 pub fn groves_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("STW_ASPEN").is_ok_and(|v| v == "1"))
