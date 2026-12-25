@@ -43,9 +43,13 @@ pub const NEEDLE_T: [f32; 3] = [0.020, 0.028, 0.001];
 /// A whole stand from above, measured (`canopy_douglas_fir`). Far views show this.
 pub const CANOPY_R: [f32; 3] = [0.031, 0.030, 0.018];
 /// Of what the camera sees of a crown: share that is wood and dead twigs, and the light left
-/// after shadow. The two values that fit `CANOPY_R` best in all three channels.
-pub const WOOD_SEEN: f32 = 0.330;
-pub const LIT: f32 = 0.465;
+/// after shadow. With `TWIG_SEEN` fitted to
+/// the three channels of `CANOPY_R`: estimates that make near and far agree, not measurements.
+pub const WOOD_SEEN: f32 = 0.408;
+pub const LIT: f32 = 0.417;
+/// Share of twigs in that wood, the rest is bark.
+pub const TWIG_SEEN: f32 = 0.20;
+pub const TWIG: [f32; 3] = [0.17, 0.115, 0.065];
 
 /// The engine's record. Differs from what near.rs and shoots.rs hold today in `angle_top`,
 /// `angle_base`, `missing`, `sag`, `lift`, `needle_refl`, `needle_trans`, `needle_m`, `cone_m`.
@@ -82,7 +86,7 @@ pub const KIND: ConiferKind = ConiferKind {
     needle_trans: NEEDLE_T,
     bark: BARK,
     bark_inner: [0.30, 0.17, 0.09],
-    twig: [0.17, 0.115, 0.065],
+    twig: TWIG,
     cone: [0.20, 0.115, 0.06],
     furrow_m: 0.012,
     cone_m: 0.055,
@@ -180,8 +184,8 @@ const DBH_MM: [[i64; 7]; 5] = [
     [406, 411, 432, 470, 521, 559, 582],
     [605, 610, 635, 688, 787, 917, 983],
 ];
-/// Median height (cm) at a diameter (mm).
-const HEIGHT_CM: [(i64, i64); 12] = [(25, 124), (50, 321), (80, 554), (120, 834), (180, 1182), (250, 1502), (320, 1752), (400, 1977), (500, 2190), (600, 2350), (750, 2520), (1000, 2685)];
+/// Median height (cm) at a diameter (mm): the fit in the table, under 10 cm the class medians.
+const HEIGHT_CM: [(i64, i64); 12] = [(25, 250), (50, 385), (80, 570), (120, 834), (180, 1182), (250, 1502), (320, 1752), (400, 1977), (500, 2190), (600, 2350), (750, 2520), (1000, 2685)];
 /// Spread of height at a diameter (residual SD 0.237 of ln h), of 1,000.
 const HEIGHT_PM: [i64; 7] = [677, 738, 852, 1000, 1173, 1355, 1477];
 /// Height of open-grown trees over that of stand trees of the same stem, of 1,000.
@@ -226,7 +230,7 @@ const R1: f32 = 0.631_2;
 const R2: f32 = -0.100_1;
 const RS: f32 = 0.074_7;
 /// Radius of ledge crowns over that (lidar of Olympus against the equation).
-const LEDGE_RADIUS: f32 = 0.70;
+const LEDGE_RADIUS: f32 = 0.80;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tree {
@@ -524,18 +528,18 @@ pub fn mean_crown_area_m2(site: Site) -> f32 {
     }
 }
 /// Mean of `crown_area_m2` over 200,000 addresses (test `far_means_are_the_near_ones`).
-const MEAN_AREA: [f32; 3] = [0.0, 0.0, 0.0];
+const MEAN_AREA: [f32; 3] = [10.45, 10.52, 7.84];
 
 /// Mean share of the bough places that are filled, over the whole crown: the far crown's side view
 /// is `outline` times the radius times this.
-pub const MEAN_FILL: f32 = 0.0;
+pub const MEAN_FILL: f32 = 0.755;
 
-/// Mean colour of a crown built of `NEEDLE_R` and `BARK` in its own shadow.
+/// Mean colour of a crown built of `NEEDLE_R`, `BARK` and `TWIG` in its own shadow.
 pub fn near_colour() -> [f32; 3] {
     // Needles in a shoot: spectral invariant, recollision 0.47 (near.rs `shoot_factor`).
     std::array::from_fn(|c| {
         let shoot = 0.53 / (1.0 - 0.47 * (NEEDLE_R[c] + NEEDLE_T[c]));
-        LIT * ((1.0 - WOOD_SEEN) * NEEDLE_R[c] * shoot + WOOD_SEEN * BARK[c])
+        LIT * ((1.0 - WOOD_SEEN) * NEEDLE_R[c] * shoot + WOOD_SEEN * ((1.0 - TWIG_SEEN) * BARK[c] + TWIG_SEEN * TWIG[c]))
     })
 }
 
@@ -672,7 +676,7 @@ mod tests {
             }
         }
         let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
-        let sd = |v: &[f32]| (v.iter().map(|x| (x - mean(v)).powi(2)).sum::<f32>() / v.len() as f32).sqrt();
+        let sd = |v: &[f32]| { let m = mean(v); (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32).sqrt() };
         eprintln!("angle low {:.1}, high {:.1}, sd {:.1}; per m {:.1}; reach mean {:.2} max {:.2}; bare {:.2}", mean(&low), mean(&high), sd(&dev), mean(&per_m), mean(&reach), reach.iter().fold(0f32, |a, &b| a.max(b)), mean(&bare));
         assert!((0.0..8.0).contains(&mean(&low)) && (32.0..45.0).contains(&mean(&high)));
         assert!((sd(&dev) - 13.0).abs() < 1.0);
@@ -738,7 +742,7 @@ mod tests {
         assert_ne!(tree(id(1), 1, Site::Stand), tree(id(1), 2, Site::Stand));
         assert_eq!(sum, PINNED, "discrete decisions changed: {sum:#x}");
     }
-    const PINNED: u32 = 0;
+    const PINNED: u32 = 0x58b8_441f;
 
     /// Stem: starts at the foot, thins upward, ledge trees lean out, leaders part.
     #[test]

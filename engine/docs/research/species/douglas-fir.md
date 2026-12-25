@@ -94,5 +94,15 @@ Of the two, Douglas-fir is .73 of stems over 12.7 cm on north aspects, .77 on sl
 ## Wiring
 
 1. Copy `forms::douglas_fir::KIND` to `near.rs` `CONIFERS[0]` and to `shoots.rs` `habit(0)` and `specs()[0]`.
-2. `map.rs`, `second`: white fir takes about half of the lower conifers today. On slopes over 30 degrees use .25, on gentle ground .55.
-3. Optional: in `grow()`, take the boughs of species 0 from `douglas_fir::boughs(&tree_of(id, seed, site, stage, h_cm))` in place of the whorl loop. Variant 0 is `Pole`, 1 `Mature`, 2 `Old`, all `Site::Stand`; variant 3 is `Site::Ledge`. Each bough maps to `bough(.., b.az, b.up, b.len, low, b.r0, b.dead, ..)`; `sag`, `lift` and `bare` are already scaled by height, so pass them as they are.
+2. `map.rs`, `second`: white fir takes about half of the lower conifers today. FIA gives it .23 on slopes of 60 to 90% (31 to 42 degrees), .34 on 30 to 60%, .58 under 30% (17 degrees).
+3. Optional: in `grow()`, take the boughs of species 0 from `douglas_fir::boughs(&tree_of(id, seed, site, stage, h_cm))` in place of the whorl loop. Variant 0 is `Pole`, 1 `Mature`, 2 `Old`, all `Site::Stand`; variant 3 is `Site::Ledge`. Each bough maps to `bough(.., b.az, b.up, b.len, low, b.r0, b.dead, ..)`; `sag`, `lift` and `bare` already include height and length: `shoots.rs` `bough` must use them as given, not multiply by `low * heavy` again.
+
+## Tests and limits
+
+`rustc --edition 2024 -O --test douglas_fir.rs`: 11 of 11 pass (pod 5, 00:12). Five wrong values put in on purpose (the engine's old base angle of -12, a cone outline, ledge crowns 1.1 wide, no holes, greener needles) each fail at least one test.
+
+- Heights, slenderness and widths are held to the FIA percentiles within 18 to 20%, not closer.
+- Ledge crowns are the fitted stand radius times 0.80, chosen to meet the lidar median (.37). Their spread is narrower than the lidar's (.26 to .50 against .21 to .65).
+- Near and far colour agree within 2% because wood share, twig share and light left after shadow were fitted to the measured stand: three values for three channels. That is consistency, not evidence.
+- The pinned checksum of the discrete values was made on one machine. A second machine has not confirmed it.
+- `boughs` is not wired and not rendered. Its cost in shoots is not known.
