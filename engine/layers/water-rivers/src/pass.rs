@@ -257,6 +257,7 @@ impl RiverBuffers {
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct PassFrameGpu {
     sky_ratio: [f32; 4],
+    sky_below: [f32; 4],
     water_sky: [[f32; 4]; 256],
     inv_view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
@@ -280,6 +281,9 @@ pub struct RiverFrameInput {
     pub air_velocity: DVec3,
     pub water_sky: Option<[[f32; 4]; 256]>,
     pub sky_ratio: [f32; 3],
+    /// Skylight on level ground from the air and cloud between the eye and the ground
+    /// (W/m^2), which `sky_radiance` at the eye does not hold.
+    pub sky_below: [f32; 3],
     /// Runoff centroid (ECEF), discharge (L/s), suspended load (g/s).
     pub inlet: Option<(DVec3, f32, f32)>,
     pub camera_ecef: DVec3,
@@ -581,6 +585,7 @@ impl RiversGpu {
         let rn = 6_378_137.0 / (1.0 - 0.006_694_379_990_14 * lat.sin().powi(2)).sqrt();
         let u = PassFrameGpu {
             sky_ratio: [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32],
+            sky_below: [f.sky_below[0], f.sky_below[1], f.sky_below[2], 0.0],
             water_sky: f.water_sky.unwrap_or([[0.; 4]; 256]),
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             cam: [c.x as f32, c.y as f32, c.z as f32, f.pre_exposure as f32],
