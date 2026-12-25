@@ -25,9 +25,9 @@ Shoot density: 32 per m^2 in a closed cattail stand, before clone thinning. Heig
 
 ## Not yet
 
-- Shadows of plants on the river surface and on each other are an analytic extinction, not cast shadows.
+- The shade of reeds on water and on each other is an analytic extinction, not cast shadows (trees and shrubs cast theirs).
 - Great Salt Lake shoreline, salt flats and saltgrass.
-- Coyote willow thickets on the bars.
+- Coyote willow by height above the water (scout-riparian, `docs/research/riparian-belts.md`): the stands follow distance only.
 - Bank silhouettes above the plain (ADR 0114).
 
 ## Log
@@ -39,3 +39,10 @@ Shoot density: 32 per m^2 in a closed cattail stand, before clone thinning. Heig
 - Learned: the river pass drops its water where the ground stands above its level by more than 0.3 m plus a footprint, so the bed must be lowered at every distance.
 - Cost, RTX 4090 pod shared with other runs, all three passes, p50: 1.4 ms at `bank`, 1.2 ms at `bank2`, 1.8 ms at `marsh2`, 0.33 ms at `over` (500 m), 0.06 ms at vv014, 0.04 ms at the owner's stand. Not measured on the reference machine. The field and course take about 3 s at start on the pod.
 - Open: oxbows are near black from 500 m, and it is the light and not the water colour (r16). The wall of a cut bank is too even (no slumps), basins follow the 32 m ground samples instead of being level, plants cast no shadow on banks or water, no willow thickets on the bars yet.
+
+**2026-12-25, wetland-0002 (rivers on by default, second shift).** Review poses in `bench/wetland/set2.sh`; `tests/build_time.rs` prints new ones after a change of the course.
+- Kept: the river leans on bluffs instead of cutting them; field built per block (same bits, 11.5 to 2.1 s on 8 threads) on a worker; cut banks in bites with slumps, clods, a turf mat and roots; cottonwood and willow stands by writing the riparian community into trees-broadleaf's field (`riparian.rs`); shadows of trees and shrubs from their sun maps; no pools on bluffs.
+- Learned: the near black oxbows were the shade of reeds that were not drawn. `canopy()` compared the hit with the plain, while still water lies up to 2.5 m lower. Sky light, Fresnel and roughness were right.
+- Learned: a frame of 10 ms in our passes is a slow card, not a slow pass: all other passes take the same factor longer in the same frame.
+- Learned from blind reviews: big angular blocks read as an embankment, reeds over a whole loop hide it, 59 % dead bulrush (measured, FEIS) reads as October.
+- Open: tufts of cattail stand on the slope behind pose `bank`, where the 32 m ground samples miss the hill; the stand's top is level like a hedge; no plant shadows beyond the trees' 512 m map; belts of cattail and hardstem by depth (`docs/research/species/cattail-bulrush.md`, B).
