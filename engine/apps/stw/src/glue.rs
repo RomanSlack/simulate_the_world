@@ -175,6 +175,8 @@ pub struct ResolveParams {
     pub block_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
     pub tree_far: [[f32; 4]; 4],
+    /// The trees' fine sun map (ADR 0135).
+    pub tree_near: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
     pub roots: [[f32; 4]; 16],
@@ -319,6 +321,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.push(stw_trees_broadleaf::SURFACE);
         if stw_trees_broadleaf::pass::tree_shadows() {
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
+            v.push(stw_trees_broadleaf::pass::SUN_NEAR);
             v.push(stw_trees_broadleaf::far_shadow::FAR_SHADOW);
         }
     }
@@ -424,6 +427,9 @@ impl Pass for SurfaceResolve {
                     ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::pass::SUN_NEAR) { r.view(stw_trees_broadleaf::pass::SUN_NEAR) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
