@@ -81,6 +81,40 @@ struct Draw {
     count: u32,
 }
 
+/// The tiles in view that hold pages, the one that matters least first, for a full pool.
+struct Held {
+    tiles: Vec<(usize, TileKey)>, // rank among the wanted tiles
+    pages: Vec<usize>,            // held by the tiles up to and with this one
+    given: usize,
+}
+
+impl Held {
+    fn new(worst_first: impl Iterator<Item = (usize, TileKey, usize)>) -> Self {
+        let mut h = Held { tiles: Vec::new(), pages: Vec::new(), given: 0 };
+        let mut sum = 0;
+        for (rank, key, pages) in worst_first {
+            sum += pages;
+            h.tiles.push((rank, key));
+            h.pages.push(sum);
+        }
+        h
+    }
+
+    /// The fewest tiles that matter less than `rank` and hold `short` pages together. None at all
+    /// if they cannot: half the room helps nobody, and the tiles given up would be back a frame
+    /// later, blinking.
+    fn give(&mut self, rank: usize, short: usize) -> &[(usize, TileKey)] {
+        let from = self.given;
+        let goal = short + if from > 0 { self.pages[from - 1] } else { 0 };
+        let last = self.pages.partition_point(|&p| p < goal);
+        if self.tiles.get(last).is_none_or(|t| t.0 <= rank) {
+            return &[];
+        }
+        self.given = last + 1;
+        &self.tiles[from..=last]
+    }
+}
+
 struct State {
     tiles: BTreeMap<TileKey, Option<Tile>>, // None: asked for
     free: Vec<u32>,
@@ -295,9 +329,10 @@ impl TalusGpu {
         out
     }
 
-    /// `worse`: tiles in view that matter less than this one, the least first; they give way when
-    /// the pool is full.
-    fn insert<'a>(&self, gpu: &GpuContext, st: &mut State, key: TileKey, blocks: &[Block], worse: impl Iterator<Item = &'a TileKey>) {
+    /// `wanted[rank]` is this tile. When the pool is full, tiles in view that matter less give way;
+    /// `held` lists them, made once per frame and only then.
+    fn insert(&self, gpu: &GpuContext, st: &mut State, blocks: &[Block], rank: usize, wanted: &[(f64, TileKey)], held: &mut Option<Held>) {
+        let key = wanted[rank].1;
         let mut tile = Tile { pages: Vec::new(), last: st.frame };
         // Tiles list their blocks row by row: halve along the longer side until a page holds them
         let (mut parts, mut done) = (vec![blocks.to_vec()], Vec::new());
@@ -316,13 +351,15 @@ impl TalusGpu {
             }
             done.push((part, lo, hi));
         }
-        for w in worse {
-            if done.len() <= st.free.len() {
-                break;
-            }
-            if let Some(Some(t)) = st.tiles.get(w) {
-                st.free.extend(t.pages.iter().map(|p| p.slot));
-                st.tiles.remove(w);
+        if done.len() > st.free.len() {
+            let held = held.get_or_insert_with(|| {
+                // tiles just asked for hold no pages yet
+                Held::new(wanted.iter().enumerate().rev().filter_map(|(k, w)| Some((k, w.1, st.tiles.get(&w.1)?.as_ref()?.pages.len()))))
+            });
+            for (_, w) in held.give(rank, done.len() - st.free.len()) {
+                if let Some(Some(t)) = st.tiles.remove(w) {
+                    st.free.extend(t.pages.iter().map(|p| p.slot));
+                }
             }
         }
         if done.len() > st.free.len() {
@@ -384,6 +421,7 @@ impl TalusGpu {
         // the order of arrival decides page numbers only, but keep even that fixed
         ready.sort_by_key(|r| r.0);
         let places: HashMap<TileKey, usize> = if ready.is_empty() { HashMap::new() } else { wanted.iter().enumerate().map(|(k, w)| (w.1, k)).collect() };
+        let mut held = None;
         for (key, blocks) in &ready {
             if blocks.is_empty() {
                 st.tiles.remove(key);
@@ -391,7 +429,7 @@ impl TalusGpu {
                 continue;
             }
             if let Some(&k) = places.get(key) {
-                self.insert(gpu, st, *key, blocks, wanted[k + 1..].iter().rev().map(|w| &w.1));
+                self.insert(gpu, st, blocks, k, &wanted, &mut held);
             } else {
                 st.tiles.remove(key);
             }
@@ -510,3 +548,24 @@ impl Pass for TalusPass {
 }
 
 const _: () = assert!(std::mem::size_of::<GpuBlock>() == 48 && std::mem::size_of::<Vec3>() == 12);
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    /// A full pool gives back the least important tiles, only if that makes the room asked for,
+    /// and each of them once.
+    #[test]
+    fn a_full_pool_gives_way_from_the_far_end() {
+        let key = |k: usize| (0u8, 1u8, k as u32, 0u32);
+        let ranks = |g: &[(usize, TileKey)]| g.iter().map(|t| t.0).collect::<Vec<_>>();
+        // ranks 0, 2, 5, 7, 9 hold 3, 2, 1, 2, 1 pages; the others wait for theirs
+        let mut h = Held::new([(9, 1), (7, 2), (5, 1), (2, 2), (0, 3)].iter().map(|&(k, n)| (k, key(k), n)));
+        assert!(h.give(8, 2).is_empty(), "rank 9 alone has one page: it stays");
+        assert!(h.give(9, 1).is_empty() && h.give(10, 1).is_empty(), "nothing gives way to itself or to a worse tile");
+        assert_eq!(ranks(h.give(4, 2)), [9, 7]);
+        assert_eq!(ranks(h.give(1, 2)), [5, 2]);
+        assert!(h.give(1, 1).is_empty(), "rank 0 matters more");
+        assert!(Held::new(std::iter::empty()).give(0, 1).is_empty());
+    }
+}
