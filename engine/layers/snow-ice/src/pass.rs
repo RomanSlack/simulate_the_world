@@ -325,6 +325,7 @@ impl SnowIce {
 
     /// Snap the sampling grid to a regional tangent frame. The
     /// fractional camera offset is computed before reducing to f32.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_bed(&mut self, cam: DVec3, up: DVec3, facing: DVec3, contact: bool, altitude: f64, depth: f32, event: Option<crate::storm::Snapshot>) -> [[f32;4];2] {
         let wet = event.map_or(0., |q| q.shade[1]);
         let travel = event.map_or(0., |q| q.transport[2]);
