@@ -480,29 +480,41 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
 
-### 2026-12-25, terrain-0050, pages before they are needed (fast-pages lane)
+### 2026-12-25, terrain-0050, waits in the job setup, and a page plan (fast-pages lane)
 
-- Only the height pages stream from disk (normal tiles and horizon pages use the same files).
-  Ecology is read whole at the start. For land cover, rivers and snow no streaming was found.
-- `plan.rs` walks the page directories (height ranges, no disk) for the camera 30 frames ahead,
-  on its own thread, and the loader fetches those pages by need. What is drawn is still the GPU
-  selection's decision, and a missing page is still drawn from its parent. `STW_TERRAIN_PLAN=0`
-  turns it off.
-- Simulated (`page_flight`, CPU model at 100 frames a second, 0.1 ms a read, with levels up to 16
-  kept warm; the speed rule in the code now has not been simulated):
+- **On by default: short job lists are built on the render thread.** The slow frames of the Dive's
+  CPU run waited in the job setup (`res_parts[5]`) for other threads. In build `hd8`, 27 of 1,000
+  frames spent over 5 ms there, up to 291 ms. Lists up to `INLINE_JOBS` (1,024) no longer leave the
+  render thread; longer ones use terrain's own `frame_pool`. `STW_TERRAIN_INLINE=0` is the old way.
+- Measured on pod 7 (shared, 23.8 CPU quota), Dive at 5 times path speed, 1,000 frames a run, page
+  plan off, setup part only:
 
-  | path | frames late, mean | missing page-frames | pages read | read, never used |
-  |---|---|---|---|---|
-  | Dive | 3.63 to 0.03 | 0.48 to 0.00 % | 42,654 to 11,914 | 76 to 14 % |
-  | 1000 mph, 100 m | 3.76 to 0.20 (p99 stays 4) | 0.93 to 0.05 % | 9,205 to 7,922 | 32 to 21 % |
+  | | runs | p99, ms | frames over 5 ms |
+  |---|---|---|---|
+  | frame threads | 2 | 1.48, 3.38 | 7, 8 |
+  | render thread | 4 | 0.75, 0.73, 0.82, 0.71 | 0, 0, 1, 1 |
 
-  Uploads rise by 15 % on the Dive and 19 % at 1000 mph.
-- Order alone, without prediction, changes nothing (as terrain-0048 found).
-- The render thread waited for other threads in the job setup (`res_parts[5]`). In `hd8`, 27 of
-  1,000 Dive frames spent over 5 ms there, up to 291 ms. Lists up to `INLINE_JOBS` are now built on
-  the render thread. `STW_TERRAIN_INLINE=0` is the old way. The stats file has `majflt_process`,
-  `throttled` and `job_max_ms` to tell a disk wait from a CPU quota (`majflt` counts the render
+  About 1.1 us a job on one thread (p99 1.8), so about 0.6 ms for 527 jobs and 1.1 ms for 1,024,
+  calculated. A limit of 256 was no better (two runs: 2 and 3 frames over 5 ms).
+- It is not the disk: 0 major faults in the whole process on every slow frame. In most of them the
+  container's CPU quota paused the process (`throttled`). A quota can also pause the render thread
+  itself, and no code here cures that. How the 27 frames of `hd8` split between the quota and
+  threads shared with other layers is not known, since that run has no counters.
+- The whole frame's CPU p99 was 22 to 50 ms on that pod in all these runs, so it says nothing about
+  the 10 ms gate. The gate needs a machine without a quota.
+- The stats file has `majflt_process`, `throttled` and `job_max_ms` (`majflt` counts the render
   thread only).
+- **Off by default: the page plan (`STW_TERRAIN_PLAN=1`).** `plan.rs` walks the page directories for
+  the camera 30 frames ahead on its own thread, and the loader fetches those pages early. In the
+  simulation (`page_flight`, a CPU model) pages stop being late: 3.63 to 0.03 frames on the Dive,
+  3.76 to 0.20 at 1000 mph, with the speed rule for warming not yet simulated.
+  The live flights do not confirm a gain: at path speed the clusters on a coarser stand-in were
+  22 to 35 a frame with it and 31 to 34 without, for 11 % more uploads. Page copies were also slow
+  (0.2 ms a page, not 0.004 to 0.02) in 6 of 11 flights with it and in 0 of 8 without. Cause unknown.
+  Next: count pages missing on screen in the live app, then find the slow copy.
+- Always on: the loader takes the largest need first, and drops requests nobody has repeated for
+  16 frames. Order alone gained nothing in the simulation (as terrain-0048 found).
+- Only the height pages stream from disk (normal tiles and horizon pages use the same files).
 
 ### 2026-12-25, published frame textures (doc-core, docs only)
 
