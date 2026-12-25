@@ -328,6 +328,17 @@ mod tests {
         let (e, i) = ((edge.0 / edge.1 as f32).sqrt(), (inside.0 / inside.1 as f32).sqrt());
         println!("step across cell edges {e:.3}, inside cells {i:.3}");
         assert!(e < 1.15 * i, "edge {e}, inside {i}");
+        // Cells with 20% and 70% rock side by side: the mean share must not jump at their edge.
+        let two = |i: i64, _: i64| if i.rem_euclid(2) == 0 { [0.2, 0.0, 0.8, 0.0, 0.0] } else { [0.7, 0.0, 0.3, 0.0, 0.0] };
+        let (p, _) = field(8, two, |x, _| 0.5 * x);
+        let mut jump = (0.0, 0);
+        for q in (0..n * n).filter(|q| q % n < n - 1 && q % SIDE == SIDE - 1) {
+            let up = if q % n / SIDE % 2 == 0 { 1.0 } else { -1.0 };
+            jump = (jump.0 + up * (p[q + 1][0] - p[q][0]), jump.1 + 1);
+        }
+        let jump = jump.0 / jump.1 as f32;
+        println!("mean jump between cells of 20% and 70%: {jump:+.3}");
+        assert!(jump.abs() < 0.08);
     }
 
     /// No quilt: on ledges with the same shares everywhere, the rim of the cells holds as much of every
