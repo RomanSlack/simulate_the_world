@@ -29,6 +29,7 @@ Real slopes and high meadows are mostly broad leaves: leafy herbs in patches, wi
 - One 120-frame run each on a shared RTX PRO 4500, `flowers` group p50: Albion 6.33 to 3.95 ms, foothill slope 0.30 to 0.71 ms. Other jobs shared the card, so these are not budget numbers. The 1.0 ms slice is exceeded at Albion by both methods.
 - Near and far do not agree within 5 % yet in the version that was rendered: 32 of the test's cases fail, the worst by 29 % (bunchgrass with herbs).
 - On alpine ground the far form hardly shows: the resolve replaces the cover written by flowers with the alpine colour. This needs a contract between the two layers.
+- vv014 is not cleared: with communities the whole frame, sky included, came out about 6 levels darker; cause unknown. olympus-air still has the dark patch of flowers 43c07f4f, fixed in 6e26d50a.
 - Not known: hitches when the window moves (about 7 MB of uploads, read in the code, not timed), start-up time of the bake in the app, night and winter views, dates other than the two above.
 
 ## Alternatives
