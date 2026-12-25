@@ -21,6 +21,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "ground_shares.slang"
 #include "../../wind/shaders/wind.slang"
 
 static const uint MAX_OCT = 8u;
@@ -81,6 +82,8 @@ struct ShrubFrame
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
+[[vk::binding(10, 0)]] Texture2D<float4> geology_ground;      // soil table (ADR 0172)
+[[vk::binding(11, 0)]] Texture2D<float4> geology_ground_tone;
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
@@ -581,6 +584,16 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             // closes further than the 2013 flight measured.
             float zone = (1.0 - smoothstep(ZONE_M.x, ZONE_M.y, hh)) * lerp(thicket, 1.0, saturate(cov.w)); // without lidar: the thicket communities
             float tall = max(thk, zone);
+            // Between the rocks of a cell of conifers over bedrock the soil table grows the low
+            // cover; what stands over 3 m there are the conifers.
+            float4 gshare = geology_ground.Load(int3(px, 0));
+            float gw = F.rock.x > 0.5 ? ground_weight(gshare) : 0.0;
+            bool on_rock = F.rock.x > 0.5 && (uint(geology_rock.Load(int3(px, 0)).z * 255.0 + 0.5) & 128u) != 0u;
+            if (on_rock)
+            {
+                tall *= 0.3;
+                thk = 0.0;
+            }
             float s_lidar = min(cv.r + cv.g * tall + cv.b * thk, 1.0);
             s_lidar = 1.0 - pow(1.0 - min(s_lidar, 0.98), 1.0 + ZONE_CLOSE * zone);
             // Outside the lidar box only the thicket communities draw from ecology's strata: its
@@ -644,11 +657,15 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 if (!skip && F.rock.x > 0.5)
                 {
                     RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
+                    float3 tone = gw > 0.0 ? ground_tone(geology_ground_tone.Load(int3(px, 0))) : float3(1.0, 1.0, 1.0);
                     if (rm.valid)
                     {
-                        alb = rm.a_rest;
-                        skip = rm.stand_on_rock; // rest class 1: conifer crowns over rock (the stand's)
+                        float bare = smoothstep(0.12, 0.6, rm.f); // as the resolve
+                        alb = lerp((rm.stand_on_rock ? alb : rm.a_rest) * tone, ground_colour(gshare), bare * gw);
+                        skip = rm.stand_on_rock && gw < 0.5; // rest class 1: conifer crowns over rock (the stand's)
                     }
+                    else
+                        alb *= tone;
                 }
                 if (!skip)
                 {
@@ -697,6 +714,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         float ins = tan(clamp(lat, -1.4, 1.4)) * dot(n - nr, south);
                         tshift = ok ? clamp(F.topo.x * conc * F.topo.z / spm, -2.0, 2.0) - F.topo.y * ins : 0.0; // concavity as depth / spacing
                     }
+                    if (gw > 0.0 && !sagey) // thickets where the soil holds them
+                        tshift += 1.6 * (2.0 * geology_ground_tone.Load(int3(px, 0)).a - 1.0);
                     float zt0 = phi_inv(1.0 - occ_mean);
                     Patch pa;
                     pa.zn = 0.0;

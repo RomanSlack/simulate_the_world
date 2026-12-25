@@ -57,6 +57,7 @@ struct RockFrame
     float4 sky_w;           // terrain's sky weight, w luminance
     int4 cam_j;             // camera - anchor in the block frame (strike, down dip, bed normal), 2^-8 m units (floor)
     float4 cam_jsub;        // its fraction
+    int4 soil_o;            // soil window: origin (level-20 cells), face, w 1 on
 };
 
 // Within this range a pixel's key is the camera's f64 key plus the Jacobian times its
@@ -84,6 +85,12 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(15, 0)]] Texture2D<float4> surface_ldr;     // terrain.color's copy; alpha on a stone: its face's past (ADR 0112)
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
+[[vk::binding(16, 0)]] Texture2D<float4> soil_window;     // src/soil.rs, 2048 x 2048 cells of 9.5 m with mips
+[[vk::binding(17, 0)]] SamplerState soil_sampler;
+[[vk::binding(18, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_ground;      // geology.ground
+[[vk::binding(19, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_ground_tone; // geology.ground_tone
+
+#include "ground_shares.slang"
 #include "procgen.slang"
 
 OctaveSeed3 qz_seed(uint slot)
@@ -636,6 +643,43 @@ float mask_cover(uint m, float2 pos, float l, float near)
     return lerp(c0, mask_box(m, pos, k + 1u), t);
 }
 
+// Shares of the ground at a pixel (ground_shares.slang). rock: the bilinear rock share around it.
+void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
+{
+    float4 shares = float4(0.0, 0.0, 0.0, 0.0);
+    float4 tone = float4(0.4, 0.4, 0.4, 0.5);
+    if (F.soil_o.w != 0 && int(key.x) == F.soil_o.z)
+    {
+        // cells of the window, 12 fraction bits
+        float2 u = (float2(int2(key.yz >> 12u) - F.soil_o.xy) + float2(key.yz & 4095u) / 4096.0);
+        float edge = min(min(u.x, u.y), 2048.0 - max(u.x, u.y));
+        float w = smoothstep(96.0, 256.0, edge) * smoothstep(0.010, 0.030, 1.0 - dot(normalize(n), up));
+        if (w > 0.0)
+        {
+            float lod = clamp(log2(max(fp / 9.5, 1.0)), 0.0, 6.0);
+            float4 t = soil_window.SampleLevel(soil_sampler, u / 2048.0, lod);
+            float4 m = soil_window.SampleLevel(soil_sampler, u / 2048.0, max(lod, 4.0));
+            // the same field at cells of 19 m down to 0.6 m, each gone before its cells are a pixel
+            float fray = 0.0, kept = 0.0;
+            [unroll] for (uint k = 0u; k < 6u; k++)
+            {
+                float keep = saturate(19.1 / float(1u << k) / fp - 1.0) * (0.62 - 0.07 * float(k));
+                if (keep > 0.0)
+                    fray += keep * value_noise(key, 19u + k);
+                kept += keep * keep;
+            }
+            float sharp = 1.0 / sqrt(1.0 + 1.4 * max(1.26 - kept, 0.0));
+            float4 s = ground_shares(t, fray, rock, sharp);
+            float4 s0 = ground_shares(m, 0.0, rock, 0.6);
+            tone = float4(clamp(ground_colour(s) / ground_colour(s0), 0.3, 2.5) * 0.4, 0.5 + 0.5 * (s.w - s0.w));
+            tone = lerp(float4(0.4, 0.4, 0.4, 0.5), tone, w);
+            shares = s * w;
+        }
+    }
+    out_ground.Store(px, shares);
+    out_ground_tone.Store(px, tone);
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void rock_main(uint3 id : SV_DispatchThreadID)
@@ -647,6 +691,8 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     if (d <= 0.0)
     {
         out_rock.Store(px, float4(0.0, 0.0, 0.0, 0.0));
+        out_ground.Store(px, float4(0.0, 0.0, 0.0, 0.0));
+        out_ground_tone.Store(px, float4(0.4, 0.4, 0.4, 0.5));
         return;
     }
     float3 p = rel_pos(px, d);
@@ -680,6 +726,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             lok = l;
         }
     }
+    ground_main(px, key, n, up, fp, c.ok ? c.f : 0.0);
     if (!c.ok)
     {
         out_rock.Store(px, float4(0.0, 0.0, 0.0, 0.0));

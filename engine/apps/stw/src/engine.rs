@@ -2126,7 +2126,7 @@ impl Engine {
         }
         if let Some(g) = &self.geology {
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
-            g.set_frame(gpu, &cam, [sun.x as f32, sun.y as f32, sun.z as f32], sw, light.sky);
+            g.set_frame(gpu, &cam, [sun.x as f32, sun.y as f32, sun.z as f32], sw, light.sky, &self.terrain.store.root);
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();

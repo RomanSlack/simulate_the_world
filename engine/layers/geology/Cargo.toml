@@ -15,6 +15,8 @@ stw-render-core = { path = "../render-core" }
 stw-core-coords = { path = "../core-coords" }
 stw-materials = { path = "../materials" }
 stw-procgen-core = { path = "../procgen-core" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-terrain = { path = "../terrain" }
 
 [lints]
 workspace = true

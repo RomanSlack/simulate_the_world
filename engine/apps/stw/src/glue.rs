@@ -332,7 +332,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.push(stw_shrubs::SHRUBS_SURFACE);
     }
     if rock {
-        v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
+        v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL, stw_geology::GROUND, stw_geology::GROUND_TONE]);
         if !crate::blocks::enabled() && std::env::var("STW_TALUS").as_deref() != Ok("0") { v.push(stw_terrain_micro::TALUS_SUN); }
     }
     Box::leak(v.into_boxed_slice())
@@ -386,6 +386,10 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => (v, v, v),
                 _ => (r.view(stw_geology::ROCK), r.view(stw_geology::ROCK_ALBEDO), r.view(stw_geology::ROCK_NORMAL)),
             };
+            let (gs, gt) = match (self.rock, &self.stand_in) {
+                (false, Some(v)) => (v, v),
+                _ => (r.view(stw_geology::GROUND), r.view(stw_geology::GROUND_TONE)),
+            };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -411,6 +415,8 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
+                    wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(gs) },
+                    wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::TextureView(gt) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
                     wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },

@@ -99,6 +99,9 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, b (1 - r) x the canopy's direct share, a canopy coverage
 #include "rock_unmix.slang"
+#include "ground_shares.slang"
+[[vk::binding(39, 0)]] Texture2D<float4> geology_ground;      // shares of the ground between rocks (ADR 0172)
+[[vk::binding(40, 0)]] Texture2D<float4> geology_ground_tone; // their colour over its local mean
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
@@ -592,6 +595,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             bed_gain = lerp(1.0 - .38 * pale, .24, loose);
         }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
+        float4 gshare = geology_ground.Load(int3(px, 0));
+        float gw = ground_weight(gshare);
+        float3 gtone = gw > 0.0 ? ground_tone(geology_ground_tone.Load(int3(px, 0))) : float3(1.0);
         if (mix.valid)
         {
             // With cell-mean exposure and no crowns, both components share
@@ -613,7 +619,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // Where the stand hands over to real trees, the canopy end member is no ground:
             // the pockets between the rocks hold duff and dry grass.
             // Weighted by the bilinear rock share: the rest class is per 38 m cell and showed as squares.
-            mix.a_rest = lerp(mix.stand_on_rock ? rho : mix.a_rest, float3(.150, .124, .076), smoothstep(.12, .6, rk.y));
+            // The soil table says what lies in them (ADR 0172); without it, tan ground.
+            mix.a_rest = lerp((mix.stand_on_rock ? rho : mix.a_rest) * gtone,
+                lerp(float3(.150, .124, .076), ground_colour(gshare), gw), smoothstep(.12, .6, rk.y));
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -650,6 +658,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (rp.rock.y > 0.5)
                 return float4(float3(rock_m, f, 0.2 * float(lith == 2u)) * 0.3 * rp.scale.rgb, 1.0);
         }
+        else if (gw > 0.0)
+            c *= lerp(gtone, float3(1.0), saturate(gb.r));
         if (bank_face > .001)
         {
             // A coarse canopy colour can spill over the whole wall.

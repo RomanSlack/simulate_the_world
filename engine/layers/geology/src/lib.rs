@@ -13,6 +13,7 @@
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 pub mod niche;
+pub mod soil;
 pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
 
 use std::path::{Path, PathBuf};
@@ -42,6 +43,10 @@ const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const MASK_WORDS: usize = 33;
 
 pub const ROCK: ResourceId = ResourceId::Shared("geology.rock");
+/// Rgba8Unorm (ADR 0172): shares of the ground between the rocks: gravel, bunchgrass, low shrub, brush.
+pub const GROUND: ResourceId = ResourceId::Shared("geology.ground");
+/// Rgba8Unorm: colour of those shares over their local mean x 0.4; a: 0.5 + 0.5 (brush - its mean).
+pub const GROUND_TONE: ResourceId = ResourceId::Shared("geology.ground_tone");
 /// Rgba16Float: the rock's albedo ratio (quartzite material, area mean 1), w 1 where
 /// evaluated (rock cover > 0 on quartzite; elsewhere rgb 1, w 0).
 pub const ROCK_ALBEDO: ResourceId = ResourceId::Shared("geology.rock_albedo");
@@ -364,6 +369,8 @@ struct RockFrame {
     /// its fraction: the blocks' lattice (rockface.slang).
     cam_j: [i32; 4],
     cam_jsub: [f32; 4],
+    /// Soil window (soil.rs): origin in level-20 cells, face, 1 = on.
+    soil_o: [i32; 4],
 }
 
 /// ECEF of geodetic (lat, lon in degrees, height in m), WGS84.
@@ -429,6 +436,9 @@ struct Shared {
     cover_base: wgpu::Buffer,
     cover: wgpu::Buffer,
     qz_seeds: wgpu::Buffer,
+    soil: wgpu::Texture,
+    soil_view: wgpu::TextureView,
+    soil_sampler: wgpu::Sampler,
     width: u32,
     height: u32,
 }
@@ -441,6 +451,9 @@ pub struct Geology {
     pub flat: bool,
     /// The quartzite material on rock (`geology.rock_albedo`, `geology.rock_normal`).
     pub material: bool,
+    soil: std::cell::RefCell<soil::Soil>,
+    /// The ground between rocks follows the soil table (ADR 0172).
+    pub shares: bool,
 }
 
 fn buffer_init(gpu: &GpuContext, label: &str, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -477,7 +490,27 @@ impl Geology {
         let masks = nonempty(&field.masks);
         let cover_base = nonempty(&field.cover_base);
         let cover = nonempty(&field.cover);
+        let soil = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("geology.soil_window"),
+            size: wgpu::Extent3d { width: soil::N as u32, height: soil::N as u32, depth_or_array_layers: 1 },
+            mip_level_count: soil::MIPS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         let shared = Rc::new(Shared {
+            soil_view: soil.create_view(&Default::default()),
+            soil,
+            soil_sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("geology.soil_window"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
             pipe,
             pipe_mat,
             frame: buffer_init(gpu, "geology.frame", &[0u8; std::mem::size_of::<RockFrame>()], B::UNIFORM),
@@ -492,10 +525,11 @@ impl Geology {
             width,
             height,
         });
+        for id in [ROCK, GROUND, GROUND_TONE] {
         graph.import_texture(
-            ROCK,
+            id,
             gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("geology.rock"),
+                label: Some(id.name()),
                 size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -506,6 +540,7 @@ impl Geology {
                 texture_binding_view_dimension: None,
             }),
         );
+        }
         for (id, label) in [(ROCK_ALBEDO, "geology.rock_albedo"), (ROCK_NORMAL, "geology.rock_normal")] {
             graph.import_texture(
                 id,
@@ -524,11 +559,23 @@ impl Geology {
         }
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(MaterialPass { shared: shared.clone(), bind: None }));
-        Geology { shared, end_members: field.end_members, flat: std::env::var_os("STW_ROCK_FLAT").is_some(), material: true }
+        Geology { shared, end_members: field.end_members, flat: std::env::var_os("STW_ROCK_FLAT").is_some(), material: true, soil: Default::default(), shares: std::env::var("STW_SOIL_SHARES").as_deref() != Ok("0") }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
-    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3]) {
+    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3], pages: &Path) {
+        let mut soil = self.soil.borrow_mut();
+        if self.shares && let Some(mips) = soil.update(pages, cam.pos) {
+            for (m, px) in mips.iter().enumerate() {
+                let n = (soil::N >> m) as u32;
+                gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { mip_level: m as u32, ..self.shared.soil.as_image_copy() },
+                    bytemuck::cast_slice(px),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * n), rows_per_image: Some(n) },
+                    wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                );
+            }
+        }
         let vp = view_proj_rte_f64(cam);
         let pix = 2.0 * (cam.fov_y * 0.5).tan() / cam.viewport.y as f64;
         let mut f = RockFrame::zeroed();
@@ -582,6 +629,9 @@ impl Geology {
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
         f.sky_w = [sky_w[0], sky_w[1], sky_w[2], lum(sky_w)];
+        if let Some(w) = soil.window {
+            f.soil_o = [w.i0 as i32, w.j0 as i32, w.face as i32, 1];
+        }
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
     }
 }
@@ -597,7 +647,7 @@ fn b(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 
 impl Pass for RockPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK], max_dispatches: 1 }
+        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK, GROUND, GROUND_TONE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -618,6 +668,10 @@ impl Pass for RockPass {
                     b(7, &sh.masks),
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&sh.soil_view) },
+                    wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::Sampler(&sh.soil_sampler) },
+                    wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
+                    wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(r.view(GROUND_TONE)) },
                     b(13, &sh.cover_base),
                     b(14, &sh.cover),
                 ],
