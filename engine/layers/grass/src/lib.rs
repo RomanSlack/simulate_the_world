@@ -206,11 +206,14 @@ pub struct GrassOpts {
     pub r1: f32,
     /// Show profile shares as flat colours (debug).
     pub debug_profiles: bool,
+    /// Tufts behind the terrain are not placed (`depth.hiz`). Off with snow: the snow bed under
+    /// the terrain reads `grass.emergent`, so placing must come before the terrain is drawn.
+    pub hiz: bool,
 }
 
 impl Default for GrassOpts {
     fn default() -> Self {
-        Self { r0: 22.0, r1: 54.0, debug_profiles: false }
+        Self { r0: 22.0, r1: 54.0, debug_profiles: false, hiz: true }
     }
 }
 
@@ -629,7 +632,7 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
-            snow: [f.snow_depth_m.max(0.0), stw_render_core::hiz::enabled() as u32 as f32, 0.0, 0.0],
+            snow: [f.snow_depth_m.max(0.0), (s.opts.hiz && stw_render_core::hiz::enabled()) as u32 as f32, 0.0, 0.0],
             plant_snow: f.plant_snow,
             bed: f.bed,
             trail,
@@ -961,7 +964,8 @@ fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 7] {
 
 impl Pass for PlacePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[stw_render_core::hiz::HIZ], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 + order::DISPATCHES }
+        let reads: &[ResourceId] = if self.shared.borrow().opts.hiz { &[stw_render_core::hiz::HIZ] } else { &[] };
+        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads, writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 5 + order::DISPATCHES }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();

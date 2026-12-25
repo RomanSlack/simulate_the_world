@@ -1083,7 +1083,7 @@ impl Engine {
         // in place of the vegetation.envelope placeholder.
         let grass = if d.grass {
             let field = stw_grass::load_field().map_err(|e| eprintln!("stw: ecology field for grass not loaded ({e}); steppe everywhere")).ok();
-            Some(stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default()))
+            Some(stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts { hiz: d.snow.is_none(), ..Default::default() }))
         } else {
             None
         };
