@@ -43,6 +43,11 @@
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
 - `weather-04-canyon-mist-final.jpg`: live engine, the kept mist, which settles to a level in the canyons.
+- `night-04-dusk-to-night.jpg`: live engine, owner pose looking to the mountains, June 26 2012, sun 5.7, 9.5 and 15.3 deg below the horizon. Before (swarm base) the camera ran out of shutter and the night was black. ADR 0108, Proposed.
+- `night-05-last-light.jpg`: the same place from sun -0.4 to -0.9 deg: the valley floor loses the sun first, the crests keep it a few minutes longer.
+- `night-06-sunset-to-night-west.jpg`: one evening towards the sunset, sun +2 to -15 deg, one exposure program.
+- `camera-01-home-lowsun.jpg`: live engine, home view and low sun, before (current swarm picture) and after (viewing camera, camera-optics-0016, ADR 0116 Proposed). The two builds differ slightly in scene content.
+- `camera-02-cloud-shade.jpg`: live engine, valley trees in cloud shade, before and after the viewing camera. Shaded flat from median code 34 to 48; the groves stay dark (24 to between 31 and 35).
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
@@ -89,3 +94,11 @@
 - `deadwood-01-gap.jpg`: live engine, spruce-fir slope at 40.5988, -111.5786, without and with dead wood (fallen trunks, branches, snags; ADR 0142).
 - `deadwood-02-forest-edge.jpg`: live engine, forest edge at 40.5985, -111.5790, without and with dead wood: thrown tree with its root plate, a broken silver log.
 - `deadwood-03-from-300m.jpg`: live engine, the same forest from 25 m up: near snags keep the thickness and grey of the far ones, logs show as thin lines.
+- `night-07-west-before-after.jpg`: live engine, towards the afterglow at sun -4.6, -8 and -12.8 deg, swarm base against swarm/night.
+- `night-09-moonlit-night-and-dawn.jpg`: live engine, full moon night of October 30 2012 from dusk to sunrise in one run. Open: green haze at moonrise (01:20), clouds wound into hooks after hours of drift.
+- `night-10-dusk-grass-bands.jpg`: dusk grass enlarged 3 times. Red and green bands came from an 8-bit shade normalised by a beam with no blue in it.
+- `light-03-shadow-fill-in.jpg`: vv014, mountain shadows after 120 frames, before and after, with the photo. Shadows arrive sooner; settled pictures are the same. Live engine, L40S.
+- `light-07-navy-shade-cause.jpg`: Lake Blanche scene, sun 5 degrees up: shaded air off and on, with and without automatic white balance. Shows that white balance makes the navy shade. A test, not the default picture. Live engine with an unmerged goldenhour build, RTX PRO 4500.
+- `night-11-moonrise.jpg`: live engine, moonrise in full darkness on November 1 2012, 01:36 to 02:16 UTC. The Moon now lights the clouds and crests from 3 deg below the horizon on; before, it was switched on at 0 deg.
+- `night-12-moonrise-white-balance.jpg`: a rising Moon in blue twilight. Automatic white balance now stays near the daylight line and adds no green.
+- `night-13-final-series-lake-snow-dusk.jpg`: live engine, Great Salt Lake and fresh snow just after sunset, and the owner pose from sun +2 to -15 deg.
