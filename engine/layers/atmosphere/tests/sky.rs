@@ -146,7 +146,10 @@ const MARKER: [f64; 4] = [3.0, 2.0, 1.0, 1.0];
 const CLEAR_COLOR: &[ColorTarget] =
     &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color { r: MARKER[0], g: MARKER[1], b: MARKER[2], a: MARKER[3] }) }];
 
-fn composite_frame(depth: f32) -> Option<(Vec<[f32; 4]>, Vec<[f32; 4]>, f32)> {
+/// Pixels, sky probe, pre-exposure.
+type Composite = (Vec<[f32; 4]>, Vec<[f32; 4]>, f32);
+
+fn composite_frame(depth: f32) -> Option<Composite> {
     let gpu = GpuContext::for_test()?;
     let (w, h) = (160u32, 90u32);
     let (mut g, sky): (FrameGraph, _) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), w, h);
