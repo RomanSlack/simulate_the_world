@@ -90,13 +90,13 @@ yellowish grey, Traverse tuffs grey, brownish or pinkish grey. No measured spect
 
 ## 5. What the engine draws today (read and counted, not rendered)
 
-1. **The Keetley Volcanics are outside the rock field.** Its box ends at 111.547 W; the Park City East map begins at 111.500 W. There the
-   ground is the satellite colour and nothing else: no rock, no boulders. Giving class 6 a colour changes nothing at Keetley.
+1. **The Keetley Volcanics are outside the rock field.** Its box ends near 111.545 W; the Park City East map begins at 111.500 W. So
+   this layer gives no rock there (stones from other layers were not checked). Giving class 6 a colour changes nothing at Keetley.
 2. Inside the box 184,716 cells are `volcanic`, but only 566 have a rock share over 0.1 and 8 over 0.5. So the missing end member hides
    little; what is missing on all the others is the boulders on the soil. By place: west Traverse and Oquirrh 94,370 cells (299 over 0.1),
    40.83 to 40.98 N on the east edge 54,119 (0), 40.41 to 40.50 N 111.55 to 111.67 W 17,957 (7), east Traverse 10,345 (54).
-3. The doubtful patches of `alta.md` are the same 1,150 cells here (427 + 400 + 323); 40 of them have a rock share over 0.1. The 1:24,000
-   maps show no lava there: they should not get this rock.
+3. The doubtful patches of `alta.md` are the same 1,150 cells here (427 + 400 + 323); 40 of them have a rock share over 0.1. `alta.md`
+   looked at three of the four on 1:24,000 maps and found no lava (not checked again here): they should not get this rock.
 
 What a visitor sees wrong at Keetley and on the Traverse Mountains: smooth soil where there should be grey, brownish red and dark boulders up
 to a man's height, in groups, on rounded brushy hills, with straight denser stripes running north-north-east; white bare soil below them.
