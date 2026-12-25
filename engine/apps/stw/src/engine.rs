@@ -2879,6 +2879,37 @@ mod tests {
     }
 
     #[test]
+    fn camera_defaults_survive_the_dusk_exposure() {
+        // --ev-comp stays on top of dusk_compensation, in daylight and in deep twilight.
+        for l in [3_000.0, 0.5] {
+            let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+            h[hist_bin(l)] = 1000;
+            let ev = |ev_comp: f64| {
+                let mut e = Exposure::new(l);
+                e.observer_mode = ObserverMode::Camera;
+                e.program.shutter_max_s = 15.0;
+                e.ev_comp = ev_comp;
+                (0..400).for_each(|_| e.update(Some(&h), 0.1));
+                e.settings.ev100()
+            };
+            assert!((ev(0.0) - ev(0.33) - 0.33).abs() < 1e-6, "{l}");
+        }
+        // The light meter has no say while the glow is metered, and the sensor keeps its binning.
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(100.0)] = 1000;
+        let run = |glow: f64, light: f64| {
+            let mut e = Exposure::new(100.0);
+            (e.glow, e.light, e.binning) = (glow, (light, 1.0), 4.0);
+            (0..400).for_each(|_| e.update(Some(&h), 0.1));
+            let Observer::Camera(c) = &e.observer else { panic!("camera expected") };
+            assert_eq!((c.full_well_iso100, c.read_noise_e), (e.photo.full_well_iso100 * 4.0, e.photo.read_noise_e * 2.0));
+            e.log_l
+        };
+        assert_eq!(run(1.0, 100.0), run(1.0, 250.0));
+        assert!(run(0.0, 250.0) > run(0.0, 100.0));
+    }
+
+    #[test]
     fn highlight_protection_ignores_glints_but_keeps_the_sunlit_bank() {
         let mut exposure = Exposure::new(100.0);
         exposure.protect_highlights = true;
