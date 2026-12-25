@@ -372,20 +372,48 @@ def fields(co, w, ground):
     return np.stack([co.h, co.gx, co.gy, co.along, co.across, np.exp(line(area)), co.above, line(cliff), rock, gr], -1)
 
 
-def lay(ks, w, fl, work, mean):
+def lay(ks, w, fl, work):
     a, b = (work / f"{w['id']}.{'_'.join(map(str, ks))}.{e}" for e in ("in", "out"))
     a.write_bytes(fl.astype("<f4").tobytes())
-    subprocess.run([work / "drainage_forms", ",".join(map(str, ks)), a, b, str(w["west"]), str(w["north"]), "1", mean], check=True)
+    subprocess.run([work / "drainage_forms", ",".join(map(str, ks)), a, b, str(w["west"]), str(w["north"]), "1"], check=True)
     o = np.fromfile(b, "<f4").reshape(N, N, 2).astype(np.float64)
     return o[..., 0], o[..., 1]
 
 
+def take_mean(h, how):
+    """`h` without the means of its 32 m cells. bump: site.rs zero_mean. spline: form-sum, a quadratic B-spline with
+    those means. banks: cuts keep their depth; what stands above them is raised or lowered, up to twice or down to
+    a tenth, and only then are the cuts scaled."""
+    if how == "none":
+        return h
+    m, t = blocks(h, CELL), (np.arange(N) + .5) / CELL
+    if how == "spline":
+        c = ndimage.spline_filter(np.pad(m, PAD, mode="edge"), order=3, mode="nearest")  # (1, 4, 1) / 6 are its cell means
+        i, u, q = t.astype(int), t % 1, np.zeros((N, m.shape[0] + 2 * PAD))
+        for k, v in enumerate(((1 - u) ** 2 / 2, .75 - (u - .5) ** 2, u ** 2 / 2)):
+            q[np.arange(N), i - 1 + k + PAD] = v
+        return h - q @ c @ q.T
+    up = lambda v: v.repeat(CELL, 0).repeat(CELL, 1)
+    u = t % 1
+    if how == "bump":
+        k = 30 * u ** 2 * (1 - u) ** 2
+        return h - up(m) * np.outer(k, k)
+    k = np.clip(np.minimum(u, 1 - u) / .2, 0, 1)
+    k = np.outer(*[k * k * (3 - 2 * k)] * 2)
+    r = np.hypot(h, up(.5 * blocks(np.abs(h), CELL)) * k + 1e-9)
+    a, b = (r + h) / 2, (r - h) / 2  # above, cut
+    p, q = blocks(k * a, CELL) + 1e-9, blocks(k * b, CELL) + 1e-9
+    x = np.clip(-m / p, -.9, 1)
+    y = np.clip((-m - x * p) / q, -1, .95)
+    return h + k * (up(x) * a + up(y) * b)
+
+
 def forms(a, ws, threads):
-    """One row per window and set: each generator alone where it belongs, the whole blend, the blend without each."""
+    """One row per window, set and way to take the mean out: each generator alone, the blend, the blend without each."""
     work = pathlib.Path(a.work)
     build(a.names, pathlib.Path(a.src), pathlib.Path(a.site), work)
     al = list(range(len(a.names)))
-    sets = [(x, [k], "best") for k, x in enumerate(a.names)]
+    sets = [(x, [k], "best") for k, x in enumerate(a.names)] if not a.blend else []
     if len(al) > 1:
         sets += [("ALL", al, "rule")] + [(f"-{x}", [j for j in al if j != k], "rule") for k, x in enumerate(a.names)]
 
@@ -394,12 +422,14 @@ def forms(a, ws, threads):
         base = measure(co, co.h, GATE_LEVELS)
         res = []
         for x, ks, ground in sets:
-            dh, wt = lay(ks, w, fields(co, w, ground), work, a.mean)
+            raw, wt = lay(ks, w, fields(co, w, ground), work)
             if ground == "best" and wt.mean() < .2:
                 continue
-            res.append({k: w[k] for k in ("e", "n", "split", "cls", "slope", "file")} | dict(
-                form=x, weight=float(wt.mean()), m=measure(co, co.h + dh, GATE_LEVELS), coarse=base, rms=float(dh.std()),
-                nan=int(np.isnan(dh).sum()), cell_mean=float(np.abs(blocks(dh, CELL)).max())))
+            for how in a.mean if x[0] != "-" else a.mean[:1]:
+                dh = take_mean(raw, how)
+                res.append({k: w[k] for k in ("e", "n", "split", "cls", "slope", "file")} | dict(
+                    form=x, mean=how, weight=float(wt.mean()), m=measure(co, co.h + dh, GATE_LEVELS), coarse=base,
+                    rms=float(dh.std()), nan=int(np.isnan(dh).sum()), cell_mean=float(np.abs(blocks(dh, CELL)).max())))
         return res
     with ThreadPoolExecutor(threads) as ex:
         return [r for g in ex.map(run, ws) for r in g]
@@ -430,7 +460,8 @@ if __name__ == "__main__":
     ap.add_argument("--src", default=str(FORMS_DIR))
     ap.add_argument("--site", default=str(FORMS_DIR / "site.rs"))
     ap.add_argument("--work", default="/root/l6/bind-drainage/work")
-    ap.add_argument("--mean", choices=["none", "bump", "scale"], default="bump")
+    ap.add_argument("--mean", nargs="+", choices=["none", "bump", "spline", "banks"], default=["spline"])
+    ap.add_argument("--blend", action="store_true", help="only the whole blend and the blend without each form")
     ap.add_argument("--split", default="test")
     ap.add_argument("--count", type=int, default=4, help="forms: windows per slope class")
     a = ap.parse_args()
@@ -441,22 +472,24 @@ if __name__ == "__main__":
     if a.what == "forms":
         L = json.load(open(a.lidar))
         L["limits"] = {int(c): {int(r): v for r, v in x.items()} for c, x in L["limits"].items()}
-        ws = [w for c in range(len(CLASSES)) for w in [w for w in ws if w["cls"] == c and w["split"] == a.split][:a.count]]
+        pick = lambda g: [g[i] for i in np.linspace(0, len(g) - 1, min(a.count, len(g))).astype(int)]  # over all files
+        ws = [w for c in range(len(CLASSES)) for w in pick([w for w in ws if w["cls"] == c and w["split"] == a.split])]
         rows = forms(a, ws, a.threads)
         json.dump(rows, open(a.out, "w"))
-        print(f"zero_mean: {a.mean}. Added to the coarse surface at 1 m, limit in brackets; ** is over it.")
+        print("Added to the coarse surface at 1 m, limit in brackets. OVER: past a limit at 1 or 4 m.")
         for x in a.names + ["ALL"] + [f"-{x}" for x in a.names]:
             for c, cl in enumerate(CLASSES):
-                g = [r for r in rows if r["form"] == x and r["cls"] == c]
-                if not g:
-                    continue
-                bad = verdict(g, L["limits"][c])
-                f = lambda k: np.mean([v for r in g if (v := added(r, 1, k)) is not None] or [np.nan])
-                print(f"{x:>12} {cl[0]:>2}-{cl[1]:<2} {'OVER' if bad else 'ok  '} win {len(g)} weight {np.mean([r['weight'] for r in g]):.2f} "
-                      f"rms {np.mean([r['rms'] for r in g]):.2f} m " + "  ".join(
-                          f"{k} {f(k):.3f}({L['limits'][c][1].get(k, np.nan):.3f})" for k in GATED)
-                      + f"  pit_mm {f('pit_mm'):.1f} pit_max {max(r['m'][1]['pit_max'] for r in g):.1f} m"
-                      + f"  cell mean {max(r['cell_mean'] for r in g):.2f}" + (" NAN" if any(r["nan"] for r in g) else ""))
+                for how in a.mean:
+                    g = [r for r in rows if r["form"] == x and r["cls"] == c and r["mean"] == how]
+                    if not g:
+                        continue
+                    bad = verdict(g, L["limits"][c])
+                    f = lambda k: np.mean([v for r in g if (v := added(r, 1, k)) is not None] or [np.nan])
+                    print(f"{x:>12} {cl[0]:>2}-{cl[1]:<2} {how:>6} {'OVER' if bad else 'ok  '} win {len(g)} weight {np.mean([r['weight'] for r in g]):.2f} "
+                          f"rms {np.mean([r['rms'] for r in g]):.2f} m " + "  ".join(
+                              f"{k} {f(k):.3f}({L['limits'][c][1].get(k, np.nan):.3f})" for k in GATED)
+                          + f"  pits/ha {f('pits_ha'):.2f} deepest {max(r['m'][1]['pit_max'] for r in g):.1f} m"
+                          + f"  cell mean {max(r['cell_mean'] for r in g):.2f}" + (" NAN" if any(r["nan"] for r in g) else ""))
         print(f"{time.time() - t0:.0f} s")
         sys.exit()
 
