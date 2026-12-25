@@ -24,7 +24,7 @@ struct JnIn
     float4 wiggle;      // 2 m gradient noise, likewise, faded by footprint
     float4 pinch;       // 8 m gradient noise, likewise: joints wander, and the great ones pinch and swell
     uint seed;
-    uint levels;        // 3 stops at the 6 m blocks and leaves the rest to the caller, 6 walks all
+    uint levels;        // 3 to 6: 3 stops at the 6 m blocks and leaves the rest to the caller
 };
 
 // The footprint's reach along unit direction d on the surface (m): seen at a slant it is long down
@@ -384,12 +384,9 @@ JnOut jn_eval(JnIn i)
     jn_block(st, L0, 0u, h, c, i);
     jn_level(st, L1, 1u, h, c, i, big);
     jn_level(st, L2, 2u, h, c, i, mid);
-    if (i.levels > 3u)
-    {
-        jn_level(st, L3, 3u, h, c, i, mid);
-        jn_level(st, L4, 4u, h, c, i, mid);
-        jn_level(st, L5, 5u, h, c, i, mid);
-    }
+    if (i.levels > 3u) jn_level(st, L3, 3u, h, c, i, mid);
+    if (i.levels > 4u) jn_level(st, L4, 4u, h, c, i, mid);
+    if (i.levels > 5u) jn_level(st, L5, 5u, h, c, i, mid);
     st.o.gap = 1.0 - st.clear;
     st.o.ao = 1.0 - st.ao;
     st.o.act = st.act;

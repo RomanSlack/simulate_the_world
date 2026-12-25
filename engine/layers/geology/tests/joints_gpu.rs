@@ -60,7 +60,7 @@ fn joints_gpu_matches_twin() {
                 pinch: (r(6)[0], Vec3::from_array(r(10)) * 0.2),
                 skew: Vec3::from_array(r(11)).reject_from(n) * 4.0,
                 seed: 1,
-                levels: LEVELS,
+                levels: LEVELS - (k / 4 % 4) as usize,
             }
         })
         .collect();
@@ -75,7 +75,7 @@ fn joints_gpu_matches_twin() {
             bend: [i.bend.0, i.bend.1.x, i.bend.1.y, i.bend.1.z],
             wiggle: [i.wiggle.0, i.wiggle.1.x, i.wiggle.1.y, i.wiggle.1.z],
             pinch: [i.pinch.0, i.pinch.1.x, i.pinch.1.y, i.pinch.1.z],
-            skew: v4(i.skew, 0.0),
+            skew: v4(i.skew, i.levels as f32),
             sun: v4(i.sun, 0.0),
         })
         .collect();

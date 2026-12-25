@@ -98,7 +98,7 @@ pub struct JointIn {
     /// 8 m gradient noise, likewise: joints wander, and the great ones pinch and swell.
     pub pinch: (f32, Vec3),
     pub seed: u32,
-    /// How many levels to walk: 3 stops at the 6 m blocks and leaves the rest to the caller.
+    /// How many levels to walk, 3 to 6: 3 stops at the 6 m blocks and leaves the rest to the caller.
     pub levels: usize,
 }
 
