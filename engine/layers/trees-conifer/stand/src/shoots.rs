@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
-use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, vis::VIS_DEPTH};
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
@@ -613,7 +613,7 @@ struct FrameU {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     plant_snow: [f32; 4],
-    crown_gust: [[f32; 4]; 2],
+    wind_field: stw_wind::FieldRows,
     /// x: 1 in the sun map; y: 1 the sun map exists; z: debug.
     misc: [f32; 4],
 }
@@ -749,7 +749,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool
             module,
             entry_point: Some(if wood { "wood_fs" } else { "shoots_fs" }),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[SURFACE_FORMAT, MOTION_FORMAT].map(|format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })),
         }),
         multiview_mask: None,
         cache: None,
@@ -888,14 +888,14 @@ impl Shoots {
         let sun = enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(enu.x_axis, f.wind_response[0]),
-            enu_n: v4(enu.y_axis, f.wind_response[1]),
+            enu_e: v4(enu.x_axis, 0.0),
+            enu_n: v4(enu.y_axis, 0.0),
             enu_u: v4(enu.z_axis, 0.0),
             sun: v4(sun, f.px_angle as f32),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
             plant_snow: f.plant_snow,
-            crown_gust: f.crown_gust,
+            wind_field: f.wind_field,
             misc: [0.0, self.shared.sun_pipe.is_some() as u32 as f32, std::env::var("STW_NEEDLES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), 0.0],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
@@ -963,7 +963,7 @@ struct ShootPass {
     bind: Option<[wgpu::BindGroup; 2]>,
 }
 
-const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
+const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: MOTION, clear: None }];
 
 impl Pass for ShootPass {
     fn desc(&self) -> PassDesc {
@@ -993,7 +993,7 @@ impl Pass for ShootPass {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &pipe.get_bind_group_layout(0), entries: &e })
             };
             let all: [&wgpu::Buffer; 4] = [frame, &sh.archs, &sh.specs, &sh.shoots];
-            [mk(wood, if self.sun { &all[..1] } else { &all[..3] }), mk(pipe, &all)]
+            [mk(wood, if self.sun { &all[..2] } else { &all[..3] }), mk(pipe, &all)]
         });
         let mut e = ctx.raster();
         e.set_vertex_buffer(0, sh.inst.slice(..));
