@@ -26,12 +26,14 @@ def compiler():
     return found[-1]
 
 
-INCLUDE = re.compile(rb'^[ \t]*(?:#[ \t]*include[ \t]+"([^"]+)"|(?:__exported[ \t]+)?(?:import|__include)[ \t]+([\w.]+)[ \t]*;)', re.M)
+INCLUDE = re.compile(rb'^[ \t]*(?:#[ \t]*include[ \t]+"([^"]+)"|(?:__exported[ \t]+)?(?:import|__include)[ \t]+([\w."/-]+)[ \t]*;)', re.M)
 
 
 def digest(argv):
     """Hash of the source and of every file it names, or None when one cannot be found here
     (then it is always compiled). By content: rsync keeps old file times."""
+    if not any(a.endswith(".slang") for a in argv):
+        return None
     dirs = [argv[i + 1] for i, a in enumerate(argv) if a == "-I"]
     h, todo, seen = hashlib.sha256(), [next(a for a in argv if a.endswith(".slang"))], set()
     while todo:
@@ -42,6 +44,8 @@ def digest(argv):
         text = open(path, "rb").read()
         h.update(b"%d " % len(text) + text)
         for inc, mod in INCLUDE.findall(text):
+            if mod.startswith(b'"'):  # nobody writes import "file" yet
+                return None
             n = inc.decode() or mod.decode().replace(".", "/") + ".slang"
             names = [n] if inc else [n, n.replace("_", "-")]
             hit = next((p for d in [os.path.dirname(path), *dirs] for n in names if os.path.isfile(p := os.path.join(d, n))), None)
@@ -92,10 +96,11 @@ def main():
     argv = sys.argv[1:]
     if argv[:1] == ["--live"]:
         return live(argv[1], argv[2])
+    was = digest(argv)  # before the compile: an edit during it must count as a change
     code = subprocess.run([compiler(), *argv]).returncode
     if code == 0 and "-o" in argv:
         with open(argv[argv.index("-o") + 1] + ".args", "w") as f:
-            json.dump([argv, digest(argv)], f)
+            json.dump([argv, was], f)
     sys.exit(code)
 
 

@@ -10,7 +10,6 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 target=${CARGO_TARGET_DIR:-$here/../target}/release
-dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
+dir=$(mktemp -d)  # left in /tmp: a few hundred KB
 "$here/slangc" --live "$target" "$dir"
 STW_SPV_DIR=$dir "$target/stw" "$@"

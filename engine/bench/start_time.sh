@@ -9,12 +9,13 @@ case ${VIEW:-owner} in
   owner) pose=(--stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00);;
   air) pose=(--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30);;
 esac
-export __GL_SHADER_DISK_CACHE_PATH=${GL_CACHE:-/root/fs-gl}
+# A cold start gets a new, empty cache folder, which the next warm ones share. Nothing is deleted.
+export __GL_SHADER_DISK_CACHE_PATH=${GL_CACHE:-$OUT/gl}
 mkdir -p "$__GL_SHADER_DISK_CACHE_PATH"
 n=0
 for run in ${RUNS:-cold warm warm}; do
   n=$((n + 1))
-  [ "$run" = warm ] || find "$__GL_SHADER_DISK_CACHE_PATH" -mindepth 1 -delete
+  [ "$run" = warm ] || export __GL_SHADER_DISK_CACHE_PATH=$(mktemp -d "$OUT/gl-XXXX")
   tools/gpu-lock --shared timeout "${LIMIT:-200}" "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots 0 --shots-dir "$OUT/$n" --warm "${WARM:-125}" \
     "${pose[@]}" --clouds --trees --grass --shrubs --rock --forest --materials analytic "$@" > "$OUT/$n.log" 2>&1 || tail -3 "$OUT/$n.log"
   echo "== $run: $(grep -h 'stw: start' "$OUT/$n.log")"
