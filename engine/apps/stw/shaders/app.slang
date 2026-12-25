@@ -1019,6 +1019,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
     }
+    if (rp.trees.z > 0.5)
+    {
+        // The mapped conifers (ADR 0090): a tree covers rock and ground alike (alpha -4); off
+        // class 1 their shadows darken whatever stands there (alpha -1 - share).
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a < -3.5)
+            outc = lerp(outc, st.rgb, 1.0 - saturate(gb.r));
+        else if (st.a < -1.0 && !on_rock1)
+            outc *= 1.0 - saturate(-1.0 - st.a) * (1.0 - saturate(gb.r));
+    }
     if (rp.substrate.w > 0.0)
     {
         float3 gain = float3(1.0);

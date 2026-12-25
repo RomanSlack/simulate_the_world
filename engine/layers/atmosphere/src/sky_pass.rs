@@ -45,7 +45,8 @@ pub const ATMO_FRAME: ResourceId = ResourceId::Shared("atmosphere.frame");
 /// Aerial-perspective froxels (atmosphere-0005): `AP_SIZE`^3 `Rgba16Float` each, over the
 /// screen (x, y: screen uv, texel centres at (i + 0.5) / 32) and distance (slice k at
 /// `AP_RANGE_M` ((k + 1) / 32)^2). `atmosphere.ap_inscatter` rgb: in-scattered radiance x
-/// TOA irradiance x `pre_exposure`; `atmosphere.ap_transmittance` rgb: transmittance from
+/// TOA irradiance x `pre_exposure` (a second block of `AP_SIZE` slices: the aerosol part
+/// without its phase); `atmosphere.ap_transmittance` rgb: transmittance from
 /// the camera (true extinction, per channel). The spec's single `atmosphere.ap_volume`
 /// with a grey transmittance in alpha is split in two: at 20 km over the valley floor the
 /// channels' transmittances are 0.54, 0.43 and 0.27, so one grey value is up to 50% wrong.
@@ -222,8 +223,9 @@ pub fn import_sky(graph: &mut FrameGraph, gpu: &GpuContext) {
         })
     };
     graph.import_texture(SKY_VIEW_LUT, tex(SKY_VIEW_LUT, [SKY_VIEW_SIZE[0], SKY_VIEW_SIZE[1], 4], wgpu::TextureDimension::D2));
-    for id in [AP_INSCATTER, AP_TRANSMITTANCE] {
-        graph.import_texture(id, tex(id, [AP_SIZE; 3], wgpu::TextureDimension::D3));
+    // The in-scatter's second block of slices holds the aerosol part without its phase.
+    for (id, blocks) in [(AP_INSCATTER, 2), (AP_TRANSMITTANCE, 1)] {
+        graph.import_texture(id, tex(id, [AP_SIZE, AP_SIZE, blocks * AP_SIZE], wgpu::TextureDimension::D3));
     }
 }
 
