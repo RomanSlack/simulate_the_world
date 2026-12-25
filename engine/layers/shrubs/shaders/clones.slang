@@ -293,7 +293,7 @@ float height_slab(float h) { return min(h < 2.5 ? (h - 1.2) / 1.3 : 1.0 + (h - 2
 // Growth that gives the clones a share of the ground (measured; `clones::GROW`).
 float clone_grow(float share)
 {
-    static const float G[9] = { -0.62, -0.32, -0.14, 0.02, 0.17, 0.33, 0.50, 0.70, 1.0 }; // src/clones.rs GROW
+    static const float G[9] = { -0.3, 0.07, 0.13, 0.22, 0.34, 0.46, 0.57, 0.69, 1.0 }; // src/clones.rs GROW
     float f = clamp(share, 0.0, 1.0) * 8.0;
     int i = min(int(f), 7);
     return lerp(G[i], G[i + 1], f - float(i));
