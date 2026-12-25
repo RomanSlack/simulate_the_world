@@ -7,6 +7,15 @@ struct float2 { float x, y; float2(float a, float b) : x(a), y(b) {} };\n\
 static float min(float a, float b) { return a < b ? a : b; }\nstatic float max(float a, float b) { return a > b ? a : b; }\n\
 static float saturate(float x) { return min(max(x, 0.f), 1.f); }\n";
 
+/// Whether the shader text can be compiled here.
+fn compiler() -> bool {
+    let found = Command::new("c++").arg("--version").output().is_ok();
+    if !found {
+        eprintln!("skipped: no c++ compiler");
+    }
+    found
+}
+
 /// The numbers `body` prints, one per line, with function `name` of `source` in scope.
 fn run(source: &str, name: &str, body: &str) -> Vec<f32> {
     let at = source.find(&format!(" {name}(")).unwrap_or_else(|| panic!("no function {name}"));
@@ -26,6 +35,9 @@ fn run(source: &str, name: &str, body: &str) -> Vec<f32> {
 /// by up to a whole tuft at 75 m.
 #[test]
 fn far_tufts_thin_without_a_seam() {
+    if !compiler() {
+        return;
+    }
     let v = run(include_str!("../shaders/grass.slang"), "far_keep", "for (int i = 540; i < 2850; i++) { float worst = 0, sum = 0; for (int r = 0; r < 500; r++) {
         float a = far_keep(i * .1f, (r + .5f) / 500), b = far_keep((i + 1) * .1f, (r + .5f) / 500);
         worst = max(worst, fabsf(a - b)); sum += a; }
