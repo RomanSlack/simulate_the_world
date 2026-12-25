@@ -43,6 +43,11 @@ too (in quadrature, in proportion to rock): ribs and gullies must bring that par
 Margins were set first: 35% (FIT and TEST medians differ by that), 6 degrees, 0.15.
 **Not blind:** I saw these TEST medians while tuning, so they are no longer an independent check.
 
+**One check on ground I had never looked at** (TEST squares of E 440-450 N 4490-4500, high Wasatch, 396 random windows, 8 with
+rock 0.4 to 0.6 and slope 38 to 46; rock kind and beds not known): RMS slope along the fall 0.38, octaves 0.32 0.57 0.93 1.31 m.
+Ledges alone give 0.61 and 0.41 0.68 1.02 1.34. So the strength fits Olympus and is about 1.6 times too much there, if that rock were
+called Quartzite. Eight windows of unknown rock do not settle it. A strength per formation would.
+
 **Misses:** (1) the flattest tenth is 6.4 degrees too flat; (2) likeness along the fall is 0.15 to 0.19 too low at
 4 to 8 m: my ledges are too evenly spaced; (3) relief is 16 to 22% under what is owed. The tests hold (1) and (2) at
 their present size. (4) On real skewed cells bind-seams' checker finds one fault: a cell mean off by 0.076 m
