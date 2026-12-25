@@ -9,6 +9,9 @@ use std::time::Instant;
 /// Shorter steps are summed into one line.
 pub const MIN_MS: f64 = 15.0;
 
+/// Longer steps are also logged when they end.
+pub const SLOW_MS: f64 = 1000.0;
+
 struct Steps {
     begin: Instant,
     last: Instant,
@@ -27,7 +30,11 @@ pub fn begin() {
 pub fn mark(step: &str) {
     if let Some(s) = STEPS.lock().unwrap().as_mut() {
         let now = Instant::now();
-        s.done.push((step.to_string(), (now - s.last).as_secs_f64() * 1e3));
+        let ms = (now - s.last).as_secs_f64() * 1e3;
+        if ms >= SLOW_MS {
+            eprintln!("stw: start: {step} took {ms:.0} ms, {:.0} ms after launch", (now - s.begin).as_secs_f64() * 1e3);
+        }
+        s.done.push((step.to_string(), ms));
         s.last = now;
     }
 }
@@ -46,11 +53,43 @@ fn line(done: &[(String, f64)]) -> String {
     out.join(", ")
 }
 
+/// Work whose result is needed later in the load. It starts now on its own thread, or, with
+/// `STW_AHEAD=0`, runs when it is asked for, as before.
+pub enum Ahead<T> {
+    Started(std::thread::JoinHandle<T>),
+    Later(Box<dyn FnOnce() -> T + Send>),
+}
+
+pub fn ahead_on() -> bool {
+    std::env::var("STW_AHEAD").as_deref() != Ok("0")
+}
+
+impl<T: Send + 'static> Ahead<T> {
+    pub fn start(f: impl FnOnce() -> T + Send + 'static) -> Self {
+        if ahead_on() { Ahead::Started(std::thread::spawn(f)) } else { Ahead::Later(Box::new(f)) }
+    }
+
+    /// The result, waiting for it if it is not done.
+    pub fn get(self) -> T {
+        match self {
+            Ahead::Started(t) => t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            Ahead::Later(f) => f(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn short_steps_are_summed() {
         let d = [("a", 20.0), ("b", 3.0), ("c", 4.0), ("d", 15.0)].map(|(n, t)| (n.to_string(), t));
         assert_eq!(super::line(&d), "a 20, d 15, the rest 7");
+    }
+
+    #[test]
+    fn work_ahead_gives_its_result_or_its_panic() {
+        assert_eq!(super::Ahead::start(|| 7).get(), 7);
+        let e = std::panic::catch_unwind(|| super::Ahead::start(|| -> u32 { panic!("no such file") }).get());
+        assert_eq!(e.unwrap_err().downcast_ref::<&str>(), Some(&"no such file"));
     }
 }
