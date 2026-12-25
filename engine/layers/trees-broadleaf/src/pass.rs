@@ -24,10 +24,10 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
-use crate::crown::{Leaf, VARIANTS, library};
+use crate::crown::{ASPEN_OPEN, Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
+use crate::place::{CLONE_KEEP_MIN, Tree, clone_keep, clone_rank, place};
 use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
@@ -61,6 +61,8 @@ pub const MIN_PX: f64 = 1.0;
 /// Drawn leaves per squared pixel of tree height (shader `leaves_vs`), until every leaf is
 /// drawn. A leaf then covers about 1.5 pixels.
 const LEAVES_PER_PX2: f32 = 1.0;
+/// Aspen trunks leave the picture one by one between these distances (m).
+const BOLE_M: [f64; 2] = [550.0, 850.0];
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
@@ -165,6 +167,24 @@ pub fn leaf_off(doy: u32) -> bool {
 
 /// Ground height for placement: ellipsoidal height (m) at (lat, lon) degrees.
 pub type GroundFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
+/// Can a tree root at finest units (face, i, j)?
+pub type SoilFn = Arc<dyn Fn(u32, u32, u32) -> bool + Send + Sync>;
+
+/// The ground trees are placed on. Without `soil` they root everywhere.
+#[derive(Clone)]
+pub struct Site {
+    pub height: GroundFn,
+    pub soil: Option<SoilFn>,
+}
+
+impl crate::place::Ground for Site {
+    fn height(&self, lat: f64, lon: f64) -> f64 {
+        (self.height)(lat, lon)
+    }
+    fn soil(&self, face: u32, i: u32, j: u32) -> bool {
+        self.soil.as_ref().is_none_or(|s| s(face, i, j))
+    }
+}
 
 /// Leaf and bark optics of an extra species (the fields of [`crate::species::Species`]
 /// the shader reads).
@@ -332,7 +352,7 @@ struct State {
     /// windowed app turns it off and applies them whenever they are ready.
     deterministic: bool,
     field: Arc<CommunityField>,
-    ground: GroundFn,
+    ground: Site,
     draws: Vec<Draw>,
     /// The extra trees of this frame.
     extra: Vec<ExtInst>,
@@ -525,7 +545,7 @@ impl TreesBroadleaf {
     /// Grows the archetype library, uploads it, imports `trees_broadleaf.surface` and adds
     /// the pass. `field`: ecology's community field covering the view; `ground`: terrain
     /// height for tree bases; `extra`: another layer's archetypes and placement (ADR 0026).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: Arc<CommunityField>, ground: GroundFn, extra: Option<ExtraTrees>) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: Arc<CommunityField>, ground: Site, extra: Option<ExtraTrees>) -> Self {
         use wgpu::util::DeviceExt;
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_broadleaf", SPIRV);
@@ -601,7 +621,7 @@ impl TreesBroadleaf {
             let mut max_delta = 0.0f64;
             for stem in &mut stems {
                 let (lat, lon, old) = stw_planet_shape::ecef_to_geodetic(stem.base);
-                let h = ground(lat.to_degrees(), lon.to_degrees());
+                let h = (ground.height)(lat.to_degrees(), lon.to_degrees());
                 max_delta = max_delta.max((h - old).abs());
                 stem.base = stw_planet_shape::geodetic_to_ecef(lat, lon, h);
             }
@@ -808,7 +828,7 @@ impl TreesBroadleaf {
             let (lat, lon) = geodetic_from_normal(n);
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             let field = st.field.clone();
-            let ground = st.ground.clone();
+            let g = st.ground.clone();
             let first = st.placed.is_none();
             // Deterministic runs place everything on the first frame: they would wait for
             // the thread anyway, and that wait (0.3 to 10 s) was the tenth frame.
@@ -822,14 +842,13 @@ impl TreesBroadleaf {
             let left = st.left;
             let run = move || {
                 let t0 = std::time::Instant::now();
-                let g = move |a: f64, b: f64| ground(a, b);
                 let mut trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
                 trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
                 if let Some(level) = lakes {
                     let t1 = std::time::Instant::now();
-                    let w = crate::shore::willows(lat, lon, radius, &g, &level);
+                    let w = crate::shore::willows(lat, lon, radius, &|a: f64, b: f64| (g.height)(a, b), &level);
                     eprintln!("trees-broadleaf: {} lakeside willows in {:.0} ms", w.len(), t1.elapsed().as_secs_f64() * 1e3);
                     trees.extend(w);
                 }
@@ -894,8 +913,8 @@ impl TreesBroadleaf {
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
-        for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
-            let a = &st.lib[arch as usize];
+        for &(pos, mut scale, rot, seed, mut arch, fade_u) in &p.trees {
+            let mut a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
@@ -905,17 +924,31 @@ impl TreesBroadleaf {
                     continue;
                 }
             }
-            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer stems, each wider, at the same cover.
+            // Beyond CLONE_THIN_M (place.rs) a grove shows fewer of its stems.
             let mut rot = rot;
+            let mut bole = true;
+            let dead = a.species == QUAKING_ASPEN && dead_stem(seed, scale);
             if a.species == QUAKING_ASPEN {
                 let (keep, u) = (clone_keep(rel.length()), clone_rank(seed));
                 if u >= keep {
                     continue;
                 }
-                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
-                let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
-                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
-                rot = rot.map(|v| v * wide);
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full
+                // width. The ones left out are not made up for by wider crowns (flat plates from
+                // afar): the stand's canopy closes between those that stay.
+                let wide = if u < CLONE_KEEP_MIN as f32 { 1.0 } else { (6.0 * (1.0 - u / keep)).clamp(0.05, 1.0) };
+                // Small aspens are broad, tall ones narrow: crown radius 0.349 h^0.69 (FVS Utah on
+                // 8,746 Wasatch trees, scout-crowns' crown-allometry.md) over the mesh's 0.145 h.
+                let broad = (2.407 * (h as f32).powf(-0.31)).clamp(0.9, 1.4);
+                rot = rot.map(|v| v * wide * broad);
+                // Where stems are thinned nothing hides the trunks a closed grove hides. A trunk
+                // under a pixel leaves the picture, and its crown reaches down in its place.
+                bole = rel.length() < BOLE_M[0] + (BOLE_M[1] - BOLE_M[0]) * f64::from((u * 97.0).fract());
+                if !bole {
+                    arch = QUAKING_ASPEN as u32 * VARIANTS + arch % ASPEN_OPEN;
+                    a = &st.lib[arch as usize];
+                    scale = h as f32 / a.height_m;
+                }
             }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
@@ -942,7 +975,7 @@ impl TreesBroadleaf {
                 st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
-            if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {
+            if (arch as usize) < own && !f.leaf_off && !dead {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
                 // The shader's count, with a margin for rounding.
@@ -961,7 +994,7 @@ impl TreesBroadleaf {
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
-            let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
+            let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
         let mut roots = Vec::new();
