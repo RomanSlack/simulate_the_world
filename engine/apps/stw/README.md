@@ -70,7 +70,7 @@ At an exact 2:1 ratio on both axes, the presentation shader averages each 2 by 2
 
 ### Where the start goes, and shader edits without cargo
 
-The log names every step of the load that took a second or more when it ends, and the whole list after frame 120 (`stw: start: ...`, main thread only: a step that waits for a thread shows the wait). `bench/start_time.sh OUT` runs it with an empty and a filled driver cache. Plants, clouds, stars, lakes and the first conifer map load on threads while the GPU and the terrain open; `STW_AHEAD=0` loads them one after another, with the same picture.
+The log names every step of the load that took a second or more when it ends, and the whole list after frame 120 (`stw: start: ...`, main thread only: a step that waits for a thread shows the wait). `bench/start_time.sh OUT` runs it with an empty and a filled driver cache. Plants, clouds, stars, lakes and the first conifer map load on threads while the GPU and the terrain open; `STW_AHEAD=0` loads them one after another; the inputs are the same, equal pictures are not measured yet.
 
 `tools/stw-live <flags>` runs the last build with the `.slang` files as they are now: only edited shaders are compiled, cargo is not called. The log names every shader taken this way. Rust edits, and structs both sides share, still need `cargo build`. It needs one build made with `SLANGC=$PWD/tools/slangc` (`tools/remote` sets it).
 
