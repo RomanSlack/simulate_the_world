@@ -1210,3 +1210,40 @@ mod root_tests {
         assert!(saw_split);
     }
 }
+
+#[cfg(test)]
+mod skyline_tests {
+    use super::*;
+
+    /// A ridge 80 m high, 900 to 1,000 m north of the anchor: trees behind it are hidden from
+    /// the ground, those before it, beside its end and tall enough to look over it are not.
+    #[test]
+    fn a_ridge_hides_the_trees_behind_it_and_no_others() {
+        let (lat, lon) = (40.7f64, -111.8f64);
+        let m = 1.0 / 111_050.0;
+        let ground = move |la: f64, lo: f64| {
+            let (n, e) = ((la - lat) / m, (lo - lon) / m * lat.to_radians().cos());
+            if (900.0..1000.0).contains(&n) && e < 300.0 { 1480.0 } else { 1400.0 }
+        };
+        let (la, lo) = (lat.to_radians(), lon.to_radians());
+        let anchor = stw_planet_shape::geodetic_to_ecef(la, lo, 0.0);
+        let enu = stw_planet_shape::ellipsoid::enu_basis(normal_from_geodetic(la, lo));
+        let t0 = std::time::Instant::now();
+        let g = ground_min(la, lo, RADIUS_M, &ground).expect("STW_SKYLINE is on by default");
+        let t1 = std::time::Instant::now();
+        let eye = DVec3::Z * 1402.0;
+        let sky = Skyline::new(&g, eye, 0.002);
+        println!("ground table {:.1} ms (flat test ground), skyline {:.2} ms", (t1 - t0).as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3);
+        // the foot of a tree on the ground, east and north of the anchor
+        let foot = |e: f64, n: f64| {
+            let (tla, tlo) = (lat + n * m, lon + e * m / lat.to_radians().cos());
+            enu.transpose() * (stw_planet_shape::geodetic_to_ecef(tla.to_radians(), tlo.to_radians(), 1400.0) - anchor) - eye
+        };
+        assert!(sky.hides(foot(0.0, 1300.0), 5.0, 15.0));
+        assert!(sky.hides(foot(-900.0, 2400.0), 5.0, 15.0));
+        assert!(!sky.hides(foot(0.0, 800.0), 5.0, 15.0), "before the ridge");
+        assert!(!sky.hides(foot(900.0, 1300.0), 5.0, 15.0), "beside the ridge");
+        assert!(!sky.hides(foot(0.0, 1100.0), 5.0, 120.0), "over the ridge");
+        assert!(!sky.hides(foot(0.0, -1300.0), 5.0, 15.0), "the other way");
+    }
+}
