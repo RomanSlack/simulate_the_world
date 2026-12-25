@@ -1,7 +1,8 @@
 //! `clouds.shadow` (clouds-0016, ADR 0037): the sun-transmittance map.
 //!
 //! `clouds.sun_transmittance` is a `SIZE` x `SIZE` `R16Float` texture, sun-space orthographic,
-//! centred on the camera (snapped to whole texels), `HALF_M` half-width. Texel (i, j) holds
+//! centred on the camera or the point `FOCUS_M` up below it (snapped to whole texels),
+//! `HALF_M` half-width, wider from above `WIDEN_M`. Texel (i, j) holds
 //! exp(-tau) along the line through `centre + ((i + 0.5) / SIZE - 0.5) 2 HALF_M axis_u + (same
 //! for j) axis_v` parallel to the sun direction, so it is the cloud transmittance of direct sun
 //! for every receiver below cloud base on that line. Border texels are 1 (no cloud outside).
@@ -30,6 +31,15 @@ pub const SHADOW_PASS: &str = "clouds.shadow";
 pub const SUN_TRANSMITTANCE: ResourceId = ResourceId::Shared("clouds.sun_transmittance");
 pub const SIZE: u32 = 1024;
 pub const HALF_M: f64 = 48_000.0;
+/// The map is centred under the camera at most this high (m): above every receiver, so views
+/// from the ground keep the camera itself as the centre.
+const FOCUS_M: f64 = 4_500.0;
+/// Up to this height the half-width is `HALF_M`; above, it doubles with each doubling of the
+/// height (4 to 8 mrad per texel straight down), at most `MAX_WIDEN` times.
+const WIDEN_M: f64 = 24_000.0;
+const MAX_WIDEN: f64 = 8.0;
+/// The map fades out between these heights: from further out its square would show.
+const FADE_OUT_M: [f64; 2] = [200_000.0, 400_000.0];
 /// Frames per build with the sun above `LOW_SUN_DEG`; `LOW_SUN_FACTOR` times that below
 /// (paths through the layers are up to 8x longer: 0.136 ms p50 per frame at 7 deg with 2x).
 pub const SLICES: u32 = 64;
@@ -89,6 +99,7 @@ struct ShadowFrameGpu {
 
 struct Build {
     map: SunMapping,
+    strength: f64,
     rows: u32,
     sun: DVec3,
     time_s: f64,
@@ -181,10 +192,24 @@ fn axes(sun: DVec3) -> (DVec3, DVec3) {
     (u, sun.cross(u))
 }
 
+/// Where a map serves a camera best: its centre, half-width and strength (0: no shadows). A
+/// centre at the camera itself puts the ground below it `h cos(sun elevation)` off, outside
+/// the map from about 48 km up.
+fn placement(camera: DVec3) -> (DVec3, f64, f64) {
+    let (lat, lon, h) = WGS84.ecef_to_geodetic(camera);
+    if h <= FOCUS_M {
+        return (camera, HALF_M, 1.0);
+    }
+    let widen = (h / WIDEN_M).log2().ceil().exp2().clamp(1.0, MAX_WIDEN);
+    let x = ((h - FADE_OUT_M[0]) / (FADE_OUT_M[1] - FADE_OUT_M[0])).clamp(0.0, 1.0);
+    (WGS84.geodetic_to_ecef(lat, lon, FOCUS_M), HALF_M * widen, 1.0 - x * x * (3.0 - 2.0 * x))
+}
+
 /// Mapping for a camera and sun: centre snapped to whole texels in sun space.
 pub fn mapping(camera: DVec3, sun: DVec3) -> SunMapping {
+    let (camera, half_m, _) = placement(camera);
     let (axis_u, axis_v) = axes(sun);
-    let texel = 2.0 * HALF_M / SIZE as f64;
+    let texel = 2.0 * half_m / SIZE as f64;
     // Rotate the texel lattice about a nearby fixed ECEF point. A changing sun
     // would otherwise rotate it about Earth's centre, scrambling the subtexel
     // phase on every atlas refresh, even with a stationary camera.
@@ -192,7 +217,7 @@ pub fn mapping(camera: DVec3, sun: DVec3) -> SunMapping {
     let snap = |axis| anchor.dot(axis) + ((camera - anchor).dot(axis) / texel).round() * texel;
     let cu = snap(axis_u);
     let cv = snap(axis_v);
-    SunMapping { centre: axis_u * cu + axis_v * cv, axis_u, axis_v, half_m: HALF_M }
+    SunMapping { centre: axis_u * cu + axis_v * cv, axis_u, axis_v, half_m }
 }
 
 impl ShadowPass {
@@ -318,9 +343,10 @@ impl ShadowPass {
 
     fn needs_build(&self, camera: DVec3, sun: DVec3, time_s: f64) -> bool {
         let Some(p) = self.pending.as_ref().or(self.published.as_ref()) else { return true };
-        let off = camera - p.map.centre;
-        let moved = off.dot(p.map.axis_u).abs().max(off.dot(p.map.axis_v).abs()) > HALF_M / 8.0;
-        moved || p.sun.angle_between(sun) > SUN_EPS_RAD || time_s != p.time_s
+        let (focus, half_m, strength) = placement(camera);
+        let off = focus - p.map.centre;
+        let moved = off.dot(p.map.axis_u).abs().max(off.dot(p.map.axis_v).abs()) > half_m / 8.0;
+        moved || half_m != p.map.half_m || (strength - p.strength).abs() > 0.02 || p.sun.angle_between(sun) > SUN_EPS_RAD || time_s != p.time_s
     }
 }
 
@@ -368,7 +394,7 @@ impl Pass for ShadowPass {
             let low = sun.dot(stw_planet_shape::ellipsoid::normal_from_geodetic(la, lo)) < LOW_SUN_DEG.to_radians().sin();
             let rows = SIZE / if low { LOW_SUN_FACTOR * self.settings.slices } else { self.settings.slices };
             let rows = if fast { SIZE } else { rows };
-            self.build = Some(Build { map: mapping(f.camera_ecef, sun), rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
+            self.build = Some(Build { map: mapping(f.camera_ecef, sun), strength: placement(f.camera_ecef).2, rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
         }
         if self.build.is_none() {
             return;
@@ -398,9 +424,9 @@ impl Pass for ShadowPass {
             let row0 = b.next_row;
             let rows = b.rows.min(SIZE - row0);
             let m = b.map;
-            let texel = 2.0 * HALF_M / grid as f64;
+            let texel = 2.0 * m.half_m / grid as f64;
             // A point on texel (0, 0)'s line, near the camera: remove the offset's sun component.
-            let c0 = m.centre + (m.axis_u + m.axis_v) * (texel * 0.5 - HALF_M) - cam;
+            let c0 = m.centre + (m.axis_u + m.axis_v) * (texel * 0.5 - m.half_m) - cam;
             let o0 = c0 - b.sun * c0.dot(b.sun);
             let v4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
             let g = ShadowFrameGpu {
@@ -409,7 +435,7 @@ impl Pass for ShadowPass {
                 dv: v4(m.axis_v * texel, h_cam),
                 s: v4(b.sun, set.steps as f64),
                 up: v4(up, 0.0),
-                zr: [shell.0 as f32, shell.1 as f32, 0.0, set.max_step_m as f32],
+                zr: [shell.0 as f32, shell.1 as f32, b.strength as f32, set.max_step_m as f32],
                 rows: [row0, rows, grid, scale],
             };
             let off = sub as u64 * UNIFORM_STRIDE;
@@ -465,9 +491,33 @@ mod mapping_tests {
 
     use super::*;
 
+    /// Ground below and around a high camera keeps full-strength shadows (inside the 12.5%
+    /// edge fade), whatever the sun; ground views keep the map centred on the camera.
+    #[test]
+    fn high_cameras_keep_cloud_shadows_below_them() {
+        let (lat, lon) = (40.7f64.to_radians(), -111.8f64.to_radians());
+        let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
+        let east = DVec3::Z.cross(up).normalize();
+        let at = |h| WGS84.geodetic_to_ecef(lat, lon, h);
+        for h in [1_500.0, 10_000.0, 30_000.0, 60_000.0, 100_000.0, 190_000.0] {
+            for el in [5f64, 30.0, 60.0] {
+                let el = el.to_radians();
+                let m = mapping(at(h), up * el.sin() + east * el.cos());
+                let ground = at(1_300.0) + up.cross(east) * h.min(100_000.0);
+                for a in [m.axis_u, m.axis_v] {
+                    let x = (ground - m.centre).dot(a).abs() / m.half_m;
+                    assert!(x < 0.75, "h {h} el {el}: ground at {x} of the half-width");
+                }
+                assert_eq!(placement(at(h)).2, 1.0);
+            }
+        }
+        assert_eq!(placement(at(4_000.0)), (at(4_000.0), HALF_M, 1.0));
+        assert_eq!(placement(at(1e6)).2, 0.0);
+    }
+
     #[test]
     fn changing_sun_preserves_local_anchor_phase() {
-        let pivot = DVec3::new(0.0, 0.0, 389.0 * 16384.0);
+        let pivot = DVec3::new(0.0, 0.0, 388.0 * 16384.0);
         let camera = pivot + DVec3::new(450.0, 1900.0, 3000.0);
         let texel = 2.0 * HALF_M / SIZE as f64;
         for x in [0.2, 0.205] {
