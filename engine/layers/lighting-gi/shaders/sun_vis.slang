@@ -593,8 +593,9 @@ float3 sky_sector(float h, float2 cs, float3 n, float3 up, float3 north, float3 
 
 // The horizon pages containing p (descriptors finest first): the first, and while it is
 // fading (north.w < 1) or takes its near march from the coarser page (slot.y bit 16) the
-// next one too (lighting-gi-0010). Returns how many (0 to 2).
-uint find_pages(float3 p, out HorizonDesc d0, out float2 tc0, out HorizonDesc d1, out float2 tc1)
+// next one too (lighting-gi-0010); while both fade, the one under them as well. Returns how
+// many (0 to 3).
+uint find_pages(float3 p, out HorizonDesc d0, out float2 tc0, out HorizonDesc d1, out float2 tc1, out HorizonDesc d2, out float2 tc2)
 {
     // Written without `continue`: the continue-and-return form of this loop hung the
     // GPU on the L40S pod (Slang -> SPIR-V -> naga, lighting-gi-0004 log).
@@ -603,8 +604,10 @@ uint find_pages(float3 p, out HorizonDesc d0, out float2 tc0, out HorizonDesc d1
     uint want = 1u;
     d0 = horizon_descs[0];
     d1 = d0;
+    d2 = d0;
     tc0 = float2(0.0, 0.0);
     tc1 = tc0;
+    tc2 = tc0;
     for (uint i = 0u; i < nd && found < want; i++)
     {
         HorizonDesc d = horizon_descs[i];
@@ -619,10 +622,16 @@ uint find_pages(float3 p, out HorizonDesc d0, out float2 tc0, out HorizonDesc d1
                 tc0 = tc;
                 want = (d.north.w < 1.0 || ((d.slot.y >> 16u) & 1u) != 0u) ? 2u : 1u;
             }
-            else
+            else if (found == 1u)
             {
                 d1 = d;
                 tc1 = tc;
+                want = d0.north.w < 1.0 && d.north.w < 1.0 ? 3u : 2u;
+            }
+            else
+            {
+                d2 = d;
+                tc2 = tc;
             }
             found += 1u;
         }
@@ -709,8 +718,9 @@ struct HorizonOut
 // the caller sums the quad), 4 all 16 sectors (far pages; near march in the 8 even ones,
 // odd ones the mean of their neighbours), 5 none.
 // `dn`: the page whose near-march setup to use; `dc`, `wf`: far horizons are
-// lerp(far(dc), far(d), wf) (lighting-gi-0010 fades; wf = 1 reads d alone).
-HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, HorizonDesc dc, float2 tcc, float wf, float3 p, float3 n_up, float footprint, float jitter, bool do_sun, uint sky_lane)
+// lerp(far(dc), far(d), wf) (lighting-gi-0010 fades; wf = 1 reads d alone). `de`, `wc`: while
+// dc fades too, its far horizons are lerp(far(de), far(dc), wc) (wc = 1 reads dc alone).
+HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, HorizonDesc dc, float2 tcc, float wf, HorizonDesc de, float2 tce, float wc, float3 p, float3 n_up, float footprint, float jitter, bool do_sun, uint sky_lane)
 {
     HorizonOut o;
     o.vis = -1.0;
@@ -755,7 +765,10 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
                 if (coarse.ok)
                     oldNear = local_sun(coarse, dc, tcc, footprint, lh/lhl, jitter, el);
             }
-            o.vis = lerp(min(oldNear, disc_fraction((el - hc) / su.sun.w)), o.vis, wf);
+            float oldFar = disc_fraction((el - hc) / su.sun.w);
+            if (wc < 1.0)
+                oldFar = lerp(disc_fraction((el - far_sector(de, tce, k, sx - float(k))) / su.sun.w), oldFar, wc);
+            o.vis = lerp(min(oldNear, oldFar), o.vis, wf);
         }
     }
     if (su.sky.x == 0u || sky_lane > 4u)
@@ -768,7 +781,12 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
             uint k = sky_lane + 4u * i;
             float h = far_sector(d, tc, k, 0.0);
             if (wf < 1.0)
-                h = lerp(far_sector(dc, tcc, k, 0.0), h, wf);
+            {
+                float hc = far_sector(dc, tcc, k, 0.0);
+                if (wc < 1.0)
+                    hc = lerp(far_sector(de, tce, k, 0.0), hc, wc);
+                h = lerp(hc, h, wf);
+            }
             if (sky_near)
                 h = max(h, near_march(ns, dn, north * sector_cs(k).x + east * sector_cs(k).y, su.sky.y, jitter, -0.5 * PI, 0.0, false));
             o.sky += sky_sector(h, sector_cs(k), n_up, up, north, east, l);
@@ -779,6 +797,14 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
     if (wf < 1.0)
     {
         Horizon16 hc = far_all(dc, tcc);
+        if (wc < 1.0)
+        {
+            Horizon16 he = far_all(de, tce);
+            hc.a = lerp(he.a, hc.a, wc);
+            hc.b = lerp(he.b, hc.b, wc);
+            hc.c = lerp(he.c, hc.c, wc);
+            hc.e = lerp(he.e, hc.e, wc);
+        }
         hs.a = lerp(hc.a, hs.a, wf);
         hs.b = lerp(hc.b, hs.b, wf);
         hs.c = lerp(hc.c, hs.c, wf);
@@ -817,11 +843,13 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
 // pixel: a per-pixel blend of two full evaluations, or a dither between them, ran both
 // paths in a warp (up to +0.44 ms during fades); a per-frame alternation flickered. A
 // fading page with no coarser page under it counts fully (never unoccluded in its place).
+// While the coarser page fades as well, the page under it takes the rest of its weight: read
+// at full weight, it switched a shadow in one frame when it came or went under a fading page.
 HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, bool do_sun, uint sky_lane)
 {
-    HorizonDesc d0, d1;
-    float2 tc0, tc1;
-    uint nf = find_pages(p, d0, tc0, d1, tc1);
+    HorizonDesc d0, d1, d2;
+    float2 tc0, tc1, tc2;
+    uint nf = find_pages(p, d0, tc0, d1, tc1, d2, tc2);
     if (nf == 0u)
     {
         HorizonOut o;
@@ -832,12 +860,12 @@ HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, b
         o.ok = false;
         return o;
     }
-    if (nf == 2u)
+    if (nf >= 2u)
     {
         bool nc = ((d0.slot.y >> 16u) & 1u) != 0u;
-        return horizon_eval(d0, tc0, nc ? d1 : d0, nc ? tc1 : tc0, d1, tc1, saturate(d0.north.w), p, n_up, footprint, jitter, do_sun, sky_lane);
+        return horizon_eval(d0, tc0, nc ? d1 : d0, nc ? tc1 : tc0, d1, tc1, saturate(d0.north.w), d2, tc2, nf == 3u ? saturate(d1.north.w) : 1.0, p, n_up, footprint, jitter, do_sun, sky_lane);
     }
-    return horizon_eval(d0, tc0, d0, tc0, d0, tc0, 1.0, p, n_up, footprint, jitter, do_sun, sky_lane);
+    return horizon_eval(d0, tc0, d0, tc0, d0, tc0, 1.0, d0, tc0, 1.0, p, n_up, footprint, jitter, do_sun, sky_lane);
 }
 
 // ---- normals ---------------------------------------------------------------------------

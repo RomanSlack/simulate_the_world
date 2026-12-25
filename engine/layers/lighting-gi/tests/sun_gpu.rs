@@ -2,7 +2,7 @@
 
 use glam::DVec3;
 use stw_lighting_gi::LightingMode;
-use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc};
+use stw_lighting_gi::sun::{CloudMapping, HorizonPageDesc, SunDebugTerm, SunDesc};
 use stw_lighting_gi::sun_scenes::{self as sc, Rig, RigFrame};
 use stw_render_core::GpuContext;
 
@@ -81,6 +81,82 @@ fn cloud_term_multiplies() {
         }
     }
     assert!(checked > 1000);
+    let errs = gpu.take_errors();
+    assert!(errs.is_empty(), "{errs:?}");
+}
+
+/// Three horizon pages lie over each other: the finest and the coarsest leave the sun free, the
+/// one between puts the ground in shadow. However they come and go, the ground's sun visibility
+/// moves by at most one fade step per frame for each of the two pages that fade.
+#[test]
+fn nested_pages_that_fade_together_do_not_pop() {
+    const FADE: i32 = 30;
+    let (w, h) = (96, 64);
+    let gpu = GpuContext::headless().expect("reference device");
+    let scene = sc::gnomon();
+    let cand: Vec<u32> = (0..scene.set.headers.len() as u32).collect();
+    let mut rig = Rig::new(&gpu, &scene, w, h, LightingMode::HistoryFree { spp: 64 }, SunDesc::default(), true, 3);
+    // Sun at 30 degrees; horizons at 0, 60 and 0 degrees all around.
+    for (slot, deg) in [0.0f64, 60.0, 0.0].into_iter().enumerate() {
+        let q = ((deg / 180.0 + 0.5) * 65535.0).round() as u32;
+        rig.write_horizon_page(&gpu, slot as u32, &vec![q | q << 16; 64 * 64 * 8]);
+    }
+    let centre = DVec3::new(300.0, 0.0, 300.0);
+    let eye = centre + DVec3::new(0.0, 60.0, 40.0);
+    let page = |slot: u32, fade: f32| {
+        let texel_m = 8.0 * f64::from(1 << slot);
+        HorizonPageDesc {
+            origin: centre - DVec3::new(32.0, 0.0, 32.0) * texel_m,
+            axis_u: DVec3::X,
+            axis_v: DVec3::Z,
+            up: DVec3::Y,
+            north: DVec3::NEG_Z,
+            texel_m,
+            side: 64,
+            slot,
+            curvature: 0.0,
+            page: None,
+            fade,
+            near_from_coarser: false,
+        }
+    };
+    let up = |f: i32, born: i32| (f >= born).then(|| ((f - born) as f32 / FADE as f32).min(1.0));
+    let down = |f: i32, last: i32| (f - last <= FADE).then(|| (1.0 - (f - last) as f32 / FADE as f32).min(1.0));
+    // (name, weight of the finest page, weight of the page between); None: not in the list.
+    type Weight<'a> = &'a dyn Fn(i32) -> Option<f32>;
+    let paths: [(&str, Weight, Weight); 3] = [
+        ("look back: both return", &|f| up(f, 5), &|f| up(f, 5)),
+        ("look away: both leave", &|f| down(f, 5), &|f| down(f, 5)),
+        ("fly closer: the finer page replaces the other", &|f| up(f, 17), &|f| down(f, 5)),
+    ];
+    for (name, fine, between) in paths {
+        let mut before: Option<Vec<f32>> = None;
+        for f in 0..50 {
+            let (a, b) = (fine(f), between(f));
+            let pages: Vec<HorizonPageDesc> = [a.map(|w| page(0, w)), b.map(|w| page(1, w)), Some(page(2, 1.0))].into_iter().flatten().collect();
+            rig.frame(&gpu, &RigFrame {
+                camera: eye,
+                view: sc::look_at(eye, centre),
+                sun: sc::sun_from_minus_z(30.0),
+                angular_radius: SUN_R,
+                agl: eye.y,
+                candidates: &cand,
+                horizon: &pages,
+                cloud: None,
+                debug: SunDebugTerm::Horizon,
+                frame: 0,
+            });
+            let (vis, scale) = rig.read(&gpu);
+            assert!(scale.iter().all(|s| *s > 0.0), "the view is all ground");
+            let (a, b) = (a.unwrap_or(0.0), b.unwrap_or(0.0));
+            let want = a + (1.0 - a) * (1.0 - b);
+            let off = vis.iter().map(|v| (v - want).abs()).fold(0.0, f32::max);
+            let step = before.iter().flat_map(|p| p.iter().zip(&vis)).map(|(p, v)| (p - v).abs()).fold(0.0, f32::max);
+            assert!(step <= 2.0 / FADE as f32 + 2e-3, "{name}, frame {f}: visibility moved by {step} in one frame");
+            assert!(off < 5e-3, "{name}, frame {f}: {off} from {want}");
+            before = Some(vis);
+        }
+    }
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
 }
