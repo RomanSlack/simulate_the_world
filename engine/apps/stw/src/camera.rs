@@ -16,6 +16,7 @@
 //! and smooth acceleration, optionally proportional to height. Mouse look is raw counts
 //! times a sensitivity, applied to the drawn frame directly (no step interpolation).
 
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 use glam::DVec3;
@@ -170,12 +171,21 @@ fn ground_h(p: DVec3, surface: &dyn SurfaceQuery) -> f64 {
     surface.distance(p).map_or(0.0, |(d, _)| h - d)
 }
 
+/// `heading` at `from`, as the heading of the same direction at the nearby point `to`:
+/// north turns under a moving camera, by half a turn when it crosses a pole.
+fn carry_heading(heading: f64, from: DVec3, to: DVec3) -> f64 {
+    let (a, b) = (Wgs84.enu_basis(from), Wgs84.enu_basis(to));
+    let f = a.y_axis * heading.cos() + a.x_axis * heading.sin();
+    f.dot(b.x_axis).atan2(f.dot(b.y_axis))
+}
+
 /// One fixed 10 ms step of the interactive camera: moves `cam.position` by the body's
 /// physics, then lets `InteractiveCamera` build the frame's state (turn rates, near plane,
 /// distance) with no motion of its own.
 fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Option<f64>, fly: (f64, bool), turn: [f64; 2], surface: &dyn SurfaceQuery) -> CameraState {
     let axis = |a: bool, b: bool| (a as i32 - b as i32) as f64;
-    let enu = cam.planet.enu_basis(cam.position);
+    let from = cam.position;
+    let enu = cam.planet.enu_basis(from);
     let (e, n, u) = (enu.x_axis, enu.y_axis, enu.z_axis);
     let (sh, ch) = cam.heading.sin_cos();
     let fwd = n * ch + e * sh;
@@ -340,6 +350,9 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             }
             cam.position = p;
         }
+    }
+    if cam.position != from {
+        cam.heading = carry_heading(cam.heading, from, cam.position);
     }
     let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: if body.plane.is_some() { [0.0; 2] } else { turn } };
     let mut st = cam.step(&still, surface);
@@ -623,9 +636,10 @@ impl Controller {
                 while self.acc >= DT && n < MAX_STEPS {
                     prev = cur;
                     let bank = |b: &Body| b.plane.map_or(0., |p| p.bank);
-                    let before = [cam.heading, cam.pitch, bank(&self.body)];
+                    let (from, before) = (cam.position, [cam.heading, cam.pitch, bank(&self.body)]);
                     cur = step_once(cam, &mut self.body, &h, self.walk, fly, turn, surface);
-                    self.turned = [cam.heading - before[0], cam.pitch - before[1], bank(&self.body) - before[2]];
+                    let turned = cam.heading - carry_heading(before[0], from, cam.position);
+                    self.turned = [(turned + PI).rem_euclid(TAU) - PI, cam.pitch - before[1], bank(&self.body) - before[2]];
                     self.acc -= DT;
                     n += 1;
                 }
@@ -637,7 +651,7 @@ impl Controller {
                 // part turned by the latest step (keys, plane) is interpolated like the position.
                 let [dh, dp, db] = self.turned.map(|d| d * (1.0 - t));
                 cs.orientation = stw_flight_camera::state::orientation(
-                    &cam.planet.enu_basis(cs.position), cam.heading - dh, cam.pitch - dp, self.body.plane.map_or(0., |p| p.bank - db),
+                    &cam.planet.enu_basis(cs.position), carry_heading(cam.heading - dh, cam.position, cs.position), cam.pitch - dp, self.body.plane.map_or(0., |p| p.bank - db),
                 );
                 if let Some(p) = self.body.plane {
                     cs.orientation *= glam::DQuat::from_rotation_y(-p.gaze.0) * glam::DQuat::from_rotation_x(p.gaze.1);
