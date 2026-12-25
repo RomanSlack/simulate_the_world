@@ -21,7 +21,15 @@ Real slopes and high meadows are mostly broad leaves: leafy herbs in patches, wi
 - Near and far agree by construction up to the sampling and the mesh levels. A crate test asks for 5 %.
 - Densities, covers and wetness preferences are estimates from photos, not plot data.
 - Soil is not used yet: the engine has no soil field that this layer can read. Path: weight communities by it in `community::suitability` once it exists.
-- Cost: more leaves near the eye. To be measured before this becomes the default.
+- Cost: more leaves near the eye. First numbers are below.
+
+## What is known (2026-12-25)
+
+- Off by default (`STW_COMMUNITIES=1` turns it on). Blind reviews: two won at Albion in July, one lost on a foothill slope in May.
+- One 120-frame run each on a shared RTX PRO 4500, `flowers` group p50: Albion 6.33 to 3.95 ms, foothill slope 0.30 to 0.71 ms. Other jobs shared the card, so these are not budget numbers. The 1.0 ms slice is exceeded at Albion by both methods.
+- Near and far do not agree within 5 % yet in the version that was rendered: 32 of the test's cases fail, the worst by 29 % (bunchgrass with herbs).
+- On alpine ground the far form hardly shows: the resolve replaces the cover written by flowers with the alpine colour. This needs a contract between the two layers.
+- Not known: hitches when the window moves (about 7 MB of uploads, read in the code, not timed), start-up time of the bake in the app, night and winter views, dates other than the two above.
 
 ## Alternatives
 

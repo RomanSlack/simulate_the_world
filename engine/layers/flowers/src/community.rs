@@ -13,9 +13,10 @@ use crate::mesh::{Mesh, VARIANTS};
 use crate::place::{WINDOW, WINDOW_SHIFT, noise8};
 use crate::species::{ACCENT, CENTRE, Form, LEAF, NUM_HABITATS, PETAL, REF_ELEV_M, DAYS_PER_100M, SPECIES, STEM, bloom, index, smoothstep};
 
-/// Communities are the default; `STW_COMMUNITIES=0` brings back the species drifts for A/B.
+/// Off by default: `STW_COMMUNITIES=1` turns the communities on (ADR 0195: they win the high
+/// meadow in blind review and lose the May foothill slope).
 pub fn enabled() -> bool {
-    std::env::var("STW_COMMUNITIES").map_or(true, |v| v != "0")
+    std::env::var("STW_COMMUNITIES").is_ok_and(|v| v != "0")
 }
 
 pub const MEMBERS: usize = 4;

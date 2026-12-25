@@ -80,3 +80,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `flowers-b2-02-albion-before.jpg`, `flowers-b2-02-albion-communities.jpg`: live engine, Albion meadow, 19 July. Species drifts against patches of plant communities (ADR 0195, `STW_COMMUNITIES=1`). The communities won two blind reviews.
+- `flowers-b2-02-slope-may-before.jpg`, `flowers-b2-02-slope-may-communities.jpg`: live engine, foothill slope, 15 May. Here the communities lost the blind review: too few balsamroot clumps, so they stay off by default.
