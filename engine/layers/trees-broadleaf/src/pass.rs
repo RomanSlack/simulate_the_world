@@ -27,9 +27,9 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::streamside::{HERB_FAR_M, Streamside};
-use crate::place::{Tree, clone_keep, clone_rank, place};
+use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
 use crate::species::{LADY_FERN, LeafShape, QUAKING_ASPEN, SPECIES};
+use crate::streamside::{HERB_FAR_M, Streamside};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const LEAVES_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/leaves.spv"));
@@ -378,6 +378,19 @@ type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>);
 pub struct TreeStats {
     pub placed: usize,
     pub drawn: [usize; LODS],
+}
+
+/// Twin of `dead_stem` in shaders/aspen.slang: these stems get no leaves.
+fn dead_stem(seed: u32, scale: f32) -> bool {
+    let hash = |x: u32, y: u32| {
+        let mut h = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ 0xdead;
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x7feb_352d);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x846c_a68b);
+        h ^ h >> 16
+    };
+    scale > 0.5 && hash(seed, 2) % 607 < hash(seed & 0xffff, 1) & 0xff
 }
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
@@ -834,7 +847,9 @@ impl TreesBroadleaf {
                 if u >= keep {
                     continue;
                 }
-                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / keep)).min(1.0).max(0.05);
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
+                let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
                 rot = rot.map(|v| v * wide);
             }
             if a.species >= LADY_FERN && (arch as usize) < own {
@@ -863,7 +878,7 @@ impl TreesBroadleaf {
                 continue;
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
-            if (arch as usize) < own && !f.leaf_off {
+            if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
                 // The shader's count, with a margin for rounding.
@@ -873,7 +888,9 @@ impl TreesBroadleaf {
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
-                    leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
+                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
                 }
                 if in_shadow(ecef, r) {
                     let blade = SPECIES[a.species as usize].blade_m;

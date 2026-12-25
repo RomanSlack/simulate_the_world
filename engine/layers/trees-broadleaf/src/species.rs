@@ -320,7 +320,8 @@ pub const SPECIES: [Species; 15] = [
         furrow: 0.2,
     },
     // Populus tremuloides at 2,000 to 2,900 m in the Wasatch: closed even-aged stems 9 to 16 m,
-    // long clean boles, small domed crowns in the top 40%; round 3 to 5 cm blades on flat
+    // long clean boles, small domed crowns in the top 35% (median of 8,746 Wasatch stems,
+    // docs/research/crown-allometry.md); round 3 to 5 cm blades on flat
     // petioles, paler below (Silvics vol. 2, Perala 1990; Shepperd et al. 2006, USDA FS
     // RMRS-GTR-178). Leaf optics measured (docs/research/measured-optics.md). `bark` is the grey-olive twig colour, the white bole is
     // shaders/aspen.slang (negative furrow).
@@ -329,7 +330,7 @@ pub const SPECIES: [Species; 15] = [
         symbol: "POTR5",
         height_m: (9.0, 16.0),
         crown_w_over_h: 0.29,
-        crown_base: 0.48,
+        crown_base: 0.62,
         crown_top_exp: 2.2,
         fork: 0.84,
         stems: (1, 1),
@@ -361,7 +362,7 @@ pub const SPECIES: [Species; 15] = [
         symbol: "ACGR3",
         height_m: (4.5, 9.5),
         crown_w_over_h: 0.72,
-        crown_base: 0.14,
+        crown_base: 0.25,
         crown_top_exp: 2.3,
         fork: 0.16,
         stems: (1, 4),

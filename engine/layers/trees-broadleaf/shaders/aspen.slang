@@ -3,18 +3,37 @@
 
 static const uint SP_ASPEN = 6u, SP_MAPLE = 7u, SP_BIRCH = 8u, SP_CHERRY = 9u, SP_DOGWOOD = 10u;
 
-// Colour multiplier of one leaf (its species' summer optics in `refl`), 0 in w once it has
-// fallen or not yet opened. `seed` low bits 0..16: the clone's traits.
-float4 season_leaf(uint species, uint seed, float u, float3 refl, float doy)
+// The season of one leaf: a multiplier on its green optics, the share `turned` toward the
+// autumn optics (reflectance and transmittance of the full colour), and whether it is on the
+// tree. `seed` low bits 0..16: the clone's traits.
+struct LeafSeason
 {
+    float3 fresh;
+    float turned;
+    float3 refl;
+    float3 trans;
+    bool on;
+};
+
+LeafSeason season_leaf(uint species, uint seed, float u, float doy)
+{
+    LeafSeason o;
+    o.fresh = float3(1.0, 1.0, 1.0);
+    o.turned = 0.0;
+    o.refl = o.trans = float3(0.0, 0.0, 0.0);
+    o.on = true;
     if (species < SP_ASPEN || doy <= 0.0)
-        return float4(1.0, 1.0, 1.0, 1.0);
-    Season s = leaf_season(seed, doy, species == SP_DOGWOOD ? 1u : min(species - SP_ASPEN, 2u));
+        return o;
+    // Stems of one clone turn within a week or so of each other (spread: an estimate).
+    float stem = float((seed >> 16u) * 40503u & 0xffffu) / 65535.0 - 0.5;
+    Season s = leaf_season(seed, doy + 12.0 * stem, species == SP_DOGWOOD ? 1u : min(species - SP_ASPEN, 2u));
     // Leaves turn one by one, so a crown is mottled for a week.
-    float t = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
-    float3 m = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
-    m = lerp(m, s.refl / max(refl, 0.01), t);
-    return float4(m, frac(u * 7.0 + 0.37) < s.keep ? 1.0 : 0.0);
+    o.turned = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
+    o.fresh = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
+    o.refl = s.refl;
+    o.trans = s.trans;
+    o.on = frac(u * 7.0 + 0.37) < s.keep;
+    return o;
 }
 
 uint asp_hash(uint2 c, uint seed)
@@ -23,6 +42,14 @@ uint asp_hash(uint2 c, uint seed)
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
     return x;
 }
+// A standing dead stem: 21% of Wasatch aspens over 12.7 cm (docs/research/crown-allometry.md),
+// more in some clones than in others, none among saplings. CPU twin: `pass.rs`, `dead_stem`.
+bool dead_stem(uint seed, float scale)
+{
+    uint share = asp_hash(uint2(seed & 0xffffu, 1u), 0xdeadu) & 0xffu; // 0..255 of 607: mean 21%
+    return scale > 0.5 && asp_hash(uint2(seed, 2u), 0xdeadu) % 607u < share;
+}
+
 float asp01(uint x) { return float(x & 0xffffffu) * (1.0 / 16777216.0); }
 
 // uv: x around the stem in [0, 1), y metres along it; r stem radius (m); z height (m);
@@ -34,14 +61,14 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     float arc = 6.2831853 * r;
     float soft = 0.004 + fp;
     // Chalky cream, greener where the cortex shows through; streaked down the stem.
-    float3 pale = lerp(float3(0.58, 0.55, 0.45), float3(0.44, 0.46, 0.31), saturate(0.35 + 0.45 * n1 + 0.4 * (age - 0.5)));
+    float3 pale = lerp(float3(0.48, 0.445, 0.36), float3(0.37, 0.375, 0.25), saturate(0.35 + 0.45 * n1 + 0.4 * (age - 0.5)));
     pale *= 1.0 + 0.10 * n2;
     float dark = 0.0, relief = 0.0;
     // Rain streaks and grey algae run down the stem.
     pale *= 1.0 - 0.22 * smoothstep(0.1, 0.8, n1) * smoothstep(-0.2, 0.7, n2 + 0.5 * n1);
     // Self-pruned branch scars: a ragged black lens, some under a drooping brow.
     int around = 3;
-    float2 q = float2(uv.x * float(around), uv.y / 0.55);
+    float2 q = float2(uv.x * float(around), uv.y / 0.38);
     int2 b = int2(floor(q));
     [unroll] for (int k = 0; k < 9; ++k)
     {
@@ -49,9 +76,9 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
         uint h = asp_hash(uint2(uint((c.x + around) % around), uint(c.y + 4096)), seed);
         float2 p = (float2(c) + 0.1 + 0.8 * float2(asp01(h), asp01(h * 747796405u)));
         float v = asp01(h * 2891336453u);
-        float a = min(0.012 + 0.055 * v * v, 0.6 * r);   // half width: most are small
-        float2 d = float2((q.x - p.x) * arc / float(around), (q.y - p.y) * 0.55);
-        float on = asp01(h ^ 0x5bd1e995u) < 0.55 && r > 0.025 ? 1.0 : 0.0;
+        float a = min(0.012 + 0.062 * v * v * v, 0.6 * r);   // half width: most are small
+        float2 d = float2((q.x - p.x) * arc / float(around), (q.y - p.y) * 0.38);
+        float on = asp01(h ^ 0x5bd1e995u) < 0.8 && r > 0.025 ? 1.0 : 0.0;
         float rag = (0.35 * n2 + 0.25 * n1) * a;
         float flat = 1.0 + 1.6 * asp01(h ^ 0x9e3779b9u);
         float lens = length(d * float2(1.0, flat)) - 0.7 * a + rag;
@@ -83,16 +110,18 @@ float4 aspen_bark(float2 uv, float r, float z, float fp, float n1, float n2, uin
     float crease = 1.0 - smoothstep(0.004, 0.014, fp);
     if (crease > 0.0)
     {
-        float band = uv.y / 0.045 + 0.35 * n1 + 0.10 * sin(6.2831853 * uv.x + asp01(asp_hash(uint2(7u, 3u), seed)) * 6.28);
+        float band = uv.y / 0.055 + 0.9 * n1 + 0.12 * sin(6.2831853 * uv.x + asp01(asp_hash(uint2(7u, 3u), seed)) * 6.28);
         float bf = frac(band) - 0.5;
-        float part = smoothstep(0.35, 0.7, asp01(asp_hash(uint2(uint(int(floor(band)) + 65536), 17u), seed)) + 0.35 * n2);
+        float line = asp01(asp_hash(uint2(uint(int(floor(band)) + 65536), 17u), seed));
+        // Each crease runs part of the way round.
+        float part = smoothstep(0.15, 0.75, line) * smoothstep(-0.7, 0.5, sin(6.2831853 * (uv.x + 7.0 * line)) + 0.5 * n2);
         pale *= 1.0 - 0.16 * crease * part * (1.0 - smoothstep(0.02, 0.09, abs(bf)));
-        relief += 0.0012 * crease * part * (1.0 - smoothstep(0.0, 0.16, abs(bf - 0.07)));
+        relief += 0.0004 * crease * part * (1.0 - smoothstep(0.0, 0.16, abs(bf - 0.07)));
     }
     // Old stems furrow black from the ground up.
-    float top = (0.25 + 1.6 * age * age) * saturate(r / 0.10);
+    float top = (0.55 + 1.7 * age * age) * saturate(r / 0.10);
     float foot = saturate((top - z) / max(0.6 * top, 0.05) + 0.7 * n1 + 0.25 * n2);
-    foot *= smoothstep(1.25 * top, 0.7 * top, z);
+    foot *= 1.0 - smoothstep(0.7 * top, 1.25 * top, z);
     relief += foot * (0.004 * n1 + 0.003 * n2);
     dark = max(dark, 0.9 * foot);
     float3 black = float3(0.045, 0.040, 0.034) * (1.0 + 0.5 * n2);

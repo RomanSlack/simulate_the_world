@@ -87,7 +87,14 @@ VOut tree_vs(VIn i)
     float2 rot = i.iarch == 0xffffffffu ? float2(1.0, 0.0) : i.irot;
     float3 local = i.pos;
     float spread = length(rot);
-    if (spread > 1.001)
+    // A thinned aspen stem (pass.rs) is wider as a whole, as leaves.slang draws its leaves.
+    bool thinned = spread > 1.001 && i.iarch != 0xffffffffu && uint(archs[i.iarch].crown_r.w) == SP_ASPEN;
+    if (thinned)
+    {
+        rot /= spread;
+        local.xy *= spread;
+    }
+    if (spread > 1.001 && !thinned)
     {
         // Grow the outer branches while keeping the bole at its original diameter.
         rot /= spread;
@@ -95,7 +102,7 @@ VOut tree_vs(VIn i)
     }
     // Each crown favours one open side. Vary the pitch of its limbs and
     // the lean of the bole together across mesh levels and shadow casters.
-    if (spread > 1.001)
+    if (spread > 1.001 && !thinned)
     {
         float2 bias = float2(i.iseed & 255u, (i.iseed >> 8) & 255u) / 255.0 - .5;
         float pitch = float((i.iseed >> 16) & 255u) / 255.0;
@@ -774,7 +781,12 @@ FsOut bark_fs(VOut i)
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
     if (white)
+    {
         alb = aspen.rgb * wood;
+        // Dead stems weather grey and lose their bark in plates.
+        if (dead_stem(i.seed, i.scale))
+            alb = lerp(alb * float3(0.66, 0.66, 0.65), float3(0.15, 0.135, 0.115), smoothstep(0.05, 0.22, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
+    }
     bool bare = snag(i.seed);
     if (bare)
     {

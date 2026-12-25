@@ -24,8 +24,8 @@ use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
+use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 use crate::streamside::Streamside;
-use crate::species::{BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
 pub const TREE_LEVEL: u8 = 22;
@@ -76,10 +76,14 @@ const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0))
 pub const ASPEN_COVER: f64 = 0.78;
 pub const ASPEN_H_M: (f32, f32) = (8.5, 16.5);
 
+/// Single maples over the thicket that `shrubs` draws in the same community (ADR 0031): a
+/// small choice, not a measurement, so the two layers do not both fill the ravine.
+pub const MAPLE_COVER: f64 = 0.06;
+
 /// Distance (m) within which every aspen stem is drawn. Beyond it a grove shows the share
 /// [`clone_keep`] of its stems, each wider (pass.rs). The camera is at most
 /// [`ANCHOR_REACH_M`] from the centre of a placement.
-pub const CLONE_THIN_M: f64 = 350.0;
+pub const CLONE_THIN_M: f64 = 230.0;
 pub const ANCHOR_REACH_M: f64 = 460.0;
 
 pub fn clone_keep(distance_m: f64) -> f32 {
@@ -150,7 +154,8 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
             } else {
                 riparian.then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]))
             };
-            let cover = if riparian { GROVE_COVER } else if aspen { ASPEN_COVER } else { cover };
+            let maple = mix[0].0 == BIGTOOTH_MAPLE;
+            let cover = if riparian { GROVE_COVER } else if aspen { ASPEN_COVER } else if maple { MAPLE_COVER } else { cover };
             let mut acc = 0;
             let cum = mix
                 .iter()

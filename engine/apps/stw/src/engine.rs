@@ -651,6 +651,8 @@ impl LiveWeather {
 
 pub struct Engine {
     pub weather: LiveWeather,
+    /// `cloud_time_s` and `weather` at startup (`restart_scene`).
+    scene_start: (f64, LiveWeather),
     blocks: Option<crate::blocks::Blocks>,
     ground_grain: bool,
     forest_floor: bool,
@@ -918,8 +920,9 @@ impl Engine {
             let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
             let mut field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             // The mountains east of the valley crop (aspen groves, ADR 0113).
-            if let Ok(east) = stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
-                field.merge(east);
+            match stw_ecology::CommunityField::load(&stw_ecology::CommunityField::default_dir().join("dive")) {
+                Ok(east) => field.merge(east),
+                Err(e) => eprintln!("--trees: no ecology east of the valley, so no aspen groves there: {e}"),
             }
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
@@ -1007,6 +1010,7 @@ impl Engine {
                         near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
                         near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
                         near_footprint: crate::horizon::hzk(9, 1.0) as f32,
+                        near_start_footprints: crate::horizon::hzk(11, 1.0) as f32,
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1107,7 +1111,8 @@ impl Engine {
         graph.add_pass(Box::new(resolve));
         // ADR 0049. Both passes sample the same dry scene. The lake
         // covers channels flooded by the seasonal water level.
-        let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        let mut lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        if let Some(l) = &mut lakes { l.set_terrain(terrain.clone()); }
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
         // Reconstruct cloud radiance before water for same-frame sky reflections.
@@ -1232,6 +1237,12 @@ impl Engine {
         // A wet start places the advancing shelf over the valley, while
         // the forecast walk still begins ahead of the front.
         let wet_front = start_rain && cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
+        let scene_start = (
+            if wet_front { 900. } else { 0. },
+            if start_rain {
+                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
+            } else { LiveWeather::default() },
+        );
         Ok(Self {
             width: w,
             height: h,
@@ -1272,7 +1283,7 @@ impl Engine {
             wind_epoch: None,
             wind_heights: Default::default(),
             cloud_columns,
-            cloud_time_s: if wet_front { 900. } else { 0. },
+            cloud_time_s: scene_start.0,
             clock_rate: 0.0,
             moonlight: true,
             moon_key: false,
@@ -1283,9 +1294,8 @@ impl Engine {
             walk_contact: false,
             snow,
             storm,
-            weather: if start_rain {
-                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
-            } else { LiveWeather::default() },
+            weather: scene_start.1,
+            scene_start,
             materials,
             geology,
             rock_debug: 0,
@@ -1421,6 +1431,18 @@ impl Engine {
         self.taa_reset = true;
     }
 
+    /// Everything that carries over from earlier frames back to its state at startup, so each
+    /// still of a list (`--shots A,B`) is the image it would be on its own.
+    pub fn restart_scene(&mut self) {
+        self.reset_light_history();
+        self.exposure.eye_active = false;
+        self.sun_cache = None;
+        self.albedo_cache = None;
+        self.wind_epoch = None;
+        self.grass_time_s = 0.0;
+        (self.cloud_time_s, self.weather) = self.scene_start;
+    }
+
     /// Renders one frame for camera `cs` into `target` (view, width, height).
     /// `dt_s` is the simulated time since the previous frame (exposure adaptation).
     pub fn render(&mut self, gpu: &GpuContext, cs: &CameraState, dt_s: f64, hud: &TextGrid, target: (wgpu::TextureView, u32, u32)) -> Result<FrameInfo, String> {
@@ -1513,20 +1535,20 @@ impl Engine {
             column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
         } else { 1. };
         let (rain, snow) = (rain * region * rain_edge, snow * region);
-        if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
-            if timed_deck || adjusting {
-                let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
-                let deck = forecast * base + coverage;
-                let mut st = state.lock().unwrap();
-                // A static density cache cannot follow changing coverage.
-                st.settings.clip.enabled = false;
-                st.params.deck_fraction = deck;
-                let deck = 1. + (deck - 1.) * region;
-                for layer in &mut col.layers {
-                    layer.cover *= f64::from(deck);
-                    layer.cover_lod0 *= f64::from(deck);
-                    layer.water_path_g_m2 *= f64::from(deck);
-                }
+        if let (Some(state), Some(col)) = (&self.clouds, &mut column)
+            && (timed_deck || adjusting)
+        {
+            let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
+            let deck = forecast * base + coverage;
+            let mut st = state.lock().unwrap();
+            // A static density cache cannot follow changing coverage.
+            st.settings.clip.enabled = false;
+            st.params.deck_fraction = deck;
+            let deck = 1. + (deck - 1.) * region;
+            for layer in &mut col.layers {
+                layer.cover *= f64::from(deck);
+                layer.cover_lod0 *= f64::from(deck);
+                layer.water_path_g_m2 *= f64::from(deck);
             }
         }
         let mut water_sky = None;
