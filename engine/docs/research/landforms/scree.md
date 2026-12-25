@@ -55,7 +55,7 @@ Take the mean once per cell. To save: level 24 and 23 of `LUMPS` (8 hashes), the
 ## Margins
 Octaves 15 %, slopes 1.5 degrees, zero mean 0.02 m + 10 % of the rms (the margin of `landform-contract`; I first wrote 0.03 m flat, which failed
 by 0.01). The two bold misses carry their own wider bounds in the test, marked as known misses: they hold the state, they are not a pass.
-The test windows were looked at three times while tuning (medians within 5 % of the fit windows), so they are not untouched.
+The test medians were seen about ten times while tuning (they lie within 5 % of the fit medians), so they are not untouched.
 Each of the six kinds of test was seen to fail on a broken copy, except `no_jumps` and `cover_and_stones`, which failed on real faults or not at all.
 
 ## Tried
