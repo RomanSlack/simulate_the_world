@@ -7,7 +7,7 @@ Species agent `sp-tall-forbs`, 2026-12-25. Code: `layers/flowers/src/forms/tall_
 
 1. **False hellebore is missing.** In wet basin meadows at 2,400 to 3,000 m it makes closed waist-high stands: 23 to 35 stems per m2, measured in Utah [C]. A visitor to Albion Basin sees rows of broad pleated leaves; the engine draws none.
 2. **Fireweed is missing.** It is the most recorded of the four here (1,176 iNaturalist records in the box below, 685 hellebore, 580 cow parsnip, 183 bluebells).
-3. **Cow parsnip is far too common under aspen.** Engine: 0.21 plants per m2 (0.6 x 0.35 x 1.0). Mueggler: in 4% of 2,137 aspen stands, 9% cover where present, so 0.4% on average [M].
+3. **Cow parsnip is far too common under aspen.** Engine: 0.21 plants per m2 (0.6 x 0.35 x 1.0). Mueggler: in 4% of 2,137 aspen stands, 9% cover where present, so 0.4% on average [M]. One plant of the form hides 0.25 m2, so that is 0.0145 plants per m2: the engine has about 14 times as many.
 4. **Cow parsnip is too short and has two stems.** Engine mean 0.97 m (1.15 x 0.86 x 0.985). A Utah Flora: "stout single-stemmed", 0.8 to 2.5 m [U].
 5. **Bluebells bloom two to four weeks too late, and their flowers stand up.** They hang in nodding clusters [R], and the leaves are alternate [R], not in opposite pairs as the penstemon mesh draws them.
 
@@ -39,6 +39,8 @@ Conflict: tepals of 8 to 17 mm [U] make a flower 16 mm wide or more, [H] says ab
 - **Aspen stands** [M], appendix F, all 2,137 stands, share of stands (cover where present): cow parsnip 4% (9%), fireweed 12% (3%), false hellebore 1% (17%), bluebells 13% (8%; *M. arizonica*, counted together with *ciliata* and *franciscana*). Derived means: 0.36%, 0.36%, 0.17%, 1.04%.
 - **Aspen / false hellebore type** [M]: hellebore in 100% of seven stands with 45% cover, bluebells in 71% with 11%. "Usually very moist sites with relatively poor drainage", mostly 2,100 to 2,400 m; one of the seven just east of Salt Lake City.
 - Cow parsnip "will occasionally appear to dominate the undergrowth" [M].
+- **What the entries give** (tested): under aspen the derived means above within 20%. Ground hidden by one mean plant, from the form: 0.248, 0.222, 0.083, 0.137 m2 (cow parsnip, a clump of five hellebore shoots, four fireweed stems, a clump of twelve bluebell stems). A hellebore patch: 28 stems per m2 cover 71% from straight above when the clumps stand at random. [C] calls the real stand closed, so a real patch hides more.
+- Bluebells: the engine has 0.34 clumps per m2 under aspen, the entry 0.076.
 - Fireweed density per m2 and meadow cover of the other three: not found, estimates.
 
 ## Bloom and leaf year
@@ -74,6 +76,26 @@ No spectrum of any of the four was found. Leaves use measured stand-ins from `me
 | Bluebell limb; tube and buds | 0.130 / 0.168 / 0.297; 0.22 / 0.17 / 0.32 | hue from photos; estimate. Engine blue is 0.42 |
 | Withered leaf, all | 0.227 / 0.157 / 0.096 | measured, broadleaf litter |
 | Hellebore yellow, fireweed red | 0.34 / 0.27 / 0.06, 0.22 / 0.06 / 0.03 | estimate |
+
+## Wiring
+
+`src/forms/mod.rs`: `pub mod tall_forbs;`. The table has 18 of 20 slots taken in c3b8db16f, so both new species fit. If only one slot is free: VECA2.
+
+`src/species.rs`: replace the HEMA80 and MECI3 lines by `tall_forbs::HEMA80` and `tall_forbs::MECI3`, append `tall_forbs::VECA2`, `tall_forbs::CHAN9`; in `leafy_days` add `"HEMA80" => tall_forbs::HEMA80_EXTRA.leafy`, and the same for the other three.
+
+`src/mesh.rs`: HEMA80 works with `umbel()` as it is. The other three need one new builder. `Form::Penstemon` in VECA2 and CHAN9 is only a stand-in: it draws opposite pairs of leaves and upright tubes, so **do not ship VECA2 or CHAN9 without the builder**. In `build_with`, before the `match s.form`:
+
+```rust
+if let Some(w) = tall_forbs::ALL.into_iter().find(|w| w.species().code == s.code && *w != tall_forbs::Which::Parsnip) {
+    return tall_forb(&mut b, w, [species as u32, variant as u32, 0]);
+}
+```
+
+(`build_with` returns the mesh, so follow the form of its other arms.) `tall_forb` loops over `stem`, `leaf` and `flowers`: a tube from `Stem::at(0.0)` to `at(1.0)`; a blade along `Leaf::at(v)` with half width `0.5 * width_m * half_width(w, v)`; for hellebore move the surface by `pleat(u) * width_m` in lod 0 and 1 and put it in the normal beyond; a six-tepal cup for hellebore, four petals for fireweed, a bell for bluebells at `Flower::at`, pointing along (`az`, `up`). `open(w, f, 0.5)` says bud, open or past; buds and pods take the ACCENT slot. Lod 2 and 3: every second or fourth leaf at twice or four times the width, the flowering top as a tapering spike.
+
+A clump of hellebore has about 60 leaves. At 5.6 clumps per m2 the drifts are the most expensive forbs of the table: measure before it becomes default. Placement knows no wet hollows; `drift_share` stands in for them.
+
+Season: `leaves_on(..)[0]` places the plants, `leaf_colour(w, turned)` colours them. Hellebore turns yellow from mid August, weeks before the rest.
 
 ## Sources (all opened, except where noted)
 
