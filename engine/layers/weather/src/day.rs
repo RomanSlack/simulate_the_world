@@ -110,7 +110,10 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
     // Over a cold valley the winter lid outlasts noon and thickens from one
     // front to the next. Salt Lake City, January 2013: clear for four days
     // after the storm of the 12th, then hazy every day to the 23rd.
-    let spell = smooth(0.55, 0.95, winter) * smooth(2., 8., since_front(day, hour)) * (0.8 + 0.2 * ((hour - 7.) / 12. * std::f64::consts::PI).cos());
+    // The count starts over at midnight: the front clears the lid over the next four hours.
+    let lid = |day, hour| smooth(2., 8., since_front(day, hour));
+    let passed = smooth(0., 4., hour);
+    let spell = smooth(0.55, 0.95, winter) * (lid(day - 1, hour + 24.) * (1. - passed) + lid(day, hour) * passed) * (0.8 + 0.2 * ((hour - 7.) / 12. * std::f64::consts::PI).cos());
     now.haze = now.haze.max(spell as f32);
     now.rain = 1.;
     let mut parts = spec.split(',');
