@@ -540,3 +540,48 @@ impl Pass for DrawPass {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Mat4, Vec3, vec3};
+
+    /// Port of cull_cs's frustum test (flowers.slang). `rel`: the root from the camera.
+    fn kept(vp: &Mat4, up: Vec3, rel: Vec3, scale: f32) -> bool {
+        let c = *vp * (rel + up * 0.25).extend(1.0);
+        let r = 1.2 * scale;
+        let m = |row: usize| c.w * 1.02 + r * (1.0 + vp.row(row).truncate().length());
+        !(c.w < -r || c.x.abs() > m(0) || c.y.abs() > m(1))
+    }
+
+    /// A plant with any part in the picture is drawn: tall ones vanished at the lower edge with
+    /// their heads still in view.
+    #[test]
+    fn no_plant_in_view_is_culled() {
+        let mut lost = Vec::new();
+        for (k, s) in SPECIES.iter().enumerate() {
+            let m = build(k, 0, LODS - 1);
+            for fov in [10f32, 20., 40., 60.] {
+                for pitch in [-60f32, -35., -10., 0., 30.] {
+                    let dir = vec3(0.0, pitch.to_radians().cos(), pitch.to_radians().sin());
+                    let vp = Mat4::perspective_infinite_reverse_rh(fov.to_radians(), 16.0 / 9.0, 0.05) * Mat4::look_to_rh(Vec3::ZERO, dir, Vec3::Z);
+                    for step in 1..60 {
+                        for side in -4..=4 {
+                            let d = step as f32 * 0.25;
+                            let (scale, rel) = (1.42, vec3(d * side as f32 * 0.25, d, -1.7));
+                            let seen = m.vtx.iter().any(|v| {
+                                let c = vp * (rel + Vec3::from(v.pos) * scale).extend(1.0);
+                                c.w > 0.05 && c.x.abs() < c.w && c.y.abs() < c.w
+                            });
+                            if seen && !kept(&vp, Vec3::Z, rel, scale) {
+                                lost.push((s.code, fov, pitch, d));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let far = lost.iter().map(|l| l.3).fold(0.0, f32::max);
+        assert!(lost.is_empty(), "{} plants in view are not drawn, up to {far} m away: {:?}", lost.len(), &lost[..lost.len().min(8)]);
+    }
+}
