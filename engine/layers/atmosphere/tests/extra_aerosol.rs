@@ -1,5 +1,4 @@
-//! Th        assert!(e.iter().all(|e| e.abs() < 0.08), "{sza} {aod} {e:?}");
- aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
+//! The aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
 
 use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance, sun_irradiance_mono_at};
@@ -65,13 +64,17 @@ struct Light {
     diffuse: [f64; 3],
 }
 
-/// Beam on a facing card and sky on level ground, per unit sun, from the CPU tables.
-fn light(p: &AtmosphereParams, sza: f64) -> Light {
+fn tables(p: &AtmosphereParams) -> (Model, Luts) {
     let mut m = Model::new(p);
     m.albedo = [0.18; 3];
     let trans = build_transmittance_lut(p, 256, 64, 200);
     let (ms, ms_a) = build_multiscatter_lut(p, &trans, 32, 32, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
-    let luts = Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: ms_a };
+    (m, Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: ms_a })
+}
+
+/// Beam on a facing card and sky on level ground, per unit sun, from the CPU tables.
+fn light(p: &AtmosphereParams, sza: f64) -> Light {
+    let (m, luts) = tables(p);
     let (s, c) = sza.to_radians().sin_cos();
     let sun = [s, 0.0, c];
     let pos = [0.0, 0.0, m.bottom + 1.0];
@@ -131,4 +134,28 @@ fn smoke_light_matches_libradtran() {
         worst = e.iter().fold(worst, |w, e| w.max(e.abs()));
     }
     println!("worst sky {worst:.3}");
+}
+
+#[test]
+#[ignore = "prints sky radiance for a comparison with libRadtran"]
+fn print_sky() {
+    for (sza, aod) in [(25.0f64, 0.95f32), (73.0, 0.95), (45.0, 0.25)] {
+        let p = AtmosphereParams { scattering_band: SCATTERING_BAND_NONE, ..smoky(aod) };
+        let (m, luts) = tables(&p);
+        let (s, c) = sza.to_radians().sin_cos();
+        for zenith in [45.0f64, 75.0, 82.0] {
+            for azimuth in [0.0f64, 40.0, 65.0, 100.0, 140.0, 165.0] {
+                let ((sv, cv), (sa, ca)) = (zenith.to_radians().sin_cos(), azimuth.to_radians().sin_cos());
+                let l = sky_radiance(&m, &luts, [0.0, 0.0, m.bottom + 1.0], [sv * ca, sv * sa, cv], [s, 0.0, c], 64);
+                println!("{sza} {aod} {zenith} {azimuth} {:.5} {:.5} {:.5}", l[0], l[1], l[2]);
+            }
+        }
+        let a = p.aerosol();
+        if aod > 0.9 && sza < 30.0 {
+            for (i, v) in a.phase.unwrap().values.iter().enumerate() {
+                println!("PHASE {i} {:.6e} {:.6e} {:.6e}", v[0], v[1], v[2]);
+            }
+        }
+        println!("AIR {sza} {aod} {:?} {:?}", [0, 1, 2].map(|c| column(&p, c)), [0, 1, 2].map(|c| a.scattering[c] / a.extinction[c]));
+    }
 }

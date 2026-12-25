@@ -73,3 +73,18 @@ The two agree within the spread of the hours (10 to 20% of the direct light; the
 the optics are right for the light on the ground, and libRadtran with them is the reference for the engine at its three
 wavelengths, where no measurement exists (`layers/atmosphere/tests/extra_aerosol.rs`).
 "hours" counts half-days with a steady sun near that zenith angle.
+
+## The engine's sun and sky under smoke (CPU tables, monochromatic at 630/550/445 nm, per unit sun outside the air)
+| sun height | smoke AOD | beam | beam, green and blue for red = 1 |
+|---|---|---|---|
+| 45 deg | 0 | 0.835 0.795 0.684 | 0.95 0.82 |
+| 45 deg | 0.55 | 0.449 0.365 0.227 | 0.81 0.51 |
+| 45 deg | 0.95 | 0.286 0.208 0.101 | 0.73 0.35 |
+| 10 deg | 0 | 0.496 0.408 0.224 | 0.82 0.45 |
+| 10 deg | 0.25 | 0.159 0.098 0.029 | 0.62 0.18 |
+| 10 deg | 0.55 | 0.040 0.018 0.003 | 0.44 0.06 |
+| 10 deg | 0.95 | 0.0065 0.0018 0.0001 | 0.28 0.02 |
+
+So the sun turns orange in ordinary smoke and red in heavy smoke at 10 degrees, with a beam of 1 to 8% of a clear evening's: no
+shadows left. The beam agrees with libRadtran within 1.4% at 20 to 60 degrees; the 10 degree rows have no reference here.
+The limits for sky light, and the forward cut that brings it there, are in ADR 0304.
