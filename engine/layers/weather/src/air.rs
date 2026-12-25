@@ -502,6 +502,9 @@ impl LocalAir {
             (rain > 0., 5200.),
         ];
         let ceiling = ceiling.iter().filter(|c| c.0).map(|c| c.1).fold(0., f32::max);
+        // Drops fall at 5 to 9 m/s through air that outruns the ground wind, so a
+        // shaft leans by more than a tenth per m/s. It never lies down.
+        let lean = 0.12 / (1. + 0.1 * f.wind[0].hypot(f.wind[1]));
         let u = AirGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             east: v(east, e),
@@ -514,7 +517,7 @@ impl LocalAir {
             sky: [f.sky[0], f.sky[1], f.sky[2], 0.],
             fog: [0.0052 * pool.powf(1.4), depth, 0.62 * pool, 0.0042 * n.mist],
             haze: [0.00011 * n.haze * g.relief, LID_M, rain, n.threshold],
-            wind: [0., 0., (0.05 * f.wind[0]) as f32, (0.05 * f.wind[1]) as f32],
+            wind: [0., 0., (lean * f.wind[0]) as f32, (lean * f.wind[1]) as f32],
             phase,
             band: [g.lowest, ceiling, 0., 0.],
         };

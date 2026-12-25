@@ -12,6 +12,6 @@ cargo build --release -p stw-app 2>&1 | grep -E "^error|Finished|panicked" -A9 |
   done
   tools/gpu-lock --shared cargo test --release -p stw-lighting-gi --test local_gpu -- --nocapture 2>&1 | grep -E "gully|ball|test |panicked|error" ) > out/test.txt 2>&1 &
 until [ "$(stat -c %s $STW_DATA/derived/terrain/v4/L23.pages)" -ge 5096920844 ]; do sleep 5; done
-bench/gi_set.sh "$1" "$2"
+STW_LOCAL_LIGHT=1 bench/gi_set.sh "$1" "$2"
 STW_LOCAL_LIGHT=0 bench/gi_set.sh "$1-off" "${3:-$2}"
 wait; cat out/test.txt

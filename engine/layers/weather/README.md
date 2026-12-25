@@ -298,6 +298,9 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 - The march covers only the altitudes that can hold weather that moment, 48 steps between the eye and the top of the fog, haze, mist or rain.
 - `--weather storm` builds a deck from 11:30 local solar time, rains from about 14:10 to 17:30, clears by 19:10 and leaves mist in the canyons and drying ground. Above the freezing level it snows. Overrides follow a comma: `storm,mist=0`, `fog=1,haze=0.5`. Keys: fog, haze, mist, rain, tau, wet, deck.
 - Review views: `layers/weather/tools/set.sh OUT all`.
+- Rain hangs from the cloud: it starts inside the base, is densest there, leans with the wind and thins as it falls. One broad curtain carries streaks of 40 to 700 m; streaks finer than a march step can hold fade out before they alias.
+- Light under cloud: the direct beam falls by the drawn optical depth, and two-stream diffuse light (1 / (1 + 0.11 tau)) comes through. Without the second part shafts turn into black slabs.
+- Why storm ground is dark: cloud shade, not wetness. `storm` against `storm,wet=0` changes the ground by 8% at most (linear, lower third, three views). Shaded valley floor 42,47,58 against 46,68,80 in the KSL storm photo.
 
 The ground map (512 x 512 heights, 200 m apart) is surveyed on a worker. A live run asks for it from 60 km down and never waits after its first picture; a still or recording changes maps 64 frames after the camera left the old one, on every machine alike.
 
