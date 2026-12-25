@@ -4,6 +4,7 @@
 //! part of `color.hdr` between the surface resolve and the atmosphere, so grass, leaves,
 //! trunks, rock and soil drawn by different layers darken and tint each other the same way.
 
+use stw_render_core::halfres::half_size;
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
@@ -38,18 +39,31 @@ impl LocalUniform {
 pub struct LocalLight {
     reads: &'static [ResourceId],
     normal: ResourceId,
-    gather: wgpu::RenderPipeline,
-    apply: wgpu::RenderPipeline,
+    /// In order: gather, (half resolution: ambient share and plant flag,) multiply into `color.hdr`.
+    steps: Vec<Step>,
     pub params: wgpu::Buffer,
-    target: wgpu::TextureView,
-    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    bind: Option<(u64, Vec<wgpu::BindGroup>)>,
+}
+
+struct Step {
+    pipeline: wgpu::RenderPipeline,
+    /// Bindings of the shader the entry point uses.
+    binds: &'static [u32],
+    /// `None`: `color.hdr`.
+    target: Option<wgpu::TextureView>,
 }
 
 impl LocalLight {
+    /// Gathers on one pixel of every 2 x 2 (ADR 0308) unless `STW_LOCAL_HALF=0`.
     pub fn new(gpu: &GpuContext, normal: ResourceId, w: u32, h: u32) -> Self {
+        Self::with_half(gpu, normal, w, h, std::env::var("STW_LOCAL_HALF").map_or(true, |v| v != "0"))
+    }
+
+    pub fn with_half(gpu: &GpuContext, normal: ResourceId, w: u32, h: u32, half: bool) -> Self {
+        use wgpu::TextureFormat::{Rg8Unorm, Rgba16Float};
         let device = &gpu.device;
         let m = gpu.shader_module(PASS_NAME, crate::spirv::LOCAL_LIGHT);
-        let pipeline = |fs: &str, blend| {
+        let pipeline = |fs: &str, format, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: None,
@@ -61,7 +75,7 @@ impl LocalLight {
                     module: &m,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -73,29 +87,42 @@ impl LocalLight {
             color: BlendComponent { src_factor: F::Dst, dst_factor: F::Zero, operation: Add },
             alpha: BlendComponent { src_factor: F::One, dst_factor: F::Zero, operation: Add },
         };
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("light.local"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let target = |label, format, [width, height]: [u32; 2]| {
+            let t = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            Some(t.create_view(&Default::default()))
+        };
+        let steps = if half {
+            vec![
+                Step { pipeline: pipeline("fs_gather_half", Rgba16Float, None), binds: &[0, 1, 2, 3], target: target("light.local", Rgba16Float, half_size(w, h)) },
+                Step { pipeline: pipeline("fs_share", Rg8Unorm, None), binds: &[2], target: target("light.local_share", Rg8Unorm, [w, h]) },
+                Step { pipeline: pipeline("fs_apply_half", Rgba16Float, Some(multiply)), binds: &[0, 1, 4, 5], target: None },
+            ]
+        } else {
+            vec![
+                Step { pipeline: pipeline("fs_gather", Rgba16Float, None), binds: &[0, 1, 2, 3], target: target("light.local", Rgba16Float, [w, h]) },
+                Step { pipeline: pipeline("fs_apply", Rgba16Float, Some(multiply)), binds: &[0, 1, 4], target: None },
+            ]
+        };
         Self {
             reads: Box::leak(Box::new([COLOR_HDR, VIS_DEPTH, normal])),
             normal,
-            gather: pipeline("fs_gather", None),
-            apply: pipeline("fs_apply", Some(multiply)),
+            steps,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("lighting.local.params"),
                 size: std::mem::size_of::<LocalUniform>() as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            target: target.create_view(&Default::default()),
             bind: None,
         }
     }
@@ -103,35 +130,43 @@ impl LocalLight {
 
 impl Pass for LocalLight {
     fn desc(&self) -> PassDesc {
-        // Copy kind: it opens its own two render passes (gather, then multiply into color.hdr).
-        PassDesc { name: PASS_NAME, kind: PassKind::Copy, reads: self.reads, writes: &[COLOR_HDR], max_dispatches: 2 }
+        // Copy kind: it opens its own render passes (gather, then multiply into color.hdr).
+        PassDesc { name: PASS_NAME, kind: PassKind::Copy, reads: self.reads, writes: &[COLOR_HDR], max_dispatches: 3 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
         let r = ctx.resources;
+        let color = r.view(COLOR_HDR);
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let depth = r.texture(VIS_DEPTH).create_view(&Default::default());
-            let entry = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
-            let params = wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() };
-            let group = |p: &wgpu::RenderPipeline, entries: &[wgpu::BindGroupEntry]| {
-                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &p.get_bind_group_layout(0), entries })
-            };
-            let color = r.view(COLOR_HDR);
-            let a = group(&self.gather, &[params.clone(), entry(1, &depth), entry(2, color), entry(3, r.view(self.normal))]);
-            let b = group(&self.apply, &[params, entry(1, &depth), entry(4, &self.target)]);
-            self.bind = Some((ctx.generation, a, b));
+            let view = |i: usize| self.steps[i].target.as_ref().unwrap();
+            let groups = self.steps.iter().map(|s| {
+                let entries: Vec<_> = s
+                    .binds
+                    .iter()
+                    .map(|&binding| wgpu::BindGroupEntry {
+                        binding,
+                        resource: match binding {
+                            0 => self.params.as_entire_binding(),
+                            1 => wgpu::BindingResource::TextureView(&depth),
+                            2 => wgpu::BindingResource::TextureView(color),
+                            3 => wgpu::BindingResource::TextureView(r.view(self.normal)),
+                            n => wgpu::BindingResource::TextureView(view(n as usize - 4)),
+                        },
+                    })
+                    .collect();
+                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &s.pipeline.get_bind_group_layout(0), entries: &entries })
+            });
+            self.bind = Some((ctx.generation, groups.collect()));
         }
-        let (_, a, b) = self.bind.as_ref().unwrap();
-        let color = r.view(COLOR_HDR);
+        let groups = &self.bind.as_ref().unwrap().1;
         let enc = ctx.encoder();
-        for (pipeline, group, view, load) in [
-            (&self.gather, a, &self.target, wgpu::LoadOp::Clear(wgpu::Color::WHITE)),
-            (&self.apply, b, color, wgpu::LoadOp::Load),
-        ] {
+        for (step, group) in self.steps.iter().zip(groups) {
+            let load = if step.target.is_some() { wgpu::LoadOp::Clear(wgpu::Color::WHITE) } else { wgpu::LoadOp::Load };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(PASS_NAME),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
+                    view: step.target.as_ref().unwrap_or(color),
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
@@ -141,7 +176,7 @@ impl Pass for LocalLight {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(pipeline);
+            pass.set_pipeline(&step.pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
         }

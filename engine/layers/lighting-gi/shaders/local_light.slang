@@ -29,9 +29,13 @@ struct LocalUniform
 [[vk::binding(2, 0)]] Texture2D<float4> color;
 [[vk::binding(3, 0)]] Texture2D<float4> terrain_normal;
 [[vk::binding(4, 0)]] Texture2D<float4> gathered;
+[[vk::binding(5, 0)]] Texture2D<float2> share_plant; // fs_share: ambient share, 1 on plants
+
+#include "halfres.slang"
 
 static const float PI = 3.14159265;
 static const uint SLICES = 2u;
+static const int HALF_TAPS = 4;
 
 struct VsOut
 {
@@ -94,10 +98,9 @@ float tile(uint2 px, uint k)
     return float(b) / 16.0;
 }
 
-[shader("fragment")]
-float4 fs_gather(VsOut i) : SV_Target0
+// Light factor of the pixel, a: its ambient share. `cell` picks the sample pattern in the 4 x 4 tile.
+float4 gather(int2 px, uint2 cell)
 {
-    int2 px = int2(i.pos.xy);
     float depth = vis_depth.Load(int3(px, 0));
     if (depth <= 0.0 || lu.sky.w < 0.5)
         return float4(1.0, 1.0, 1.0, 1.0);
@@ -130,9 +133,9 @@ float4 fs_gather(VsOut i) : SV_Target0
 
     uint frame = lu.size.z & 63u;
     float golden = 0.61803399 * float(frame);
-    float ang = frac(tile(uint2(px), 0u) + golden);
-    float jit = frac(tile(uint2(px), 6u) + 0.5 / 16.0 + golden * 1.32471796);
-    float edge = frac(tile(uint2(px), 11u) + golden * 1.7548777);
+    float ang = frac(tile(cell, 0u) + golden);
+    float jit = frac(tile(cell, 6u) + 0.5 / 16.0 + golden * 1.32471796);
+    float edge = frac(tile(cell, 11u) + golden * 1.7548777);
     uint steps = max(lu.size.w, 1u);
 
     float vis = 0.0, wsum = 0.0;
@@ -201,6 +204,56 @@ float4 fs_gather(VsOut i) : SV_Target0
     float3 k = vis + lu.thick.w * bounce / max(lu.sky.rgb, float3(1e-12, 1e-12, 1e-12));
     // The ambient share travels along: fs_apply blends into color.hdr and cannot read it.
     return float4(lerp(float3(1.0, 1.0, 1.0), k, fade), saturate(plant ? own - 2.0 : own));
+}
+
+[shader("fragment")]
+float4 fs_gather(VsOut i) : SV_Target0
+{
+    int2 px = int2(i.pos.xy);
+    return gather(px, uint2(px));
+}
+
+// Half resolution (ADR 0308): rgb light factor, a key of the pixel it was gathered on.
+[shader("fragment")]
+float4 fs_gather_half(VsOut i) : SV_Target0
+{
+    uint2 h = uint2(i.pos.xy);
+    int2 px = int2(half_pick(h, lu.size.z, lu.size.xy));
+    float depth = vis_depth.Load(int3(px, 0));
+    if (depth <= 0.0 || lu.sky.w < 0.5)
+        return float4(1.0, 1.0, 1.0, HALF_KEY_NONE);
+    return float4(gather(px, h).rgb, half_key(length(position(px, depth)), color.Load(int3(px, 0)).a > 1.5));
+}
+
+// fs_apply_half blends into color.hdr and cannot read its alpha: keep the two facts it needs.
+[shader("fragment")]
+float2 fs_share(VsOut i) : SV_Target0
+{
+    float own = color.Load(int3(int2(i.pos.xy), 0)).a;
+    bool plant = own > 1.5;
+    return float2(saturate(plant ? own - 2.0 : own), plant ? 1.0 : 0.0);
+}
+
+[shader("fragment")]
+float4 fs_apply_half(VsOut i) : SV_Target0
+{
+    int2 px = int2(i.pos.xy);
+    float depth = vis_depth.Load(int3(px, 0));
+    if (depth <= 0.0 || lu.sky.w < 0.5)
+        return float4(1.0, 1.0, 1.0, 1.0);
+    float2 sp = share_plant.Load(int3(px, 0));
+    float own = half_key(length(position(px, depth)), sp.y > 0.5);
+    if (own == HALF_KEY_NONE)
+        return float4(1.0, 1.0, 1.0, 1.0);
+    int2 lim = int2((lu.size.xy + 1u) / 2u) - 1;
+    int2 first = half_first(px, HALF_TAPS);
+    float4 acc = float4(0.0, 0.0, 0.0, 0.0);
+    for (int j = 0; j < HALF_TAPS * HALF_TAPS; ++j)
+    {
+        float4 g = gathered.Load(int3(clamp(first + int2(j % HALF_TAPS, j / HALF_TAPS), int2(0, 0), lim), 0));
+        acc += float4(g.rgb, 1.0) * half_weight(own, g.a);
+    }
+    return float4(1.0 - sp.x + sp.x * acc.rgb / max(acc.a, 1e-6), 1.0);
 }
 
 [shader("fragment")]
