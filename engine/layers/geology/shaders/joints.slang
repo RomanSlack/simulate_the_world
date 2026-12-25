@@ -20,6 +20,7 @@ struct JnIn
     float4 wiggle;      // 2 m gradient noise, likewise, faded by footprint
     float pinch;        // 8 m noise value: the great joints pinch and swell along their length
     uint seed;
+    uint levels;        // 3 stops at the 6 m blocks and leaves the rest to the caller, 6 walks all
 };
 
 struct JnOut
@@ -149,9 +150,10 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         float dh = amp * jump * 6.0 * q * (1.0 - q) / (2.0 * rho);
         // the open joint
         float deep = min(3.0 * w, 0.5 * r.sp) * st.w * jn_smooth(1.0, 2.0, w / fp);
-        float c = saturate((0.5 * w - d) / (0.25 * w));
+        float wall = max(0.25 * w, 1e-6); // w is 0 where a joint lies along the surface
+        float c = saturate((0.5 * w - d) / wall);
         h -= deep * c * c * (3.0 - 2.0 * c);
-        dh += deep * 6.0 * c * (1.0 - c) / (0.25 * w) * s;
+        dh += deep * 6.0 * c * (1.0 - c) / wall * s;
         // the weathered lip
         float rl = min(0.04 * r.sp, 0.12);
         float b = saturate(1.0 - (d - 0.5 * w) / rl);
@@ -362,9 +364,12 @@ JnOut jn_eval(JnIn i)
     jn_block(st, L0, 0u, h, c, i);
     jn_level(st, L1, 1u, h, c, i, big);
     jn_level(st, L2, 2u, h, c, i, mid);
-    jn_level(st, L3, 3u, h, c, i, mid);
-    jn_level(st, L4, 4u, h, c, i, mid);
-    jn_level(st, L5, 5u, h, c, i, mid);
+    if (i.levels > 3u)
+    {
+        jn_level(st, L3, 3u, h, c, i, mid);
+        jn_level(st, L4, 4u, h, c, i, mid);
+        jn_level(st, L5, 5u, h, c, i, mid);
+    }
     st.o.gap = 1.0 - st.clear;
     st.o.ao = 1.0 - st.ao;
     st.o.act = st.act;

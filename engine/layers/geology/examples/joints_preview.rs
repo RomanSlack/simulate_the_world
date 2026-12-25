@@ -49,6 +49,7 @@ fn main() {
             fall: -up.as_vec3(),
             sun: sun.as_vec3(),
             fp: fp as f32,
+            levels: stw_geology::joints::LEVELS,
             bend: b,
             wiggle: (w.0 * fade(2.0), w.1 * fade(2.0)),
             pinch: p8.0 * fade(8.0),

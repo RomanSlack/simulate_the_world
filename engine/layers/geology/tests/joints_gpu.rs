@@ -44,7 +44,8 @@ fn joints_gpu_matches_twin() {
         .map(|k| {
             let r = |s: u32| pcg3d([k, s, 9]).map(|x| x as f32 / 4294967296.0 - 0.5);
             let (a, b, c, d, e) = (r(1), r(2), r(3), r(4), r(5));
-            let n = (Vec3::from_array(a) + Vec3::Z * 0.55).normalize();
+            // every fourth surface lies on a joint plane
+            let n = if k % 4 == 0 { frame[(k / 4 % 3) as usize] } else { (Vec3::from_array(a) + Vec3::Z * 0.55).normalize() };
             JointIn {
                 p: pcg3d([k, 7, 7]).map(|x| (x as i32) >> 12),
                 sub: Vec3::from_array(b) + 0.5,
@@ -57,6 +58,7 @@ fn joints_gpu_matches_twin() {
                 sun: (Vec3::from_array(r(8)) + Vec3::Z * 0.6).normalize(),
                 pinch: r(6)[0],
                 seed: 1,
+                levels: LEVELS,
             }
         })
         .collect();
@@ -129,7 +131,7 @@ fn joints_gpu_matches_twin() {
         }
         let want = [o.height, o.grad.x, o.grad.y, o.grad.z, o.gap, o.ao, o.tone, o.stain, o.act, o.sigma2, o.sun];
         let have = [g.hg[0], g.hg[1], g.hg[2], g.hg[3], g.gats[0], g.gats[1], g.gats[2], g.gats[3], g.act[0], g.act[1], g.act[2]];
-        let off = want.iter().zip(&have).map(|(a, b)| (a - b).abs() / (1.0 + a.abs())).fold(0.0, f32::max);
+        let off = want.iter().zip(&have).map(|(a, b)| (a - b).abs() / (1.0 + a.abs())).map(|x| if x.is_nan() { f32::INFINITY } else { x }).fold(0.0, f32::max);
         values += (off > 0.01) as u32;
         worst = worst.max(off);
     }

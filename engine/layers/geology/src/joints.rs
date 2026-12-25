@@ -88,6 +88,8 @@ pub struct JointIn {
     /// 8 m noise value: the great joints pinch and swell along their length.
     pub pinch: f32,
     pub seed: u32,
+    /// How many levels to walk: 3 stops at the 6 m blocks and leaves the rest to the caller.
+    pub levels: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -229,9 +231,10 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let dh = amp * jump(r.word) * 6.0 * q * (1.0 - q) / (2.0 * rho);
     // the open joint: walls to a floor three openings down
     let deep = (3.0 * w).min(0.5 * r.sp) * st.w * smooth(1.0, 2.0, w / fp);
-    let c = ((0.5 * w - d) / (0.25 * w)).clamp(0.0, 1.0);
+    let wall = (0.25 * w).max(1e-6); // w is 0 where a joint lies along the surface
+    let c = ((0.5 * w - d) / wall).clamp(0.0, 1.0);
     let hc = -deep * c * c * (3.0 - 2.0 * c);
-    let dc = deep * 6.0 * c * (1.0 - c) / (0.25 * w) * s;
+    let dc = deep * 6.0 * c * (1.0 - c) / wall * s;
     // the weathered lip
     let rl = (0.04 * r.sp).min(0.12);
     let b = (1.0 - (d - 0.5 * w) / rl).clamp(0.0, 1.0);
@@ -413,7 +416,7 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
     let k2 = root(&mut st, 2, 13, i, big[2]);
     let mut h = pcg3d([k2, st.key, 0x55]);
     block(&mut st, 0, h, i);
-    for l in 1..LEVELS {
+    for l in 1..i.levels {
         let wet = if l == 1 { big } else { mid };
         if st.w <= 0.0 {
             // too small to see from here: only the means are left
@@ -499,6 +502,7 @@ mod tests {
             wiggle: noise(9),
             pinch: noise(11).0,
             seed: 1,
+            levels: LEVELS,
         }
     }
 
@@ -590,6 +594,21 @@ mod tests {
         }
         println!("{bad} of {} slopes differ, {steep} points on steps", 2 * count);
         assert!(bad < count / 20);
+    }
+
+    /// A surface lying exactly on a joint plane, a quiet slab, has no opening there: every output
+    /// must still be a number.
+    #[test]
+    fn slabs_on_a_joint_plane_are_finite() {
+        for n in joint_frame(DVec3::X, DVec3::Y, DVec3::Z) {
+            for at in spread(2000, 300.0, n) {
+                for fp in [0.003, 0.1, 3.0] {
+                    let o = joints(&input(at, n, fp));
+                    let sum = o.height + o.grad.dot(Vec3::ONE) + o.gap + o.ao + o.sun + o.tone + o.stain + o.act + o.sigma2;
+                    assert!(sum.is_finite(), "{o:?}");
+                }
+            }
+        }
     }
 
     /// Blocks nest: points of one block share every larger block, and the same place gives the
