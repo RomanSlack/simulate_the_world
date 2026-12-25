@@ -46,9 +46,43 @@ pub trait Source {
     fn heights(&self, face: u8, i0: i64, j0: i64, n: usize) -> Vec<f32>;
     /// Level-18 cell: share of bare rock and lithology (index into `stw_geology::LITHOLOGY`).
     fn rock(&self, face: u8, ci: u32, cj: u32) -> Option<(f32, u8)>;
+    /// The mapped kind of ground of a level-18 cell ([`GroundMap::at`]), if there is a map.
+    fn unit(&self, _face: u8, _ci: u32, _cj: u32) -> Option<Ground> {
+        None
+    }
     /// Sea level above the ellipsoid, m. Default: foot of Mount Olympus, as geology's `bonneville.rs`.
     fn geoid(&self, _face: u8, _i: u32, _j: u32) -> f32 {
         -17.1
+    }
+}
+
+/// The geologic map of Utah as written by `tools/ground_map.py`: runs of level-18 cells, face 4.
+pub struct GroundMap {
+    i0: u32,
+    j0: u32,
+    w: u32,
+    h: u32,
+    rows: Vec<u32>,
+    runs: Vec<u32>,
+}
+
+impl GroundMap {
+    pub fn read(bytes: &[u8]) -> Option<GroundMap> {
+        let body = bytes.strip_prefix(b"STWGRD01")?;
+        let v: Vec<u32> = body.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let [18, i0, j0, w, h, n] = *v.first_chunk::<6>()? else { return None };
+        let (a, b) = (6 + h as usize + 1, 6 + h as usize + 1 + n as usize);
+        (v.len() == b).then(|| GroundMap { i0, j0, w, h, rows: v[6..a].to_vec(), runs: v[a..b].to_vec() })
+    }
+    /// `None` on water and off the map.
+    pub fn at(&self, face: u8, ci: u32, cj: u32) -> Option<Ground> {
+        let (x, y) = (ci.wrapping_sub(self.i0), cj.wrapping_sub(self.j0));
+        if face != 4 || x >= self.w || y >= self.h {
+            return None;
+        }
+        let row = &self.runs[self.rows[y as usize] as usize..self.rows[y as usize + 1] as usize];
+        let code = row[row.partition_point(|r| r >> 8 <= x) - 1] & 255;
+        KINDS.get((code as usize).checked_sub(1)?).copied()
     }
 }
 
@@ -234,32 +268,48 @@ fn cliffs(h: &[f32], g: &[[f32; 2]], n: usize, m: [[f32; 2]; 2]) -> Vec<f32> {
     out
 }
 
-/// What lies at the surface. Bedrock counts where at least a tenth of the cell is bare; below
-/// that the slope is mantled. The map lumps everything unconsolidated: split here by height,
-/// slope and drainage (estimates: lake levels of the Bonneville basin, till above 2,450 m).
-fn ground(lith: u8, rock: f32, slope: f32, elev: f32, area: f32, above: f32) -> Ground {
-    let bed = match lith {
-        2 => Ground::Quartzite,
+/// Lithologies of `stw_geology::LITHOLOGY` as ground, for places the ground map does not cover.
+fn bedrock(lith: u8) -> Ground {
+    match lith {
         3 => Ground::Limestone,
         4 => Ground::Shale,
-        5..=7 => Ground::Granite,
+        5 => Ground::Granite,
+        2 | 6 | 7 => Ground::Quartzite,
         _ => Ground::Colluvium,
-    };
-    if bed != Ground::Colluvium && rock >= 0.1 {
-        return bed;
     }
-    let by_water = above < 6.0 && area > 1e6;
-    if slope < 0.01 && elev < 1286.0 {
-        Ground::Playa
-    } else if slope < 0.03 && elev < 1585.0 && !by_water {
-        Ground::LakeBeds
-    } else if slope < 0.25 && (by_water || elev < 1585.0) {
-        Ground::Alluvium
-    } else if lith == 1 && slope < 0.6 && elev > 2450.0 {
-        Ground::Till
+}
+
+/// What lies at the surface, from what is mapped. Bedrock counts where at least a tenth of the
+/// cell is bare; below that the slope is mantled. A map at 1:500,000 knows no floodplains and no
+/// slope: loose ground beside a river is alluvium, and too steep to be laid by water it is colluvium.
+fn ground(mapped: Ground, rock: f32, slope: f32, by_river: bool) -> Ground {
+    use Ground::*;
+    let bed = matches!(mapped, Quartzite | Granite | Limestone | Shale);
+    if bed && rock >= 0.1 {
+        mapped
+    } else if by_river && slope < 0.1 {
+        Alluvium
+    } else if bed || (slope > 0.25 && matches!(mapped, Alluvium | LakeBeds | Playa)) {
+        Colluvium
     } else {
-        Ground::Colluvium
+        mapped
     }
+}
+
+/// Cells within 300 m of a river (over 3 km2) and less than 4 m above or below it.
+fn riverside(h: &[f32], area: &[f32], n: usize, len: [f32; 2]) -> Vec<bool> {
+    let mut out = vec![false; n * n];
+    let (ri, rj) = ((300.0 / len[0]) as i64, (300.0 / len[1]) as i64);
+    for c in (0..n * n).filter(|&c| area[c] * len[0] * len[1] > 3e6) {
+        let (x, y) = ((c % n) as i64, (c / n) as i64);
+        for b in (y - rj).max(0)..=(y + rj).min(n as i64 - 1) {
+            for a in (x - ri).max(0)..=(x + ri).min(n as i64 - 1) {
+                let (d, k) = (((a - x) as f32 * len[0]).hypot((b - y) as f32 * len[1]), b as usize * n + a as usize);
+                out[k] |= d < 300.0 && (h[k] - h[c]).abs() < 4.0;
+            }
+        }
+    }
+    out
 }
 
 const KINDS: [Ground; 10] = [
@@ -274,6 +324,7 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
     let mid = metric(face, ti * TILE + TILE / 2, tj * TILE + TILE / 2);
     let len = mid.map(|v| v[0].hypot(v[1]) as f32);
     let (area, above) = drain(&h, WORK, len);
+    let river = riverside(&h, &area, WORK, len);
     let cell_m2 = (mid[0][0] * mid[1][1] - mid[0][1] * mid[1][0]).abs() as f32;
 
     // Slope and curvature with about level-18 support: 1-2-1 over level 19, then the 3 x 3 fit.
@@ -305,9 +356,9 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
     let (r0i, r0j) = ((ti * TILE - BAND) / 2 - 1, (tj * TILE - BAND) / 2 - 1);
     let nr = OUT / 2 + 2;
     let top = (1i64 << (LEVEL - 1)) - 1;
-    let rk: Vec<Option<(f32, u8)>> = (0..nr * nr)
-        .map(|k| src.rock(face, (r0i + (k % nr) as i64).clamp(0, top) as u32, (r0j + (k / nr) as i64).clamp(0, top) as u32))
-        .collect();
+    let cell18 = |k: usize| ((r0i + (k % nr) as i64).clamp(0, top) as u32, (r0j + (k / nr) as i64).clamp(0, top) as u32);
+    let rk: Vec<Option<(f32, u8)>> = (0..nr * nr).map(|k| src.rock(face, cell18(k).0, cell18(k).1)).collect();
+    let unit: Vec<Option<Ground>> = (0..nr * nr).map(|k| src.unit(face, cell18(k).0, cell18(k).1)).collect();
 
     let sea = src.geoid(face, ((ti * TILE + TILE / 2) << SHIFT) as u32, ((tj * TILE + TILE / 2) << SHIFT) as u32);
     let mut out = Vec::with_capacity(OUT * OUT);
@@ -329,9 +380,11 @@ fn tile(src: &impl Source, face: u8, ti: i64, tj: i64) -> Vec<Cell> {
             let guess = 0.6 * smooth(0.7, 1.2, slope);
             let four_r = four(x + 2, y + 2);
             let rock: f32 = four_r.iter().map(|&(a, b, w)| rk[b * nr + a].map_or(guess, |r| r.0) * w).sum();
-            let lith = rk[four_r[0].1 * nr + four_r[0].0].map_or(if slope > 0.35 { 3 } else { 1 }, |r| r.1);
+            let q = four_r[0].1 * nr + four_r[0].0;
+            // no map at all: limestone and sandstone make most of these ranges (estimate)
+            let mapped = unit[q].or(rk[q].map(|r| bedrock(r.1))).unwrap_or(if slope > 0.35 { Ground::Limestone } else { Ground::Alluvium });
             let (a, elev) = (area[k] * cell_m2, h[k] - sea);
-            let kind = ground(lith, rock, slope, elev, a, above[k]);
+            let kind = ground(mapped, rock, slope, river[k]);
             let m = m.map(|v| v.map(|x| 2.0 * x as f32));
             out.push((
                 [elev, g[0], g[1], c[0], c[1], a.log2(), above[k], cliff, rock, m[0][0], m[0][1], m[1][0], m[1][1], twist],
@@ -437,7 +490,7 @@ impl Fields {
         let ground = g[..n].iter().fold(g[0], |a, b| if b.1 > a.1 { *b } else { a }).0;
         Site {
             face: self.face, i, j, metric: [[f[9], f[10]], [f[11], f[12]]], elev: f[0], grad: [f[1], f[2]],
-            curv: [f[3], f[4]], area: f[5].exp2(), above_channel: f[6], cliff_above: f[7], ground, rock: f[8],
+            curv: [f[3], f[4]], area: f[5].exp2(), above_channel: f[6], cliff_above: f[7], ground, rock: f[8], twist: f[13],
         }
     }
 
@@ -463,6 +516,8 @@ impl Fields {
 pub struct Pages<'a, R> {
     pub store: &'a crate::pages::PageStore,
     pub rock: R,
+    /// `$STW_DATA/derived/geology/ground/v1/utah.ground`.
+    pub ground: Option<&'a GroundMap>,
 }
 
 #[cfg(feature = "in_crate")]
@@ -495,6 +550,9 @@ impl<R: Fn(u8, u32, u32) -> Option<(f32, u8)>> Source for Pages<'_, R> {
     fn rock(&self, face: u8, ci: u32, cj: u32) -> Option<(f32, u8)> {
         (self.rock)(face, ci, cj)
     }
+    fn unit(&self, face: u8, ci: u32, cj: u32) -> Option<Ground> {
+        self.ground?.at(face, ci, cj)
+    }
     fn geoid(&self, face: u8, i: u32, j: u32) -> f32 {
         let n = stw_planet_shape::cube::finest_to_normal(face, u64::from(i), u64::from(j));
         let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(n);
@@ -520,16 +578,16 @@ mod tests {
     }
 
     /// Page sets as files, read without the crate.
-    struct Files { h: HashMap<(u32, u32, u32), usize>, hb: Vec<u8>, r: HashMap<(u32, u32), usize>, rb: Vec<u8>, nr: usize }
+    struct Files { h: HashMap<(u32, u32, u32), usize>, hb: Vec<u8>, r: HashMap<(u32, u32), usize>, rb: Vec<u8>, nr: usize, map: GroundMap }
     fn u(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
     impl Files {
-        fn open(heights: &str, rock: &str) -> Files {
+        fn open(heights: &str, rock: &str, map: &str) -> Files {
             let (hb, rb) = (std::fs::read(heights).unwrap(), std::fs::read(rock).unwrap());
             assert_eq!(u(&hb, 8), LEVEL);
             let h = (0..u(&hb, 12) as usize).map(|k| { let o = 20 + 28 * k; ((u(&hb, o), u(&hb, o + 4), u(&hb, o + 8)), k) }).collect();
             let nr = u(&rb, 12) as usize;
             let r = (0..nr).map(|k| { let o = 20 + 12 * k; ((u(&rb, o + 4), u(&rb, o + 8)), k) }).collect();
-            Files { h, hb, r, rb, nr }
+            Files { h, hb, r, rb, nr, map: GroundMap::read(&std::fs::read(map).unwrap()).unwrap() }
         }
     }
     impl Source for Files {
@@ -549,6 +607,7 @@ mod tests {
             let lith = (w >> 24 & 15) as u8;
             (lith > 0).then_some(((w & 255) as f32 / 255.0, lith))
         }
+        fn unit(&self, face: u8, ci: u32, cj: u32) -> Option<Ground> { self.map.at(face, ci, cj) }
     }
 
     /// The parts of a Site that must not step.
@@ -633,13 +692,27 @@ mod tests {
         assert_eq!(at(20), 0.0); // the plateau
     }
 
+    #[test]
+    fn the_map_reads_back() {
+        // two rows of five cells from (10, 20): 1 1 0 0 8 / 5 5 5 5 5
+        let words = [18u32, 10, 20, 5, 2, 4, 0, 3, 4, 1, 2 << 8, 4 << 8 | 8, 5];
+        let b: Vec<u8> = b"STWGRD01".iter().copied().chain(words.iter().flat_map(|w| w.to_le_bytes())).collect();
+        let m = GroundMap::read(&b).unwrap();
+        let row = |j: u32| (9..16).map(|i| m.at(4, i, j)).collect::<Vec<_>>();
+        let (q, t) = (Some(Ground::Quartzite), Some(Ground::Till));
+        assert_eq!(row(20), [None, q, q, None, None, Some(Ground::LakeBeds), None]);
+        assert_eq!(row(21), [None, t, t, t, t, t, None]);
+        assert_eq!(m.at(3, 11, 20), None);
+        assert!(GroundMap::read(&b[..b.len() - 4]).is_none());
+    }
+
     /// Fields at the addresses in `POINTS` ("name i j" per line, face 4), from the page files
-    /// `HEIGHTS` (level 19) and `ROCK` (level 18). One line of numbers each.
+    /// `HEIGHTS` (level 19), `ROCK` (level 18) and `GROUND` (`tools/ground_map.py`). One line of numbers each.
     #[test]
     #[ignore]
     fn points() {
         let env = |k: &str| std::env::var(k).unwrap();
-        let src = Files::open(&env("HEIGHTS"), &env("ROCK"));
+        let src = Files::open(&env("HEIGHTS"), &env("ROCK"), &env("GROUND"));
         let text = std::fs::read_to_string(env("POINTS")).unwrap();
         let mut done = Tiles::default();
         for l in text.lines() {
