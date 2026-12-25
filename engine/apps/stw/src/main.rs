@@ -693,6 +693,9 @@ impl Run {
         if let Some(t) = &mut engine.talus {
             t.deterministic = !args.live();
         }
+        if let Some(f) = &mut engine.forest {
+            f.deterministic = !args.live(); // same rule as trees
+        }
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
