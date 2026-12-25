@@ -225,7 +225,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float wb = saturate(edge / F.region.w);
         f_ground = lerp(g, r.x, wb);
         vis = lerp(1.0, r.y, wb);
-        age = r.w * 255.0 * 0.25; // every texel holds an age (src/pass.rs region_mips)
+        age = lerp(age, r.w * 255.0 * 0.25, wb); // every texel holds an age (src/pass.rs region_mips)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
