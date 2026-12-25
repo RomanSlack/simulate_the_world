@@ -356,3 +356,13 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+
+### 2026-12-25, light inside crowns from a traced table (proposed [ADR 0188](../../docs/decisions/0188-crown-light-table.md))
+
+`STW_CROWN_LIGHT=1` lights leaves from our own Monte Carlo (`stw_materials::crown_light`, `src/light.rs`, `shaders/crown_light.slang`) instead of the guessed sky, inner and ground terms. Off by default, because the present merge has not been built.
+
+- One earlier build (f4ae468b) was rendered. Blind against the old terms from the same binary: 5 of 5 for the table, one clear (groves in evening sun) and four narrow (front, backlit, far row in sun, far row in cloud shade). [Crown](../../gallery/2026-12-25/foliage-light-b2-01-crown-depth.jpg), [groves](../../gallery/2026-12-25/foliage-light-b2-02-groves.jpg).
+- It gives crowns a lit and a dark side. It does not cure the rest: trees in cloud shade stay near silhouettes, backlit leaves do not glow, and shade was a little olive.
+- Values 2 and 3 answer that (half shaded ground, mirrored gloss, crisp sun patches). They have never run.
+- Cost, indicative: +20 to 25% of the tree draw. The table took 1.7 to 3.9 s at start on a busy pod with 8 threads, now at most 4.
+- All own broadleaf species draw their leaves with this shader at every distance, so there is no hand-over seam inside the layer. The cards of `broadleaf.slang` serve only the extra (conifer) archetypes.

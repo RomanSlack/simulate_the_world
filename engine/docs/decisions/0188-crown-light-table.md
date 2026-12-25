@@ -38,10 +38,20 @@ a local shadow takes the first and only a cloud takes the second.
 
 ## Consequences
 
-The start needs a short trace. The vertex shader makes about 32 more buffer reads per leaf corner.
-Readers of the surface's alpha must know values of 4 and more.
+The start needs a trace: 1.7 to 3.9 s on a busy pod with eight threads, now at most four. The vertex
+shader makes about 32 more buffer reads per leaf corner. Readers of the surface's alpha must know
+values of 4 and more.
 
 ## How we would know we were wrong
 
 A blind review that prefers the old terms near or far, or a tree whose shade side against its sunny
 side differs from photos by more than the old terms did.
+
+## What is known and what is not
+
+Known, from one build (f4ae468b) with `STW_CROWN_LIGHT` 0 and 1 in one binary on one pod: five of five blind
+reviews chose the table, one clearly and four narrowly. The report example shows that no order returns more light than was
+caught, and 1.6 to 7.4% noise per cell (rms, 100,000 photons in each of 8 crowns).
+
+Not known: the merge with the later swarm tip, variants 2 and 3 and `tests/crown_light.rs` have never been built or run. The
+comparison with ADR 0138 at the same poses was not rendered. The GPU cost is indicative only. The table is off by default until then.

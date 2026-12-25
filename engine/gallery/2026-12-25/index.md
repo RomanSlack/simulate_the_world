@@ -80,3 +80,5 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `foliage-light-b2-01-crown-depth.jpg`: a cottonwood at noon, live engine, before and after the traced crown light table (ADR 0188, `STW_CROWN_LIGHT=1`, off by default). The inside of the crown goes dark behind lit leaves. Blind review: after, slightly.
+- `foliage-light-b2-02-groves.jpg`: groves in evening sun from 70 m up, live engine, the same pair. Each crown has a lit and a dark side. Blind review: after, clearly.
