@@ -234,7 +234,7 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
         let le = lam + 0.5 * fp;
         occ = (1.0 - cov) * 0.45 * (lam / le) * (-(d - 0.5 * w).max(0.0) / le).exp();
         let up = jump(r.word) * if run < 0.0 { -1.0 } else { 1.0 };
-        let len = if r.x * run < 0.0 { (up.max(0.0) * cast).min(0.45 * r.sp / gl) } else { 0.0 };
+        let len = if r.x * run < 0.0 { (up.max(0.0) * cast).min((0.1 + 0.35 * shown) * r.sp / gl) } else { 0.0 };
         sh = ((len - d / gl) / seen + 0.5).clamp(0.0, 1.0) * (len / seen).clamp(0.0, 1.0);
     }
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;

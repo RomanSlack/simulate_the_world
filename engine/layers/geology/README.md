@@ -149,3 +149,13 @@ Learned the hard way:
 ### 2026-12-24, no 38 m squares (view-ridge lane)
 
 Straight cut edges between rock and plants came from two values stored per 38 m cell: the rest class and the rock type. `sample_level` now takes them by a noisy vote of the four cells around the point, so a border wanders by about 10 m. The resolve no longer fills a class 1 cell (trees on rock) with rock: the outcrop's cover splits it into rock and pockets of soil and brush. Blind review for new, both changes together; the vote alone leaves the square plates and only roughens their edges. The tree map still reads the raw class of the cell, which only moves single trees.
+
+### 2026-12-25, swarm lane terrain-b: the joint network draws the rock face
+
+[ADR 0159](../../docs/decisions/0159-joint-network-rock-face.md) (Proposed). `STW_QZ_WEATHERED=3` is now the default: the 64, 20, 6 and 1.6 m blocks come from `joints.slang`, with steps, cast shadows and ledges; `=2` is the face of ADR 0093. Colour and outcrop cover are unchanged.
+
+- The clay look at vv014 had two causes: two octaves of smooth noise at 3 to 12 pixels over everything, and steps of only 0.14 m at the 6 m blocks. The noise became flat chips, the steps 3 m at most.
+- Joints that stray by more than about 7 % of their spacing look like worms from 300 m. Ruled joints look like masonry.
+- A step has no parallax in a material. A 2 m step seen from 20 m is black paint, so steps fade where a block is over 250 pixels wide. Their mean shade stays.
+- Tone or stain that changes from block to block reads as a patched wall. One rock colour, with iron in zones that ignore the joints, is nearer to the photos.
+- Not solved: silhouettes do not move, the pleats of the survey mesh still show from the air, and the photo has far more dark cracks of 1 to 3 m.

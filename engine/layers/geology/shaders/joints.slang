@@ -137,7 +137,8 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
     float run = dot(gt, i.sun) / gl;
     float cut = jn_cut(dot(i.N[a], i.n));
     float full = lv.jump * JN_STEP[a] * cut * st.act * abs(run) / sn;
-    float cast = full * jn_far(i.fp, lv.s[a]);
+    float shown = jn_far(i.fp, lv.s[a]);
+    float cast = full * shown;
     float groove = JN_GROOVE[a] * st.act * cut;
     if (r.joint)
     {
@@ -146,7 +147,7 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         float le = lam + 0.5 * fp;
         occ = (1.0 - cov) * 0.45 * (lam / le) * exp(-max(d - 0.5 * w, 0.0) / le);
         float up = jn_jump(r.word) * (run < 0.0 ? -1.0 : 1.0);
-        float len = r.x * run < 0.0 ? min(max(up, 0.0) * cast, 0.45 * r.sp / gl) : 0.0;
+        float len = r.x * run < 0.0 ? min(max(up, 0.0) * cast, (0.1 + 0.35 * shown) * r.sp / gl) : 0.0;
         sh = saturate((len - d / gl) / seen + 0.5) * saturate(len / seen);
     }
     st.clear *= 1.0 - lerp(lv.gap[a] * k, lerp(r.gap, cov, wa), st.w);
@@ -162,7 +163,7 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         // the step to the next block
         float rho = min(max(max(0.5 * w, 0.012 * r.sp), 0.75 * fp), 0.2 * r.sp);
         float q = saturate(0.5 * r.x / rho + 0.5);
-        float amp = lv.jump * jn_far(i.fp, lv.s[a]) * JN_STEP[a] * cut * st.act * st.w;
+        float amp = lv.jump * shown * JN_STEP[a] * cut * st.act * st.w;
         float jump = jn_jump(r.word);
         float h = amp * (r.below + jump * q * q * (3.0 - 2.0 * q));
         float dh = amp * jump * 6.0 * q * (1.0 - q) / (2.0 * rho);
