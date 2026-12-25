@@ -151,6 +151,15 @@ Rules the implementation keeps (shader comments in `shaders/cull.slang`):
 
 `FrameTimings { frame_index, cpu_ms_frame, cpu_ms_record, gpu_ms_total, passes: Vec<(name, gpu_ms)>, dispatches, draws }`, `passes` holds groups and ungrouped passes in `TimingMode::Groups` (default) and every pass in `TimingMode::PerPass`, delivered by `FrameGraph::drain_timings` once the GPU has finished the frame (typically 2 to 3 frames late with the default pacing), from a ring of query buffers mapped asynchronously (no waits in the frame loop). Without timestamp support (some software adapters) frames are delivered at once with NaN GPU times. This is what `bench` turns into scorecards.
 
+### Work counters (`counters`, off by default)
+
+`STW_COUNTERS=FILE.json` counts the work of every pass and writes one table over the last 64 frames when the graph finishes. It needs no quiet GPU: on a still camera the counts of two runs agree while shared timings do not. `python3 bench/counters.py A.json [B.json]` prints one table, or B against A.
+
+- **Per pass** (p50, mean, max): vertex, fragment and compute shader invocations, triangles into and out of the clipper (Vulkan pipeline statistics), draws, dispatches, bytes uploaded, copied and cleared, attachment bytes (and the part that is loaded), target pixels, and the pass's own GPU ms (the switch turns `PerPass` timing on). **Per frame:** the sums, uploads made outside passes, and submits by layers.
+- **`null` means not known, never zero.** Without `PIPELINE_STATISTICS_QUERY` the five shader and clipper columns are `null` and the rest still counts.
+- **Not counted:** texture and buffer reads (Vulkan has no counter), passes on an encoder that a layer creates and submits itself (`other_submits` says how many), passes opened on the raw encoder (`raw_encoder: true` marks the pass), buffers filled at creation. Attachments are counted at mip 0. No pass uses mesh shaders; wgpu's five statistics have none for them.
+- **How:** `PassContext::encoder` returns `counters::Encoder` and `GpuContext::queue` is `counters::Queue`. Both dereference to the wgpu types, so layer code does not change. Off, a hook is one relaxed load of a false flag, and the device is created without the feature.
+
 ### Upscaling
 
 Layers before `post` render at `render_resolution`; `camera-optics` and the UI at `output_resolution` (1920x1080 for the gate). Render-core provides a temporal upscaler (TAAU) consuming `color.hdr`, `vis.depth`, `vis.motion`, and jitter. Initial `render_scale` is 1.0 (no upscaling) at M2; DLSS needs interop outside wgpu and is not planned; an FSR 2 port (MIT-licensed algorithm) is the candidate if our TAAU is not good enough.

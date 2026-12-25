@@ -10,6 +10,7 @@
 //!   visibility buffer.
 //! - [`hiz`]: a pyramid of this frame's depth, for layers that pick instances on the GPU.
 //! - [`skyline`]: what the ground hides from the eye, for layers that pick instances on the CPU.
+//! - [`counters`]: work per pass (shader invocations, draws, bytes), on with `STW_COUNTERS`.
 //! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
 //! Spec and contract: `layers/render-core/README.md`.
@@ -18,6 +19,7 @@ mod context;
 mod graph;
 mod timer;
 
+pub mod counters;
 pub mod cull;
 pub mod hiz;
 pub mod ladder;
