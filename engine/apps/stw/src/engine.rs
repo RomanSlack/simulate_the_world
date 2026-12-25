@@ -935,18 +935,20 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+            let mut rock: Option<crate::alpine::RockFn> = None;
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
                 if crate::alpine::enabled() {
-                    crate::alpine::add_islands(&mut x, terrain.clone(), level.clone());
+                    rock = Some(crate::alpine::add_islands(&mut x, terrain.clone(), level.clone()));
                 }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
-            if let Some(l) = &level {
-                tb.set_lakes(l.clone());
+            if let Some(l) = level.clone() {
+                // no shrub roots on polished slab or boulders
+                tb.set_lakes(Arc::new(move |la, lo| l(la, lo).filter(|_| !rock.as_ref().is_some_and(|f| f(la, lo)))));
             }
             Some(tb)
         } else {

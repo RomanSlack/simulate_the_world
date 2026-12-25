@@ -159,9 +159,14 @@ impl Alpine {
 /// Willow scrub is under 3 px high beyond this at 1080p and 45 degrees.
 const WILLOW_RADIUS_M: f64 = 420.0;
 
+/// Whether (lat, lon) degrees is slab or talus.
+pub type RockFn = Arc<dyn Fn(f64, f64) -> bool + Send + Sync>;
+
 /// Tree islands added to the near conifers (`ExtraTrees::place`): the same archetypes, always
 /// drawn, because the stand's far layer does not know them.
-pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) {
+/// Returns the test for rock underfoot that the shore willows use: it reads the field of the
+/// placement in progress, never bakes one, so it may be called from rayon workers.
+pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> RockFn {
     use stw_trees_conifer_stand::near::{CONIFERS, VARIANTS};
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
@@ -169,6 +174,8 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
     use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{DRUMMOND_WILLOW, SPECIES}};
     let willow = (DRUMMOND_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
     let inner = x.place.clone();
+    let held: Arc<std::sync::Mutex<Option<Arc<alpine::Field>>>> = Default::default();
+    let (slot, t) = (held.clone(), terrain.clone());
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
@@ -176,10 +183,13 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         // the lake and ground within a root's depth of its level; farther below lies the slope under the outlet
         let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().and_then(|l| l(la, lo)).is_some_and(|s| (-0.6..0.7).contains(&(h - s)));
         all.retain(|t| {
-            let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
-            !wet(la.to_degrees(), lo.to_degrees(), h)
+            // the ground's height: a base is sunk by a share of the tree's, which reads as a spill
+            let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(t.base);
+            let (la, lo) = (la.to_degrees(), lo.to_degrees());
+            !wet(la, lo, height(la, lo))
         });
         let ground = field(&terrain, lakes.as_ref(), alpine::anchor(lat, lon));
+        *held.lock().unwrap() = Some(ground.clone());
         let mix = |la: f64, lo: f64, h: f64, nu: f32| {
             ground.mix(la, lo, stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), h).to_array(), nu, 2.0)
         };
@@ -201,4 +211,10 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         }));
         all
     });
+    Arc::new(move |la, lo| {
+        let Some(f) = slot.lock().unwrap().clone().filter(|f| f.data.is_some()) else { return false };
+        let p = stw_planet_shape::geodetic_to_ecef(la.to_radians(), lo.to_radians(), t.height_at(la, lo, LEVEL).0);
+        let m = f.mix(la, lo, p.to_array(), 1.0, 2.0);
+        m.w * (m.slab + m.talus) > 0.5
+    })
 }
