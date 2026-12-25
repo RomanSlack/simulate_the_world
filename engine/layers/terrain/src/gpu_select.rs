@@ -51,7 +51,7 @@ use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::CellKey;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
-use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, INSTANCES_SORTED, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_MASK, SLOT_META, TerrainGpu, make_job, near_first, set_fine};
+use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, INSTANCES_FOUND, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_MASK, SLOT_META, TerrainGpu, make_job, near_first, set_fine};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader};
 use crate::pages::{PageKey, PageStore};
@@ -685,7 +685,7 @@ impl GpuSelect {
         graph.import_buffer(LISTS, storage(gpu, "terrain.sel_lists", 2 * LIST_CAP * 16, none));
         graph.import_buffer(COUNTERS, storage(gpu, "terrain.sel_counters", 256 + 128 * 4, none));
         assert!(vertex_slots <= SLOT_MASK + 1, "instances hold 17 bits of slot");
-        graph.import_buffer(INSTANCES_SORTED, storage(gpu, "terrain.instances_sorted", vertex_slots as u64 * 16, none));
+        graph.import_buffer(INSTANCES_FOUND, storage(gpu, "terrain.instances_found", vertex_slots as u64 * 16, none));
         graph.import_buffer(ARGS_A, storage(gpu, "terrain.sel_args_even", 32 * 16, wgpu::BufferUsages::INDIRECT));
         graph.import_buffer(ARGS_B, storage(gpu, "terrain.sel_args_odd", 32 * 16, wgpu::BufferUsages::INDIRECT));
         graph.import_buffer(REQUESTS, storage(gpu, "terrain.requests", REQ_CAP as u64 * 16, none));
@@ -1574,7 +1574,7 @@ impl Pass for SelectPass {
             name: "terrain.select",
             kind: PassKind::Compute,
             reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
-            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, INSTANCES_SORTED, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, INSTANCES_FOUND, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
             max_dispatches: 34,
         }
     }
@@ -1612,7 +1612,7 @@ impl Pass for SelectPass {
                             e(8, LISTS),
                             e(9, COUNTERS),
                             e(10, args_of(l + 3)),
-                            e(12, INSTANCES),
+                            e(12, if near_first() { INSTANCES_FOUND } else { INSTANCES }),
                             e(13, DRAW_ARGS),
                             e(14, REQUESTS),
                             e(15, PAGE_REQUESTS),
@@ -1634,7 +1634,7 @@ impl Pass for SelectPass {
                 d.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("terrain.select.scatter"),
                     layout: &self.scatter_bgl,
-                    entries: &[e(0, SEL_PARAMS), e(9, COUNTERS), e(12, INSTANCES), e(23, INSTANCES_SORTED)],
+                    entries: &[e(0, SEL_PARAMS), e(9, COUNTERS), e(12, INSTANCES_FOUND), e(23, INSTANCES)],
                 }),
             ];
             self.binds = Some((ctx.generation, reset, levels, order));

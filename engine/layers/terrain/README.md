@@ -439,3 +439,27 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, terrain.draw_forward for less (fast-terrain-draw lane)
+
+Counted first, on the CPU (`terrain-draw-count`: `cs_generate`, `vs_main` and an exact early depth
+test in f64; every tile resident; 1920x1080):
+
+| | owner | valley-trees | vv014 | olympus-air |
+|---|---|---|---|---|
+| tiles drawn | 8,170 | 14,929 | 20,459 | 14,646 |
+| tiles with a visible pixel | 39% | 39% | 28% | 35% |
+| grid triangles that face away | 41% | 42% | 40% | 37% |
+| quad invocations per covered pixel, before | 10.6 | 18.8 | 7.7 | 7.7 |
+| after | 3.0 | 4.0 | 4.2 | 3.3 |
+
+- **Cause:** the traversal emits coarse levels first, so far tiles were drawn first and shaded, then
+  covered. `cs_order` and `cs_scatter` sort the drawn tiles into 128 distance buckets, near first,
+  from `terrain.instances_found` into `terrain.instances`.
+- **Back faces are culled**, and of the four skirt sides only the two that can face the eye are
+  drawn (`emit_draw` picks them): 480 indices per tile, 576 before. In the CPU count the depth
+  buffer is equal to the last bit in all four views.
+- The forward shader skips its haze when the haze is off (it is, in the app).
+- `STW_TERRAIN_NEAR_FIRST=0` draws as before. The CPU-driven path (`prepare`) is unchanged.
+- Left: 51 to 68% of the drawn tiles are hidden over their whole screen box. The sorted list makes
+  a one-frame test possible: draw the near half, reduce its depth, test the far half against it.

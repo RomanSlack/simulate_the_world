@@ -42,8 +42,8 @@ pub const SLOTS: ResourceId = ResourceId::Shared("terrain.slots");
 pub const SLOT_META: ResourceId = ResourceId::Shared("terrain.slot_meta");
 pub const DRAW_ARGS: ResourceId = ResourceId::Shared("terrain.draw_args");
 pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
-/// `INSTANCES`, near tiles first (GPU-driven selection, `near_first`).
-pub const INSTANCES_SORTED: ResourceId = ResourceId::Shared("terrain.instances_sorted");
+/// The drawn tiles as the GPU-driven selection finds them; `INSTANCES` has them near first (`near_first`).
+pub const INSTANCES_FOUND: ResourceId = ResourceId::Shared("terrain.instances_found");
 /// Bits of an instance's last word that hold its cluster slot (the rest: `shaders/select.slang`).
 pub(crate) const SLOT_MASK: u32 = 0x1_ffff;
 /// terrain-0026: shading cell target, pixels (`STW_TERRAIN_FINE_PX` overrides).
@@ -1048,7 +1048,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, INSTANCES_SORTED, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -1066,7 +1066,7 @@ impl Pass for DrawPass {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: r.binding(DRAW_UNIFORMS) },
                     wgpu::BindGroupEntry { binding: 1, resource: r.binding(SLOTS) },
-                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(if self.indirect && near_first() { INSTANCES_SORTED } else { INSTANCES }) },
+                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(INSTANCES) },
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(VERTICES) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
