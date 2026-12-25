@@ -91,6 +91,8 @@ pub struct NearPlacement {
     pub cover: ShrubCover,
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
+    /// Ground (ECEF) where no crown roots, such as a creek.
+    pub keep_out: Option<Arc<dyn Fn(DVec3) -> bool + Send + Sync>>,
     forms: Vec<[f32; 4]>,
 }
 
@@ -178,7 +180,7 @@ impl Raster {
 
 impl NearPlacement {
     pub fn new(cover: ShrubCover, field: Arc<CommunityField>, height: HeightFn) -> Self {
-        Self { cover, field, height, forms: forms_table() }
+        Self { cover, field, height, keep_out: None, forms: forms_table() }
     }
 
     /// Crowns within `radius` of `centre` (ECEF): base (ECEF), up, height, radius, tint, kind,
@@ -253,6 +255,9 @@ impl NearPlacement {
             let zt = if site.occ_mean < 0.999 { phi_inv(1.0 - site.occ_mean) - tshift } else { -10.0 };
             let pp = noise_cdf((z - zt) / EDGE_HALF_WIDTH);
             if u24(hs[0]) >= pp * site.keep {
+                return None;
+            }
+            if self.keep_out.as_ref().is_some_and(|f| f(base)) {
                 return None;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
