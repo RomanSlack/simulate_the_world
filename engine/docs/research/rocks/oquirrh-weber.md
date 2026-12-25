@@ -8,7 +8,7 @@ Feet are the source's; 1 ft = 0.3048 m.
 
 - **North end of the Oquirrh Mountains** (Farnsworth Peak, 40.660 N, 112.204 W): Bingham Mine Formation, mapped as Kessler Canyon Formation before (M [3], [4]).
 - **Middle, around the Bingham pit**: Bingham Mine Formation, with the Clipper Ridge Member below and the Markham Peak Member (4,327 ft, almost all quartzite and sandstone) above. **South**: Butterfield Peaks Formation. Under both the West Canyon Limestone (M [1]).
-- **Mount Timpanogos**: the summit is the Bear Canyon Member, "gray to tan, limy to quartzitic sandstone with interbedded gray to black, thin- to thick-bedded, cherty to locally sandy limestone" (M [5]). Under it the Bridal Veil Limestone, a "prominent blue-gray cliff" (M [6]). Big Baldy and Little Baldy are the Granger Mountain Member, tan-weathering silty sandstone (M [5]).
+- **Mount Timpanogos**: the summit is the Bear Canyon Member (called Butterfield Peaks Formation by others [11]), "gray to tan, limy to quartzitic sandstone with interbedded gray to black, thin- to thick-bedded, cherty to locally sandy limestone" (M [5]). Under it the Bridal Veil Limestone, a "prominent blue-gray cliff" (M [6]). Big Baldy and Little Baldy are the Granger Mountain Member, tan-weathering silty sandstone (M [5]).
 - **Weber**: north side of Big Cottonwood Canyon and the Sugar House quadrangle (map symbol PPw, M [8]); a peak on the north side of the lower canyon has its summit in it (M [2]).
 
 ## Table
@@ -40,10 +40,10 @@ For all:
 | Joint spacing, m | Oquirrh 0.12 / 0.40 / 1.0, Weber 0.05 / 0.15 / 0.5 | E, no measurement found |
 | Joint attitude | square to the beds, down the dip and along strike | E |
 | Fallen block, long axis | 2.17 times the spacing (1.37 / 0.63, table of `rock-tintic`): Oquirrh 0.26 / 0.87 / 2.2 m, Weber 0.11 / 0.33 / 1.1 m | D from an E. Olympus Cove 1994: a Weber block of 1.5 x 1.4 x 1.4 m, M (read by rock-tintic, not by me) |
-| Package of one rock in a mixed unit | aims at 5 m | E ("cyclic repetition" is all the source says) |
+| Package of one rock in a mixed unit | aims at 5 m, rock drawn at random | size E; random order fits Mount Timpanogos, where the rocks have preferred transitions but "were not cyclic in the strict sense", M [11] |
 | Bed tone spread 18%, recess, stain, lichen and varnish shares, roughness | | E |
 
-**Limestone share, how it was derived.** A pure unit counts 0 or 1. In a mixed unit it is the number of limestone names over all rock names in its description ("calcareous quartzite, calcareous sandstone, arenaceous limestone": 1 of 3); "interlayered" thin limestone counts 10%. The source gives no percentages. It calls the Butterfield Peaks "predominantly" quartzite, sandstone and limestones in that order, and the Bear Canyon a sandstone with limestone, so 59% is probably too high, and for Timpanogos certainly.
+**Limestone share, how it was derived.** A pure unit counts 0 or 1. In a mixed unit it is the number of limestone names over all rock names in its description ("calcareous quartzite, calcareous sandstone, arenaceous limestone": 1 of 3); "interlayered" thin limestone counts 10%. The source gives no percentages. It calls the Butterfield Peaks "predominantly" quartzite, sandstone and limestones in that order, and the Bear Canyon a sandstone with limestone, so 59% is probably too high (the pure limestone units alone are 29%). For Timpanogos it is higher still: wind-blown sand is much more common there than in the Oquirrh Mountains [11].
 
 **Colour.** Quartzite: half `rock_quartzite_grey` (0.377 / 0.330 / 0.281), a quarter each of the rock colour chart's pale yellowish brown 10YR 6/2 (0.358 / 0.283 / 0.204) and light brown 5YR 6/4 (0.450 / 0.259 / 0.165): 0.390 / 0.301 / 0.233. Weber: half and half of the first two: 0.368 / 0.307 / 0.243. Limestone: `rock_limestone_grey`. The chart colours are computed from the Munsell renotation data [10] (C to D65, Bradford); which code belongs to which name is from memory, the weights are E. Covered units show quartzite blocks, not their own rock (D from [2]: the talus "gives an exaggerated idea of the proportion of quartzite").
 
@@ -52,7 +52,7 @@ For all:
 - **One rock for all of it, and hardly any.** The rock field v20 covers the Oquirrh Mountains and calls the ground quartzite-sandstone (class 2; 67% of the box at the north end, 64% in the middle). Its mean rock share on those cells is **0.027 and 0.043, against 0.193 on Mount Olympus**; 1.6 and 4.1% of them pass 0.3, against 27% (own count over boxes of 0.12 to 0.15 deg, field `R18.pages`). The state survey describes "talus-covered slopes with some intervening ledges". Loose quartzite blocks on a 25 to 35 deg slope are not a class of the field, so a visitor sees soil and plants where blocks and thin ledges should be. How much of the real slope is bare was not measured.
 - Where rock is drawn it is `rockface.slang` with the Olympus palette and Olympus bed attitude (52.7 toward 340.1). Around the pit the beds dip about 33 toward 310, at the north end they are folded to all sides. For the Weber the attitude is nearly right (56 toward 337).
 - No limestone in it: 40% of the column at the north end is grey limestone between tan quartzite. That banding is the mark of this rock from afar.
-- **Mount Timpanogos lies outside the field** (page 132, 1064 is missing). `swarm/place-timpanogos` draws it with its own beds (ADR 0205): grey 0.170 / 0.172 / 0.172, buff 0.290 / 0.232 / 0.168, layers of 52, 13, 3.2 and 0.8 m. The buff is darker than the tan here (0.390 / 0.301 / 0.233) but has the same hue within 6%; the grey is darker and bluer than `rock_limestone_grey` (0.268 / 0.246 / 0.217). The 52 and 13 m layers fit the units of the measured section (median 109 ft, 33 m); below that beds are 0.2 to 1 m.
+- **Mount Timpanogos lies outside the field** (page 132, 1064 is missing). `swarm/place-timpanogos` draws it with its own beds (ADR 0205): grey 0.170 / 0.172 / 0.172, buff 0.290 / 0.232 / 0.168, layers of 52, 13, 3.2 and 0.8 m. The buff is darker than the tan here (0.390 / 0.301 / 0.233) but has the same hue within 6%; the grey is darker and bluer than `rock_limestone_grey` (0.268 / 0.246 / 0.217). The 52 and 13 m layers fit the units of the measured section (50 units, median 112 ft or 34 m, p10 to p90 9 to 473 ft); below that beds are 0.2 to 1 m.
 
 At 500 m a person sees: parallel tan ribs and grey bands, blocky talus between them, few continuous cliffs except the basal limestone. At 5 m: sharp tan blocks of 0.1 to 1 m with pitted, sandy skin or hard shiny ribs; black chert knots in grey limestone.
 
@@ -89,4 +89,6 @@ entry(2, 6, "Weber Sandstone", 694.5, [0.084, 0.085, 0.046], Some(&oquirrh_weber
 9. Granger 1953, USGS Circular 296. https://pubs.usgs.gov/circ/1953/0296/report.pdf
 10. Munsell renotation data, RIT. https://www.rit-mcsl.org/MunsellRenotation/real.dat
 
-Not opened: the pamphlets of M-216, M-219, M-296 and OFR-567 (the server did not answer the pod), the Bridal Veil Falls and Timpanogos Cave quadrangles (GQ-132).
+11. Johnson, Chan and Konopka, USGS Bulletin 1787-CC, page CC14. https://pubs.usgs.gov/bul/1787cc/report.pdf
+
+Not opened: the pamphlets of M-216, M-219, M-296 and OFR-567 (the server did not answer the pod), the Bridal Veil Falls and Timpanogos Cave quadrangles (GQ-132), and the thesis of Konopka on Mount Timpanogos, which should hold the measured section this table lacks. The form needs `formation.rs` of `swarm/col-rocks` beside it; it is not on this branch.
