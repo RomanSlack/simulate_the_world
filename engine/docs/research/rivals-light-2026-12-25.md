@@ -1,6 +1,6 @@
 # Light and shadow: the rival lanes side by side, and one rule for who supplies what (port-light, 2026-12-25)
 
-Read from code: swarm branch e08097b9, merged up to 6d547165; lanes looked at again at 00:46; gi b873cc37, gi-b2 6659b568, light 818f3323, light-b2 d567d635, one-light 9f67eb88, plant-shadows 7f48062a, plant-shadows-b2 47b54afd, raytrace 1b04cbb0, foliage-light 4785e5f1, foliage-light-b2 f4ae468b, camera bb9d61c8, camera-b2 4139b62b, hour-sum (ADR 0300), agree-shadows c95aa9d5. It extends [agree-shadows' table](https://github.com/RomanSlack/simulate_the_world/blob/swarm/agree-shadows/engine/docs/research/agree-shadows-2026-12-25.md) (letters H, C, K, T, R, B, S, P, F are its). No render was made here. "Ran" means the CPU test of this branch; everything else is read or calculated and says so.
+Read from code: swarm branch e08097b9, merged up to 7069f21e, which holds plant-shadows 7f48062a and gi; lanes looked at again at 00:46; gi b873cc37, gi-b2 6659b568, light 818f3323, light-b2 d567d635, one-light 9f67eb88, plant-shadows 7f48062a, plant-shadows-b2 47b54afd, raytrace 1b04cbb0, foliage-light 4785e5f1, foliage-light-b2 f4ae468b, camera bb9d61c8, camera-b2 4139b62b, hour-sum (ADR 0300), agree-shadows c95aa9d5. It extends [agree-shadows' table](https://github.com/RomanSlack/simulate_the_world/blob/swarm/agree-shadows/engine/docs/research/agree-shadows-2026-12-25.md) (letters H, C, K, T, R, B, S, P, F are its). No render was made here. "Ran" means the CPU test of this branch; everything else is read or calculated and says so.
 
 ## 1. Which part of which lane solves which half
 
@@ -64,19 +64,19 @@ w is `sun_map_share`: 1 inside the map, falling from 215 to 255 m across the sun
 
 ## 3. Faults found
 
-**1. Merged code, and four waiting branches: tree shadows let sun through where the map ends.** The map and the rings hold the same trees. Each answer is faded to 1, then they are multiplied, so in the full shade of a tree a quarter of the sun comes through halfway. Ran, for a shadow with no light in it: 0.250 at worst, more than 0.05 from 221 to 249 m across the sun, 313 to 353 m along it at 45 degrees, 646 to 730 m at 20. The same product stands in plant-shadows (`plant_sun` x `far_plant_sun`), light-b2 until d7943e5f and raytrace (its fade x the map x the rings). In agree-shadows' new stand term it is small: conifers let at most 0.06 through under this rule, because the trace starts at 180 m.
+**1. Merged code (first the old read, now plant-shadows' `plant_sun` x `far_plant_sun`) and the waiting branches: tree shadows let sun through where the map ends.** The map and the rings hold the same trees. Each answer is faded to 1, then they are multiplied, so in the full shade of a tree a quarter of the sun comes through halfway. Ran, for a shadow with no light in it: 0.250 at worst, more than 0.05 from 221 to 249 m across the sun, 313 to 353 m along it at 45 degrees, 646 to 730 m at 20. The same product stood in light-b2 until d7943e5f and raytrace (its fade x the map x the rings). In agree-shadows' new stand term it is small: conifers let at most 0.06 through under this rule, because the trace starts at 180 m.
 
 **2. gi-b2 with hour-sum: the land lights a wall twice.** hour-sum puts a lit plain into `slope_sky`; gi-b2 multiplies `slope_sky` by the sky seen and adds the probes, which hold the same plain. Ran, with equal radiance from all sides: an open wall gets 1.5 times the light there is, an open face leaning over by 53 degrees 1.9 times. git will not flag it as a fault. gi-b2 alone has a smaller one: 0.6 + 0.4 n.up is 0.6 on a wall where the sky fills 0.5, so a tenth of the sky's light is there on top of the probes (calculated).
 
-**3. Merged with S7 (6d547165): `resolved_sun` was stored before the rings were applied**, so `lighting.local` takes ground in far tree shade for sunlit and treats too little of its light as ambient. Only with the local pass on (off by default). Repaired on this branch in one line; read, not rendered.
+**3. Closed.** In S7 (6d547165) `resolved_sun` was stored before the rings were applied, so `lighting.local` took ground in far tree shade for sunlit. The merge of plant-shadows into the tip put both reads before that line.
 
 ## 4. The branch, and what each lane changes
 
-`swarm/port-light`: the include, its CPU test (the shader's own text through slangc and c++), and the resolve behind `STW_SUN_RULE=1`, which repairs fault 1 for ground, rock, blades and snow. Off by default until somebody has looked at it. A second commit gives `leaves.slang` and `shoots.slang` the map's own share for their crown path (agree-shadows fault 5). That one has no switch: it changes the shaded leaves of trees 205 to 360 m from the sun's axis through the camera, brighter in the map's corners, and nothing nearer.
+`swarm/port-light`: the include, its CPU test (the shader's own text through slangc and c++), and the resolve behind `STW_SUN_RULE=1`, which repairs fault 1 for ground, rock, blades, snow and tree crowns. Off by default until somebody has looked at it. A second commit gives `leaves.slang` and `shoots.slang` the map's own share for their crown path (agree-shadows fault 5). That one has no switch: it changes the shaded leaves of trees 205 to 360 m from the sun's axis through the camera, brighter in the map's corners, and nothing nearer.
 
 | Lane | One change |
 |---|---|
-| plant-shadows | Return the map unfaded from `plant_sun`, the rings unfaded from `far_plant_sun`, and join them with `sun_past_plants(share, map, 1, rings, 1)` |
+| plant-shadows | Merged. This branch joins its two reads in the resolve, for ground and crowns alike |
 | light-b2 | Done by the lane at d7943e5f: the sum of the two faded answers less 1, which is the same blend. Water and other readers of `sun_vis` alone keep the product |
 | raytrace | Return the rays unfaded and pass them as `rays` |
 | agree-shadows | Pass `1 - st.r` as `stand` instead of `sunlight *= stand_sun` |
