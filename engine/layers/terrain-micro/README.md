@@ -42,6 +42,16 @@ The handoffs are not switches. Octaves of the same size form a group; a group is
 6. **Shading inputs**, for A at its level and B at the next (one loop; B reuses A's normal, albedo and shadow when it hit the same grain): on a grain, the normal from central differences of that grain's height at a footprint, its albedo, and sun visibility through the shells of the octaves drawn (the same march toward the sun, binary per octave, skipped on faces turned from the sun); on the matrix between drawn grains, the base normal, the statistics-only octaves' mean albedo `E_F`, and their mean Lambert factors (`K_sky_F`, `K_sun_F(el)`) times the drawn octaves' sun visibility. Each level's albedo, sky and sun factors are normalized by that level's area means (tables). The outputs are `mix(A, B, g)` (normal renormalized).
 7. **Determinism:** grain identity (which grain, octave, slot, lithology) comes only from integer hashes of (region seed, octave, cell, slot); positions and heights are continuous f32 values (CPU twin in f64, parity below).
 
+## Near-ground soil (`soil.detail`, ADR 0128, Proposed)
+
+Bare ground within 28 m, on by default in the surface resolve (`STW_SOIL=0` turns it off).
+
+- **Generator** `shaders/include/soil_gen.slang`: height and reflectance from (integer cell, region seed, 16 soil parameters): swells, gopher mounds and ground-squirrel holes, trails with bared roots, deer and coyote prints, shrinkage cracks with curled plates, sand ripples, biological crust, salt bloom, stones 62 to 4 mm, clods 31 to 1 mm, straw, damp hollows.
+- **Tiles** `shaders/soil.slang` `soil_bake`: 6 levels, texel 0.49 mm to 16 mm, 2048 x 2048 texels each, about 190 MB; at most 128 tiles of 64 x 64 a frame, coarse first.
+- **March** `soil_main`: hit, normal, sky visibility (8 directions x 4 distances), own sun shadow with penumbra. Outputs `soil.surface` (ECEF normal x sky visibility, weight) and `soil.material` (reflectance, sun visibility).
+- **Parameters** `$STW_DATA/derived/soils/aoi-v1.bin` (or `$STW_SOIL_MAP`): 577 map units at 30 m. Rebuild with `tools/soil_sda.py`, `tools/osd_colours.py`, `tools/soil_map.py`.
+- **Tools** `tools/soil_lab.sh OUT` renders the relief alone on a level plane in seconds and prints its mean against flat ground (label its pictures "soil lab", they are not the engine). `tools/soil_views.sh OUT afternoon|low` takes the live engine's views.
+
 ## Scale consistency (AGENTS.md rule 4)
 
 The tables in `src/tables.rs` are measured from the same grain function the GPU evaluates (CPU twin `src/ground.rs`: `point_sample`, `grain_normal`, `sun_visibility`, which repeats the GPU's shadow march step for step), on 4,096 shared sample points (common random numbers), one row per level (15 for the talus recipe). Built in about 0.3 s at startup.

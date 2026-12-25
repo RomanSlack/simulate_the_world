@@ -146,7 +146,7 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
         // and coarse enough to lie inside its window (0.46 m x 2^level), with a blend at the edge
         float reach = max(abs(p0.x), abs(p0.y)) / 0.46;
         float inner = max(ceil(log2(max(reach, 1e-3))), 0.0);
-        float lf = max(log2(foot * 2048.0) - 0.35, inner + smoothstep(0.80, 0.99, reach * exp2(-inner)));
+        float lf = max(log2(foot * 2048.0) - 0.7, inner + smoothstep(0.80, 0.99, reach * exp2(-inner)));
         lf = clamp(lf, 0.0, float(LEVELS) - 1.001);
         int L = int(lf);
         bool ok = false;
@@ -223,7 +223,7 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
                 {
                     if (s * sl < smax * sl)
                     {
-                        float c = h0 + 0.35 * texel + climb * s - height_near(xy + F.sun.xy * s, L);
+                        float c = h0 + 0.35 * texel + climb * s - height_at(xy + F.sun.xy * s, L);
                         // the sun's radius is 0.00465; a texel of blur keeps the edge stable
                         float half_ = 0.00465 * s + 0.6 * texel * climb + 0.15 * texel;
                         sun = min(sun, saturate(0.5 + 0.5 * c / half_));

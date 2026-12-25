@@ -267,7 +267,7 @@ impl SoilDetail {
         let units = [local.x * UNITS, local.y * UNITS];
         let cell = units.map(|u| u.floor() as i32);
         let pixel = cam.fov_y / f64::from(cam.viewport.y);
-        let finest = ((hag.max(0.02) * pixel * UNITS).log2() - 0.35).floor().clamp(0.0, LEVELS as f64 - 2.0) as usize;
+        let finest = ((hag.max(0.02) * pixel * UNITS).log2() - 0.7).floor().clamp(0.0, LEVELS as f64 - 2.0) as usize;
         let list = if on { wanted(cell, finest, &self.pages) } else { Vec::new() };
         let jobs: Vec<Job> = list
             .iter()

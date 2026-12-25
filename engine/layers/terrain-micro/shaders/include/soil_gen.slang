@@ -61,7 +61,7 @@ float s_noise(int2 p, uint k, uint salt)
 }
 
 // resolved share of a feature of size s (m) at texel t (m)
-float s_keep(float s, float t) { return smoothstep(1.6, 4.0, s / t); }
+float s_keep(float s, float t) { return smoothstep(1.2, 2.6, s / t); }
 
 // The highest grain of one size class above the bed. One to three grains per cell, each
 // wholly inside its 2 x 2 neighbourhood. Shape: a dome cut by hashed planes; `round_` blends
@@ -106,8 +106,8 @@ SGrain s_grains(int2 p, uint k, uint salt, float cover, float hr, float round_, 
                 for (uint n = 0u; n < 5u; n++)
                 {
                     float az = 1.2566 * (float(n) + 0.8 * s_b(s_mix(h3 + n), 0u));
-                    float g = 1.2 + 2.6 * s_b(s_mix(h4 + n), 1u);
-                    cut = min(cut, 0.35 + g * (0.52 + 0.30 * s_b(s_mix(h4 + n), 2u) - dot(v, float2(cos(az), sin(az)))));
+                    float g = 0.9 + 1.5 * s_b(s_mix(h4 + n), 1u);
+                    cut = min(cut, 0.30 + g * (0.58 + 0.30 * s_b(s_mix(h4 + n), 2u) - dot(v, float2(cos(az), sin(az)))));
                 }
                 float sh = lerp(min(cut, dome * 1.15), dome * 0.92, round_);
                 float z = bed + d0 * size * hr * (sh - bury * (0.5 + s_b(h3, 2u)));
@@ -154,6 +154,17 @@ float s_plates(int2 p, uint k, uint salt, out float pair, out float plate)
     return e;
 }
 
+// Distance (m) to the zero line of a noise of cell 2^k units: winding lines that never end.
+float s_line(int2 p, uint k, uint salt, out float2 across)
+{
+    int e = 1 << (int(k) - 5);
+    float v = s_noise(p, k, salt);
+    float2 gr = float2(s_noise(p + int2(e, 0), k, salt), s_noise(p + int2(0, e), k, salt)) - v;
+    float l = max(length(gr), 1e-4);
+    across = gr / l;
+    return v / l * float(e) * UNIT;
+}
+
 // A hoof or paw print at local coordinates q (m, y forward): depth profile, 1 at the floor,
 // slightly negative where the edge is pushed up.
 float s_hoof(float2 q)   // mule deer: two pointed toes, 7.5 cm long
@@ -192,14 +203,19 @@ void s_straw(int2 p, uint k, uint salt, float share, float t, inout Ground g, fl
         {
             float bow = (s_b(g1, 2u) - 0.4) * 0.16;
             float y = (dot(x, float2(-a.y, a.x)) - bow * (1.0 - al * al)) * span;
-            float w = lerp(0.00035, 0.0014, s_b(g1, 3u) * s_b(g1, 3u)) * saturate(6.0 * (1.0 - abs(al)));
+            float w = lerp(0.00030, 0.0010, s_b(g1, 3u) * s_b(g1, 3u)) * saturate(6.0 * (1.0 - abs(al)));
             float m = saturate((w - abs(y)) / t + 0.5) * min(1.0, 2.0 * w / t);
-            float3 dry = lerp(float3(0.30, 0.215, 0.115), float3(0.185, 0.150, 0.110), s_b(s_mix(g1), 0u));
-            dry *= 0.65 + 0.6 * s_b(s_mix(g1), 1u);
-            float lift = 0.0006 + 0.0022 * s_b(s_mix(g1), 2u) * (0.6 + 0.4 * al);
-            float z = bed + lift + 2.0 * w * sqrt(saturate(1.0 - (y * y) / max(w * w, 1e-9)));
-            g.rgb = lerp(g.rgb, dry, m);
-            g.h = max(g.h, lerp(g.h, z, saturate(m * 1.5)));
+            float3 dry = lerp(float3(0.34, 0.250, 0.140), float3(0.205, 0.170, 0.125), s_b(s_mix(g1), 0u));
+            dry *= 0.70 + 0.6 * s_b(s_mix(g1), 1u);
+            // it lies on the bed, one end propped a little: a stone or clod that stands higher hides it
+            float z = bed + 0.0006 + 0.0018 * s_b(s_mix(g1), 2u) * (0.5 + 0.5 * al) + 1.3 * w * sqrt(saturate(1.0 - (y * y) / max(w * w, 1e-9)));
+            // a profile no sharper than the texels can carry, or its edge turns into stairs
+            float r2 = saturate(1.0 - (y * y) / ((w + 1.1 * t) * (w + 1.1 * t)));
+            if (z > g.h)
+            {
+                g.rgb = lerp(g.rgb, dry, m);
+                g.h = lerp(g.h, z, r2 * r2 * (3.0 - 2.0 * r2) * min(1.0, 3.0 * w / t));
+            }
         }
     }
 }
@@ -226,11 +242,24 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     float loose = 1.0 - sealed;
     float rough = lerp(1.0, 0.30, flat_);
 
-    float h = rough * (0.030 * n4m + 0.020 * n1m + 0.013 * n50 + 0.0085 * n25 + (0.35 + 0.65 * loose) * (0.0060 * n12 + 0.0042 * n6 + 0.0028 * n3 + 0.0016 * n1));
+    float h = rough * (0.030 * n4m + 0.020 * n1m + 0.013 * n50 + 0.0085 * n25 + (0.40 + 0.60 * loose) * (0.0090 * n12 + 0.0065 * n6 + 0.0042 * n3 + 0.0022 * n1));
     float hollow = saturate(0.5 - 1.1 * n1m - 0.8 * n50 - 0.5 * n25);
+
+    // ---- trail: feet and hooves keep a line bare, sunk and sealed. About one per 60 m
+    float trail = 0.0;
+    {
+        float2 ac;
+        float e = abs(s_line(p, 17u, seed ^ 0x6001u, ac)) + 0.09 * n1m + 0.10 * n50 + 0.13 * n25 + 0.09 * n12;
+        float used = smoothstep(-0.10, 0.10, s_noise(p, 18u, seed ^ 0x6002u)) * (1.0 - flat_);
+        trail = used * (1.0 - smoothstep(0.08, 0.32, e));
+        h += used * (0.008 * exp(-pow((e - 0.36) / 0.10, 2.0)) - 0.024 * (1.0 - smoothstep(0.02, 0.36, e)));
+        sealed = lerp(sealed, 1.0, 0.85 * trail);
+        loose = 1.0 - sealed;
+    }
 
     // ---- gopher mound: one per 8 m cell at most, a low fan of fresh crumbs
     float fresh = 0.0;
+    float burrow = 0.0;
     {
         float2 f;
         int2 c = s_cell(p, 14u, f);
@@ -241,7 +270,11 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
             float rad = 0.16 + 0.12 * s_b(m, 2u);
             float d = length(r * float2(1.0, 0.85)) / rad + 0.35 * n25 + 0.22 * n12;
             fresh = 1.0 - smoothstep(0.75, 1.15, d);
-            h += 0.075 * (1.0 - smoothstep(0.0, 1.25, d)) * (0.8 + 0.5 * n12);
+            h += 0.050 * (1.0 - smoothstep(0.0, 1.25, d)) * (0.8 + 0.5 * n12);
+            // one in three is a ground squirrel's: the hole stays open at the edge of its fan
+            float hole = length((r - float2(0.0, 0.9 * rad)) * float2(1.0, 1.25)) - 0.036 - 0.006 * n6;
+            if (s_b(s_mix(m), 0u) < 0.33) burrow = 1.0 - smoothstep(-0.010, 0.006, hole);
+            h = lerp(h, -0.055, burrow);
         }
     }
 
@@ -279,7 +312,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     // ---- fine-earth colour
     float3 dry = s.dry.rgb;
     float3 rgb = dry * (1.0 + 0.16 * n1m + 0.12 * n25 + 0.10 * n6 + 0.08 * n3);
-    rgb *= lerp(0.86, 1.08, sealed);                    // a sealed skin is paler than crumbs
+    rgb *= lerp(0.86, 1.08, sealed) * (1.0 + 0.10 * trail);                    // a sealed skin is paler than crumbs
     rgb = lerp(rgb, dry * float3(0.70, 0.67, 0.64), 0.8 * fresh);   // fresh earth is moist
 
     // ---- cracks
@@ -296,9 +329,9 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
             float cs = float(1u << kk) * UNIT;
             float pair, plate;
             float e = s_plates(pw, kk, seed ^ (0x5001u + lv), pair, plate) * cs;
-            float open_ = strength * smoothstep(lv == 0u ? 0.75 - 0.75 * strength : 1.25 - 0.8 * strength, 1.0, pair + 0.25 * n12 + 0.0001);
-            float w = cs * (lv == 0u ? 0.055 : 0.040) * open_;
-            float kp = s_keep(2.5 * w + 1e-6, t) ;
+            float open_ = lv == 0u ? strength * lerp(smoothstep(0.55, 1.0, pair + 0.3 * n12), 0.45 + 0.55 * pair, saturate(1.6 * strength - 0.5)) : strength * smoothstep(0.55, 1.0, pair + 0.3 * n12);
+            float w = cs * (lv == 0u ? 0.050 : 0.035) * open_;
+            float kp = s_keep(2.2 * w + 1e-6, t);
             float in_ = 1.0 - smoothstep(0.35 * w, w + 0.0004, e);
             float depth = min(0.22 * cs, 6.0 * w) * open_;
             h -= kp * depth * in_;
@@ -306,7 +339,9 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
             h += kp * open_ * cs * 0.030 * (exp(-e / (0.09 * cs)) - 0.35) * (1.0 - in_);
             wall = max(wall, kp * in_);
             rgb *= 1.0 + 0.16 * open_ * (plate - 0.5);
-            rgb *= lerp(1.0, 0.80, (1.0 - kp) * open_ * saturate(2.0 * w / cs) * 4.0);
+            // a crack thinner than a texel is a dark line of its share, then the plate's mean tone
+            float line_ = saturate((w - e) / t + 0.5) * min(1.0, 2.0 * w / t);
+            rgb *= 1.0 - 0.75 * (1.0 - kp) * lerp(4.0 * w / cs, line_, s_keep(0.5 * cs, t));
         }
     }
 
@@ -321,8 +356,26 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
         h += ripple * 0.0045 * (x < 0.68 ? x / 0.68 : (1.0 - x) / 0.32);
     }
 
+    // ---- tree and shrub roots laid bare where a trail has worn a humus soil down
+    float root = 0.0;
+    float rooty = trail * smoothstep(0.28, 0.50, om);
+    if (rooty > 0.0)
+    {
+        for (uint i = 0u; i < 2u; i++)
+        {
+            float2 ac;
+            float r0 = lerp(0.006, 0.016, s_b(s_hash(p >> int2(13), seed ^ (0x6101u + i)), 0u));
+            float e = abs(s_line(p, 12u - i, seed ^ (0x6011u + i), ac)) / r0;
+            float up = rooty * smoothstep(-0.05, 0.15, s_noise(p, 11u, seed ^ (0x6021u + i))) * s_keep(2.0 * r0, t);
+            float z = up * r0 * 1.1 * sqrt(saturate(1.0 - e * e));
+            if (z > 0.0002) { h += z; root = max(root, saturate(2.0 * z / r0)); }
+        }
+        float bark = 0.75 + 0.6 * s_noise(p, 4u, seed ^ 0x6031u) + 0.5 * n1;
+        rgb = lerp(rgb, float3(0.150, 0.110, 0.078) * bark, 0.9 * root);
+    }
+
     // ---- biological crust: dark, knobby, only where nothing scours it
-    float bc = bio * smoothstep(-0.05, 0.40, 0.8 * n50 + 0.7 * n25 + 0.35 * n12 - 0.25 * n1m) * (1.0 - fresh);
+    float bc = bio * smoothstep(-0.15, 0.60, 0.55 * n50 + 0.6 * n25 + 0.5 * n12 + 0.5 * n6 + 0.4 * n3 - 0.25 * n1m) * (1.0 - fresh) * (1.0 - trail);
     {
         float knob = s_noise(p, 5u, seed ^ 0x81u) * s_keep(0.0156, t);
         float fine = s_noise(p, 4u, seed ^ 0x82u) * s_keep(0.0078, t);
@@ -334,10 +387,11 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- salt bloom on rims and rises
-    float white = salt * smoothstep(-0.35, 0.45, 0.8 * n50 + 0.6 * n12 + 0.4 * n3 + 0.5 * salt - 0.6 * hollow) * (1.0 - wall);
-    rgb = lerp(rgb, float3(0.56, 0.52, 0.45), 0.75 * white);
+    float white = salt * smoothstep(-0.30, 0.60, 0.5 * n50 + 0.6 * n12 + 0.6 * n6 + 0.5 * n3 + 0.4 * salt - 0.35 * hollow) * (1.0 - wall);
+    rgb = lerp(rgb, float3(0.56, 0.52, 0.45), 0.60 * white);
     h += 0.0012 * white * (1.0 + s_noise(p, 3u, seed ^ 0x91u) * s_keep(0.0039, t));
 
+    h = clamp(h, -0.055, 0.060);                        // the march looks between -60 and +90 mm
     g.h = h;
     g.rgb = rgb;
     g.open = 1.0;
@@ -345,7 +399,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     // ---- stones, coarse to fine; those too small to resolve leave their mean colour
     float3 stone_mean = s.lith.rgb;
     // gravel gathers in patches and in the lag between clods
-    float lag = stony * saturate(0.75 + 0.9 * n1m + 0.6 * n25) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white);
+    float lag = stony * saturate(0.75 + 0.9 * n1m + 0.6 * n25) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
     float cov[5] = { 0.10, 0.22, 0.34, 0.36, 0.30 };   // 62, 31, 16, 8, 4 mm at full stoniness
     float bed = h;
     bool stone = false;
@@ -381,9 +435,9 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- clods and crumbs of the soil itself
-    if (!stone)
+    if (!stone && root < 0.3)
     {
-        float crumbly = saturate(loose * (0.55 + 0.9 * clay + 0.5 * om) + 0.9 * fresh) * (1.0 - 0.8 * flat_) * (1.0 - 0.6 * bc);
+        float crumbly = (1.0 - burrow) * saturate(loose * (0.55 + 0.9 * clay + 0.5 * om) + 0.9 * fresh) * (1.0 - 0.8 * flat_) * (1.0 - 0.6 * bc);
         float cc[6] = { 0.10, 0.20, 0.32, 0.42, 0.45, 0.40 };  // 31, 16, 8, 4, 2, 1 mm
         bed = g.h;
         for (int i = 0; i < 6; i++)
@@ -410,24 +464,25 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- straw and leaf bits lodge in hollows
-    float lit = s.lith.w * saturate(0.55 + 0.7 * n50 + 0.7 * n25 + 0.35 * hollow) * (1.0 - fresh);
+    float lit = s.lith.w * saturate(0.55 + 0.7 * n50 + 0.7 * n25 + 0.35 * hollow) * (1.0 - fresh) * (1.0 - 0.8 * trail);
     if (lit > 0.01)
     {
         float kp = 1.0 - smoothstep(0.0018, 0.0045, t);
-        float mean_cover = 0.42 * lit;
+        float mean_cover = 0.28 * lit;
         g.rgb = lerp(g.rgb, float3(0.215, 0.165, 0.105), mean_cover * (1.0 - kp));
         if (kp > 0.0)
         {
-            float b2 = g.h;
-            for (uint i = 0u; i < 3u; i++) s_straw(p, 5u, seed ^ (0xC001u + i * 0x11u), kp * 0.60 * lit, t, g, b2);
-            for (uint i = 0u; i < 4u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.60 * lit, t, g, b2);
-            for (uint i = 0u; i < 3u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.45 * lit, t, g, b2);
+            float b2 = h;
+            for (uint i = 0u; i < 3u; i++) s_straw(p, 5u, seed ^ (0xC001u + i * 0x11u), kp * 0.42 * lit, t, g, b2);
+            for (uint i = 0u; i < 4u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.42 * lit, t, g, b2);
+            for (uint i = 0u; i < 3u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.32 * lit, t, g, b2);
         }
     }
 
     // ---- moisture: hollows, cracks and prints stay dark (moist soil is 0.35 to 0.45 of dry,
     // measured-optics.md)
-    float wet = saturate(s.dry.w * (0.35 + 1.1 * hollow) + 0.25 * s.dry.w * wall + 0.3 * s.dry.w * max(trod, 0.0));
+    g.rgb *= 1.0 - 0.65 * burrow;                       // the shaft below the relief's floor
+    float wet = saturate(s.dry.w * (0.45 + 0.8 * hollow + 0.35 * n6) + 0.25 * s.dry.w * wall + 0.3 * s.dry.w * max(trod, 0.0));
     g.rgb *= lerp(float3(1.0), float3(0.42, 0.38, 0.35), wet);
     g.rgb = clamp(g.rgb, 0.008, 0.80);
     return g;
