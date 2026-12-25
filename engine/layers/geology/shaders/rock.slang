@@ -55,7 +55,7 @@ struct RockFrame
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
-    int4 cam_j;             // camera - anchor in the joint frame (n_ja, n_jb, up0), 2^-8 m units (floor)
+    int4 cam_j;             // camera - anchor in the block frame (strike, down dip, bed normal), 2^-8 m units (floor)
     float4 cam_jsub;        // its fraction
 };
 
@@ -193,6 +193,14 @@ QzOut weathered_quartzite(QzIn i)
     return o;
 }
 
+// The blocks' axes: along strike, down the dip, across the beds. The great slabs of the face are
+// bedding planes and its clefts run down the dip.
+float3x3 block_frame()
+{
+    float3 strike = normalize(cross(F.up0.xyz, F.n_bed.xyz));
+    return float3x3(strike, cross(F.n_bed.xyz, strike), F.n_bed.xyz);
+}
+
 // The quartzite material at camera-relative position p (normal n, footprint fp): writes
 // geology.rock_albedo and geology.rock_normal.
 void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone)
@@ -228,7 +236,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
     if (F.mat_on.z == 2u)
     {
-        float3x3 N = float3x3(F.n_ja.xyz, F.n_jb.xyz, F.up0.xyz);
+        float3x3 N = block_frame();
         LatticePoint3 qj;
         float3 uj = F.cam_jsub.xyz + mul(N, p) * 256.0;
         float3 fj = floor(uj);
@@ -544,10 +552,10 @@ float mask_margin(uint m, uint face, int2 ci, float2 pos)
 // joints between them, and loose stones lie on the soil below, thinning out with the margin.
 float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
 {
-    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * edge_noise(key);
+    v += 4.0 * value_noise(key, 20u) + NOISE_AMP * qz_w(1.2, fp) * edge_noise(key);
     if (abs(v) > 26.0)
         return v > 0.0 ? 1.0 : 0.0;
-    float3x3 N = float3x3(F.n_ja.xyz, F.n_jb.xyz, F.up0.xyz);
+    float3x3 N = block_frame();
     LatticePoint3 q;
     float3 u = F.cam_jsub.xyz + mul(N, p) * 256.0;
     float3 fl = floor(u);
@@ -557,22 +565,22 @@ float outcrop_cover(float v, float3 p, float3 n, float fp, uint3 key)
     float soft = 9.0 * (1.0 - w2) + 4.0 * (1.0 - w05) + 1.0; // what the unresolved blocks blur
     if (w2 > 0.0)
     {
-        RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, N, n);
+        RfCell c = rf_cell(q, 0.0, uint3(9u), 0x51u, 0.64, N, n);
         v += w2 * (16.0 * rf_u(c.h.x) - 8.0 - 5.0 * exp(-c.d * 5.0));
     }
     if (w05 > 0.0)
     {
-        RfCell c = rf_cell(q, 0.0, uint3(7u), 0x52u, N, n);
+        RfCell c = rf_cell(q, 0.0, uint3(7u), 0x52u, 0.64, N, n);
         v += w05 * (9.0 * rf_u(c.h.x) - 4.5 - 4.0 * exp(-c.d * 18.0));
     }
     float cover = smoothstep(-soft, soft, v);
     // loose stones, 0.1 to 0.25 m
-    float share = 0.42 * smoothstep(-20.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * value_noise(key, 22u));
+    float share = 0.42 * smoothstep(-20.0, -1.0, v) * saturate(0.6 + 1.1 * value_noise(key, 20u) + 1.1 * qz_w(2.4, fp) * value_noise(key, 22u));
     float w02 = qz_w(0.25, fp);
     float stones = share * 0.7;
     if (w02 > 0.0 && share > 0.0)
     {
-        RfCell c = rf_cell(q, 0.0, uint3(6u), 0x53u, N, n);
+        RfCell c = rf_cell(q, 0.0, uint3(6u), 0x53u, 0.64, N, n);
         float s = step(rf_u(c.h.y), share) * saturate((c.d - 0.012) / max(fp, 0.004) + 0.5);
         stones = lerp(stones, s, w02);
     }
@@ -652,7 +660,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // Soil does not hold on a wall: what the drawn surface shows as steeper than about
         // 45 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
-        float wall = smoothstep(0.80, 0.56, dot(nu, up));
+        float wall = 1.0 - smoothstep(0.56, 0.80, dot(nu, up));
         float far = max(c.f, wall);
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
@@ -660,7 +668,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
             own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
-        else if (c.mask != NO_SLOT && l < 4.0)
+        else if (c.mask != NO_SLOT && l < 5.0)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
@@ -713,10 +721,7 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
     float3 n;
     if (tn.w > 0.5)
-    {
-        n = normalize(tn.xyz * 2.0 - 1.0);
-        n = dot(n, p) > 0.0 ? -n : n; // facing the camera
-    }
+        n = normalize(tn.xyz * 2.0 - 1.0); // may face slightly away on a ridge: never negate it (the resolve does not)
     else
         n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
