@@ -105,7 +105,11 @@ pub fn plant(kind: Kind, days: f32, u: f32) -> Plant {
     let k = kind as usize;
     let turned = if kind == Kind::None { 0.0 } else { smoothstep(-8.0, 8.0, days) };
     let keep = 1.0 - smoothstep(FALL[k][0], FALL[k][1], days);
-    let hue = if kind == Kind::Aspen { 1.0 - smoothstep(0.78, 0.98, u) } else { u };
+    let hue = match kind {
+        Kind::Aspen => 1.0 - smoothstep(0.78, 0.98, u),
+        Kind::Maple => 0.5 + 0.35 * (u - 0.5),
+        _ => u,
+    };
     let canopy = std::array::from_fn(|c| {
         let leaf = lerp(GREEN[k][c], lerp(HUE0[k][c], HUE1[k][c], hue), turned);
         lerp(BARE[k][c], leaf, keep) / GREEN[k][c]
