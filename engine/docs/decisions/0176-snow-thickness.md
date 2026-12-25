@@ -13,9 +13,9 @@ F was fitted to MODIS, which counts grass and brush standing out of the snow as 
 ## Decision
 
 - Bake a thickness d (m) on the three nested grids of the lay field, from the measured depth of the cell: wind moves it within 1 km with mass kept, slopes shed what is over their holding depth to the lower neighbours (Gruber 2007), sun and air melt it in spring.
-- Cover is a result. Ground roughness r has P(r < d) = tanh(d / z), with z 3 cm on open ground and 30 cm (ledge depth) on walls. A pixel is snow where d is over r. Texels hold area means of d and of cover, so every distance shows the same share.
+- Cover is a result. Ground roughness r has P(r < d) = tanh(d / z), with z 1.5 cm on open ground and 30 cm (ledge depth) on walls. A pixel is snow where d is over r. Texels hold area means of d and of cover, so every distance shows the same share.
 - What the fitted F has beyond the ground's own roughness is plants: they show as patches under 8 m from the distance where drawn grass ends.
-- The snow edge is thin: opacity follows the local thickness, and melting edges leave wet ground.
+- The snow edge is thin: opacity follows the local thickness.
 
 ## Alternatives considered
 

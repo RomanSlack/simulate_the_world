@@ -190,7 +190,8 @@ Lay lay_at(float3 p, float foot)
 }
 
 // Snow thickness on the terrain (src/depth.rs), same grids: r sqrt(thickness / 8 m), g cover,
-// b cosine of the slope, a sun dose / 2. Mips are area means of thickness and cover.
+// b cosine of the slope, a sun dose / 2. Mips are area means of thickness and cover. Each grid ends
+// 490 m inside its border: slides from outside and the 500 m means are missing there.
 struct SnowPack
 {
     float w;     // 1 where the field is known
@@ -209,7 +210,7 @@ SnowPack pack_at(float3 p, float foot)
     [unroll] for (uint k = 0u; k < 3u; ++k)
     {
         float2 uv = x / F.lay_cell[k];
-        float w = (1.0 - o.w) * (1.0 - smoothstep(0.43, 0.49, max(abs(uv.x), abs(uv.y)))) * F.lay_rel.w;
+        float w = (1.0 - o.w) * (1.0 - smoothstep(0.36, 0.42, max(abs(uv.x), abs(uv.y)))) * F.lay_rel.w;
         if (w > 0.0)
         {
             float4 t = lay_map.SampleLevel(lin, float3(uv + 0.5, float(k)), log2(max(foot / F.lay_cell[k], 1.0)));
@@ -620,14 +621,13 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             s = lerp(f_eff, fine, keep);
         }
     }
-    float wetRing = 0.0;
     if (thick && f_ground > 0.0 || thick && F.lay_n.w > 0.0)
     {
         SnowPack pk = pack_at(p, foot);
         if (pk.w > 0.0)
         {
             // Roughness the snow has to bury (depth::roughness), and the storm's own fall on it.
-            float rough = lerp(0.03, 0.30, saturate((0.77 - pk.cosine) / 0.13));
+            float rough = lerp(0.015, 0.30, saturate((0.77 - pk.cosine) / 0.13));
             float cover = clamp(pk.cover, 0.0, 0.9995);
             cover = clamp(1.0 - (1.0 - cover) * (1.0 - tanh(stormDepth * smoothstep(0.55, 0.77, pk.cosine) / rough)), 0.0005, 0.9995);
             // Ground roughness as a height: r = rough atanh(u), u uniform from the octaves below
@@ -680,9 +680,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             float si = fine * lerp(1.0, veil, sharp);
             thin = exp(-max(t, 0.0) / 0.05) * sharp;
             // Plants: the fitted share F also counts what stands out of the snow. Near the eye
-            // the grass is drawn, so its part is left out there.
-            float open = max(tanh(max(4.0 * depth4, 1e-4) / 0.03), 0.02);
-            float plants = saturate(1.0 - f_ground / open) * smoothstep(0.66, 0.80, pk.cosine);
+            // the grass is drawn, so its part is left out there. At most 0.3: over the valley the fit also
+            // counts roads and roofs, which this world does not have (estimate).
+            float open = max(tanh(max(4.0 * depth4, 1e-4) / 0.015), 0.02);
+            float plants = min(1.0 - f_ground / open, 0.3) * smoothstep(0.66, 0.80, pk.cosine);
             plants *= F.egrid.x > 0.5 ? smoothstep(30.0, 160.0, dist) : 1.0;
             if (plants > 0.0 && f_ground > 0.0)
             {
@@ -692,7 +693,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 for (uint o = 0u; o < no; o++)
                 {
                     uint w = F.oct[o].w;
-                    if (w >= 8u && w <= 11u)
+                    if (w >= 7u && w <= 10u)
                     {
                         float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
                         va += 1.0;
@@ -709,7 +710,6 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 float zv = atanh(2.0 * clamp(1.0 - plants, 0.001, 0.999) - 1.0) / 0.851;
                 si *= phi((zv - v / sqrt(va)) / sqrt(1.0 - vk / va + 0.04));
             }
-            wetRing = 0.35 * max(settled, F.lay_n.w) * pk.w * sharp * (1.0 - fine) * exp(min(t, 0.0) / 0.02);
             s = lerp(s, si * smoothstep(0.0, 0.17, dot(n, up)), pk.w);
             lay.w = pk.w;
             lay.dose = pk.dose;
@@ -809,8 +809,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float k = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), level - float(l0));
         lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * saturate(sun_vis.Load(int3(px, 0))));
     }
-    // Meltwater darkens the ground beside a melting edge: opacity without colour.
-    out_snow.Store(id.xy, float4(s * lit, s + (1.0 - s) * wetRing));
+    out_snow.Store(id.xy, float4(s * lit, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.

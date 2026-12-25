@@ -24,7 +24,7 @@ pub type Pack<'a> = dyn Fn(f64, f64) -> (f32, f32) + Send + Sync + 'a;
 
 /// Height scale (m) of the ground's own roughness under grass: clods, thatch, small stones
 /// (estimate). The rest of the fitted scale is plants standing out of the snow.
-pub const Z_GROUND: f32 = 0.03;
+pub const Z_GROUND: f32 = 0.015;
 /// On rock walls snow lies on ledges about this deep (m, estimate).
 pub const Z_LEDGE: f32 = 0.30;
 /// Thickness is stored as sqrt(d / D_MAX).
@@ -227,7 +227,7 @@ mod tests {
         // Valley floor of 2026-12-07: 4.2 cm.
         let l = world(341.0, 0.042, 0.37);
         let c = mean(&l, &l.cover, -900.0, -400.0);
-        assert!((0.75..0.97).contains(&c), "{c}");
+        assert!(c > 0.93, "{c}");
     }
 
     #[test]
@@ -246,5 +246,31 @@ mod tests {
         let l = world(163.0, 0.0, 0.0);
         let share = mean(&l, &l.cover, -900.0, 900.0);
         assert!(share < 0.05, "{share}");
+    }
+
+    /// The next grid takes over where the finer one ends, so both must hold the same snow there.
+    #[test]
+    fn grids_agree_at_the_hand_over() {
+        let at = |cell: f64, n: usize| bake(&wall, &|_, _| (0.6, 1.0), A, n, cell, 20.0, &Season::new(20.0, vec![(90.0, 1.0)]));
+        let l = [at(4.0, 768), at(12.0, 256)];
+        for (name, x0, x1) in [("wall", 12.0, 84.0), ("fan", -60.0, 0.0), ("plain", -900.0, -500.0), ("all", -900.0, 900.0)] {
+            let v = |f: &dyn Fn(&Depth) -> f32| (f(&l[0]), f(&l[1]));
+            let (d, c) = (v(&|g| band(g, &g.d, x0, x1)), v(&|g| band(g, &g.cover, x0, x1)));
+            eprintln!("hand-over {name}: thickness {d:?} cover {c:?}");
+            assert!((c.0 - c.1).abs() < 0.10, "{name} cover {c:?}");
+            assert!((d.0 - d.1).abs() < 0.10 * d.0.max(0.3), "{name} thickness {d:?}");
+        }
+    }
+
+    /// Mean over the middle 1 km north-south, x0 to x1 metres east.
+    fn band(l: &Depth, v: &[f32], x0: f64, x1: f64) -> f32 {
+        let s: Vec<f32> = (0..v.len())
+            .filter(|k| {
+                let c = |i: usize| (i as f64 + 0.5 - l.n as f64 / 2.0) * l.cell_m;
+                (x0..x1).contains(&c(k % l.n)) && c(k / l.n).abs() < 500.0
+            })
+            .map(|k| v[k])
+            .collect();
+        s.iter().sum::<f32>() / s.len() as f32
     }
 }

@@ -4,8 +4,8 @@
 # Poses: snow high wall late plain cleft olympus. Shared GPU lock, no timing claims.
 set -uo pipefail
 OUT=$(realpath -m "$1"); shift; mkdir -p "$OUT"
-# Raw frames stay on the pod, outside the synced worktree. Nothing is deleted: use a new OUT_DIR per run.
-RAW=/root/raw-water-snow-b2/$(date +%m%d-%H%M%S)-$$
+# Raw frames stay on the pod, outside the synced worktree; the next run writes over them.
+RAW=/root/raw-water-snow-b2
 POSES=$1; shift
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
@@ -18,6 +18,7 @@ one() { # name, flags...
 pose() {
   local n=$1; shift
   case $n in
+    bare)    one $n --scene fresh-snow --clouds --trees --rock --forest --materials analytic "$@";;
     snow)    one $n --scene fresh-snow $FULL "$@";;
     plain)   one $n --stand 40.701214,-111.858794,140,-14 --fov 60 --utc 2026-12-07T17:30 --snow $FULL "$@";;
     high)    one $n --stand 40.60640,-111.69290,150,-2 --eye 3 --fov 55 --utc 2026-12-07T18:00 --snow $FULL "$@";;
