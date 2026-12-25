@@ -227,6 +227,7 @@ pub enum CameraResponse {
     /// `x^n / (x^n + k^n) (1 + k^n)` with n = 1.0976, k = 0.2343 (rms 0.004, max 0.014),
     /// x = 1.4677 times the signal so the meter's 10.4% lands on 118 of 255 (ISO 12232 SOS).
     /// Replaces curve and sRGB encoding: DoRF curves map irradiance to the final pixel.
+    /// From 0.8 of white up a shoulder replaces its hard clip (camera-optics-0020).
     DorfDigitalMedian,
     /// Measured phone rendering (camera-optics-0003): population median of 46 daylight HDR+
     /// burst pairs (Hasinoff et al. 2016; merged linear raw vs the phone's own JPEG) relative

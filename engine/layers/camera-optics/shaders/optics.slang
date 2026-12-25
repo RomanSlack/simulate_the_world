@@ -625,7 +625,7 @@ void finish(uint3 id : SV_DispatchThreadID)
         // Sensor: photon shot noise (Poisson, Gaussian approximation) plus read noise,
         // in electrons, seeded by (pixel, frame, seed) only.
         float fwc = P.sensor.x;
-        float3 e = max(c, 0.0) * fwc;
+        float3 e = min(max(c, 0.0), 1024.0) * fwc; // finite: a value past half-float range would turn NaN in the curve
         float3x3 nz = sensor_noise(int2(id.xy));
         e += sqrt(e) * nz[0] + P.sensor.y * nz[1];
         if (P.misc.w != 0u)
@@ -673,8 +673,15 @@ void finish(uint3 id : SV_DispatchThreadID)
             // DoRF curves are normalised to their own measured range, so their irradiance
             // scale is free: anchored so the meter's 10.4% of saturation lands on the ISO
             // 12232 standard output (18% grey at 118 of 255): x = 1.4677 c.
-            float3 xn = pow(min(max(c, 0.0) * 1.4677, 1.0), float3(n, n, n));
+            // Alone, the curve burns out 2.7 stops over the metered level, a third of a sunlit white
+            // card. From 0.8 of white up, a shoulder keeps what lies above (unclipped signal): same
+            // value and slope at 0.8, then white is approached by exp(-1.02 stops). Below 0.8 nothing
+            // changes. Within 1 code of the 92-camera median 3 stops over the meter (camera-optics-0020).
+            float3 x = max(e / fwc, 0.0) * 1.4677;
+            float3 xn = pow(x, float3(n, n, n));
             c = xn / (xn + kn) * (1.0 + kn);
+            float3 roll = 1.0 - 0.2 * exp(-1.02 * log2(max(x, 0.437) / 0.437));
+            c = float3(c.r > 0.8 ? roll.r : c.r, c.g > 0.8 ? roll.g : c.g, c.b > 0.8 ? roll.b : c.b);
             if (P.wb.w > 0.5)
             {
                 float3 y = shadow_chroma(float3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b)));
