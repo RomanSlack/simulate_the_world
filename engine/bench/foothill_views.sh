@@ -27,12 +27,21 @@ one() {
 pose() { python3 -c "
 import json;v=json.load(open('bench/mountains/views.json'))['$1'];p=v['pose'];W,H=v['size']
 print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%(p['lat'],p['lon'],p['heading_true'],p['pitch'],p['hag'],p['fov_v_deg'],W,H,v['utc'])+(' --aod %s'%v['aod550'] if 'aod550' in v else ''))"; }
+# VIEWS=FILE: every still of the list from one start (STW_VIEWS, apps/stw), all at vv009's sun
+if [ -n "${VIEWS:-}" ]; then
+  export STW_VIEWS=$(realpath "$VIEWS") STW_KNOBS=$OUT/knobs.txt
+  tools/gpu-lock --shared timeout 280 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT" --warm "${WARM:-60}" --size 1600x900 \
+    --stand 40.518969,-111.900714,60,1 --eye 40 --utc 2016-07-06T20:36:29 --aod 0.075 ${FULL2:-$FULL} "$@" > "$OUT/log.txt" 2>&1 || tail -5 "$OUT/log.txt"
+  grep -m1 -E "wgpu error|panicked" "$OUT/log.txt"
+  for p in "$OUT"/*.ppm; do python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[1][:-4]+'.jpg', quality=93)" "$p" && rm "$p"; done
+  exit
+fi
 for v in $LIST; do
   while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-2}" ]; do wait -n; done
   case $v in
     vv*) one $v $(pose $v) --trees --forest --rock --shrubs --materials analytic "$@" & ;;
     zoom009) one $v $(pose vv009 | sed 's/--fov [0-9.]*/--fov 6/; s/,-5.850/,1.0/; s/--size [0-9x]*/--size 1600x900/') --trees --forest --rock --shrubs --materials analytic "$@" & ;;
-    oak300) one $v --stand ${OAK:-40.6700,-111.7900,110,-6} --eye 60 --fov 40 --size 1600x1066 --utc 2012-08-25T17:00 $FULL "$@" & ;;
+    oak300) one $v --stand ${OAK:-40.6700,-111.7900,110,-6} --eye ${EYE:-60} --fov 40 --size 1600x1066 --utc 2012-08-25T17:00 $FULL "$@" & ;;
     *) echo "unknown view $v" ;;
   esac
 done
