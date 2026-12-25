@@ -28,6 +28,8 @@ use crate::{COVER_TABLE_N, GNOISE3_RMS, pixel_cover};
 /// Lattice level of the tree cells (ecology's leaf level).
 pub const TREE_LEVEL: u32 = 21;
 const SH: u32 = 32 - TREE_LEVEL;
+/// Cells along a cube face.
+const FACE: u32 = 1 << TREE_LEVEL;
 /// Cells per side of the map (about 11 km) and of its skip blocks.
 pub const MAP_N: usize = 2560;
 pub const BLOCK: usize = 4;
@@ -145,7 +147,9 @@ struct Ground {
 impl Ground {
     fn new(height: &HeightKeyFn, face: u8, i0: u32, j0: u32, n: usize) -> Self {
         let w = n + 2 * PAD;
-        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, centre(i0 + x as u32 - PAD as u32), centre(j0 + y as u32 - PAD as u32)) as f32).collect::<Vec<_>>()).concat();
+        // The pad stops at the face's edge: the coordinates past it wrap to the far side of the face.
+        let on = |c: u32, k: usize| centre((c + k as u32).saturating_sub(PAD as u32).min(FACE - 1));
+        let h: Vec<f32> = rows(w, |y| (0..w).map(|x| height(face, on(i0, x), on(j0, y)) as f32).collect::<Vec<_>>()).concat();
         let mut sum = vec![0i64; (w + 1) * (w + 1)];
         for y in 0..w {
             let mut row = 0;
@@ -177,7 +181,8 @@ impl NearPlacement {
         // (rise per metre east, north) from height steps along them must not depend on the window.
         const TILE: u32 = 6;
         let axes = |ti: u32, tj: u32| {
-            let (ci, cj) = ((ti << TILE) + (1 << (TILE - 1)), (tj << TILE) + (1 << (TILE - 1)));
+            let mid = |t: u32| (t.min((FACE - 1) >> TILE) << TILE) + (1 << (TILE - 1));
+            let (ci, cj) = (mid(ti), mid(tj));
             let at = |di: u32, dj: u32| {
                 let (la, lo) = geodetic_from_normal(finest_to_normal(face, centre(ci + di), centre(cj + dj)));
                 geodetic_to_ecef(la, lo, 0.0)
@@ -192,7 +197,7 @@ impl NearPlacement {
         let tiles: Vec<[Vec2; 2]> = (0..nt * nt).map(|k| axes(ti0 + k % nt, tj0 + k / nt)).collect();
         let trees = rows(n, |y| {
             let mut out = Vec::new();
-            for x in 0..n {
+            for x in (0..n).filter(|x| (i0 + *x as u32).max(j0 + y as u32) < FACE) {
                 let [ai, aj] = tiles[((((j0 + y as u32) >> TILE) - tj0) * nt + ((i0 + x as u32) >> TILE) - ti0) as usize];
                 let grad = |di: f32, dj: f32| Vec2::new(di * aj.y - dj * ai.y, dj * ai.x - di * aj.x) / ai.perp_dot(aj);
                 if let Some(t) = self.tree(&g, face, [i0, j0], [x as u32, y as u32], &grad) {
@@ -387,7 +392,7 @@ impl NearPlacement {
     /// The map centred on the block nearest to a point.
     pub fn gpu_map(&self, lat: f64, lon: f64) -> GpuMap {
         let (k, _) = normal_to_key(normal_from_geodetic(lat, lon), TREE_LEVEL as u8);
-        let o = |c: u32| c.saturating_sub(MAP_N as u32 / 2) & !(BLOCK as u32 - 1);
+        let o = |c: u32| c.saturating_sub(MAP_N as u32 / 2).min(FACE - MAP_N as u32) & !(BLOCK as u32 - 1);
         let w = self.trees(k.face, o(k.i), o(k.j), MAP_N);
         let nb = MAP_N / BLOCK;
         let mut words = vec![[0u32; 2]; MAP_N * MAP_N + nb * nb];

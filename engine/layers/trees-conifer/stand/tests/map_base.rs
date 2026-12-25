@@ -1,10 +1,11 @@
 //! Trees of the map stand on the ground at their own stem (ADR 0090).
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use stw_ecology::pages::PageSet;
 use stw_ecology::{CommunityField, communities};
 use stw_planet_shape::cube::normal_to_key;
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
-use stw_trees_conifer_stand::map::RockAt;
+use stw_trees_conifer_stand::map::{RockAt, TREE_LEVEL};
 use stw_trees_conifer_stand::near::NearPlacement;
 use stw_trees_conifer_stand::pass::{forms_table, seeds};
 
@@ -35,6 +36,7 @@ fn bases_follow_ribs_narrower_than_two_cells() {
         height_key: Arc::new(|_, i, _| ribs(i)),
         rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.4), margin: None }))),
         albedo: Arc::new(|_| None),
+        taken: None,
     };
     let trees = place.trees_around(lat, lon, 150.0);
     assert!(trees.len() > 50, "{} trees", trees.len());
@@ -46,4 +48,42 @@ fn bases_follow_ribs_narrower_than_two_cells() {
     }
     eprintln!("{} trees, worst base {worst:.3} m off the ground", trees.len());
     assert!(worst < 0.02, "a base is {worst:.2} m off the ground");
+}
+
+/// At a cube face's edge the window reads no ground and grows no trees past the edge: the
+/// coordinates there wrapped to the far side of the face, 9,000 km away.
+#[test]
+fn a_window_at_the_edge_of_a_face_stays_on_it() {
+    let (level, side) = (20u8, 1u32 << TREE_LEVEL);
+    let id = communities().iter().find(|c| c.name.contains("Spruce-Fir")).expect("a spruce-fir community").id as u32;
+    let last = (1u32 << level) / 64 - 1;
+    let keys: Vec<(u32, u32, u32)> = [0, 1, last - 1, last].iter().flat_map(|i| [(4, *i, 5_000), (4, *i, 5_001)]).collect();
+    let field = CommunityField {
+        state: [(level, PageSet { level, words: 1, data: vec![id | id << 10 | 255 << 20; keys.len() * 4096], keys })].into(),
+        cover: Default::default(),
+        cover_table: Vec::new(),
+    };
+    let (octaves, crown_seed) = seeds();
+    let off = Arc::new(AtomicUsize::new(0));
+    let count = off.clone();
+    let place = NearPlacement {
+        field: Arc::new(field),
+        forms: forms_table(&|_| false, &[], 173.0, true),
+        octaves,
+        crown_seed,
+        height_key: Arc::new(move |_, i, j| {
+            count.fetch_add((i.max(j) >> 32 != 0) as usize, Relaxed);
+            2_600.0
+        }),
+        rock: Some(Arc::new(|_, _, _| Some(RockAt { f: 0.5, on_rock: true, cover: Some(0.4), margin: None }))),
+        albedo: Arc::new(|_| None),
+        taken: None,
+    };
+    let j0 = 5_000 * 128 + 20;
+    let low = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| place.trees(4, 0, j0, 64).trees.len())).unwrap_or(0);
+    let high = place.trees(4, side - 64, j0, 128);
+    let past = high.trees.iter().filter(|t| high.i0 + t.ci >= side).count();
+    eprintln!("{low} trees at the low edge, {} at the high one, {past} of them past it, {} heights read off the face", high.trees.len(), off.load(Relaxed));
+    assert!(low > 100 && high.trees.len() - past > 100);
+    assert_eq!((past, off.load(Relaxed)), (0, 0));
 }
