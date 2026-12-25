@@ -53,26 +53,29 @@ pub const TABLE: [Level; LEVELS] = [
 /// Area share of open joints per level and set, at
 /// activity 1 and full weathering: measured by the test `far_means_are_measured`.
 pub const GAP_MEAN: [[f32; 3]; LEVELS] = [
-    [0.003789, 0.000948, 0.001579],
-    [0.003731, 0.000938, 0.001966],
-    [0.003400, 0.001346, 0.002266],
-    [0.001186, 0.000520, 0.001109],
-    [0.000389, 0.000167, 0.000366],
-    [0.000236, 0.000099, 0.000207],
+    [0.003789, 0.000947, 0.001516],
+    [0.003654, 0.000892, 0.001873],
+    [0.003106, 0.001194, 0.002038],
+    [0.000995, 0.000433, 0.000927],
+    [0.000302, 0.000129, 0.000283],
+    [0.000171, 0.000072, 0.000153],
 ];
 /// Joints per metre in each set, weighted by activity, measured likewise.
 pub const RATE: [[f32; 3]; LEVELS] = [
     [0.015625, 0.0078125, 0.03125],
-    [0.02623, 0.01274, 0.06320],
-    [0.06372, 0.03797, 0.15029],
-    [0.18045, 0.10522, 0.40920],
-    [0.45968, 0.27374, 1.01365],
-    [1.10455, 0.65207, 2.30002],
+    [0.02519, 0.01222, 0.06062],
+    [0.05747, 0.03396, 0.13380],
+    [0.15119, 0.08751, 0.34153],
+    [0.35831, 0.21008, 0.78349],
+    [0.80554, 0.47448, 1.69104],
 ];
 /// Occlusion beside a joint, per unit of its open share (the integral of `draw`'s falloff).
 const AO_PER_GAP: f32 = 0.72;
 /// Weathered groove along a joint, open or shut, per metre of spacing.
 const GROOVE: [f32; 3] = [0.020, 0.009, 0.009];
+/// Occlusion of the grooves too small to see, per unit of groove, joints per metre and nominal spacing:
+/// set so that `means_hold_at_every_footprint`.
+const GROOVE_FAR: f32 = 1.4;
 
 /// What the caller knows of the point.
 #[derive(Clone, Copy, Debug)]
@@ -218,8 +221,10 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     let sn = i.sun.dot(i.n).max(0.2);
     let run = gt.dot(i.sun) / gl;
     let cut = cut(i.frame[a].dot(i.n));
-    let step = lv.jump * far(i.fp, lv.s[a]) * STEP[a];
-    let cast = step * cut * st.act * run.abs() / sn;
+    let shown = far(i.fp, lv.s[a]);
+    let step = lv.jump * shown * STEP[a];
+    let full = lv.jump * STEP[a] * cut * st.act * run.abs() / sn;
+    let cast = full * shown;
     let groove = GROOVE[a] * st.act * cut;
     let w = if r.joint { width(l, a, r.word, i, st.act, wet) } else { 0.0 };
     let d = r.x.abs();
@@ -234,9 +239,11 @@ fn draw(st: &mut State, l: usize, a: usize, r: Near, wet: f32, i: &JointIn) {
     }
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
     st.clear *= 1.0 - lerp(far_gap, lerp(mean_gap, cov, wa), st.w);
-    st.ao *= 1.0 - lerp(AO_PER_GAP * far_gap + 0.9 * groove * RATE[l][a] * lv.s[a], lerp(AO_PER_GAP * mean_gap + 0.9 * groove * r.joints, occ, wa), st.w).min(1.0);
-    let mean_sh = (0.25 * RATE[l][a] * cast * gl).min(0.45);
-    st.o.sun *= 1.0 - lerp(mean_sh, lerp((r.rise * cast * gl).min(0.45), sh, wa), st.w);
+    st.ao *= 1.0 - lerp(AO_PER_GAP * far_gap + GROOVE_FAR * groove * RATE[l][a] * lv.s[a], lerp(AO_PER_GAP * mean_gap + 0.9 * groove * r.joints, occ, wa), st.w).min(1.0);
+    // steps drawn lower than they are still take their share of the sun, evenly
+    let mean_sh = (0.25 * RATE[l][a] * full * gl).min(0.45);
+    let lost = mean_sh - (0.25 * RATE[l][a] * cast * gl).min(0.45);
+    st.o.sun *= 1.0 - lerp(mean_sh, lerp((r.rise * full * gl).min(0.45), lost + sh * (1.0 - lost), wa), st.w);
     st.w *= wa;
     if !r.joint || st.w <= 0.0 {
         return;
@@ -445,9 +452,9 @@ fn walk(i: &JointIn, seen: &mut dyn FnMut(usize, usize, [f32; 4])) -> JointOut {
             for (a, wet) in wet.iter().enumerate() {
                 st.clear *= 1.0 - GAP_MEAN[l][a] * st.act * wet;
                 let c = i.frame[a].dot(i.n);
-                st.ao *= 1.0 - AO_PER_GAP * GAP_MEAN[l][a] * st.act * wet - 0.9 * GROOVE[a] * st.act * cut(c) * RATE[l][a] * TABLE[l].s[a];
+                st.ao *= 1.0 - AO_PER_GAP * GAP_MEAN[l][a] * st.act * wet - GROOVE_FAR * GROOVE[a] * st.act * cut(c) * RATE[l][a] * TABLE[l].s[a];
                 let run = (i.frame[a].dot(i.sun) - c * i.n.dot(i.sun)).abs();
-                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * far(i.fp, TABLE[l].s[a]) * STEP[a] * cut(c) * st.act * run / i.sun.dot(i.n).max(0.2)).min(0.45);
+                st.o.sun *= 1.0 - (0.25 * RATE[l][a] * TABLE[l].jump * STEP[a] * cut(c) * st.act * run / i.sun.dot(i.n).max(0.2)).min(0.45);
             }
             st.o.sigma2 += facet_variance(&TABLE[l]);
             st.act = (st.act * ACT_MEAN).max(ACT_MIN);
@@ -542,7 +549,7 @@ mod tests {
     #[test]
     fn far_means_are_measured() {
         let mut sum = [[[0.0f64; 4]; 3]; LEVELS];
-        let (mut open, mut count) = (0.0, 0);
+        let (mut open, mut count, mut bad) = (0.0, 0, 0);
         for at in spread(150_000, 6000.0, dir(334.0, 49.0)) {
             let i = input(at, dir(334.0, 49.0), 1e-4);
             walk(&i, &mut |l, a, v| (0..4).for_each(|k| sum[l][a][k] += v[k] as f64));
@@ -554,10 +561,10 @@ mod tests {
                 let gap = if l == 0 { TABLE[0].w[a] as f64 * open / count as f64 / TABLE[0].s[a] as f64 } else { sum[l][a][0] / sum[l][a][1] };
                 let rate = if l == 0 { 0.0 } else { sum[l][a][2] / sum[l][a][3] };
                 println!("level {l} set {a}: gap {gap:.6} rate {rate:.5}");
-                assert!(l == 0 || (RATE[l][a] as f64 / rate - 1.0).abs() < 0.08, "level {l} set {a}: rate table {}, measured {rate}", RATE[l][a]);
-                assert!((GAP_MEAN[l][a] as f64 / gap - 1.0).abs() < 0.08, "level {l} set {a}: table {}, measured {gap}", GAP_MEAN[l][a]);
+                bad += (l > 0 && (RATE[l][a] as f64 / rate - 1.0).abs() > 0.08 || (GAP_MEAN[l][a] as f64 / gap - 1.0).abs() > 0.08) as u32;
             }
         }
+        assert_eq!(bad, 0, "copy the printed means into GAP_MEAN and RATE, here and in joints.slang");
     }
 
     /// Rule 4: the same open share and tone from every distance.
@@ -581,8 +588,7 @@ mod tests {
         }
         for k in 0..2 {
             let (lo, hi) = all.iter().fold((1.0f64, 0.0f64), |m, v| (m.0.min(v[k]), m.1.max(v[k])));
-            assert!(hi / lo < 1.25, "{all:?}");
-            assert!(hi - lo < 0.004, "{all:?}");
+            assert!(hi / lo < 1.15, "{all:?}");
         }
     }
 

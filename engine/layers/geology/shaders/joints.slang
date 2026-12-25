@@ -81,6 +81,7 @@ static const float JN_ACT_MIN = 0.6 * JN_QUIET;
 static const float3 JN_STEP = float3(1.0, 0.55, 0.8); // steps are highest across the joints that run down the slab
 static const float JN_AO = 0.72;            // occlusion beside a joint per unit of its open share
 static const float3 JN_GROOVE = float3(0.020, 0.009, 0.009); // weathered groove along a joint, open or shut, per metre of spacing
+static const float JN_GROOVE_FAR = 1.4;    // occlusion of the grooves too small to see, per unit of groove, joints per metre and nominal spacing
 
 float jn_smooth(float a, float b, float x)
 {
@@ -135,7 +136,8 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
     float sn = max(dot(i.sun, i.n), 0.2); // no longer shadows under a grazing sun: they read as black bands
     float run = dot(gt, i.sun) / gl;
     float cut = jn_cut(dot(i.N[a], i.n));
-    float cast = lv.jump * jn_far(i.fp, lv.s[a]) * JN_STEP[a] * cut * st.act * abs(run) / sn;
+    float full = lv.jump * JN_STEP[a] * cut * st.act * abs(run) / sn;
+    float cast = full * jn_far(i.fp, lv.s[a]);
     float groove = JN_GROOVE[a] * st.act * cut;
     if (r.joint)
     {
@@ -148,9 +150,11 @@ void jn_draw(inout JnState st, JnLevel lv, uint a, JnNear r, float w, float wet,
         sh = saturate((len - d / gl) / seen + 0.5) * saturate(len / seen);
     }
     st.clear *= 1.0 - lerp(lv.gap[a] * k, lerp(r.gap, cov, wa), st.w);
-    st.ao *= 1.0 - min(lerp(JN_AO * lv.gap[a] * k + 0.9 * groove * lv.rate[a] * lv.s[a], lerp(JN_AO * r.gap + 0.9 * groove * r.joints, occ, wa), st.w), 1.0);
-    float far = min(0.25 * lv.rate[a] * cast * gl, 0.45);
-    st.o.sun *= 1.0 - lerp(far, lerp(min(r.rise * cast * gl, 0.45), sh, wa), st.w);
+    st.ao *= 1.0 - min(lerp(JN_AO * lv.gap[a] * k + JN_GROOVE_FAR * groove * lv.rate[a] * lv.s[a], lerp(JN_AO * r.gap + 0.9 * groove * r.joints, occ, wa), st.w), 1.0);
+    // steps drawn lower than they are still take their share of the sun, evenly
+    float far = min(0.25 * lv.rate[a] * full * gl, 0.45);
+    float lost = far - min(0.25 * lv.rate[a] * cast * gl, 0.45);
+    st.o.sun *= 1.0 - lerp(far, lerp(min(r.rise * full * gl, 0.45), lost + sh * (1.0 - lost), wa), st.w);
     st.w *= wa;
     if (r.joint && st.w > 0.0)
     {
@@ -326,13 +330,12 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
     {
         float3 k = st.act * wet;
         float3 cut = float3(jn_cut(c.x), jn_cut(c.y), jn_cut(c.z));
-        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - 0.9 * JN_GROOVE * st.act * cut * lv.rate * lv.s;
+        float3 a = 1.0 - lv.gap * k, b = 1.0 - JN_AO * lv.gap * k - JN_GROOVE_FAR * JN_GROOVE * st.act * cut * lv.rate * lv.s;
         st.clear *= a.x * a.y * a.z;
         st.ao *= b.x * b.y * b.z;
         float3 cn = sqrt(max(1.0 - c * c, 0.01));
         float3 run = abs(mul(i.N, i.sun) - c * dot(i.n, i.sun)) / cn;
-        float3 near = float3(jn_far(i.fp, lv.s.x), jn_far(i.fp, lv.s.y), jn_far(i.fp, lv.s.z));
-        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * near * JN_STEP * cut * st.act * run * cn / max(dot(i.sun, i.n), 0.2), 0.45);
+        float3 far = 1.0 - min(0.25 * lv.rate * lv.jump * JN_STEP * cut * st.act * run * cn / max(dot(i.sun, i.n), 0.2), 0.45);
         st.o.sun *= far.x * far.y * far.z;
         st.o.sigma2 += jn_facet_variance(lv);
         st.act = max(st.act * JN_ACT_MEAN, JN_ACT_MIN);
@@ -353,12 +356,12 @@ void jn_level(inout JnState st, JnLevel lv, uint l, inout uint3 h, float3 c, JnI
 
 JnOut jn_eval(JnIn i)
 {
-    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.0, 2.0, 0.8), 1.2, 0.0, 0.0, 0.10, float3(0.003789, 0.000948, 0.001579), float3(0.015625, 0.0078125, 0.03125), 0u, float2(0.0, 0.0) };
-    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 1.5, 0.05, 0.25, 0.14, float3(0.003731, 0.000938, 0.001966), float3(0.02623, 0.01274, 0.06320), 56u, float2(0.05, 0.0) };
-    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.90, 0.576, 0.252), 3.0, 0.20, 0.35, 0.20, float3(0.003400, 0.001346, 0.002266), float3(0.06372, 0.03797, 0.15029), 80u, float2(0.07, 0.02) };
-    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.108, 0.081, 0.045), 0.6, 0.20, 0.45, 0.20, float3(0.001186, 0.000520, 0.001109), float3(0.18045, 0.10522, 0.40920), 76u, float2(0.0, 0.05) };
-    static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.14, 0.40, 0.18, float3(0.000389, 0.000167, 0.000366), float3(0.45968, 0.27374, 1.01365), 84u, float2(0.0, 0.0) };
-    static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.16, 0.30, 0.14, float3(0.000236, 0.000099, 0.000207), float3(1.10455, 0.65207, 2.30002), 90u, float2(0.0, 0.0) };
+    static const JnLevel L0 = { float3(64.0, 128.0, 32.0), float3(4.0, 2.0, 0.8), 1.2, 0.0, 0.0, 0.10, float3(0.003789, 0.000947, 0.001516), float3(0.015625, 0.0078125, 0.03125), 0u, float2(0.0, 0.0) };
+    static const JnLevel L1 = { float3(20.0, 40.0, 8.0), float3(2.4, 1.2, 0.5), 1.5, 0.05, 0.25, 0.14, float3(0.003654, 0.000892, 0.001873), float3(0.02519, 0.01222, 0.06062), 56u, float2(0.05, 0.0) };
+    static const JnLevel L2 = { float3(6.0, 9.0, 2.5), float3(0.90, 0.576, 0.252), 3.0, 0.20, 0.35, 0.20, float3(0.003106, 0.001194, 0.002038), float3(0.05747, 0.03396, 0.13380), 80u, float2(0.07, 0.02) };
+    static const JnLevel L3 = { float3(1.6, 2.4, 0.7), float3(0.108, 0.081, 0.045), 0.6, 0.20, 0.45, 0.20, float3(0.000995, 0.000433, 0.000927), float3(0.15119, 0.08751, 0.34153), 76u, float2(0.0, 0.05) };
+    static const JnLevel L4 = { float3(0.42, 0.6, 0.2), float3(0.014, 0.010, 0.006), 0.012, 0.14, 0.40, 0.18, float3(0.000302, 0.000129, 0.000283), float3(0.35831, 0.21008, 0.78349), 84u, float2(0.0, 0.0) };
+    static const JnLevel L5 = { float3(0.11, 0.15, 0.06), float3(0.0035, 0.0025, 0.0015), 0.003, 0.16, 0.30, 0.14, float3(0.000171, 0.000072, 0.000153), float3(0.80554, 0.47448, 1.69104), 90u, float2(0.0, 0.0) };
     JnState st;
     st.f = 0.0; st.d = 0u; st.g = i.N; st.key = i.seed; st.act = 1.0; st.w = 1.0; st.e = 1.0; st.calm = 0u;
     st.clear = 1.0; st.ao = 1.0; st.turned = 0.0;

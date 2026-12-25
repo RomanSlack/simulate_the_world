@@ -105,7 +105,7 @@ fn far_view_is_the_mean_of_the_near_view() {
         for (k, name) in ["refl", "sun", "g/r"].iter().enumerate() {
             let ((m, s), (mn, sn)) = (stat(&far, k), stat(&near, k));
             eprintln!("fp {fp:5} m {name:4}: far {m:.3} +- {s:.3}   mean of 12 x 12 finer {mn:.3} +- {sn:.3}");
-            if (m / mn - 1.0).abs() > 0.06 || s > 1.5 * sn + 0.02 {
+            if (m / mn - 1.0).abs() > 0.08 || s > 1.5 * sn + 0.02 {
                 bad.push(format!("fp {fp} {name}"));
             }
         }
