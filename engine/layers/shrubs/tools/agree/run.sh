@@ -7,9 +7,9 @@ S=${SLANGC:-$(ls -d "${STW_DATA:-/data/stw}"/tools/slang/*/bin/slangc | head -1)
 O=${AGREE_OUT:-$(mktemp -d)}; mkdir -p "$O/inc"
 cp "$T/eco_stub.slang" "$O/inc/ecology.slang"
 # debug view 6: the canopy's share of the pixel in the statistics (debug views only, the picture is untouched)
-sed 's|: dbg == 4u ? a_gap \* 4.0 :|: dbg == 6u ? float3(cs_v, cs_v, cs_v) : dbg == 4u ? a_gap * 4.0 :|' "$L/shrubs/shaders/shrubs.slang" > "$O/inc/shrubs.slang"
-sed -i "s|\"\.\./\.\./|\"$L/|" "$O/inc/shrubs.slang"
-grep -q 'dbg == 6u' "$O/inc/shrubs.slang"
+sed 's|: dbg == 4u ? a_gap \* 4.0 :|: dbg == 6u ? float3(cs_v, cs_v, cs_v) : dbg == 7u ? float3(dbg_h, dbg_h, dbg_h) : dbg == 4u ? a_gap * 4.0 :|' "$L/shrubs/shaders/shrubs.slang" > "$O/inc/shrubs.slang"
+sed -i -e 's|float crown_px = -1.0;|float crown_px = -1.0, dbg_h = 0.0;|; s|crown_px = 1.0;|crown_px = 1.0; dbg_h = hh;|' -e "s|\"\.\./\.\./|\"$L/|" "$O/inc/shrubs.slang"
+grep -q 'dbg_h = hh' "$O/inc/shrubs.slang"; grep -q 'dbg == 6u' "$O/inc/shrubs.slang"
 I=(-I "$O/inc" -I "$L/shrubs/shaders" -I "$L/procgen-core/shaders" -I "$L/geology/shaders")
 "$S" "$T/surface_probe.slang" -target cpp -entry shrubs_main -stage compute -entry probe_crowns -stage compute "${I[@]}" -o "$O/surface.cpp" 2> "$O/slang.log" || { cat "$O/slang.log"; exit 1; }
 "$S" "$T/near_probe.slang" -target cpp -entry probe_vs -stage compute -entry probe_fs -stage compute "${I[@]}" -o "$O/near.cpp" 2>> "$O/slang.log" || { cat "$O/slang.log"; exit 1; }

@@ -100,6 +100,7 @@ static void bind(Cover cv) {
     uint32_t v = by(cv.r) | by(cv.g) << 8 | by(cv.b) << 16 | (128u + uint32_t(cv.h23 * 127 + .5)) << 24;
     std::fill(t.begin(), t.end(), v); grid = t.data();
     set4(forms[0], 1, .6, 1, 0); set4(forms[1], .025, .050, .024, 0);
+    { Vector<float, 3> up; up.x = C.up.x; up.y = C.up.y; up.z = C.up.z; auto k = S::cube_key_0(up); F.grid_0.x = k.x; F.grid_0.y = (k.y >> 14) - 32; F.grid_0.z = (k.z >> 14) - 32; F.grid_0.w = 64; F.grid2_0.x = 64; }
     memset(&GP, 0, sizeof GP); GP.F_0 = &F; GP.vis_depth_0.texture = &depth; GP.surface_ldr_0.texture = &surf; GP.sun_vis_0.texture = &one;
     GP.forms_0 = {forms, 2}; GP.out_shrubs_0.texture = &outt; GP.sky_vis_0.texture = &one; GP.cover_grid_0 = {grid, 64 * 64};
     GP.grass_surface_0.texture = &zero; GP.geology_rock_0.texture = &zero;
@@ -182,7 +183,7 @@ static void line(const char* form, const char* scene, double el, const char* sid
     double m = 0, v = 0; for (float b : box) m += b; m /= std::max<size_t>(box.size(), 1); for (float b : box) v += (b - m) * (b - m); v = sqrt(v / std::max<size_t>(box.size(), 1)); std::sort(box.begin(), box.end());
     auto q = [&](double p) { return box.empty() ? 0. : box[size_t(p * (box.size() - 1))] / m; };
     std::sort(s.hs.begin(), s.hs.end());
-    printf("%s,%s,%g,%s,%.0f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.2f\n", form, scene, el, side, dist, c[0], c[1], c[2], Y(c), c[0] / c[1], c[2] / c[1], s.nc / s.n, cc[0], cc[1], cc[2], Y(gc), v / m, q(.05), q(.95), s.hs.empty() ? 0. : s.hs[size_t(.95 * (s.hs.size() - 1))]);
+    printf("%s,%s,%g,%s,%.0f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.2f\n", form, scene, el, side, dist, c[0], c[1], c[2], Y(c), c[0] / c[1], c[2] / c[1], s.nc / s.n, cc[0], cc[1], cc[2], s.gc[0] > 0 && s.n - s.nc > 1 && form[0] != 'm' ? Y(gc) : 0., v / m, q(.05), q(.95), s.hs.empty() ? 0. : s.hs[size_t(.95 * (s.hs.size() - 1))]);
     fflush(stdout);
 }
 int main(int argc, char** argv) {
@@ -204,7 +205,7 @@ int main(int argc, char** argv) {
                     // near: leaves over the pass's own ground with the near crowns taken out
                     F.grid2_0.w = 1; Px g = surface(im.x0 + x, im.y0 + y); const Px& l = im.p[y * w + x]; bool leaf = l.a > 0;
                     const float* c = leaf ? l.c : g.c; sn.add(c, leaf); if (leaf) sn.hs.push_back(im.ht[y * w + x]); bufn[y / st * (w / st) + x / st] = bright(c);
-                    F.grid2_0.w = 0; Px a = surface(im.x0 + x, im.y0 + y); bool cr = dbg(im.x0 + x, im.y0 + y, 5, 0) > .5; sw.add(a.c, cr); bufw[y / st * (w / st) + x / st] = bright(a.c);
+                    F.grid2_0.w = 0; Px a = surface(im.x0 + x, im.y0 + y); bool cr = dbg(im.x0 + x, im.y0 + y, 5, 0) > .5; sw.add(a.c, cr); if (cr) sw.hs.push_back(dbg(im.x0 + x, im.y0 + y, 7, 0)); bufw[y / st * (w / st) + x / st] = bright(a.c);
                 }
                 int b = std::max(1, (int)lround(1. / (D * PX) / st)); // 1 m boxes in the image plane
                 for (int y = 0; y + b <= h / st; y += b) for (int x = 0; x + b <= w / st; x += b) { float n = 0, m = 0; for (int j = 0; j < b; j++) for (int i = 0; i < b; i++) { n += bufn[(y + j) * (w / st) + x + i]; m += bufw[(y + j) * (w / st) + x + i]; } bn.push_back(n / b / b); bw.push_back(m / b / b); }
