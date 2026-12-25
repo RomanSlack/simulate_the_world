@@ -4,10 +4,10 @@
 //!
 //! Every run is a `bench full` of its own under `tools/gpu-lock` and `timeout`, so that no lock
 //! hold reaches 5 minutes; long paths are split into parts (`--part K/N`) and their frames
-//! pooled. Each run leaves `<id>.json` (its scorecard) in the output folder, whose name holds the
-//! commit and a hash of this binary, and a second start skips the runs that are there. A
-//! run that reaches its cap is killed and leaves `<id>.failed.json`; the next run starts only once
-//! none of its processes is left.
+//! pooled. Each run leaves `<id>.json` (its scorecard) in a results folder named after everything
+//! that changes the numbers: commit, this binary, graphics card, `STW_*` switches. A second
+//! start skips the runs that are there. A run that reaches its cap is killed and leaves
+//! `<id>.failed.json`; the next run starts only once none of its processes is left.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,6 +33,7 @@ pub struct Opts {
     /// Under the shared lock: proves that the command works, gives no result.
     pub shared: bool,
     pub list: bool,
+    /// Parent of the results folder (default `out/gate`).
     pub out: Option<PathBuf>,
     pub cap_s: u64,
 }
@@ -126,8 +127,10 @@ pub fn stop_with_parent() {
 #[derive(Debug, PartialEq)]
 enum End {
     Exit(Option<i32>),
-    /// Killed at its cap.
+    /// Stopped at its cap.
     Cap,
+    /// Killed outright.
+    Killed,
 }
 
 /// Runs `cmd` (which must kill itself through `timeout`, exit 124 or 137) to its end. `Err`
@@ -146,7 +149,8 @@ fn run_marked(cmd: &mut Command, mark: &str) -> Result<End, String> {
         std::thread::sleep(Duration::from_millis(200));
     }
     Ok(match status.code() {
-        Some(124 | 137) => End::Cap,
+        Some(124) => End::Cap,
+        Some(137) => End::Killed,
         c => End::Exit(c),
     })
 }
@@ -195,7 +199,9 @@ fn table_line(row: &Row, runs: &[Result<(Value, Frames), String>]) -> String {
     if cpu_valid && over.is_empty() && f99 > row.gate_ms {
         over.push("GPU and CPU together");
     }
+    let valid = ok.iter().all(|r| r.0["invalid_reasons"] == json!([]));
     let verdict = match (over.is_empty(), cpu_valid) {
+        _ if !valid => "not valid".into(),
         (false, _) => format!("**OVER** ({})", over.join(", ")),
         (true, true) => "pass".into(),
         (true, false) => "GPU pass, CPU not judged".into(),
@@ -229,9 +235,27 @@ fn table_line(row: &Row, runs: &[Result<(Value, Frames), String>]) -> String {
 
 const TABLE_HEAD: &str = "| Path | Picture | Judged as | Frames | GPU p50 / p99 ms | CPU p50 / p99 ms | Larger half p99 ms | VRAM MB | Gate ms | Verdict | State and clock MHz | Conditions |\n|---|---|---|---|---|---|---|---|---|---|---|---|";
 
-fn short_hash(bytes: &[u8]) -> String {
+fn hash8(bytes: &[u8]) -> String {
     let h = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3));
     format!("{:08x}", h >> 32)
+}
+
+/// The `STW_*` variables that can change a run, sorted: all but the ones the lock, the commit
+/// label and this command use.
+fn switches(vars: impl Iterator<Item = (String, String)>) -> Vec<String> {
+    let mut v: Vec<String> = vars
+        .filter(|(k, _)| k.starts_with("STW_") && k != "STW_COMMIT" && !k.starts_with("STW_GATE_") && !k.starts_with("STW_GPU_"))
+        .map(|(k, x)| format!("{k}={x}"))
+        .collect();
+    v.sort();
+    v
+}
+
+/// Name of the results folder: two measurements share one only if nothing that changes the
+/// numbers differs between them.
+fn folder(commit: &str, binary: &[u8], card: &str, switches: &[String], kind: &str) -> String {
+    let card: String = card.trim().trim_start_matches("NVIDIA ").trim_start_matches("GeForce ").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    format!("{commit}-{}-{card}-env{}-{kind}", hash8(binary), hash8(switches.join("\n").as_bytes()))
 }
 
 /// Why part `id` has no scorecard: its failure note, or that it never ran.
@@ -262,12 +286,16 @@ pub fn cmd(o: &Opts) -> i32 {
         return 2;
     }
     let exe = std::env::current_exe().expect("own path");
-    let hash = short_hash(&std::fs::read(&exe).expect("own binary"));
     let git = cond::git_info();
     let commit = git["commit"].as_str().map(String::from).or_else(|| std::env::var("STW_COMMIT").ok()).unwrap_or_else(|| "nogit".into());
     let kind = format!("{}{}", if o.quick { "quick" } else { "full" }, if o.shared { "-shared" } else { "" });
     let root = bench_dir().join("..");
-    let dir = o.out.clone().unwrap_or_else(|| root.join("out/gate").join(format!("{commit}{}-{hash}-{kind}", if git["dirty"] == json!(true) { "-dirty" } else { "" })));
+    // The card as nvidia-smi names it, before any run: results of two cards never mix.
+    let smi = Command::new("nvidia-smi").args(["--query-gpu=name", "--format=csv,noheader"]).output().map(|x| String::from_utf8_lossy(&x.stdout).into_owned()).unwrap_or_default();
+    let sw = switches(std::env::vars());
+    let label = format!("{commit}{}", if git["dirty"] == json!(true) { "-dirty" } else { "" });
+    let name = folder(&label, &std::fs::read(&exe).expect("own binary"), smi.lines().next().unwrap_or("nocard"), &sw, &kind);
+    let dir = o.out.clone().unwrap_or_else(|| root.join("out/gate")).join(name);
     std::fs::create_dir_all(&dir).expect("output folder");
     let dir = dir.canonicalize().expect("output folder");
     println!("bench gate: results in {}", dir.display());
@@ -303,6 +331,7 @@ pub fn cmd(o: &Opts) -> i32 {
             let reason = match &end {
                 Err(e) => Some(e.clone()),
                 Ok(End::Cap) => Some(format!("stopped at its {} s cap", o.cap_s)),
+                Ok(End::Killed) => Some("killed, possibly out of memory (or deaf to the stop at its cap)".into()),
                 Ok(End::Exit(_)) if read_card(&dir, &id, &r.path).is_some() => None,
                 Ok(End::Exit(c)) => Some(format!("no frames, exit code {}", c.map_or("none (killed)".into(), |c| c.to_string()))),
             };
@@ -349,7 +378,7 @@ pub fn cmd(o: &Opts) -> i32 {
         (true, _) => "SHARED LOCK: these numbers only prove that the command works. They are not results.",
         (false, true) => "QUICK: one twelfth of every path. Indicative, not a gate result.",
     };
-    let table = format!("Frame gate, commit {commit}, {}, 1920x1080, {}. {note}\n\n{TABLE_HEAD}\n{}\n", gpu_name.as_str().unwrap_or("no card seen"), cond::utc_now(), lines.join("\n"));
+    let table = format!("Frame gate, commit {commit}, {}, 1920x1080, {}. {note}\n\nSwitches in the environment: {}\n\n{TABLE_HEAD}\n{}\n", gpu_name.as_str().unwrap_or("no card seen"), cond::utc_now(), sw.join(" "), lines.join("\n"));
     write_whole(&dir.join("table.md"), &table).expect("table.md");
     println!("\n{table}\nSaved as {}", dir.join("table.md").display());
     if failed || invalid || o.shared || o.quick {
@@ -378,12 +407,27 @@ mod tests {
     }
 
     #[test]
+    fn switches_and_card_get_their_own_results_folder() {
+        let env = |v: &[(&str, &str)]| switches(v.iter().map(|(k, x)| (k.to_string(), x.to_string())));
+        let name = |v: &[(&str, &str)], card| folder("abc1234", b"bin", card, &env(v), "full");
+        let base = name(&[("STW_DATA", "/d"), ("STW_TREE_AIR", "1")], "NVIDIA GeForce RTX 4070 SUPER");
+        assert!(base.starts_with("abc1234-") && base.contains("-RTX_4070_SUPER-") && base.ends_with("-full"), "{base}");
+        assert_ne!(base, name(&[("STW_DATA", "/d"), ("STW_TREE_AIR", "0")], "NVIDIA GeForce RTX 4070 SUPER"));
+        assert_ne!(base, name(&[("STW_DATA", "/d")], "NVIDIA GeForce RTX 4070 SUPER"));
+        assert_ne!(base, name(&[("STW_DATA", "/d"), ("STW_TREE_AIR", "1")], "NVIDIA GeForce RTX 4090"));
+        // Order, the lock's variables and other programs' variables change nothing.
+        let more = [("STW_TREE_AIR", "1"), ("STW_GPU_SLOTS", "6"), ("STW_COMMIT", "x"), ("HOME", "/h"), ("STW_DATA", "/d")];
+        assert_eq!(base, name(&more, "NVIDIA GeForce RTX 4070 SUPER"));
+    }
+
+    #[test]
     fn a_run_at_its_cap_is_stopped_and_marked() {
         let t = Instant::now();
         assert_eq!(run_marked(Command::new("timeout").args(["-k", "1", "1", "sleep", "30"]), "test-cap"), Ok(End::Cap));
         assert!(t.elapsed() < Duration::from_secs(10));
         assert!(leftovers("test-cap").is_empty());
         assert_eq!(run_marked(Command::new("bash").args(["-c", "exit 1"]), "test-exit"), Ok(End::Exit(Some(1))));
+        assert_eq!(run_marked(Command::new("bash").args(["-c", "exit 137"]), "test-kill"), Ok(End::Killed));
     }
 
     #[test]
@@ -411,6 +455,10 @@ mod tests {
         assert!(table_line(&row(), &runs(11.0, 1.0, true)).contains("**OVER** (GPU)"));
         assert!(table_line(&row(), &runs(9.0, 12.0, true)).contains("**OVER** (CPU)"));
         assert!(table_line(&row(), &runs(9.0, 12.0, false)).contains("CPU not judged"));
+        let mut bad = runs(9.0, 1.0, true);
+        bad[1].as_mut().unwrap().0["invalid_reasons"] = json!(["clock_not_ok"]);
+        let l = table_line(&row(), &bad);
+        assert!(l.contains("| not valid |") && l.contains("clock_not_ok") && !l.contains("pass"), "{l}");
     }
 
     #[test]
