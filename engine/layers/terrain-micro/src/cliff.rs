@@ -390,7 +390,7 @@ impl Cliffs {
             }
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
-            let whole = l == 3 && calm && half.max_element() < 2.8 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
+            let whole = l == 3 && calm && half.max_element() < 1.5 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
             // a block sits in the rock, and the ground does not fall away under any corner of it (over
             // a gully, a crest or an edge), or it is a box stuck on the wall or a plank in the air
             let rooted = here.s < 0.5 * ext + 0.25
