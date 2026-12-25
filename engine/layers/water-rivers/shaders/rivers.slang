@@ -537,9 +537,14 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // bubbles. In particular the falling sheet loses mesh coverage on
     // steep breaks, right where the roller is most active.
     float impactZone = saturate(2. * plume + smoothstep(.15, .65, s.grade));
-    float grains = max(hit, impactZone) * (1.0 - smoothstep(.009,.028,face_foot));
+    float grains = 1.0 - smoothstep(.009,.028,face_foot);
     if (grains > .001 && aer > .001)
     {
+        // Foam ends in clusters of bubbles, not in an edge: strongest at half cover, mean kept.
+        float fine = 1.0 - smoothstep(.004,.011,face_foot);
+        float dots = flow_wave(q,vel,.061,t,343u).x + (fine > 0.0 ? .8 * fine * flow_wave(q,vel,.022,t,345u).x : 0.0);
+        aer = lerp(aer, saturate(aer + 5.0 * aer * (1.0 - aer) * dots), grains);
+        grains *= max(hit, impactZone);
         float3 bubbles = flow_wave(q,vel,.059,t,341u);
         float holes = smoothstep(-.35,.24,.65 * boil + bubbles.x + .17*froth.y);
         float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
