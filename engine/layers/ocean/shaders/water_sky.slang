@@ -16,3 +16,13 @@ float3 water_sky_light(float3 ray, float3 clear)
     float4 cloud = lerp(lo, hi, frac(ring));
     return cloud.rgb + cloud.w * clear;
 }
+
+// The land's direct sun (W m^-2 on a surface facing it) at camera-relative `p`: band integrated,
+// by height, dimmed by rain and at sunset as the ground beside the water is. atmosphere's
+// sun_radiance takes three wavelengths, which is too yellow at a low sun (atmosphere-0016).
+float3 water_sun(float3 p)
+{
+    float x = sun_height_entry(WATER_FRAME.sun_h, WATER_FRAME.cam.xyz, p);
+    uint i = uint(x);
+    return lerp(WATER_FRAME.sun_e[i].rgb, WATER_FRAME.sun_e[i + 1u].rgb, x - float(i));
+}
