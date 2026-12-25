@@ -29,7 +29,7 @@ for v in $VIEWS; do
     close) one close --stand 40.574807,-111.757604,323,0 --eye 30 --fov 50 "$@" & ;;
     foot) one foot --stand 40.5733,-111.7590,15,12 --eye 1.7 --fov 55 "$@" & ;;
     mouth) one mouth --stand 40.5725,-111.7980,85,5 --eye 40 --fov 45 "$@" & ;;
-    oct2008) one oct2008 --stand 40.572354,-111.78121,35,12 --eye 14 --fov 40 "$@" & ;;
+    oct2008) one oct2008 --stand 40.572354,-111.78121,70,12 --eye 14 --fov 40 "$@" & ;;
     *) echo "unknown view $v" ;;
   esac
 done
