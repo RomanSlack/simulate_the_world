@@ -1,17 +1,17 @@
 format = "stw.path/1"
 name = "wide"
 planet = "wgs84"
-description = "Millcreek motion control"
+description = "Millcreek motion control, eye 1.7 m over the v4 terrain"
 
 [[segment]]
 kind = "fly"
 name = "walk"
 key = [
-  { t = 0.00, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 2.00, position = [40.7012140000, -111.8587940000, 1311.9100], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 3.50, position = [40.7012008400, -111.8587862992, 1311.9292], heading_deg = 155.000, pitch_deg = -4.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 5.00, position = [40.7011852125, -111.8587771545, 1311.9520], heading_deg = 151.000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 7.00, position = [40.7011638275, -111.8587646407, 1311.9832], heading_deg = 137.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 8.00, position = [40.7011547800, -111.8587593464, 1311.9964], heading_deg = 132.000, pitch_deg = 4.000, roll_deg = 0.0, fov_y_deg = 40.0 },
-  { t = 9.00, position = [40.7011547800, -111.8587593464, 1311.9964], heading_deg = 132.000, pitch_deg = 4.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 0.00, position = [40.7012140000, -111.8587940000, 1313.7500], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 2.00, position = [40.7012140000, -111.8587940000, 1313.7500], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 3.50, position = [40.7012008400, -111.8587862992, 1313.7692], heading_deg = 155.000, pitch_deg = -4.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 5.00, position = [40.7011852125, -111.8587771545, 1313.7920], heading_deg = 151.000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 7.00, position = [40.7011638275, -111.8587646407, 1313.8232], heading_deg = 137.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 8.00, position = [40.7011547800, -111.8587593464, 1313.8364], heading_deg = 132.000, pitch_deg = 4.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 9.00, position = [40.7011547800, -111.8587593464, 1313.8364], heading_deg = 132.000, pitch_deg = 4.000, roll_deg = 0.0, fov_y_deg = 40.0 },
 ]
