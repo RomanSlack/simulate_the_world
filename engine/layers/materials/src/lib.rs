@@ -13,6 +13,7 @@
 //! f32 noise as procgen-core's shader).
 
 pub mod bands;
+mod ground;
 pub mod measured;
 mod steppe;
 
@@ -31,6 +32,9 @@ use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/materials.spv"));
+
+pub use ground::GroundHeight;
+use ground::GroundGrid;
 
 pub mod foliage;
 /// `shaders/foliage_probe.slang`: [`foliage`]'s functions on test input (`tests/foliage.rs`).
@@ -320,110 +324,6 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     let c = landcover::land_cover(&state, &wet)?;
     eprintln!("stw: steppe land cover {} x {} cells, {} channel points", c.size[0], c.size[1], wet.len());
     Some(c)
-}
-
-/// Ground height (m above the ellipsoid) and normal at the finest-unit lattice point (face, I, J),
-/// resolved to the given vertex level.
-pub type GroundHeight = Box<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3)>;
-
-/// Nodes per side of a ground grid (wrapped, so moving only fills the rows that come in).
-const GROUND_N: i64 = 512;
-/// Node spacing of the two grids, log2 of finest units: 2.2 m and 8.8 m.
-const GROUND_SHIFT: [u32; 2] = [10, 12];
-/// Above this height over the ground (m) every plant is under a pixel.
-const GROUND_CEILING_M: f64 = 1500.0;
-
-/// The face a grid is on and its first node.
-type GridAt = (u8, [i64; 2]);
-
-/// Smooth heights around the camera, on lattice nodes: a plant's foot is the same for every pixel.
-struct GroundGrid {
-    height: GroundHeight,
-    tex: wgpu::Texture,
-    /// Plant densities on the nodes of the coarser grid.
-    density: wgpu::Texture,
-    at: Cell<[Option<GridAt>; 2]>,
-}
-
-impl GroundGrid {
-    /// Fills the nodes that came into range; false when the camera is too high to need them.
-    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, cam_h: f64) -> bool {
-        let max = (1u64 << 32) - 1;
-        let unit = |x: f64| x.clamp(0.0, max as f64) as u64;
-        if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18).0 > GROUND_CEILING_M {
-            return false;
-        }
-        let mut at = self.at.get();
-        let (t0, first) = (std::time::Instant::now(), at[0].is_none());
-        for (l, &shift) in GROUND_SHIFT.iter().enumerate() {
-            let o = [(c.x as i64 >> shift) - GROUND_N / 2, (c.y as i64 >> shift) - GROUND_N / 2];
-            let old = at[l].filter(|a| a.0 == face).map(|a| a.1);
-            if old == Some(o) {
-                continue;
-            }
-            let has = |x: i64, y: i64| old.is_some_and(|p| (p[0]..p[0] + GROUND_N).contains(&x) && (p[1]..p[1] + GROUND_N).contains(&y));
-            // runs of missing nodes per row, split where the texture wraps
-            for y in o[1]..o[1] + GROUND_N {
-                let mut x = o[0];
-                while x < o[0] + GROUND_N {
-                    if has(x, y) {
-                        x += 1;
-                        continue;
-                    }
-                    let x0 = x;
-                    let (mut row, mut plants) = (Vec::new(), Vec::new());
-                    while x < o[0] + GROUND_N && !has(x, y) && (x == x0 || x.rem_euclid(GROUND_N) != 0) {
-                        let n = |v: i64| ((v.max(0) as u64) << shift).min(max);
-                        let (h, normal) = (self.height)(face, n(x), n(y), 32 - shift as u8);
-                        row.push(h as f32);
-                        if l == 1 {
-                            // the node's own up: against the camera's, plants would depend on the way here
-                            let up = stw_planet_shape::cube::finest_to_normal(face, n(x), n(y));
-                            plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32, 1.0 - normal.dot(up) as f32));
-                        }
-                        x += 1;
-                    }
-                    let write = |tex: &wgpu::Texture, z: u32, data: &[u8]| {
-                        gpu.queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: tex,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d { x: x0.rem_euclid(GROUND_N) as u32, y: y.rem_euclid(GROUND_N) as u32, z },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            data,
-                            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((data.len()) as u32), rows_per_image: Some(1) },
-                            wgpu::Extent3d { width: row.len() as u32, height: 1, depth_or_array_layers: 1 },
-                        );
-                    };
-                    write(&self.tex, l as u32, bytemuck::cast_slice(&row));
-                    if l == 1 {
-                        write(&self.density, 0, &plants);
-                    }
-                }
-            }
-            at[l] = Some((face, o));
-        }
-        self.at.set(at);
-        if first {
-            eprintln!("stw: steppe ground grids filled in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
-        }
-        true
-    }
-}
-
-fn ground_texture(gpu: &GpuContext, label: &str, layers: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d { width: GROUND_N as u32, height: GROUND_N as u32, depth_or_array_layers: layers },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
 }
 
 /// Uploads the cover with its mips (box filter: shares are linear, so every mip keeps the mean).
@@ -759,8 +659,11 @@ pub struct Materials {
     pub steppe_near: Cell<(f32, f32)>,
     /// Distances (m) over which the steppe's sagebrush fades in: past the ones `shrubs` draws.
     pub sage_near: Cell<(f32, f32)>,
-    cover: Option<stw_ecology::landcover::LandCover>,
+    cover: Option<Arc<stw_ecology::landcover::LandCover>>,
     ground: RefCell<Option<GroundGrid>>,
+    /// On (default): every frame waits for the ground in range (headless, bench: reproducible).
+    /// Off: plants appear as their ground lands (windowed: the frame never waits).
+    pub deterministic: Cell<bool>,
 }
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -824,15 +727,15 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.import_texture(ATLAS, tex(gpu, "materials.atlas", cfg.atlas_px, cfg.atlas_px, T::STORAGE_BINDING | T::TEXTURE_BINDING | T::COPY_SRC));
         }
-        let cover = load_cover();
-        let ground = ground_texture(gpu, "materials.ground", 2, wgpu::TextureFormat::R32Float);
-        let density = ground_texture(gpu, "materials.density", 1, wgpu::TextureFormat::Rgba8Uint);
+        let cover = load_cover().map(Arc::new);
+        let ground = ground::texture(gpu, "materials.ground", 2, wgpu::TextureFormat::R32Float);
+        let density = ground::texture(gpu, "materials.density", 1, wgpu::TextureFormat::Rgba8Uint);
         let shared = Rc::new(Shared {
             ground_view: ground.create_view(&Default::default()),
             ground,
             density_view: density.create_view(&Default::default()),
             density,
-            cover: cover_texture(gpu, cover.as_ref()),
+            cover: cover_texture(gpu, cover.as_deref()),
             linear: dev.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("materials.land_cover"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -865,12 +768,12 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover, ground: RefCell::new(None) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover, ground: RefCell::new(None), deterministic: Cell::new(true) }
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
     pub fn set_ground(&self, height: GroundHeight) {
-        *self.ground.borrow_mut() = Some(GroundGrid { height, tex: self.shared.ground.clone(), density: self.shared.density.clone(), at: Cell::new([None; 2]) });
+        *self.ground.borrow_mut() = self.cover.as_ref().map(|c| GroundGrid::new(height, c.clone(), self.shared.ground.clone(), self.shared.density.clone()));
     }
 
     /// Writes this frame's inputs (and in PVT mode applies feedback and picks the pages
@@ -890,15 +793,16 @@ impl Materials {
         let dbg = std::env::var("STW_MAT_DEBUG").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
-        steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
+        steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_deref());
         f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
         if let Some(g) = &*self.ground.borrow() {
             let h = ecef_to_geodetic(cam.pos).2;
             let face = f.steppe_ij[2] as u8;
-            if let Some(cover) = self.cover.as_ref().filter(|c| c.face == face as u32)
-                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), h)
+            if self.cover.as_ref().is_some_and(|c| c.face == face as u32)
+                && let Some(reach) = g.update(gpu, face, lattice_ij(face, cam.pos), h, self.deterministic.get())
             {
                 f.steppe_ej[3] = h as f32;
+                f.steppe_sage[2..].copy_from_slice(&reach);
             }
         }
         let mut st = PvtStats::default();

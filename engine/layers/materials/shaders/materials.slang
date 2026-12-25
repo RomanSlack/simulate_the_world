@@ -41,7 +41,7 @@ struct MatFrame
     float4 steppe_up;       // xyz: up at the camera, w: distance where the steppe starts (m)
     float4 steppe_sun;      // xyz: direction to the sun, w: distance where it is complete
         float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
-    float4 steppe_sage;     // xy: distances over which sagebrush fades in (m)
+    float4 steppe_sage;     // xy: distances over which sagebrush fades in (m), zw: nodes the ground grids reach around the camera
 };
 
 struct Oct

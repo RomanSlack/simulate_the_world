@@ -148,14 +148,21 @@ float tuft_share(float4 lc, float stand, float fine)
     return saturate(0.62 + 0.35 * lc.y - 0.25 * lc.z - 0.12 * stand + 0.40 * fine) * (1.0 - 0.9 * pan_share(lc, stand));
 }
 
+// Which grid holds the ground at `du`: the fine one as far as its nodes have landed (steppe_sage.z,
+// 256 nodes when the camera stands).
+uint ground_level(float2 du)
+{
+    float2 q = abs(du);
+    return max(q.x, q.y) < (F.steppe_sage.z - 6.0) * 1024.0 ? 0u : 1u;
+}
+
 // Smooth ground height (m above the ellipsoid) at `du` units from the camera, from the wrapped
 // grids lib.rs keeps around it: 2.2 m nodes to 550 m, 8.8 m nodes to 2.2 km. Every pixel reads the
 // same height for the same plant. Each pixel's own ground plane tore the crowns into slices: a
 // 5 cm bump is 5 m along a 1 degree ray, and so is one row of depth.
 float ground_height(float2 du)
 {
-    float2 q = abs(du);
-    uint l = max(q.x, q.y) < 250.0 * 1024.0 ? 0u : 1u;
+    uint l = ground_level(du);
     uint shift = 10u + 2u * l;
     float2 x = (float2(F.steppe_ij.xy & ((1u << shift) - 1u)) + du) / float(1u << shift);
     float2 fl = floor(x);
@@ -169,8 +176,7 @@ float ground_height(float2 du)
 // The same at the nearest node: one load instead of four, for finding where to look.
 float ground_near(float2 du)
 {
-    float2 q = abs(du);
-    uint l = max(q.x, q.y) < 250.0 * 1024.0 ? 0u : 1u;
+    uint l = ground_level(du);
     uint shift = 10u + 2u * l;
     int2 i = int2(F.steppe_ij.xy >> shift) + int2(floor((float2(F.steppe_ij.xy & ((1u << shift) - 1u)) + du) / float(1u << shift) + 0.5));
     return ground.Load(int4(i & 511, int(l), 0));
@@ -180,7 +186,7 @@ float ground_near(float2 du)
 float ground_known(float2 du)
 {
     float2 q = abs(du);
-    return F.steppe_ej.w > -1e6 ? 1.0 - smooth01(200.0, 245.0, max(q.x, q.y) / 4096.0) : 0.0;
+    return F.steppe_ej.w > -1e6 ? 1.0 - smooth01(F.steppe_sage.w - 56.0, F.steppe_sage.w - 11.0, max(q.x, q.y) / 4096.0) : 0.0;
 }
 
 int2 floor_div(int2 a, int b)
