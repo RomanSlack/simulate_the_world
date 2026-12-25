@@ -16,3 +16,6 @@ s2 = { workspace = true }
 wgpu = { workspace = true, features = ["spirv"] }
 pollster = { workspace = true }
 bytemuck = { workspace = true }
+# gpu_layout.rs: reads the Rust sources and the Slang reflection.
+serde_json = { workspace = true }
+syn = { version = "2", features = ["full", "visit"] }
