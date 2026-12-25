@@ -159,8 +159,8 @@ pub fn class_size(layer: u8) -> f64 {
 /// Lattice occupancy per class where the ground is fully covered by a small-stone apron, and by
 /// toe blocks. The apron follows the measured Weibull b axis (d50 0.20 m, k 1.3: README), the
 /// toe the flat area share per octave of rockfall volumes (N(>V) about V^-0.6).
-const APRON: [f64; CLASSES] = [0.90, 0.92, 0.95, 0.95, 0.74, 0.38, 0.13, 0.03, 0.005];
-const TOE: [f64; CLASSES] = [0.60, 0.64, 0.70, 0.78, 0.85, 0.80, 0.58, 0.32, 0.12];
+const APRON: [f64; CLASSES] = [0.90, 0.92, 0.95, 0.95, 0.88, 0.60, 0.26, 0.06, 0.008];
+const TOE: [f64; CLASSES] = [0.60, 0.64, 0.70, 0.78, 0.85, 0.80, 0.56, 0.22, 0.05];
 
 #[derive(Clone, Copy)]
 struct Slot {
@@ -275,8 +275,8 @@ impl Talus {
                             r = r.wrapping_add(0x9e37_79b9);
                             unit(r)
                         };
-                        // tangent of the friction angle: 30 to 39 deg small, 23 to 34 deg blocks
-                        let mu = if big == 1 { 0.42 + 0.25 * u() } else { 0.58 + 0.23 * u() };
+                        // tangent of the friction angle: 26 to 38 deg small, 20 to 32 deg blocks
+                        let mu = if big == 1 { 0.36 + 0.26 * u() } else { 0.49 + 0.28 * u() };
                         let (mut px, mut py, mut e) = (x, y, 0.0f64);
                         let mut gone = false;
                         for _ in 0..220 {
@@ -531,6 +531,18 @@ impl Talus {
         if n.dot(up) < hold - 0.05 {
             return None;
         }
+        if class >= 6 {
+            // big blocks roll off crests and brinks: none where the ground falls away around it
+            let r = (3.0 * s.d).max(9.0);
+            let e = (r / 0.0023) as i64;
+            let rise: f64 = [(e, 0), (0, e), (-e, 0), (0, -e)]
+                .iter()
+                .map(|&(a, b)| (self.point(face, (s.i as i64 + a) as u64, (s.j as i64 + b) as u64, 22).0 - p).dot(up) / 4.0)
+                .sum();
+            if rise < -0.05 * r {
+                return None;
+            }
+        }
         let lith = self.cover(face, s.i, s.j).2;
         // b axis d; form classes of Sneed and Folk (1958): compact blocks to slabs
         // ice rounded the granite of the valley floors; what fell from a cliff since is angular
@@ -596,7 +608,7 @@ impl Talus {
         let (z, x) = (turn * n, turn * x0);
         let axes = DMat3::from_cols(x, z.cross(x), z);
         let (lo, hi) = ext(&axes, half, n);
-        let bury = if perched { 0.06 } else if class >= 5 { 0.08 + 0.30 * u(12) } else { 0.10 + 0.32 * u(12) };
+        let bury = if perched { 0.06 } else if class >= 6 { 0.20 + 0.26 * u(12) } else if class >= 5 { 0.08 + 0.30 * u(12) } else { 0.10 + 0.32 * u(12) };
         let centre = base + n * (raise - lo - bury * (hi - lo));
         Some(Block { centre, axes, half, kind: kind as u16, lith, seed: s.seed, age: (0.25 + 0.75 * u(13)) as f32 })
     }

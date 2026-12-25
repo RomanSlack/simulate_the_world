@@ -151,7 +151,7 @@ fn joints(kind: usize) -> Solid {
     let skew = [Vec3::new(1.0, 0.24 * r.s(), 0.16 * r.s()), Vec3::new(0.0, 1.0, 0.20 * r.s()), Vec3::Z];
     for f in skew {
         for side in [-1.0f32, 1.0] {
-            let n = (f.normalize() * side + 0.20 * r.dir()).normalize();
+            let n = (f.normalize() * side + 0.34 * r.dir()).normalize();
             s.cut(n, 0.72 + 0.28 * r.u(), 0.0);
         }
     }
