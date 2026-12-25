@@ -2024,6 +2024,18 @@ fn headless(args: Args) -> Result<(), String> {
             let mut sun_acc = vec![0f32; (w * h) as usize];
             let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
+                // STW_GATE=FILE (ADR 0111): 400 frames before the end, write FILE.ready and wait,
+                // idle, for FILE.go, so loading and warm-up stay outside a timing run's GPU lock.
+                if let Ok(gate) = std::env::var("STW_GATE")
+                    && wi + 400 == run.args.warm
+                {
+                    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                    std::fs::write(format!("{gate}.ready"), "").expect("STW_GATE");
+                    while !std::path::Path::new(&format!("{gate}.go")).exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    run.last_frame = Instant::now();
+                }
                 let view = target.create_view(&Default::default());
                 if !run.frame(&gpu, (view, w, h)) {
                     return Err(run.failed.unwrap_or_else(|| format!("shot {f}: the run ended before it was rendered")));

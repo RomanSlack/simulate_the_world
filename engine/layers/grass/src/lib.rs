@@ -407,7 +407,7 @@ impl Grass {
             ARGS,
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("grass.args"),
-                size: BUCKETS * 16,
+                size: BUCKETS * (16 + 20), // counters, then DrawIndexedIndirectArgs (clamp_cs)
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
@@ -1028,7 +1028,27 @@ impl Pass for CanopyPass {
 struct DrawPass {
     shared: Rc<RefCell<Shared>>,
     pipelines: Vec<wgpu::RenderPipeline>,
+    indices: wgpu::Buffer,
     bind: Option<(u64, Vec<wgpu::BindGroup>)>,
+}
+
+/// (blades, segments) per clump instance and bucket (shader BUCKET_BLADES, BUCKET_SEGS).
+const BUCKET_SHAPE: [(u16, u16); BUCKETS as usize] = [(128, 6), (64, 4), (16, 2), (6, 1)];
+
+/// Two triangles per blade segment over shared vertices: 2 (side) x (segments + 1) per blade,
+/// buckets one after the other (ADR 0111). The triangles and their order are those of the
+/// unindexed draw this replaces, which ran the vertex shader 6 times per segment.
+fn blade_indices() -> Vec<u16> {
+    let mut v = Vec::new();
+    for (blades, segs) in BUCKET_SHAPE {
+        for blade in 0..blades {
+            for seg in 0..segs {
+                let a = blade * 2 * (segs + 1) + 2 * seg;
+                v.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+            }
+        }
+    }
+    v
 }
 
 impl DrawPass {
@@ -1066,7 +1086,13 @@ impl DrawPass {
                 })
             })
             .collect();
-        Self { shared: g.shared.clone(), pipelines, bind: None }
+        use wgpu::util::DeviceExt;
+        let indices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grass.indices"),
+            contents: bytemuck::cast_slice(&blade_indices()),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        Self { shared: g.shared.clone(), pipelines, indices, bind: None }
     }
 }
 
@@ -1096,10 +1122,11 @@ impl Pass for DrawPass {
         }
         let args = ctx.resources.buffer(ARGS).clone();
         let mut e = ctx.raster();
+        e.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         for (b, p) in self.pipelines.iter().enumerate() {
             e.set_pipeline(p);
             e.set_bind_group(0, &self.bind.as_ref().unwrap().1[b], &[]);
-            e.draw_indirect(&args, b as u64 * 16);
+            e.draw_indexed_indirect(&args, BUCKETS * 16 + b as u64 * 20);
         }
     }
 }
