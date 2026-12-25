@@ -427,4 +427,44 @@ mod tests {
         let (a, b) = (Fine { p: [i32::MAX, 5, 9], sub: [0.999_99, 0.5, 0.5] }, Fine { p: [i32::MIN, 5, 9], sub: [0.0, 0.5, 0.5] });
         assert!((rock_grain(&a, 1e-4, &GRANITE).h - rock_grain(&b, 1e-4, &GRANITE).h).abs() < 1e-7);
     }
+
+    /// `shaders/rock_grain.slang` on the CPU against this file (tests/rock_grain_cpu/run.sh).
+    #[test]
+    #[ignore = "needs slangc: tests/rock_grain_cpu/run.sh"]
+    fn shader_agrees() {
+        use std::io::Write;
+        let of = |l: i32| match l {
+            5 => GRANITE,
+            4 => ARGILLITE,
+            3 => LIMESTONE,
+            _ => QUARTZITE,
+        };
+        let n = 40_000u32;
+        let places: Vec<([i32; 3], i32, [f32; 3], f32)> = (0..n)
+            .map(|i| (pcg3d([i, 1, 2]).map(|x| x as i32), 2 + (i % 4) as i32, pcg3d([i, 3, 4]).map(unit), 0.2e-3 + 2e-3 * unit(pcg3d([i, 5, 6])[0])))
+            .collect();
+        let mut input = n.to_le_bytes().to_vec();
+        places.iter().for_each(|(p, l, _, _)| p.iter().chain([l]).for_each(|x| input.extend(x.to_le_bytes())));
+        places.iter().for_each(|(_, _, s, f)| s.iter().chain([f]).for_each(|x| input.extend(x.to_le_bytes())));
+        let mut run = std::process::Command::new(std::env::var("STW_RG_PROBE").unwrap())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut to = run.stdin.take().unwrap();
+        std::thread::spawn(move || to.write_all(&input).unwrap());
+        let out: Vec<f32> = run.wait_with_output().unwrap().stdout.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+        assert_eq!(out.len(), 8 * n as usize);
+        let mut worst = [0.0f32; 3];
+        for ((p, l, s, f), o) in places.iter().zip(out.chunks_exact(8)) {
+            let g = rock_grain(&Fine::from_lattice(*p, *s), *f, &of(*l));
+            for x in 0..3 {
+                worst[0] = worst[0].max((o[x] - g.tone[x] * g.comp).abs());
+                worst[1] = worst[1].max((o[4 + x] - g.grad[x]).abs());
+            }
+            worst[2] = worst[2].max((o[3] - g.lobe2).abs());
+        }
+        println!("shader against twin: colour {:.1e} slope {:.1e} lobe {:.1e}", worst[0], worst[1], worst[2]);
+        assert!(worst.iter().all(|&w| w < 1e-4), "{worst:?}");
+    }
 }
