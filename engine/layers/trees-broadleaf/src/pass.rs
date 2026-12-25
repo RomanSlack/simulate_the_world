@@ -63,8 +63,8 @@ pub const MIN_PX: f64 = 1.0;
 const LEAVES_PER_PX2: f32 = 1.0;
 /// Edge of the leaves in the sun map (m), a little over its 25 cm texel.
 const CASTER_LEAF_M: f32 = 0.42;
-/// Leaf draws halve in length from level to level; the shader's count is continuous.
-const LEAF_LEVELS: usize = 14;
+/// Leaf draws halve in length every second level; the shader's count is continuous.
+const LEAF_LEVELS: usize = 28;
 /// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
 const MAX_INSTANCES: usize = 1 << 19;
 
@@ -879,7 +879,7 @@ impl TreesBroadleaf {
                 // The shader's count, with a margin for rounding.
                 let level = |want: f32| {
                     let k = (1.02 * want).max(25.0).min(full + 1.0);
-                    ((n / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+                    (2.0 * (n / k).log2()).floor().max(0.0).min((LEAF_LEVELS - 1) as f32) as usize
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
@@ -894,6 +894,10 @@ impl TreesBroadleaf {
             }
             let lod = if !visible { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             buckets[arch as usize * BUCKETS + lod].push(inst);
+        }
+        // Near trees first, so the depth test rejects what they hide.
+        for list in buckets.iter_mut().chain(&mut leafy) {
+            list.sort_unstable_by_key(|i| (i.pos[0] * i.pos[0] + i.pos[1] * i.pos[1] + i.pos[2] * i.pos[2]).to_bits());
         }
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
@@ -945,7 +949,7 @@ impl TreesBroadleaf {
             }
             let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
             let (first, n) = st.leaves[arch];
-            let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
+            let range = Range { first: 0, count: 6 * ((n as f32 * 0.5f32.powf(0.5 * level as f32)) as u32 + 2).min(n), base_vertex: 4 * first as i32 };
             let none = Range::default();
             let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
