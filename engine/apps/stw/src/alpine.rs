@@ -51,8 +51,8 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 
 /// The shared landform field over this terrain and its July albedo.
 pub fn field(t: &Terrain, a: (i32, i32)) -> Baked {
-    let green = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, |c| c[1] / c[0].max(1e-3));
-    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &green, a)
+    let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
+    Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, a)
 }
 
 impl Alpine {
@@ -171,7 +171,7 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         let mut all = inner(lat, lon, r);
         let height = |la: f64, lo: f64| terrain.height_at(la, lo, LEVEL).0;
         let wood = |la: f64, lo: f64| july(&terrain, la, lo).map_or(0.0, alpine::wood_share);
-        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| l.water_at(la, lo, *m, h - 0.4).is_some());
+        let wet = |la: f64, lo: f64, h: f64| lakes.as_ref().is_some_and(|(l, m)| [0.0, 0.4].iter().any(|d| l.water_at(la, lo, *m, h - d).is_some()));
         all.retain(|t| {
             let (la, lo, h) = stw_planet_shape::ecef_to_geodetic(t.base);
             !wet(la.to_degrees(), lo.to_degrees(), h)

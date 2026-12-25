@@ -91,10 +91,11 @@ fn highest_near(h: &[f32], n: usize, b: usize) -> (Vec<f32>, usize) {
 
 /// Two RGBA8 layers with [`MIPS`] mips each, layer-major:
 /// layer 0 = rock score, talus, snow persistence, wetness;
-/// layer 1 = zone weight, ice flow direction east and north (0.5 + 0.5 x), summer greenness.
+/// layer 1 = zone weight, ice flow direction east and north (0.5 + 0.5 x), plant cover.
 /// `None` where nothing within the grid reaches the alpine zone. `height(lat, lon)` in degrees
-/// returns ellipsoidal metres; `green(lat, lon)` the July albedo's green over red.
-pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
+/// returns ellipsoidal metres; `plants(lat, lon)` the plant cover the 30 m July albedo
+/// shows ([`plant_share`]).
+pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32), n: usize) -> Option<Vec<u8>> {
     let (lat0, lon0) = anchor_deg(a);
     let at = |x: f64, y: f64| (lat0 + y / M_PER_DEG, lon0 + x / (M_PER_DEG * lat0.to_radians().cos()));
     let half = n as f64 / 2.0;
@@ -126,10 +127,20 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64)
         .into_par_iter()
         .map(|k| {
             let (la, lo) = at(((k % (n / 8)) as f64 * 8.0 + 4.0 - half) * STEP_M, ((k / (n / 8)) as f64 * 8.0 + 4.0 - half) * STEP_M);
-            green(la, lo)
+            plants(la, lo)
         })
         .collect();
     let sward = blur(&(0..n * n).map(|k| coarse[(k / n / 8) * (n / 8) + k % n / 8]).collect::<Vec<_>>(), n, 5);
+    // Bedrock breaks the surface at the grid's own scale; turf and scree lie smooth.
+    let bend: Vec<f32> = (0..n * n)
+        .into_par_iter()
+        .map(|k| {
+            let (x, y) = ((k % n).clamp(1, n - 2), (k / n).clamp(1, n - 2));
+            let c = y * n + x;
+            (h[c] - 0.25 * (h[c - 1] + h[c + 1] + h[c - n] + h[c + n])).abs()
+        })
+        .collect();
+    let rough = blur(&bend, n, 2);
     const B: usize = 16;
     let (near, m) = highest_near(&h, n, B);
     let source = |x: usize, y: usize| {
@@ -154,8 +165,9 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64)
                 let q = |c: usize, d: f32| (c as f32 + d / len * step).round().clamp(0.0, (n - 1) as f32) as usize;
                 above = above.max(cliff[q(y, g.1) * n + q(x, g.0)] * (1.0 - step / 60.0));
             }
-            let rock = 0.40 + 0.30 * t12.clamp(-1.0, 1.0) + 0.24 * (t40 / 2.5).clamp(-1.0, 1.0) + 0.55 * cliff[k];
             let band = smooth(17.0, 27.0, slope) * (1.0 - smooth(38.0, 46.0, slope));
+            let broken = smooth(0.06, 0.28, rough[k]);
+            let rock = 0.32 + 0.24 * t12.clamp(-1.0, 1.0) + 0.16 * (t40 / 2.5).clamp(-1.0, 1.0) + 0.24 * broken + 0.45 * cliff[k] - 0.24 * band * (1.0 - broken);
             let talus = band * (0.42 + 0.58 * above) + 0.30 * above * (1.0 - band);
             let north = (-g.1 / len) * smooth(8.0, 25.0, slope);
             let snow = 0.42 * (-t40 / 3.5).clamp(-0.6, 1.0) + 0.25 * (-t120 / 12.0).clamp(-0.6, 1.0)
@@ -165,7 +177,7 @@ pub fn bake(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64)
             let fl = f.0.hypot(f.1).max(1e-4);
             let scoured = smooth(ICE_FLOOR_M.0, ICE_FLOOR_M.1, h[k]) * (1.0 - smooth(24.0, 34.0, deg(f))) * source(x, y);
             let zone = smooth(ZONE_M.0, ZONE_M.1, h[k]).max(scoured);
-            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, smooth(0.92, 1.35, sward[k])]
+            [rock, talus, snow.max(0.0), wet, zone, 0.5 - 0.5 * f.0 / fl, 0.5 - 0.5 * f.1 / fl, sward[k]]
                 .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         })
         .collect();
@@ -220,7 +232,7 @@ impl Mix {
 /// hollows under cliffs in late July, nothing in September, building up again from October to
 /// New Year. Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 6] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.72), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 0.96), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
     let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
     let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
@@ -246,13 +258,13 @@ fn noise(q: [i32; 3], w: u32, seed: u32) -> f32 {
 
 impl Field {
     /// The field of an anchor, baked once per process and shared (the last four are kept).
-    pub fn shared(height: &(dyn Fn(f64, f64) -> f32 + Sync), green: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32)) -> Arc<Field> {
+    pub fn shared(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), a: (i32, i32)) -> Arc<Field> {
         static KEPT: Mutex<Vec<Arc<Field>>> = Mutex::new(Vec::new());
         let mut kept = KEPT.lock().unwrap();
         if let Some(f) = kept.iter().find(|f| f.anchor == a) {
             return f.clone();
         }
-        let f = Arc::new(Field { anchor: a, data: bake(height, green, a, N), n: N });
+        let f = Arc::new(Field { anchor: a, data: bake(height, plants, a, N), n: N });
         if kept.len() == 4 {
             kept.remove(0);
         }
@@ -290,10 +302,10 @@ impl Field {
         let brk = 0.24 * n13 + 0.34 * n11 + 0.40 * n9 + 0.22 * n7 + 0.08 * n5;
         let green = t[7];
         let soft = 0.035;
-        let slab = smooth(-soft, soft, t[0] + 0.26 * brk - 0.56 - 0.12 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu)));
-        let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.44 - 0.16 * green) * (1.0 - slab);
+        let slab = smooth(-soft, soft, t[0] + 0.26 * brk - 0.30 - 0.44 * green + 0.22 * (1.0 - smooth(0.60, 0.78, nu)));
+        let talus = smooth(-soft, soft, t[1] + 0.24 * brk - 0.28 - 0.40 * green) * (1.0 - slab);
         let snow = smooth(-0.03, 0.03, t[2] + 0.045 * n13 + 0.035 * n11 + 0.018 * n9 - snow_at) * smooth(0.55, 0.72, nu);
-        let lush = (0.35 + 0.45 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
+        let lush = (0.10 + 0.60 * green + 0.45 * t[3] + 0.35 * n11 + 0.25 * n9).clamp(0.0, 1.0);
         Mix { w: t[4], slab, talus, snow, lush }
     }
 }
@@ -341,6 +353,12 @@ fn patch(i: i32, j: i32, n: i32, seed: u32) -> f32 {
     let (u, v) = (s(i), s(j));
     let c = |a: i32, b: i32| unit(hash(ci + a, cj + b, seed));
     (c(0, 0) * (1.0 - u) + c(1, 0) * u) * (1.0 - v) + (c(0, 1) * (1.0 - u) + c(1, 1) * u) * v
+}
+
+/// Plant cover (0 to 1) of a 30 m July albedo: red reflectance falls from 0.18 on bare quartzite
+/// to 0.06 under full meadow or forest (same data as [`wood_share`]).
+pub fn plant_share(rgb: [f32; 3]) -> f32 {
+    ((0.18 - rgb[0]) / 0.12).clamp(0.0, 1.0)
 }
 
 /// Crown cover (0 to 1) of a 30 m July albedo. Around Cecret Lake (HLS July composite, 2.2 km,

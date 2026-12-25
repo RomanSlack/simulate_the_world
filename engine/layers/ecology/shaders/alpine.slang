@@ -166,18 +166,18 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float4 n1 = alp_noise(q, sub, 1u, 7u) * alp_keep(0.0078, fp);
     float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
-    float green = zone.w; // 30 m July albedo leans the mix toward turf or stone
+    float green = zone.w; // plant cover of the 30 m July albedo
     float soft = 0.035 + 0.05 * smoothstep(0.5, 8.0, fp);
 
-    float slab = smoothstep(-soft, soft, land.x + 0.26 * brk - 0.56 - 0.12 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu)));
+    float slab = smoothstep(-soft, soft, land.x + 0.26 * brk - 0.30 - 0.44 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu)));
     float steep = 1.0 - smoothstep(0.66, 0.82, nu);
-    float talus = smoothstep(-soft, soft, land.y + 0.24 * brk - 0.44 - 0.16 * green) * (1.0 - slab);
+    float talus = smoothstep(-soft, soft, land.y + 0.24 * brk - 0.28 - 0.40 * green) * (1.0 - slab);
     float snow = smoothstep(-0.02 - 0.3 * soft, 0.02 + 0.3 * soft, land.z + 0.045 * n13.w + 0.035 * n11.w + 0.018 * n9.w - A.sub.w)
                * smoothstep(0.55, 0.72, nu);
     float turf = saturate(1.0 - slab - talus);
 
     // --- turf: sedges and forbs over dark soil, wetter and greener in the hollows
-    float lush = saturate(0.35 + 0.45 * green + 0.45 * land.w + 0.35 * n11.w + 0.25 * n9.w);
+    float lush = saturate(0.10 + 0.60 * green + 0.45 * land.w + 0.35 * n11.w + 0.25 * n9.w);
     float3 leaf = lerp(float3(0.128, 0.112, 0.052), float3(0.066, 0.092, 0.031), lush);
     leaf *= 1.0 + 0.22 * n9.w + 0.26 * n7.w + 0.24 * n5.w + 0.20 * n3.w;
     float worn = smoothstep(0.30, 0.55, -brk + 0.25 * n5.w + 0.10 - 0.35 * lush);
@@ -196,9 +196,9 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             {
                 float tone;
                 float4 c = alp_block(q, sub, tw, 71u + uint(k), ns, 1.0, tone);
-                float gap = 1.0 - smoothstep(0.0, k == 0 ? 0.10 : 0.16, c.w);
-                float amp = k == 0 ? 0.55 : 0.80;
-                rho_t *= 1.0 + keep * amp * (0.70 * (tone - 0.5) + 0.22 - 0.95 * gap);
+                float gap = 1.0 - smoothstep(-0.10, 0.30, c.w + 0.16 * n5.w + 0.14 * n3.w);
+                float amp = k == 0 ? 0.40 : 0.75;
+                rho_t *= 1.0 + keep * amp * (0.80 * (tone - 0.5) + 0.20 - 0.85 * gap);
                 rho_t *= lerp(1.0, float3(1.22, 1.0, 0.86), keep * (k == 0 ? 0.6 : 0.35) * (frac(tone * 13.0) - 0.5));
                 n_t += (0.55 * keep) * (c.xyz - ns);
             }
