@@ -7,7 +7,7 @@ use stw_render_core::GpuContext;
 
 #[test]
 fn gpu_matches_cpu_twin() {
-    let gpu = GpuContext::headless().expect("gpu");
+    let Some(gpu) = GpuContext::for_test() else { return };
     let m = Material::talus_regolith();
     // camera near the Dive's summit (ECEF metres), points within 50 m, footprints 0.5 mm to 2 m
     let cam_m = [-1_828_830.25, -4_604_470.5, 4_126_500.75];
