@@ -143,11 +143,10 @@ fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f6
         1e3 * (columns[k][i] as f64 + (x - k as f64) * (columns[k + 1][i] - columns[k][i]) as f64)
     };
     let metres = |i| (at(height_m, i) - at(ground_m, i)).max(0.0);
-    std::array::from_fn(|c| {
-        let ray = metres(0) * (p.rayleigh_scattering[c] * p.scattering_band[0][c]) as f64;
-        let mie = metres(1) * (p.mie_scattering[c] * p.scattering_band[1][c]) as f64;
-        0.5 * direct[c] * (ray + (1.0 + p.mie_g as f64) * mie)
-    })
+    let (ray, mie) = (metres(0), (1.0 + p.mie_g as f64) * metres(1));
+    let bands: [f64; 4] = std::array::from_fn(|c| ray * p.rayleigh_scattering[c] as f64 + mie * p.mie_scattering[c] as f64);
+    let rgb = stw_atmosphere::model::scattered_to_rgb(&p.to_rgb.map(|r| r.map(f64::from)), bands);
+    std::array::from_fn(|c| 0.5 * direct[c] * rgb[c])
 }
 
 /// The eye sky probe misses cloud layers between it and the ground. Use the
@@ -845,11 +844,10 @@ fn placement_pages(active: Option<&AlbedoStore>, reference: Option<&std::path::P
 }
 
 impl Engine {
-    /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). Keeps the
-    /// current scattering band factors (atmosphere-0014). The LUTs rebuild on the next frame.
+    /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). The LUTs rebuild
+    /// on the next frame.
     pub fn set_aod550(&mut self, aod550: f32) {
-        let scattering_band = self.params.scattering_band;
-        self.params = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) };
+        self.params = AtmosphereParams::natural_present_slc().with_aod550(aod550);
     }
 
     /// The clean-summer Natural Present aerosol (AOD 0.050; ADR 0021 Proposed), the
