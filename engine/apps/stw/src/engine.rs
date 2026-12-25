@@ -713,6 +713,8 @@ pub struct Engine {
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
+    /// ADR 0128 bare ground near the eye.
+    soil: Option<stw_terrain_micro::soil::SoilDetail>,
     coarse_talus: bool,
     field_soil: bool,
     /// snow-ice-0001 snow cover when `--snow`.
@@ -976,6 +978,7 @@ impl Engine {
             add_slot(&mut graph, "terrain_micro.raster");
             None
         };
+        let soil = glue::soil().then(|| stw_terrain_micro::soil::SoilDetail::new(gpu, &mut graph, w, h));
         // Lighting (lighting-gi-0004): the real `lighting.sun` without cascades (no caster
         // geometry in render-core's pools yet), so contact, horizon and cloud terms from
         // `vis.depth`; the other four lighting passes are the layer's stubs. Horizon pages
@@ -1270,6 +1273,7 @@ impl Engine {
             moon_key: false,
             cloud_last_pos: None,
             micro,
+            soil,
             coarse_talus,
             field_soil,
             walk_contact: false,
@@ -1754,6 +1758,9 @@ impl Engine {
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
+        if let Some(s) = &mut self.soil {
+            s.set_frame(gpu, &cam, sun, cs.d_raw_m.max(0.0));
+        }
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }

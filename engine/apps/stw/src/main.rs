@@ -402,8 +402,16 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
     let key = |t: f64| {
         format!("[[segment.key]]\nt = {t}\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov_deg}\n\n")
     };
+    // More stills from one start (headless): STW_STANDS="LAT,LON,HEADING,PITCH,EYE,FOV;..." puts
+    // view i (from 1) at path time 10 (i + 1) s, `--shots 0,1200,1800,...`.
+    let more: String = std::env::var("STW_STANDS").unwrap_or_default().split(';').filter(|v| !v.is_empty()).enumerate().map(|(i, v)| {
+        let v: Vec<f64> = v.split(',').map(|x| x.trim().parse().expect("STW_STANDS number")).collect();
+        let [lat, lon, heading, pitch, eye, fov] = v[..] else { panic!("STW_STANDS LAT,LON,HEADING,PITCH,EYE,FOV;...") };
+        let h = eye - surface.distance(stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0)).expect("terrain height").0;
+        format!("[[segment.key]]\nt = {}\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov}\n\n", 20 + 10 * i)
+    }).collect();
     let text = format!(
-        "format = \"stw.path/1\"\nname = \"stand\"\nplanet = \"wgs84\"\ndescription = \"Valley View standpoint\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stand\"\n\n{}{}",
+        "format = \"stw.path/1\"\nname = \"stand\"\nplanet = \"wgs84\"\ndescription = \"Valley View standpoint\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stand\"\n\n{}{}{more}",
         key(0.0),
         key(10.0)
     );

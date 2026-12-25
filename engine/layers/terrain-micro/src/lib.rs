@@ -9,6 +9,7 @@
 pub mod ground;
 pub mod pass;
 pub mod recipe;
+pub mod soil;
 pub mod tables;
 
 pub use pass::{FrameOpts, MATERIAL, MicroFrame, PASS_NAME, Region, SURFACE, TerrainMicro};

@@ -1,0 +1,434 @@
+// Bare soil as a height field with colour, generated on integer lattices (ADR 0128).
+//
+// Position is an integer count of finest units (UNIT = 2^-11 m, 0.49 mm) in the region's
+// tangent plane, so every cell address is exact. Every feature is a pure function of
+// (cell, region seed, soil parameters). A feature smaller than a few texels gives way to its
+// mean colour, so a coarser level shows the average of the finer one.
+//
+// What it draws, coarse to fine: tilt of the surface (4 m to 6 cm), gopher mounds, deer and
+// coyote prints, shrinkage cracks and curled plates, sand ripples, stones (fist to 2 mm),
+// clods and crumbs, biological crust, straw, salt bloom, grains.
+
+static const float UNIT = 1.0 / 2048.0;
+
+struct Soil            // one map node; src/soil.rs SoilParams has the same order
+{
+    float4 dry;        // rgb dry fine-earth colour, w moisture 0..1
+    float4 tex;        // clay, sand (fractions), stone cover 0..1, stone roundness 0..1
+    float4 crust;      // cracking 0..1, salt 0..1, biological crust 0..1, organic matter 0..1
+    float4 lith;       // stone colour rgb, w litter 0..1
+};
+
+struct Ground
+{
+    float h;           // m, relative to the terrain surface (mean about 0)
+    float3 rgb;        // reflectance, linear
+    float open;        // colour factor of crevices too fine for the relief at this texel
+};
+
+uint s_mix(uint x0)
+{
+    uint x = x0;
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x;
+}
+uint s_hash(int2 c, uint salt) { return s_mix(salt ^ s_mix(asuint(c.x) ^ s_mix(asuint(c.y) ^ 0x9E3779B9u))); }
+float s_u(uint h) { return float(h >> 8) * (1.0 / 16777216.0); }
+float s_b(uint h, uint k) { return float((h >> (8u * k)) & 255u) * (1.0 / 255.0); }
+
+// lattice cell of 2^k units and the position in it [0, 1)
+int2 s_cell(int2 p, uint k, out float2 f)
+{
+    f = (float2(p & int2((1 << int(k)) - 1)) + 0.5) / float(1u << k);
+    return p >> int2(int(k));
+}
+
+// zero-mean gradient noise, about -0.7..0.7, cell 2^k units
+float s_noise(int2 p, uint k, uint salt)
+{
+    float2 f;
+    int2 c = s_cell(p, k, f);
+    float2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float v[4];
+    for (int i = 0; i < 4; i++)
+    {
+        int2 o = int2(i & 1, i >> 1);
+        uint h = s_hash(c + o, salt);
+        float2 g = float2(s_b(h, 0u), s_b(h, 1u)) * 2.0 - 1.0;
+        v[i] = dot(g, f - float2(o));
+    }
+    return 1.4 * lerp(lerp(v[0], v[1], w.x), lerp(v[2], v[3], w.x), w.y);
+}
+
+// resolved share of a feature of size s (m) at texel t (m)
+float s_keep(float s, float t) { return smoothstep(1.6, 4.0, s / t); }
+
+// The highest grain of one size class above the bed. One to three grains per cell, each
+// wholly inside its 2 x 2 neighbourhood. Shape: a dome cut by hashed planes; `round_` blends
+// from broken (0) to water-worn (1). Height field, so undercuts are vertical walls.
+struct SGrain { float h; uint id; float wall; float2 q; };
+
+SGrain s_grains(int2 p, uint k, uint salt, float cover, float hr, float round_, float bury, float bed)
+{
+    SGrain b;
+    b.h = -1.0; b.id = 0u; b.wall = 1.0; b.q = float2(0.0);
+    float2 f;
+    int2 c = s_cell(p, k, f);
+    float d0 = float(1u << k) * UNIT;
+    // mean outline area of a grain here is 0.30 of the cell: slots for the asked cover
+    float want = -log(1.0 - min(cover, 0.9)) / 0.30;
+    int slots = clamp(int(ceil(want)), 1, 3);
+    float occ = min(want / float(slots), 1.0);
+    int2 o0 = int2(f.x < 0.5 ? -1 : 0, f.y < 0.5 ? -1 : 0);
+    for (int i = 0; i < 4 * slots; i++)
+    {
+        int2 o = o0 + int2(i & 1, (i >> 1) & 1);
+        uint h = s_hash(c + o, salt + uint(i >> 2) * 0x51ED27u);
+        if (s_u(h) < occ)
+        {
+            uint h1 = s_mix(h ^ 0x2C1B3C6Du);
+            uint h2 = s_mix(h ^ 0x68E31DA4u);
+            float size = lerp(0.55, 1.0, s_b(h1, 0u) * s_b(h1, 0u) * 0.5 + 0.5 * s_b(h1, 1u));
+            float2 ctr = float2(o) + float2(float(h2 & 65535u), float(h2 >> 16)) * (1.0 / 65536.0);
+            float2 r = (f - ctr) / (0.5 * size);
+            float2 a = normalize(float2(s_b(h1, 2u) - 0.4987, s_b(h1, 3u) - 0.5));
+            float e = lerp(0.55, 0.95, s_b(h, 0u));
+            float2 v = float2(dot(r, a), dot(r, float2(-a.y, a.x)) / e);
+            float rr = dot(v, v);
+            if (rr < 1.0)
+            {
+                uint h3 = s_mix(h ^ 0x85EBCA6Bu);
+                uint h4 = s_mix(h ^ 0x1B56C4E9u);
+                float dome = sqrt(1.0 - rr);
+                float top = 0.80 + 0.5 * dot(float2(s_b(h3, 0u), s_b(h3, 1u)) - 0.5, v);
+                // five side faces, unevenly spaced, steep to sloping
+                float cut = top;
+                for (uint n = 0u; n < 5u; n++)
+                {
+                    float az = 1.2566 * (float(n) + 0.8 * s_b(s_mix(h3 + n), 0u));
+                    float g = 1.2 + 2.6 * s_b(s_mix(h4 + n), 1u);
+                    cut = min(cut, 0.35 + g * (0.52 + 0.30 * s_b(s_mix(h4 + n), 2u) - dot(v, float2(cos(az), sin(az)))));
+                }
+                float sh = lerp(min(cut, dome * 1.15), dome * 0.92, round_);
+                float z = bed + d0 * size * hr * (sh - bury * (0.5 + s_b(h3, 2u)));
+                if (z > b.h) { b.h = z; b.id = h | 1u; b.wall = saturate(sh * 1.6); b.q = v; }
+            }
+        }
+    }
+    return b;
+}
+
+// Shrinkage polygons of cell 2^k units: distance to the nearest border (cells), a hash per
+// border pair (some never opened) and the plate's hash.
+float s_plates(int2 p, uint k, uint salt, out float pair, out float plate)
+{
+    float2 f;
+    int2 c = s_cell(p, k, f);
+    float best = 9.0;
+    float2 rb = float2(0.0);
+    uint ib = 0u;
+    for (int i = 0; i < 9; i++)
+    {
+        int2 o = int2(i % 3 - 1, i / 3 - 1);
+        uint h = s_hash(c + o, salt);
+        float2 r = float2(o) + 0.12 + 0.76 * float2(float(h & 65535u), float(h >> 16)) * (1.0 / 65536.0) - f;
+        float d = dot(r, r);
+        if (d < best) { best = d; rb = r; ib = h; }
+    }
+    float e = 9.0;
+    pair = 0.0;
+    for (int i = 0; i < 25; i++)
+    {
+        int2 o = int2(i % 5 - 2, i / 5 - 2);
+        uint h = s_hash(c + o, salt);
+        float2 r = float2(o) + 0.12 + 0.76 * float2(float(h & 65535u), float(h >> 16)) * (1.0 / 65536.0) - f;
+        float2 q = r - rb;
+        float l = dot(q, q);
+        if (l > 1e-5)
+        {
+            float x = dot(0.5 * (r + rb), q / sqrt(l));
+            if (x < e) { e = x; pair = s_u(s_mix(h ^ ib)); }
+        }
+    }
+    plate = s_u(s_mix(ib));
+    return e;
+}
+
+// A hoof or paw print at local coordinates q (m, y forward): depth profile, 1 at the floor,
+// slightly negative where the edge is pushed up.
+float s_hoof(float2 q)   // mule deer: two pointed toes, 7.5 cm long
+{
+    float2 a = float2(abs(q.x) - 0.0125 - 0.05 * max(q.y, 0.0) * 0.1, q.y);
+    float w = 0.0115 * sqrt(saturate(1.0 - pow(abs(a.y + 0.004) / 0.040, 2.0))) * (1.0 - 0.35 * saturate(a.y / 0.038));
+    float d = length(float2(max(abs(a.x) - w, 0.0), max(abs(a.y) - 0.037, 0.0)));
+    float in_ = 1.0 - smoothstep(0.0, 0.006, d);
+    return in_ - 0.30 * exp(-pow((d - 0.012) / 0.007, 2.0)) * (1.0 - in_);
+}
+float s_paw(float2 q)    // coyote: one pad, four toes, 6.5 cm long
+{
+    float d = length((q - float2(0.0, -0.012)) * float2(1.0, 1.25)) - 0.014;
+    d = min(d, length((float2(abs(q.x), q.y) - float2(0.009, 0.026)) * float2(1.35, 1.0)) - 0.0085);
+    d = min(d, length((float2(abs(q.x), q.y) - float2(0.021, 0.011)) * float2(1.35, 1.0)) - 0.0080);
+    float in_ = 1.0 - smoothstep(-0.001, 0.004, d);
+    return in_ - 0.2 * exp(-pow((d - 0.008) / 0.005, 2.0)) * (1.0 - in_);
+}
+
+// Straw, leaf bits and twigs: thin raised rods, one per cell and layer.
+void s_straw(int2 p, uint k, uint salt, float share, float t, inout Ground g, float bed)
+{
+    float2 f;
+    int2 c = s_cell(p + int2(int(salt * 977u & 1023u), int(salt * 577u & 1023u)), k, f);
+    uint h = s_hash(c, salt);
+    if (s_u(h) < share)
+    {
+        uint g1 = s_mix(h ^ 0x165667B1u);
+        float span = float(1u << k) * UNIT;
+        float az = 3.1415927 * s_b(h, 0u);
+        float2 a = float2(cos(az), sin(az));
+        float len = 0.20 + 0.26 * s_b(h, 1u);
+        float2 x = f - 0.5 - (0.48 - len) * (2.0 * float2(s_b(g1, 0u), s_b(g1, 1u)) - 1.0);
+        float al = dot(x, a) / len;
+        if (abs(al) < 1.0)
+        {
+            float bow = (s_b(g1, 2u) - 0.4) * 0.16;
+            float y = (dot(x, float2(-a.y, a.x)) - bow * (1.0 - al * al)) * span;
+            float w = lerp(0.00035, 0.0014, s_b(g1, 3u) * s_b(g1, 3u)) * saturate(6.0 * (1.0 - abs(al)));
+            float m = saturate((w - abs(y)) / t + 0.5) * min(1.0, 2.0 * w / t);
+            float3 dry = lerp(float3(0.30, 0.215, 0.115), float3(0.185, 0.150, 0.110), s_b(s_mix(g1), 0u));
+            dry *= 0.65 + 0.6 * s_b(s_mix(g1), 1u);
+            float lift = 0.0006 + 0.0022 * s_b(s_mix(g1), 2u) * (0.6 + 0.4 * al);
+            float z = bed + lift + 2.0 * w * sqrt(saturate(1.0 - (y * y) / max(w * w, 1e-9)));
+            g.rgb = lerp(g.rgb, dry, m);
+            g.h = max(g.h, lerp(g.h, z, saturate(m * 1.5)));
+        }
+    }
+}
+
+Ground soil_eval(int2 p, float t, Soil s, uint seed)
+{
+    Ground g;
+    float clay = s.tex.x, sand = s.tex.y, stony = s.tex.z, worn = s.tex.w;
+    float crack = s.crust.x, salt = s.crust.y, bio = s.crust.z, om = s.crust.w;
+
+    // patches: what varies over decimetres to metres
+    float n4m = s_noise(p, 13u, seed ^ 0x11u);
+    float n1m = s_noise(p, 11u, seed ^ 0x12u);
+    float n50 = s_noise(p, 10u, seed ^ 0x13u);
+    float n25 = s_noise(p, 9u, seed ^ 0x14u) * s_keep(0.25, t);
+    float n12 = s_noise(p, 8u, seed ^ 0x15u) * s_keep(0.125, t);
+    float n6 = s_noise(p, 7u, seed ^ 0x16u) * s_keep(0.0625, t);
+    float n3 = s_noise(p, 6u, seed ^ 0x17u) * s_keep(0.03125, t);
+    float n1 = s_noise(p, 5u, seed ^ 0x18u) * s_keep(0.0156, t);
+
+    // sealed: crusted, flat and pale. loose: crumbly. They trade places in patches.
+    float flat_ = max(crack, salt);
+    float sealed = saturate(0.45 + 0.9 * n1m + 0.7 * n50 + 0.9 * flat_ - 0.5 * om);
+    float loose = 1.0 - sealed;
+    float rough = lerp(1.0, 0.30, flat_);
+
+    float h = rough * (0.030 * n4m + 0.020 * n1m + 0.013 * n50 + 0.0085 * n25 + (0.35 + 0.65 * loose) * (0.0060 * n12 + 0.0042 * n6 + 0.0028 * n3 + 0.0016 * n1));
+    float hollow = saturate(0.5 - 1.1 * n1m - 0.8 * n50 - 0.5 * n25);
+
+    // ---- gopher mound: one per 8 m cell at most, a low fan of fresh crumbs
+    float fresh = 0.0;
+    {
+        float2 f;
+        int2 c = s_cell(p, 14u, f);
+        uint m = s_hash(c, seed ^ 0x3001u);
+        if (s_u(m) < 0.30 * (1.0 - flat_) * (1.0 - 0.8 * stony))
+        {
+            float2 r = (f - 0.25 - 0.5 * float2(s_b(m, 0u), s_b(m, 1u))) * 8.0;
+            float rad = 0.16 + 0.12 * s_b(m, 2u);
+            float d = length(r * float2(1.0, 0.85)) / rad + 0.35 * n25 + 0.22 * n12;
+            fresh = 1.0 - smoothstep(0.75, 1.15, d);
+            h += 0.075 * (1.0 - smoothstep(0.0, 1.25, d)) * (0.8 + 0.5 * n12);
+        }
+    }
+
+    // ---- prints: a straight run of an animal per 4 m cell, spaced by its stride
+    float trod = 0.0;
+    {
+        float2 f;
+        int2 c = s_cell(p, 13u, f);
+        uint m = s_hash(c, seed ^ 0x4001u);
+        float soft = saturate(1.2 - 2.0 * stony) * (0.55 + 0.45 * s.dry.w + 0.4 * sand);
+        if (s_u(m) < 0.40 && s_keep(0.02, t) > 0.0)
+        {
+            bool deer = s_b(m, 0u) < 0.7;
+            float az = 6.2831853 * s_b(m, 1u);
+            float2 a = float2(cos(az), sin(az));
+            float2 x = (f - 0.5) * 4.0;
+            float2 q = float2(dot(x, float2(-a.y, a.x)), dot(x, a));
+            float stride = deer ? 0.52 : 0.38;
+            float i = floor(q.y / stride + 0.5);
+            uint hi = s_mix(m ^ uint(int(i) + 64));
+            float side = (int(i) & 1) == 0 ? 1.0 : -1.0;
+            q.x -= side * (deer ? 0.06 : 0.035) + 0.05 * sin(q.y * 1.3 + 6.28 * s_b(m, 2u));
+            q.y -= i * stride + (s_b(hi, 0u) - 0.5) * 0.05;
+            float yaw = (s_b(hi, 1u) - 0.5) * 0.35 + side * 0.08;
+            q = float2(q.x * cos(yaw) - q.y * sin(yaw), q.x * sin(yaw) + q.y * cos(yaw));
+            if (abs(i * stride) < 1.7 && dot(q, q) < 0.01)
+            {
+                float w = soft * (0.5 + 0.5 * s_b(hi, 2u)) * s_keep(0.02, t);
+                trod = w * (deer ? s_hoof(q) : 0.6 * s_paw(q));
+                h -= 0.012 * trod;
+            }
+        }
+    }
+
+    // ---- fine-earth colour
+    float3 dry = s.dry.rgb;
+    float3 rgb = dry * (1.0 + 0.16 * n1m + 0.12 * n25 + 0.10 * n6 + 0.08 * n3);
+    rgb *= lerp(0.86, 1.08, sealed);                    // a sealed skin is paler than crumbs
+    rgb = lerp(rgb, dry * float3(0.70, 0.67, 0.64), 0.8 * fresh);   // fresh earth is moist
+
+    // ---- cracks
+    float wall = 0.0;
+    if (crack > 0.02 || clay > 0.2)
+    {
+        float strength = max(crack, 0.45 * smoothstep(0.18, 0.45, clay) * sealed);
+        // ragged borders: the lattice point is moved by noise, in whole units
+        int2 pw = p + int2(int(26.0 * n6 + 11.0 * n3 + 5.0 * n1), int(26.0 * s_noise(p, 7u, seed ^ 0x71u) + 11.0 * s_noise(p, 6u, seed ^ 0x72u) + 5.0 * s_noise(p, 5u, seed ^ 0x73u)));
+        uint k = crack > 0.55 ? 8u : 7u;
+        for (uint lv = 0u; lv < 2u; lv++)
+        {
+            uint kk = lv == 0u ? k : k - 2u;
+            float cs = float(1u << kk) * UNIT;
+            float pair, plate;
+            float e = s_plates(pw, kk, seed ^ (0x5001u + lv), pair, plate) * cs;
+            float open_ = strength * smoothstep(lv == 0u ? 0.75 - 0.75 * strength : 1.25 - 0.8 * strength, 1.0, pair + 0.25 * n12 + 0.0001);
+            float w = cs * (lv == 0u ? 0.055 : 0.040) * open_;
+            float kp = s_keep(2.5 * w + 1e-6, t) ;
+            float in_ = 1.0 - smoothstep(0.35 * w, w + 0.0004, e);
+            float depth = min(0.22 * cs, 6.0 * w) * open_;
+            h -= kp * depth * in_;
+            // plates dry from the top and curl: a raised rim and a dished middle
+            h += kp * open_ * cs * 0.030 * (exp(-e / (0.09 * cs)) - 0.35) * (1.0 - in_);
+            wall = max(wall, kp * in_);
+            rgb *= 1.0 + 0.16 * open_ * (plate - 0.5);
+            rgb *= lerp(1.0, 0.80, (1.0 - kp) * open_ * saturate(2.0 * w / cs) * 4.0);
+        }
+    }
+
+    // ---- sand ripples, crests bent by the metre patch
+    float ripple = smoothstep(0.62, 0.90, sand) * (1.0 - stony) * s_keep(0.05, t);
+    if (ripple > 0.0)
+    {
+        float2 f;
+        s_cell(p, 13u, f);
+        float ph = float(p.y & 0xFFFFF) * UNIT / 0.085 + 1.9 * n1m + 1.4 * n50 + 0.8 * n25;
+        float x = frac(ph);
+        h += ripple * 0.0045 * (x < 0.68 ? x / 0.68 : (1.0 - x) / 0.32);
+    }
+
+    // ---- biological crust: dark, knobby, only where nothing scours it
+    float bc = bio * smoothstep(-0.05, 0.40, 0.8 * n50 + 0.7 * n25 + 0.35 * n12 - 0.25 * n1m) * (1.0 - fresh);
+    {
+        float knob = s_noise(p, 5u, seed ^ 0x81u) * s_keep(0.0156, t);
+        float fine = s_noise(p, 4u, seed ^ 0x82u) * s_keep(0.0078, t);
+        h += bc * (0.0045 * max(knob, -0.2) + 0.0024 * fine + 0.002);
+        float3 dark = lerp(float3(0.055, 0.046, 0.034), float3(0.030, 0.029, 0.026), saturate(0.5 + 1.4 * fine));
+        float pale = smoothstep(0.30, 0.55, fine + 0.6 * s_noise(p, 3u, seed ^ 0x83u) * s_keep(0.0039, t));
+        dark = lerp(dark, float3(0.24, 0.235, 0.19), 0.35 * pale);   // cyanolichen and Psora squamules
+        rgb = lerp(rgb, dark, 0.72 * bc);
+    }
+
+    // ---- salt bloom on rims and rises
+    float white = salt * smoothstep(-0.35, 0.45, 0.8 * n50 + 0.6 * n12 + 0.4 * n3 + 0.5 * salt - 0.6 * hollow) * (1.0 - wall);
+    rgb = lerp(rgb, float3(0.56, 0.52, 0.45), 0.75 * white);
+    h += 0.0012 * white * (1.0 + s_noise(p, 3u, seed ^ 0x91u) * s_keep(0.0039, t));
+
+    g.h = h;
+    g.rgb = rgb;
+    g.open = 1.0;
+
+    // ---- stones, coarse to fine; those too small to resolve leave their mean colour
+    float3 stone_mean = s.lith.rgb;
+    // gravel gathers in patches and in the lag between clods
+    float lag = stony * saturate(0.75 + 0.9 * n1m + 0.6 * n25) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white);
+    float cov[5] = { 0.10, 0.22, 0.34, 0.36, 0.30 };   // 62, 31, 16, 8, 4 mm at full stoniness
+    float bed = h;
+    bool stone = false;
+    for (int i = 0; i < 5; i++)
+    {
+        uint k = uint(7 - i);
+        float d = float(1u << k) * UNIT;
+        float c = cov[i] * lag;
+        float kp = s_keep(0.7 * d, t);
+        if (c > 0.002)
+        {
+            if (kp < 1.0 && !stone) g.rgb = lerp(g.rgb, stone_mean, c * (1.0 - kp));
+            if (kp > 0.0)
+            {
+                SGrain q = s_grains(p, k, seed ^ (0xA001u + uint(i) * 0x101u), c * kp, 0.62, worn, 0.34, bed);
+                if (q.id != 0u && q.h > g.h)
+                {
+                    uint r = s_mix(q.id ^ 0x77u);
+                    float3 col = stone_mean * lerp(0.55, 1.45, s_b(r, 0u));
+                    float warm = s_b(r, 1u) - 0.5;
+                    col *= 1.0 + float3(0.30, 0.0, -0.26) * warm;
+                    // speckle in the stone's own frame, dust in its foot
+                    float sp = s_noise(p + int2(r & 4095u), 3u, r) * s_keep(0.0039, t) + s_noise(p + int2(r & 4095u), 1u, r) * s_keep(0.001, t);
+                    col *= 1.0 + 0.30 * sp;
+                    float foot = saturate((q.h - bed) / (0.30 * d));
+                    col = lerp(rgb, col, lerp(0.45, 0.93, foot));
+                    g.h = lerp(g.h, q.h, kp);
+                    g.rgb = lerp(g.rgb, col, kp);
+                    stone = true;
+                }
+            }
+        }
+    }
+
+    // ---- clods and crumbs of the soil itself
+    if (!stone)
+    {
+        float crumbly = saturate(loose * (0.55 + 0.9 * clay + 0.5 * om) + 0.9 * fresh) * (1.0 - 0.8 * flat_) * (1.0 - 0.6 * bc);
+        float cc[6] = { 0.10, 0.20, 0.32, 0.42, 0.45, 0.40 };  // 31, 16, 8, 4, 2, 1 mm
+        bed = g.h;
+        for (int i = 0; i < 6; i++)
+        {
+            uint k = uint(6 - i);
+            float d = float(1u << k) * UNIT;
+            float kp = s_keep(0.8 * d, t);
+            float c = cc[i] * (i < 3 ? crumbly : lerp(0.35, 1.0, crumbly)) * (1.0 - 0.5 * white);
+            if (kp > 0.0 && c > 0.004)
+            {
+                SGrain q = s_grains(p, k, seed ^ (0xB001u + uint(i) * 0x101u), c * kp, 0.52, 0.55, 0.38, bed);
+                if (q.id != 0u && q.h > g.h)
+                {
+                    float v = s_b(s_mix(q.id ^ 0x99u), 0u);
+                    float3 col = rgb * (0.80 + 0.40 * v);
+                    // quartz and dark mineral grains among the fines of sandy soils
+                    if (i >= 3 && s_b(s_mix(q.id ^ 0x9Bu), 1u) < 0.55 * sand)
+                        col = lerp(col, v > 0.8 ? float3(0.09, 0.08, 0.07) : float3(0.42, 0.36, 0.27) * (0.7 + 0.5 * v), 0.65);
+                    g.h = lerp(g.h, q.h, kp);
+                    g.rgb = lerp(g.rgb, col, kp);
+                }
+            }
+        }
+    }
+
+    // ---- straw and leaf bits lodge in hollows
+    float lit = s.lith.w * saturate(0.55 + 0.7 * n50 + 0.7 * n25 + 0.35 * hollow) * (1.0 - fresh);
+    if (lit > 0.01)
+    {
+        float kp = 1.0 - smoothstep(0.0018, 0.0045, t);
+        float mean_cover = 0.42 * lit;
+        g.rgb = lerp(g.rgb, float3(0.215, 0.165, 0.105), mean_cover * (1.0 - kp));
+        if (kp > 0.0)
+        {
+            float b2 = g.h;
+            for (uint i = 0u; i < 3u; i++) s_straw(p, 5u, seed ^ (0xC001u + i * 0x11u), kp * 0.60 * lit, t, g, b2);
+            for (uint i = 0u; i < 4u; i++) s_straw(p, 6u, seed ^ (0xC101u + i * 0x11u), kp * 0.60 * lit, t, g, b2);
+            for (uint i = 0u; i < 3u; i++) s_straw(p, 7u, seed ^ (0xC201u + i * 0x11u), kp * 0.45 * lit, t, g, b2);
+        }
+    }
+
+    // ---- moisture: hollows, cracks and prints stay dark (moist soil is 0.35 to 0.45 of dry,
+    // measured-optics.md)
+    float wet = saturate(s.dry.w * (0.35 + 1.1 * hollow) + 0.25 * s.dry.w * wall + 0.3 * s.dry.w * max(trod, 0.0));
+    g.rgb *= lerp(float3(1.0), float3(0.42, 0.38, 0.35), wet);
+    g.rgb = clamp(g.rgb, 0.008, 0.80);
+    return g;
+}

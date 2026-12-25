@@ -220,10 +220,15 @@ pub struct SurfaceResolve {
     reads: &'static [ResourceId],
 }
 
+/// ADR 0128: near-ground soil relief (`STW_SOIL=0` leaves it out).
+pub fn soil() -> bool {
+    std::env::var("STW_SOIL").as_deref() != Ok("0")
+}
+
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
+        let stand_in = (!soil() || !micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -286,6 +291,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
+    if soil() {
+        v.extend([stw_terrain_micro::soil::SURFACE, stw_terrain_micro::soil::MATERIAL]);
+    }
     if snow {
         v.extend([stw_snow_ice::SURFACE, stw_snow_ice::GROUND]);
     }
@@ -333,6 +341,10 @@ impl Pass for SurfaceResolve {
             let (ms, mm) = match (self.micro, &self.stand_in) {
                 (false, Some(v)) => (v, v),
                 _ => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
+            };
+            let (so, sm) = match &self.stand_in {
+                Some(v) if !soil() => (v, v),
+                _ => (r.view(stw_terrain_micro::soil::SURFACE), r.view(stw_terrain_micro::soil::MATERIAL)),
             };
             let (sn, sg) = match (self.snow, &self.stand_in) {
                 (false, Some(v)) => (v, v),
@@ -388,6 +400,8 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(so) },
+                    wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(sm) },
                     wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
                     wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
