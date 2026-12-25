@@ -10,6 +10,7 @@ description = "Ecology: what grows where. Community fields (BpS downscaled on te
 workspace = true
 
 [dependencies]
+rayon.workspace = true
 stw-procgen-core = { path = "../procgen-core" }
 
 [dev-dependencies]

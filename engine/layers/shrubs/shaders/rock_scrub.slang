@@ -61,7 +61,7 @@ Bush scrub_along(LatticePoint3 lp, float3 p, float3 x, float3 d, float t0, float
                 {
                     float size = float(hs.y >> 8u) * (1.0 / 16777216.0);
                     float r = lerp(0.9, 2.6, size * size) * lerp(0.6, 1.0, pp); // the outer bushes of a clump are the small ones
-                    float hb = r * lerp(0.55, 0.85, float(hs.z & 255u) / 255.0); // half height
+                    float hb = min(r * lerp(0.55, 0.85, float(hs.z & 255u) / 255.0), SCRUB_TOP / 1.8); // half height, a fifth of it in the ground
                     float s = r / hb;
                     float3 rel = x - (base + n * (0.8 * hb));
                     float3 rs = rel + n * (dot(rel, n) * (s - 1.0));
