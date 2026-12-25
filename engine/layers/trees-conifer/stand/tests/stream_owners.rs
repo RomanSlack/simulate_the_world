@@ -16,6 +16,19 @@ fn load(name: &str) -> Option<CommunityField> {
     CommunityField::load(&dir).map_err(|e| eprintln!("skipped: {}: {e}", dir.display())).ok()
 }
 
+/// The field trees-broadleaf places from, chosen as apps/stw engine.rs does: `STW_TREES_FIELD`, else
+/// `valley`, with `dive` added while the groves are on.
+fn tree_field() -> Option<CommunityField> {
+    let mut f = match std::env::var_os("STW_TREES_FIELD") {
+        Some(dir) => CommunityField::load(dir.as_ref()).map_err(|e| eprintln!("skipped: STW_TREES_FIELD: {e}")).ok()?,
+        None => load("valley")?,
+    };
+    if stw_ecology::clones::groves_on() && let Some(east) = load("dive") {
+        f.merge(east);
+    }
+    Some(f)
+}
+
 /// Communities whose near crowns the stand leaves to trees-broadleaf, as its shader reads them.
 fn given_away() -> Vec<bool> {
     let forms = pass::forms_table(&|n: &str| community_species(n).is_some(), &[], 172.0, true);
@@ -58,23 +71,30 @@ fn check(what: &str, forest: &CommunityField, trees: &CommunityField) -> Vec<Str
 
 #[test]
 fn every_stream_has_one_owner() {
-    let (Some(forest), Some(valley), Some(dive)) = (load("wasatch"), load("valley"), load("dive")) else { return };
-    let mut bad = check("valley field only (east not loaded)", &forest, &valley);
-    if stw_ecology::clones::groves_on() {
-        let mut both = valley.clone();
-        both.merge(dive);
-        bad.extend(check("valley and dive fields, as the app", &forest, &both));
+    let (Some(forest), Some(trees)) = (load("wasatch"), tree_field()) else { return };
+    let mut bad = check("the field the app loads", &forest, &trees);
+    // Before the field is there, and if the east is missing: the answer must not change.
+    if stw_ecology::clones::groves_on() && let Some(valley) = load("valley") {
+        bad.extend(check("valley field only", &forest, &valley));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The count above sees a field that shrinks: without its pages every claimed cell is bald.
+#[test]
+fn a_smaller_field_shows() {
+    let (Some(forest), Some(trees)) = (load("wasatch"), tree_field()) else { return };
+    let claimed = |n: &str| community_species(n).is_some();
+    let sum = |f: &CommunityField| owners(&forest, f, &claimed).values().fold([0.0; 3], |s, a| [s[0] + a[0], s[1] + a[1], s[2] + a[2]]);
+    let (full, empty) = (sum(&trees), sum(&CommunityField::default()));
+    println!("claimed communities, km2 with one owner, none, both: {full:.1?} with the field, {empty:.1?} without");
+    assert!(full[0] > 0.0 && empty[0] == 0.0 && (empty[1] - full[0] - full[1]).abs() < 1e-6);
 }
 
 /// The two streams of the audit, with the trees trees-broadleaf really places there.
 #[test]
 fn audited_streams() {
-    let (Some(forest), Some(mut trees), Some(dive)) = (load("wasatch"), load("valley"), load("dive")) else { return };
-    if stw_ecology::clones::groves_on() {
-        trees.merge(dive);
-    }
+    let (Some(forest), Some(trees)) = (load("wasatch"), tree_field()) else { return };
     let given = given_away();
     let mut bad = Vec::new();
     for (lat, lon) in [(40.576_966_f64, -111.796_167_f64), (40.7346, -111.5603)] {
