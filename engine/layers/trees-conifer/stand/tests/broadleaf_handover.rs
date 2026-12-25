@@ -138,6 +138,11 @@ fn near_shadow(c: &Crown, sun: Vec3, leafy: bool) -> Plane {
 
 /// `splat_vs` and `splat_fs` for one ring. `share`: leaf optical depth over the summer's.
 fn far_shadow(c: &Crown, sun: Vec3, ring: usize, share: f32) -> Plane {
+    far_parts(c, sun, ring, share, 1.0)
+}
+
+/// `trunk_x`: factor on the trunk splats.
+fn far_parts(c: &Crown, sun: Vec3, ring: usize, share: f32, trunk_x: f32) -> Plane {
     let splats = numbers(FAR_RS, "const SPLATS")[ring];
     let half_m = numbers(FAR_RS, "const HALF_M")[ring];
     let trunk = numbers(FAR_RS, "const TRUNK")[0];
@@ -148,8 +153,10 @@ fn far_shadow(c: &Crown, sun: Vec3, ring: usize, share: f32) -> Plane {
     let mut p = Plane::new(sun, 40.0, 0.25);
     let mut splat = |w: Vec3, sigma: f32, tau: f32| {
         let q = p.at(w);
-        for y in 0..p.n {
-            for x in 0..p.n {
+        let reach = (3.7 * sigma / p.texel).ceil();
+        let span = |c: f32| (c - reach).max(0.0) as usize..((c + reach + 1.0).max(0.0) as usize).min(p.n);
+        for y in span(q.y) {
+            for x in span(q.x) {
                 let d2 = (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - q).length_squared() * p.texel * p.texel / (sigma * sigma);
                 if d2 < 2.0 * 2.6 * 2.6 {
                     p.v[y * p.n + x] += tau * (-0.5 * d2).exp();
@@ -165,7 +172,7 @@ fn far_shadow(c: &Crown, sun: Vec3, ring: usize, share: f32) -> Plane {
     let top = (a.crown_c.z - 0.5 * r.z).max(0.3 * a.height_m);
     let sigma = (top / 7.0).max(floor);
     for k in 0..3 {
-        splat(Vec3::Z * (top * (k as f32 + 0.5) / 3.0), sigma, trunk * a.height_m * top / (TAU * sigma * sigma));
+        splat(Vec3::Z * (top * (k as f32 + 0.5) / 3.0), sigma, trunk_x * trunk * a.height_m * top / (TAU * sigma * sigma));
     }
     p.hide();
     p
@@ -302,5 +309,85 @@ fn blade_outline_against_the_kite() {
             }).sum::<f32>()
         };
         println!("{:24} kite {:.3} half cut {:.3} cut {:.3}: x {:.2}", sp.name, area(0.0), area(0.5), area(1.0), area(1.0) / area(0.0));
+    }
+}
+
+/// Which part of the ring is wrong: every leaf at 5 cm against the map, the trunk term, and the
+/// factor on the leaves' optical depth that would give the true hidden area.
+#[test]
+fn where_the_ring_error_comes_from() {
+    let s = sun(45.0);
+    println!("{:24}{:>8}{:>8}{:>9}{:>9}{:>9} | factor {:>6}{:>7}", "hidden m2, sun 45", "true", "map", "in leaf", "in trunk", "dbh", "inner", "outer");
+    for sp in DRAWN {
+        let d = &SPECIES[sp as usize];
+        let truth = mean(sp, |c| {
+            let mut p = Plane::new(s, 28.0, 0.05);
+            leaves(c, d, f32::MAX, |q| {
+                p.triangle([q[0], q[1], q[2]]);
+                p.triangle([q[0], q[2], q[3]]);
+            });
+            wood(&c.arch.bark[0], &mut p);
+            p
+        }).0;
+        let map = mean(sp, |c| near_shadow(c, s, true)).0;
+        let thin = d.dbh_over_h / numbers(FAR_RS, "const TRUNK")[0] / 3.0;
+        let ring = |r: usize, share: f32, trunk: f32| mean(sp, |c| far_parts(c, s, r, share, trunk)).0;
+        let fit = [0, 1].map(|r| {
+            let (mut lo, mut hi) = (0.0f32, 2.0f32);
+            for _ in 0..9 {
+                let m = 0.5 * (lo + hi);
+                if ring(r, m, thin) > truth { hi = m } else { lo = m }
+            }
+            lo
+        });
+        println!("{:24}{:8.1}{:8.1}{:9.1}{:9.1}{:9.1} | {:13.2}{:7.2}", d.name, truth, map, ring(0, 1.0, 0.0), ring(0, 0.0, 1.0), ring(0, 0.0, thin), fit[0], fit[1]);
+    }
+}
+
+/// The map is the truth the rings are held to: it hides what every single leaf hides.
+#[test]
+fn sun_map_hides_what_the_leaves_hide() {
+    let s = sun(45.0);
+    for sp in DRAWN {
+        let truth = mean(sp, |c| {
+            let mut p = Plane::new(s, 28.0, 0.05);
+            leaves(c, &SPECIES[sp as usize], f32::MAX, |q| {
+                p.triangle([q[0], q[1], q[2]]);
+                p.triangle([q[0], q[2], q[3]]);
+            });
+            wood(&c.arch.bark[0], &mut p);
+            p
+        }).0;
+        let map = mean(sp, |c| near_shadow(c, s, true)).0;
+        assert!((map / truth - 1.0).abs() < 0.12, "{}: map {map:.1}, leaves {truth:.1} m2", SPECIES[sp as usize].name);
+    }
+}
+
+/// Past the map one tree's shadow keeps its area: the inner ring within 25%, the outer within 35%.
+#[test]
+#[ignore = "bug: trunks three times too dense and 5% of the height wide, leaves over 0.7 (far_shadow.slang, far_shadow.rs foliage)"]
+fn rings_hide_what_the_sun_map_hides() {
+    let s = sun(45.0);
+    let mut wrong = Vec::new();
+    for sp in DRAWN {
+        let map = mean(sp, |c| near_shadow(c, s, true)).0;
+        for (r, limit) in [(0, 0.25), (1, 0.35)] {
+            let ring = mean(sp, |c| far_shadow(c, s, r, 1.0)).0;
+            if (ring / map - 1.0).abs() > limit {
+                wrong.push(format!("{} ring {r}: {ring:.1} against {map:.1} m2", SPECIES[sp as usize].name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Where drawn trees fade out the stand must have trees too.
+#[test]
+#[ignore = "bug: community 12 (valley riparian) has stand cover 0, so its cottonwoods end at 2.8 to 3 km"]
+fn stand_has_cover_where_drawn_trees_end() {
+    let Some((june, doy)) = june() else { return };
+    let t = forms_table(&|n: &str| community_species(n).is_some(), &june, doy, true);
+    for c in stw_ecology::table::communities().iter().filter(|c| community_species(&c.name).is_some() && !c.name.contains("Gambel Oak")) {
+        assert!(t[c.id as usize * FORM_STRIDE][3] > 0.1, "{} {}", c.id, c.name);
     }
 }
