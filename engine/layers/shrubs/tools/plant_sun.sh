@@ -4,7 +4,7 @@
 # One render at a time; BUILD=1 builds first. Use a new OUT for every run: nothing is deleted. Writes OUT/<pose>-<switch>.jpg and the pass times.
 set -uo pipefail
 OUT=$(realpath -m "$1"); POSES=$2; ARMS=$3; shift 3; mkdir -p "$OUT"
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 if [ "${BUILD:-0}" = 1 ]; then
   touch layers/shrubs/shaders/*.slang layers/shrubs/src/*.rs apps/stw/shaders/app.slang layers/trees-conifer/stand/shaders/*.slang
   CARGO_BUILD_JOBS=3 $([ -x /root/l2/l2slot ] && echo /root/l2/l2slot) cargo build --release -p stw-app > "$OUT/build.txt" 2>&1 || { grep -E "^ *(error|thread)" -A14 "$OUT/build.txt" | head -60; exit 1; }
