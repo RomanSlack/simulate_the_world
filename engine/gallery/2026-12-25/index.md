@@ -80,3 +80,4 @@ Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
 - `clouds-b3-02-owner-old.jpg`, `clouds-b3-02-owner-simulated.jpg`: cumulus from an outline, and from our own convection simulation (ADR 0183, Proposed, off by default). Blind critic: simulated better by a small margin. Live engine stills, RTX PRO 4500.
 - `clouds-b3-03-lowsun-old.jpg`, `clouds-b3-03-lowsun-simulated.jpg`: the same at low sun. Blind critic: the old shape clearly better. `clouds-b3-04-above-simulated.jpg`: the simulated clouds from above, with speckle in the far ones (not solved).
+- `clouds-b3-05-owner-second.jpg`, `clouds-b3-06-lowsun-second.jpg`: second version of the simulated clouds. Blind critic: the old shape better in both.
