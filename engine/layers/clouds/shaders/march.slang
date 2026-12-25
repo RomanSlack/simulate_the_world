@@ -94,6 +94,7 @@ bool col_clear(CloudCol c, float h)
 // the column says are clear air skip the clipmap (as cheap as the direct density there).
 float sample_sigma(CloudCol c, float3 p, float h, float fp, out float icef, out float hn)
 {
+    cl_openness = 1.0;
     icef = 0.0;
     hn = 0.0;
     if (col_clear(c, h)) return 0.0;
@@ -240,7 +241,7 @@ float local_slab_path(float tc, float sigma, float full, float face)
 }
 
 float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
-                float slab_w, float slab_tc, float face)
+                float slab_w, float slab_tc, float face, float open)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = uint(cf.light.x);
@@ -318,7 +319,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         // incidence the illuminated side of a tower still faces the sun.
         float projected = lerp(saturate(lc.mu0), 1.0, smoothstep(.25, .8, hgt));
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 * projected / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob * open;
     }
     if (slab_w > 0.0)
     {
@@ -359,7 +360,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     // the interior. Limit this correction to optically thin sun paths.
     float escapeSky = exp(-tau) * (1. - saturate(hn));
     amb += lc.e_up * (.5 * escapeSky / (4. * CL_PI));
-    return lc.sun_e * ms + amb;
+    return lc.sun_e * ms + amb * open;
 }
 
 // clouds-0021: extinction at full cover of the layers spanning h (the in-cloud extinction of
@@ -477,7 +478,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     // cloudy fraction rp, depth sums rd and rw, start distance r_t0); h_sig: height of `sig`.
     bool run = false;
     float3 rL = float3(0.0, 0.0, 0.0);
-    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0;
+    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0, op_sig = 1.0;
     uint state = 0u;
     uint i = 0u;
     uint b = 0u;
@@ -529,17 +530,18 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             if (kk == 0u) ts = lerp(t, ts, refine);
         }
         // 2. the sample
-        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
+        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0, op = 1.0;
         if (do_sample)
         {
             float qs = ts * (2.0 * r0 * du + ts);
             hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
             sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
+            op = cl_openness;
         }
         // 3. what it means, and the lit sample if any
         bool do_light = false;
         float3 lp = p;
-        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0;
+        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0, lop = op;
         bool step_done = false;
         if (state == 0u)
         {
@@ -555,6 +557,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 icef = im;
                 hn = nm;
                 h_sig = hs;
+                op_sig = op;
                 sig_next = sig;
                 // A surface sample can be tens of km wide from orbit. Refine
                 // only when it is actually finer than this primary interval.
@@ -618,6 +621,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             llen = t1 - tt;
             ldep = t;
             lh = h_sig;
+            lop = op_sig;
             sig_next = sig;
             step_done = true;
         }
@@ -641,7 +645,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 float full = col_full_sigma(c, lh, tcn);
                 tcn = local_slab_path(tcn, lsig, full, face);
             }
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, lop);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -671,7 +675,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, lop);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;

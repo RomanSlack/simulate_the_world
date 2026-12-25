@@ -239,6 +239,7 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
 {
     icef = 0.0;
     hn = 0.0;
+    cl_openness = 1.0;
     float h = cl_height(o);
     // Most primary and sun probes cross just one layer. Keep a
     // single density call site, but skip empty leading and trailing layers.

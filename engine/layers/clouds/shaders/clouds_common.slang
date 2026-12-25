@@ -55,7 +55,7 @@ static const float CL_EP2 = 0.00673949674228;
 // (j < 8), computed in the loops (noise.rs COVER_LAMBDA_M, EROSION_LAMBDA_M, CU_BILLOW_LAMBDA_M).
 // clouds-0012 cumulus shape (density.rs CU_*, noise.rs CU_BILLOW_*).
 static const float CL_CU_GRAD = 3.4e-4;
-static const float CL_CU_S0 = 1600.0;
+static const float CL_CU_S0 = 1200.0;
 static const float CL_CU_ASPECT = 1.0;
 // clouds-0015 (density.rs CU_TOP_*): soft per-cloud cap plus vertical billows on the top.
 static const float CL_CU_TOP_MIN = 0.6;
@@ -67,10 +67,12 @@ static const float CL_CU_TOP_LIFT_IN = 150.0;
 static const float CL_CU_BASE_ROUND = 120.0;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
-// ADR 0098: displacement per metre of wavelength at 1600 m, relative growth (1600 / lambda)^0.25,
-// and a bound on the outward push.
-static const float CL_PUFF_AMP = 0.3;
-static const float CL_PUFF_MAX = 700.0;
+// ADR 0098: puff displacement (m) of the octaves at 1600, 800, 400 / 200, 100, 50 / 25, 12.5 m
+// (about 0.2 to 0.4 of the wavelength, more for the small ones), and a bound on the push.
+static const float3 CL_PUFF_AMP0 = float3(320.0, 260.0, 150.0);
+static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
+static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
+static const float CL_PUFF_MAX = 600.0;
 static const float CL_CIRRUS_TAU = 0.7;
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
 
@@ -280,12 +282,17 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
     return acc;
 }
 
+// How open the last evaluated cumulus sample is to its surroundings (ADR 0098): below 1 in the
+// creases between puffs, above on their crowns. Only the marcher's lighting reads it.
+static float cl_openness;
+
 // Puff displacement in metres (noise.rs puff, ADR 0098): round bulges with sharp creases, three
 // octaves per fetch. `coarse`: the part of the 1600 to 400 m octaves.
 float cl_puff(uint l, float3 d, float fp, out float coarse)
 {
     float3 mean = float3(cl_pf(CL_PUFF_MEAN), cl_pf(CL_PUFF_MEAN + 1u), cl_pf(CL_PUFF_MEAN + 2u));
     float acc = 0.0;
+    float open = 1.0;
     coarse = 0.0;
     [ForceUnroll]
     for (uint k = 0u; k < 3u; k++)
@@ -296,19 +303,21 @@ float cl_puff(uint l, float3 d, float fp, out float coarse)
         {
             uint b = CL_OCT + (45u + 3u * l + k) * CL_OCT_WORDS;
             float3 y = cl_pf3(b + 10u) + float3(dot(cl_pf3(b), d), dot(cl_pf3(b + 3u), d), dot(cl_pf3(b + 6u), d)) * cl_pf(b + 9u);
-            float3 amp = CL_PUFF_AMP * lam * (k == 0u ? float3(1.0, 0.5946, 0.3536) : (k == 1u ? float3(1.6818, 1.0, 0.5946) : float3(2.8284, 1.6818, 0.0)));
-            acc += dot(w * amp, cl_puff_tap(y) - mean);
+            float3 p = w * (cl_puff_tap(y) - mean);
+            acc += dot(p, k == 0u ? CL_PUFF_AMP0 : (k == 1u ? CL_PUFF_AMP1 : CL_PUFF_AMP2));
+            open += dot(p, k == 0u ? float3(0.35, 0.55, 0.55) : (k == 1u ? float3(0.4, 0.25, 0.15) : float3(0.1, 0.0, 0.0)));
         }
         if (k == 0u) coarse = acc;
     }
+    cl_openness = clamp(open, 0.35, 1.3);
     return acc;
 }
 
-// density.rs cumulus_sigma (ADR 0098). `reach`: distance (m) along the surface normal inside the
-// smooth dome: the dome's own inverse gives the distance from the edge needed at height hz.
-float cl_cumulus_reach(float e, float hz, float thick)
+// density.rs cumulus_reach (ADR 0098): distance (m) along the surface normal inside the smooth
+// dome of a cloud whose edge is s0 away. The dome is sqrt(s0 S0), saturating at a cap that
+// grows with the cloud; its inverse gives the distance from the edge needed at height hz.
+float cl_cumulus_reach(float s0, float hz, float thick)
 {
-    float s0 = e / CL_CU_GRAD;
     float cap = thick * (CL_CU_TOP_MIN + (CL_CU_TOP_MAX - CL_CU_TOP_MIN) * cl_smoothstep(0.0, CL_CU_TOP_GROW, s0));
     float hc = min(max(hz, 0.0), 0.99 * cap);
     float x = hc / cap;
@@ -319,13 +328,19 @@ float cl_cumulus_reach(float e, float hz, float thick)
     return (s0 - need) / sqrt(1.0 + slope * slope) - max(hz - 0.99 * cap, 0.0);
 }
 
-float cl_cumulus_sigma(float reach, float puff, float coarse, float hz, float fp, float sig1)
+float cl_cumulus_sigma(float s0, float reach, float puff, float coarse, float hz, float fp, float sig1)
 {
     // Condensation level: flat, lifted a little where the lobes part.
-    float base = clamp(40.0 - 0.35 * coarse - 0.8 * (puff - coarse), 0.0, 260.0);
-    float s = reach + puff * (0.3 + 0.7 * cl_smoothstep(0.0, 500.0, hz));
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), min(s, hz - base));
-    if (edge <= 0.0) return 0.0;
+    float fine = puff - coarse;
+    float base = clamp(60.0 - 0.3 * coarse - 0.9 * fine, 0.0, 320.0);
+    float s = min(reach + puff * (0.55 + 0.45 * cl_smoothstep(0.0, 400.0, hz)), hz - base);
+    if (s <= 0.0) return 0.0;
+    // Growing towers have a crisp skin; the thin rim of the base and the scraps beside a cloud
+    // are mixing with dry air and fade out over a hundred metres.
+    float dry = cl_smoothstep(250.0, -150.0, s0) + 0.5 * cl_smoothstep(500.0, 0.0, hz);
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0 + 110.0 * dry), s) * (1.0 - 0.7 * cl_smoothstep(100.0, -250.0, s0));
+    // The even light under a base hides its creases.
+    cl_openness = lerp(1.0, cl_openness, 0.2 + 0.8 * cl_smoothstep(100.0, 800.0, hz));
     return sig1 * pow(max(hz - 0.5 * base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
@@ -429,12 +444,13 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         else if (ex > -0.25)
         {
             // Below the largest puff push.
-            float reach = cl_cumulus_reach(ex, h - L.z0, L.z1 - L.z0);
+            float s0 = ex / CL_CU_GRAD;
+            float reach = cl_cumulus_reach(s0, h - L.z0, L.z1 - L.z0);
             if (reach > -CL_PUFF_MAX)
             {
                 float bc;
                 float b = cl_puff(l, o - shift, fp, bc);
-                cu = cl_cumulus_sigma(reach, b, bc, h - L.z0, fp, L.sig1);
+                cu = cl_cumulus_sigma(s0, reach, b, bc, h - L.z0, fp, L.sig1);
             }
         }
     }
