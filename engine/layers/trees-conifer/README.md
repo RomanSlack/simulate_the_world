@@ -424,6 +424,7 @@ What did not work:
 - Reading the stand at each pixel's own column: one tree is then cut into columns. Every tree has to read the crest in its own column.
 - The stand's weight as opacity: pale see-through trees. It is the chance that a tree exists.
 - Cloud light read at the crest's own texel: `clouds.reconstruct` fills terrain texels at an edge from the sky beside them, so trees turned white in front of clouds. It is read six pixels lower.
+- Lighting broadleaf crowns as if they stood up into the sun behind the crest: a pale hem on shaded slopes. Reading their cover only at the edge: hedges over rock and meadow. They now take the sun of the slope and the least cover of the edge and a dozen rows below.
 - Wider crowns to keep the cover from above: a hedge. Edge-on, the rows behind close the gaps.
 
 Open: broadleaf crowns on a crest are not the individuals drawn on the slope, passes other than the temporal filter still see the sky behind these trees (depth of field, snowfall), water does not mirror them, and cost has shared-pod timings only.
