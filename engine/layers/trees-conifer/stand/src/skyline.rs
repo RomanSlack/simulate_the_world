@@ -1,4 +1,4 @@
-//! Trees above the terrain's own edges (ADR 0141): `trees_conifer.crests`,
+//! Trees above the terrain's own edges (ADR 0141): `trees_conifer.crests`, `trees_conifer.crest_stand`,
 //! `trees_conifer.skyline` and `trees_conifer.skyline_over`, after the sky, the haze and the
 //! clouds and before the temporal filter. Method in `shaders/skyline.slang`. The trees are the
 //! stand's own (its uniforms, forms, tree map and community field), so nothing is placed here.
@@ -11,9 +11,13 @@ use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, Pa
 use crate::pass::{GEOLOGY_ROCK, LIGHT_SKY_VIS, LIGHT_SUN_VIS, SNOW_GROUND, SURFACE_LDR, Shared, Stand, tv};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/skyline.spv"));
-pub const PASSES: [&str; 3] = ["trees_conifer.crests", "trees_conifer.skyline", "trees_conifer.skyline_over"];
+pub const PASSES: [&str; 4] = ["trees_conifer.crests", "trees_conifer.skyline", "trees_conifer.skyline_over", "trees_conifer.crest_stand"];
+/// Crests kept per screen column (CREST_SLOTS in the shader).
+const SLOTS: u32 = 8;
 
 const CRESTS: ResourceId = ResourceId::Shared("trees_conifer.crests");
+/// Three texels per column and slot: the stand at each crest.
+const STANDS: ResourceId = ResourceId::Shared("trees_conifer.crest_stands");
 const SKYLINE: ResourceId = ResourceId::Shared("trees_conifer.skyline");
 /// `vis.depth` with the skyline trees in it (R32Float, reversed Z), for passes after them.
 pub const FRONT_DEPTH: ResourceId = ResourceId::Shared("trees_conifer.front_depth");
@@ -30,14 +34,15 @@ impl Stand {
         let module = gpu.shader_module("trees_conifer_skyline", SPIRV);
         use wgpu::TextureFormat as F;
         use wgpu::TextureUsages as U;
-        for (id, format, usage) in [
-            (CRESTS, F::R32Uint, U::STORAGE_BINDING),
-            (SKYLINE, F::Rgba16Float, U::STORAGE_BINDING),
-            (FRONT_DEPTH, F::R32Float, U::RENDER_ATTACHMENT),
+        for (id, height, format, usage) in [
+            (CRESTS, sh.height + SLOTS, F::R32Uint, U::STORAGE_BINDING),
+            (STANDS, 3 * SLOTS, F::Rgba16Float, U::STORAGE_BINDING),
+            (SKYLINE, sh.height, F::Rgba16Float, U::STORAGE_BINDING),
+            (FRONT_DEPTH, sh.height, F::R32Float, U::RENDER_ATTACHMENT),
         ] {
             graph.import_texture(id, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(id.name()),
-                size: wgpu::Extent3d { width: sh.width, height: sh.height, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: sh.width, height, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -65,7 +70,7 @@ impl Stand {
         let buffer = |binding, ty| entry(binding, wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None });
         let read = wgpu::BufferBindingType::Storage { read_only: true };
         let mut set0 = vec![buffer(0, wgpu::BufferBindingType::Uniform), buffer(4, read), buffer(7, read), tex(11, wgpu::TextureSampleType::Uint)];
-        set0.extend([1, 2, 3, 6, 8, 9, 12, 13, 14].map(|b| tex(b, wgpu::TextureSampleType::Float { filterable: false })));
+        set0.extend([1, 2, 3, 6, 8, 9, 12, 13, 14, 16].map(|b| tex(b, wgpu::TextureSampleType::Float { filterable: false })));
         set0.push(entry(5, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: F::Rgba16Float, view_dimension: wgpu::TextureViewDimension::D2 }));
         let layout = |entries: &[wgpu::BindGroupLayoutEntry]| dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(PASSES[1]), entries });
         let sets = [layout(&set0), layout(&[buffer(0, read), buffer(1, read), buffer(2, read)]), consumer_layout(dev)];
@@ -99,8 +104,22 @@ impl Stand {
         reads.extend(clouds.then_some([CLOUD_RADIANCE, CLOUD_AUX]).into_iter().flatten());
         reads.extend(CONSUMER_READS);
         let crests = CrestPass { shared: sh.clone(), pipeline: compute("crest_main", None), trees: self.instances, bind: None };
-        let trees = SkylinePass { shared: sh.clone(), pipeline: compute("skyline_main", Some(&pl)), sets, instances: self.instances, reads: Box::leak(reads.into_boxed_slice()), clouds, bind: None };
+        let mut skyline_reads = reads.clone();
+        skyline_reads.push(STANDS);
+        let pass = |entry: &str, of_crests, reads: Vec<ResourceId>| SkylinePass {
+            shared: sh.clone(),
+            pipeline: compute(entry, Some(&pl)),
+            sets: sets.clone(),
+            of_crests,
+            instances: self.instances,
+            reads: Box::leak(reads.into_boxed_slice()),
+            clouds,
+            bind: None,
+        };
+        let stands = pass("crest_stand", true, reads);
+        let trees = pass("skyline_main", false, skyline_reads);
         graph.add_pass(Box::new(crests));
+        graph.add_pass(Box::new(stands));
         graph.add_pass(Box::new(trees));
         graph.add_pass(Box::new(OverPass { pipeline: draw, bind: None }));
         for p in PASSES {
@@ -151,8 +170,10 @@ impl Pass for CrestPass {
     }
 }
 
+/// `crest_stand` (`of_crests`) or `skyline_main`: the same bindings, another output.
 struct SkylinePass {
     shared: Rc<Shared>,
+    of_crests: bool,
     pipeline: wgpu::ComputePipeline,
     sets: [wgpu::BindGroupLayout; 3],
     reads: &'static [ResourceId],
@@ -164,7 +185,8 @@ struct SkylinePass {
 
 impl Pass for SkylinePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASSES[1], kind: PassKind::Compute, reads: self.reads, writes: &[SKYLINE], max_dispatches: 1 }
+        let (name, writes): (_, &[ResourceId]) = if self.of_crests { (PASSES[3], &[STANDS]) } else { (PASSES[1], &[SKYLINE]) };
+        PassDesc { name, kind: PassKind::Compute, reads: self.reads, writes, max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -183,7 +205,7 @@ impl Pass for SkylinePass {
                     tv(2, r.view(SURFACE_LDR)),
                     tv(3, r.view(LIGHT_SUN_VIS)),
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
-                    tv(5, r.view(SKYLINE)),
+                    tv(5, r.view(if self.of_crests { STANDS } else { SKYLINE })),
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, or_empty(sh.rock.is_some(), GEOLOGY_ROCK)),
@@ -192,6 +214,7 @@ impl Pass for SkylinePass {
                     tv(12, or_empty(self.instances, TREE_INSTANCES)),
                     tv(13, or_empty(self.clouds, CLOUD_RADIANCE)),
                     tv(14, or_empty(self.clouds, CLOUD_AUX)),
+                    tv(16, or_empty(!self.of_crests, STANDS)),
                 ],
             }));
             let eco: Vec<_> = (0..3).map(|b| wgpu::BindGroupEntry { binding: b, resource: sh.eco[b as usize].as_entire_binding() }).collect();
@@ -204,7 +227,7 @@ impl Pass for SkylinePass {
         c.set_bind_group(0, &b[sh.front.get()], &[]);
         c.set_bind_group(1, &b[2], &[]);
         c.set_bind_group(2, &b[3], &[]);
-        c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
+        c.dispatch_workgroups(sh.width.div_ceil(8), if self.of_crests { SLOTS.div_ceil(8) } else { sh.height.div_ceil(8) }, 1);
     }
 }
 

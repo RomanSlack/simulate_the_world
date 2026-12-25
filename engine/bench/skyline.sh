@@ -29,6 +29,7 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%
     --materials analytic --trees --forest --rock --shrubs "${@:2}"
 }
 for v in ${VIEWS:-ridges vv014 vv009 blanche}; do
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-3}" ]; do wait -n; done  # three renders at once per lane
   case $v in
     vv*) photo $v "$@" & ;;
     ridges) one ridges --stand $P,156,2 --utc 2012-06-25T21:00 --poses "$RIDGES" $FULL "$@" & ;;

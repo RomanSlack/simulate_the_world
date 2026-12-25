@@ -1017,7 +1017,8 @@ float4 stand_pixel(int2 px, uint2 size, Rim rim)
                         rim_stand.form = form.xyz;
                         rim_stand.dec = dec;
                         rim_stand.weight = saturate(w * rock);
-                        rim_stand.light = max(lin_stat - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-3);
+                        // Seen edge-on a crown is no brighter than the canopy with its shaded gaps.
+                        rim_stand.light = min(max(lin_stat - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-3), lin_stat);
                         wc = 0.0;
                     }
                     if (wc > 0.0 && occ > 0.0)
