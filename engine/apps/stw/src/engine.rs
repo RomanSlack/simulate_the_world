@@ -96,11 +96,19 @@ struct SunBeam {
     e_ref: [f64; 3],
     /// Frame weight of the direct light: the largest share of `e_ref` any height still gets.
     fade: f64,
-    /// Share of `e_ref` left at the ground.
-    ground: f64,
     /// Colour by height over `e_ref` (the resolve) and share of `fade` by height (`light.sun_vis`).
     colour: [[f32; 4]; glue::SUN_H_N],
     share: [[f32; 4]; 4],
+}
+
+impl SunBeam {
+    /// Share of `e_ref` left `h_m` above the table's foot (the atmosphere's ground, 1,300 m).
+    fn left_at(&self, h_m: f64) -> f64 {
+        let x = (h_m / glue::SUN_H_STEP_M).clamp(0.0, (glue::SUN_H_N - 1) as f64);
+        let i = (x as usize).min(glue::SUN_H_N - 2);
+        let at = |i: usize| f64::from(self.share[i / 4][i % 4]);
+        self.fade * (at(i) + (at(i + 1) - at(i)) * (x - i as f64))
+    }
 }
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
@@ -1713,9 +1721,8 @@ impl Engine {
                 fade = 0.0;
             }
         }
-        let ground = if fade > 0.0 { share[0] } else { 0.0 };
         let table = std::array::from_fn(|j| std::array::from_fn(|i| if fade > 0.0 { (share[4 * j + i] / fade).min(1.0) as f32 } else { 1.0 }));
-        let b = SunBeam { up, dir: sun, toa, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, ground, colour, share: table };
+        let b = SunBeam { up, dir: sun, toa, lifted: el < SUN_LIFT_DEG, day: std::array::from_fn(|i| day[i]), e_ref, fade, colour, share: table };
         self.sun_cache = Some(b);
         b
     }
@@ -1874,7 +1881,8 @@ impl Engine {
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
         let beam = self.ground_irradiance(up, sun, light_toa);
-        let (e_ref, fade, ground_beam) = (beam.e_ref, beam.fade, beam.ground);
+        // At the ground under the camera: on a summit the Sun sets later than on the valley floor.
+        let (e_ref, fade, ground_beam) = (beam.e_ref, beam.fade, beam.left_at(info.ground_m - f64::from(self.params.ground_altitude_m)));
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
@@ -2578,7 +2586,7 @@ impl Engine {
                 camera: cam.pos,
                 view_proj: vp,
                 sun,
-                // The valley floor's share: after sunset `fade` is what the crests still get.
+                // The share at the ground under the camera: after sunset `fade` is what the crests still get.
                 beam: to(e_ref, ground_fade),
                 sky: to(e_sky, 1.),
                 wind: low,
@@ -2904,6 +2912,18 @@ mod tests {
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
         assert_eq!(meter(&d, 1.0), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    /// After sunset on the valley floor a summit 1.5 km up still has the beam, and between table rows it is linear.
+    #[test]
+    fn the_beam_left_is_the_one_at_the_ground_under_the_camera() {
+        let share = std::array::from_fn(|j| std::array::from_fn(|i| if 4 * j + i < 4 { 0.0 } else { ((4 * j + i - 3) as f32 / 4.0).min(1.0) }));
+        let b = SunBeam { up: DVec3::Z, dir: DVec3::X, toa: [1.0; 3], lifted: true, day: [[1.0; 3]; glue::SUN_H_N], e_ref: [1.0; 3], fade: 0.5, colour: [[1.0; 4]; glue::SUN_H_N], share };
+        assert_eq!(b.left_at(-50.0), 0.0);
+        assert_eq!(b.left_at(750.0), 0.0);
+        assert!((b.left_at(1125.0) - 0.5 * 0.375).abs() < 1e-6);
+        assert_eq!(b.left_at(2000.0), 0.5);
+        assert_eq!(b.left_at(9000.0), 0.5);
     }
 
     #[test]
