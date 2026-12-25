@@ -342,7 +342,9 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Aspen, maple, birch and chokecherry keep the closed layout (`shell`). As separate masses, 1 aspen shape in 5 had 48% of its leaves on the bare stem (`single_leaders_have_a_bare_stem`).
 - Far shadow heights are now over a plane fitted through the trees' feet. Half floats summed at 500 m above zero gave up to 1.9 m of error (p99, simulated); near zero it is 0.04 m.
 - Twigs end where their sagging leaves end and turn to the camera. The worst gap from a leaf to its nearest twig went from 0.31 to 0.13 m (cottonwood v0), but only the turn made twigs visible: flat ribbons vanished edge on. Blind: new, side (clearly at full size) and backlit (modestly). [Before and after](../../gallery/2026-12-25/valley-trees-05-twigs.jpg). No measurable draw cost.
-- Open, from the critic: twigs are straight and some run parallel. Leaves sit singly, not in bunches. Bark furrows are shallow. Long side limbs are bare and even in width.
+- Limbs: before colonisation one limb is led into each mass from the wood that needs the least turn, and a limb is at least 0.0095 x reach^1.15 m thick (reach: metres to its farthest twig), so masses no longer hang on wires. Fremont trunks went from 0.078 to 0.055 of the height. The measured 90th percentile is 0.037 ([crown-allometry](../../docs/research/crown-allometry.md)), but those are forest trees; 0.045 with the old thin limbs lost both blind reviews.
+- Twigs are chains of 2 to 4 straight pieces that bend under their load (size bytes 252 to 255, thick to thin, one length per crown). Leaves sit in bunches of 3 along a shoot and 5 at its tip, on petioles (`LeafShape::petiole`). About 3 boughs in 10 are nearly bare, so sky shows between the bunches. Blind, with the limbs: new, 3 of 3. [Before and after](../../gallery/2026-12-25/valley-trees-06-limbs-bunches.jpg).
+- Open, from the critic: few limbs show inside the crown, low masses look like pompoms on a bare hook, leaves look too big at 25 m, and leaves against the light do not glow (foliage-light).
 
 ### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
 
@@ -356,3 +358,4 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 ### 2026-12-25: wind once per tree (`trees_broadleaf.air`)
 
 `wind_pair` depends on a tree's root only, but ran at every vertex of wood and leaves, and again for the sun map. A compute pass now writes it once per instance (float4: this frame's wind and the last's), and both draws read it as a per-instance attribute. Canopy tiles keep a wind per vertex, because their root changes along the tile. `STW_TREE_AIR=0` brings the old path back.
+- 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).

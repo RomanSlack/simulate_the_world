@@ -647,7 +647,7 @@ impl TreesBroadleaf {
             .iter()
             .map(|s| {
                 let v = |c: [f32; 3], w| [c[0], c[1], c[2], w];
-                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, 0.0) }
+                LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, s.leaf.petiole()) }
             })
             .collect();
         let quads = leaf_ranges.iter().map(|r| r.1).max().unwrap_or(0);
@@ -842,7 +842,6 @@ impl TreesBroadleaf {
                 trees.retain(|t| Some(t.species) != left);
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
-                let mut trees = trees;
                 if let Some(level) = lakes {
                     let t1 = std::time::Instant::now();
                     let w = crate::shore::willows(lat, lon, radius, &g, &level);
