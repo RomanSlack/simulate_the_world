@@ -484,6 +484,17 @@ fn gpu_failure(errors: &[String]) -> Option<String> {
     Some(format!("{} GPU errors, first cause: {}", errors.len(), first.lines().next().unwrap_or_default()))
 }
 
+/// Frames the closing summary covers at least (14 minutes at 60 FPS). Every frame's pass timings
+/// were kept before: roughly 700 B a frame, 150 MB an hour in the window.
+const SUMMARY_FRAMES: usize = 50_000;
+
+/// Drops the oldest entries once there are twice as many as wanted, so the cost per frame stays nil.
+fn keep_last<T>(v: &mut Vec<T>, n: usize) {
+    if v.len() >= 2 * n {
+        v.drain(..v.len() - n);
+    }
+}
+
 /// Everything a run needs besides the window.
 struct Run {
     args: Args,
@@ -728,6 +739,7 @@ impl Run {
         if let Some(f) = &engine.flowers {
             f.set_deterministic(!args.live());
         }
+        engine.deterministic = !args.live();
         engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
@@ -1168,6 +1180,9 @@ impl Run {
         self.all_terrain_cpu_ms.push(info.terrain_cpu_ms);
         self.write_stats(&cs, &info, wall_dt, &timings);
         self.all_gpu.extend(timings);
+        keep_last(&mut self.all_frame_ms, SUMMARY_FRAMES);
+        keep_last(&mut self.all_terrain_cpu_ms, SUMMARY_FRAMES);
+        keep_last(&mut self.all_gpu, SUMMARY_FRAMES);
         self.last_info = info;
         self.last_cs = Some(cs);
         self.frames += 1;
@@ -2403,6 +2418,17 @@ mod tests {
         let e = ["Validation Error\n\nCaused by: x".to_string(), "Out of Memory".to_string()];
         assert_eq!(super::gpu_failure(&e).unwrap(), "2 GPU errors, first cause: Out of Memory");
         assert_eq!(super::gpu_failure(&e[..1]).unwrap(), "1 GPU errors, first cause: Validation Error");
+    }
+
+    #[test]
+    fn a_long_flight_keeps_a_bounded_history() {
+        let mut v = Vec::new();
+        for i in 0..1_000 {
+            v.push(i);
+            super::keep_last(&mut v, 10);
+            assert!(v.len() < 20 && v.last() == Some(&i));
+        }
+        assert!(v.windows(2).all(|w| w[1] == w[0] + 1));
     }
 
     #[test]

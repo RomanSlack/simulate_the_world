@@ -299,6 +299,14 @@ struct NearState {
     casters: Vec<(u32, std::ops::Range<u32>)>,
 }
 
+impl NearState {
+    /// Nothing to draw until crowns are chosen again.
+    fn hide(&mut self) {
+        self.draws.clear();
+        self.casters.clear();
+    }
+}
+
 struct Shared {
     pipe: wgpu::RenderPipeline,
     sun_pipe: Option<wgpu::RenderPipeline>,
@@ -362,12 +370,17 @@ impl NearShrubs {
         Self { shared, place: Arc::new(place) }
     }
 
+    /// For a frame without `set_frame`: the passes run every frame, and would draw the last
+    /// frame's crowns with the last frame's camera.
+    pub fn hide(&self) {
+        self.shared.state.borrow_mut().hide();
+    }
+
     pub fn set_frame(&self, gpu: &GpuContext, f: &NearInput) {
         let mut st = self.shared.state.borrow_mut();
         let outer = NEAR_FADE_M[0] as f64;
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
-        st.draws.clear();
-        st.casters.clear();
+        st.hide();
         let below = (self.place.height)(lat.to_degrees(), lon.to_degrees());
         if h - below > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
@@ -527,6 +540,15 @@ mod tests {
         }
         let flat: HeightFn = Arc::new(|_, _| 2000.0);
         assert!(!ground_within(&flat, camera(1.4 * reach), reach));
+    }
+
+    /// Walking onto snow: the frame has no near crowns, so nothing of the last one may stay.
+    #[test]
+    fn hidden_crowns_are_not_drawn_again() {
+        let mut st = NearState { frame: 9, pending: None, centre: DVec3::X, list: Vec::new(), draws: vec![(6, 0..3)], casters: vec![(6, 3..4)] };
+        st.hide();
+        assert!(st.draws.is_empty() && st.casters.is_empty());
+        assert_eq!(st.centre, DVec3::X); // the placement stays for when the snow ends
     }
 
     /// Two placements started from different centres see the same ground, bit for bit.

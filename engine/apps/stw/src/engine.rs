@@ -762,6 +762,8 @@ pub struct Engine {
     /// Alpine ground above the closed forest (ADR 0107); `STW_ALPINE=0` turns it off.
     alpine: crate::alpine::Alpine,
     alpine_on: bool,
+    /// Headless: a frame is a function of the path, so background bakes are waited for.
+    pub deterministic: bool,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
@@ -1467,6 +1469,7 @@ impl Engine {
             rock_debug: 0,
             alpine,
             alpine_on: crate::alpine::enabled(),
+            deterministic: false,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
             } else if std::env::var_os("STW_SUNDIAL").is_some() {
@@ -1639,6 +1642,7 @@ impl Engine {
         self.wind_epoch = None;
         self.wind_before = None;
         self.grass_time_s = 0.0;
+        self.horizon.borrow_mut().restart();
         (self.cloud_time_s, self.weather) = self.scene_start;
     }
 
@@ -1968,6 +1972,9 @@ impl Engine {
             }
             sky_rest[3] = 1.0;
         }
+        // From higher up the 8 km field is a small part of the view, and the Dive would bake one
+        // (seconds) every other frame.
+        self.alpine.wait = self.deterministic && cs.d_raw_m < 50_000.0;
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
@@ -2041,7 +2048,9 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
-        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
+        if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m > 0.0) {
+            n.hide();
+        } else if let Some(n) = &self.near_shrubs {
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
                 view_proj: vp,

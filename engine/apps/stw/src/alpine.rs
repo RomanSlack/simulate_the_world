@@ -43,6 +43,9 @@ pub struct Alpine {
     /// Anchor in the texture, and whether it holds alpine ground.
     held: Option<((i32, i32), bool)>,
     work: Option<JoinHandle<Baked>>,
+    /// Wait for the worker (headless): which field a frame shows must not depend on how fast it
+    /// was baked.
+    pub wait: bool,
     /// Day of year of the last frame.
     day: Arc<AtomicU32>,
 }
@@ -57,6 +60,11 @@ fn july(t: &Terrain, la: f64, lo: f64) -> Option<[f32; 3]> {
 pub fn field(t: &Terrain, lakes: Option<&LakeLevelFn>, a: (i32, i32)) -> Baked {
     let plants = |la: f64, lo: f64| july(t, la, lo).map_or(1.0, alpine::plant_share);
     Field::shared(&|la, lo| t.height_at(la, lo, LEVEL).0 as f32, &plants, &|la, lo| lakes.and_then(|l| l(la, lo)), a)
+}
+
+/// Whether the worker's result is taken this frame.
+fn due<T>(work: &Option<JoinHandle<T>>, wait: bool) -> bool {
+    work.as_ref().is_some_and(|w| wait || w.is_finished())
 }
 
 impl Alpine {
@@ -78,7 +86,7 @@ impl Alpine {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        Self { terrain, lakes, texture, held: None, work: None, day: Default::default() }
+        Self { terrain, lakes, texture, held: None, work: None, wait: false, day: Default::default() }
     }
 
     pub fn view(&self) -> wgpu::TextureView {
@@ -112,7 +120,7 @@ impl Alpine {
         if self.held.is_none() {
             let b = field(&self.terrain, self.lakes.as_ref(), want);
             self.upload(gpu, b);
-        } else if self.work.as_ref().is_some_and(|w| w.is_finished()) {
+        } else if due(&self.work, self.wait) {
             if let Ok(b) = self.work.take().unwrap().join() {
                 self.upload(gpu, b);
             }
@@ -201,4 +209,21 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
         }));
         all
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::due;
+
+    /// A still at the second pose of a list showed the first pose's field, or its own, by the
+    /// speed of the machine.
+    #[test]
+    fn a_waiting_run_takes_the_field_however_slow_the_bake() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let work = Some(std::thread::spawn(move || rx.recv().is_ok()));
+        assert!(!due(&work, false) && due(&work, true));
+        tx.send(()).unwrap();
+        assert!(work.unwrap().join().unwrap());
+        assert!(!due::<bool>(&None, true));
+    }
 }

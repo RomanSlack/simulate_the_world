@@ -149,6 +149,14 @@ pub struct HorizonFeed {
     near_hits: Vec<(f64, PageId)>,
     /// A complete near plan exists (lighting-gi-0016: the first one is used while it grows).
     plan_done: bool,
+    /// Camera of the last frame.
+    last: Option<DVec3>,
+}
+
+/// Whether the camera was put somewhere else (scene key, still list, path wrap) instead of
+/// flying there: more than 1 km (as TAA's history) and more than its height in one frame.
+fn jumped(last: Option<DVec3>, camera: DVec3, agl: f64) -> bool {
+    last.is_some_and(|p| (camera - p).length() > agl.max(1_000.0))
 }
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
@@ -217,9 +225,28 @@ impl HorizonFeed {
             near_next: 0,
             near_hits: Vec::new(),
             plan_done: false,
+            last: None,
             targets: Vec::new(),
             target_hits: Vec::new(),
         }))
+    }
+
+    /// Drops the near-terrain plan: it lists the ground another view saw.
+    fn drop_plan(&mut self) {
+        self.near.clear();
+        self.near_hits.clear();
+        self.targets.clear();
+        self.target_hits.clear();
+        self.near_next = 0;
+        self.plan_done = false;
+    }
+
+    /// Back to the state at startup (`Engine::restart_scene`); data pages may stay.
+    pub fn restart(&mut self) {
+        self.drop_plan();
+        self.pages.clear();
+        self.in_gen = None;
+        self.last = None;
     }
 
     /// Plans this frame: uploads data pages, queues at most one page job for
@@ -227,6 +254,9 @@ impl HorizonFeed {
     pub fn update(&mut self, gpu: &stw_render_core::GpuContext, store: &PageStore, camera: DVec3, agl: f64, view: Option<&NearView>) -> Vec<HorizonPageDesc> {
         self.frame += 1;
         let frame = self.frame;
+        if jumped(self.last.replace(camera), camera, agl) {
+            self.drop_plan();
+        }
         let src = Pages(store);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(camera);
         let n = stw_planet_shape::normal_from_geodetic(lat, lon);
@@ -611,5 +641,26 @@ impl Pass for HorizonPass {
         }
         let Some((j, n0, n1)) = f.job.take() else { return };
         f.hz.dispatch_page_levels(gpu, ctx.encoder(), &[j], n0, n1, &f.kp, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flight_keeps_the_near_plan_and_a_jump_drops_it() {
+        let a = DVec3::new(-1_797_714.0, -4_501_690.0, 4_135_256.0);
+        let at = |m: f64| a + DVec3::X * m;
+        assert!(!jumped(None, a, 2.0));
+        // on foot, by plane (600 m/s, a 0.25 s hitch), and the Dive's v = 0.46 d at 50 frames/s
+        assert!(!jumped(Some(a), at(0.1), 1.7));
+        assert!(!jumped(Some(a), at(150.0), 300.0));
+        for d in [2.0, 1e4, 1e6, 1e7] {
+            assert!(!jumped(Some(a), at(0.46 * d * 0.02), d));
+        }
+        // F keys, `--poses` and `--shots`: another standpoint
+        assert!(jumped(Some(a), at(1_500.0), 1.7));
+        assert!(jumped(Some(a), at(20_000.0), 500.0));
     }
 }
