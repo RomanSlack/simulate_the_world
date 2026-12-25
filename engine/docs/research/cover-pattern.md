@@ -2,9 +2,9 @@
 
 scout-coverpattern, 2026-12-25. What the engine should change, in order of evidence:
 
-1. `TOPO_CONCAVITY` 1.2 to about 0.2 (shrubs `lib.rs:63` and its shader input). Inside a 38 m block real brush hardly follows 12 m hollows; ours does, 3 to 5 times too strongly.
-2. With it `EDGE_HALF_WIDTH` 0.35 to 0.15, `THICKET_COVER_IN` 0.92 to 0.97, `OCT_EXPONENT` 0.2 (as `view-foothills-2` tries). Borders then fall from 80 to 20% cover in 4.7 m, as measured. Change these four together: lowering concavity alone makes the fit worse.
-3. Outside the lidar box (north of 40.735 N) give woody cover an aspect term: measured green is 0.92 on north and 0.52 on south slopes; the engine's fallback cover is one number per community.
+1. `TOPO_CONCAVITY` 1.2 to about 0.2 (shrubs `lib.rs:63` and its shader input). Inside a 38 m block real brush hardly follows 12 m hollows; ours does: 2 to 4 times too strongly on Olympus, and at Red Butte the real effect is near zero.
+2. With it `EDGE_HALF_WIDTH` 0.35 to 0.15, `THICKET_COVER_IN` 0.92 to 0.97, `OCT_EXPONENT` 0.2 (as `view-foothills-2` tries). Borders then fall from 80 to 20% cover in 4.7 m, as measured. Change these four together: lowering concavity alone makes the fit worse. The exponent alone already brings the border to 4.7 to 6.6 m.
+3. Outside the lidar box (north of 40.735 N) give woody cover an aspect term: measured green is 0.91 on north and 0.53 on south slopes; the engine's fallback cover is one number per community, so aspect enters only through which community grows there.
 4. `slope_cover` puts its driest side at azimuth 217 deg. Measured: 173 deg (Olympus) and 188 deg (Red Butte). Use plain south.
 5. Lone conifers belong in the brush: half the evergreens below 2,300 m stand 8 m or more from the next one, and spacing is near random, not clumped.
 
@@ -105,7 +105,7 @@ The rule was fed the real 38 m cover, so only the pattern inside a block is comp
 
 ## Limits and what was not found
 
-- The port uses its own noise seeds, 1 m lidar ground, a flat 2 m crown lattice and the near-view ring of 12 m. It leaves out the rock mask, conifer groves and distance filtering. Shader numbers can differ; the size of the hollow effect (4 to 5 times) should not hinge on that, but it is not proven in a render.
+- The port uses its own noise seeds, 1 m lidar ground, a flat 2 m crown lattice and the near-view ring of 12 m. It leaves out the rock mask, conifer groves and distance filtering. Shader numbers can differ; the hollow effect is large enough that I expect it to hold, but it is not proven in a render.
 - Rock ribs cause part of the real ridge effect on Olympus, so 0.15 to 0.3 is an upper range for brush.
-- One year of images, two windows, Red Butte ungrazed and closed to the public. No spread between mountains.
+- One summer image, two windows. No spread between mountains.
 - NLCD was not used: 30 m pixels cannot show grain. No paper with Wasatch cover by aspect was found; Ehleringer et al. 1992 (Red Butte) was searched as text and gives none. The FEIS page on Gambel oak refused access.
