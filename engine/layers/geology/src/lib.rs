@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use stw_core_coords::{CameraState, view_proj_rte_f64};
+use stw_materials::bands::bands_to_rgb;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
@@ -160,6 +161,7 @@ impl RockField {
                 if let Some(rgb) = e.get(*name).and_then(|v| v["rgb"].as_array()) {
                     let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
                     if c.len() == 3 {
+                        let c = bands_to_rgb([c[0], c[1], c[2]]); // the index holds satellite bands (ADR 0117)
                         end_members[k] = [c[0], c[1], c[2], 1.0];
                     }
                 }
@@ -169,6 +171,7 @@ impl RockField {
         if let Some(rgb) = idx["conifer_canopy_rgb"].as_array() {
             let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             if c.len() == 3 {
+                let c = bands_to_rgb([c[0], c[1], c[2]]);
                 end_members[0] = [c[0], c[1], c[2], 1.0];
             }
         }
