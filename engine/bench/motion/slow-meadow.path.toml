@@ -1,0 +1,14 @@
+# Flower meadow at 1.6 m/s, 60 frames (layers.sh). Heights from the engine. It ends 3 m on: farther along stands a conifer.
+format = "stw.path/1"
+name = "motion-meadow"
+planet = "wgs84"
+description = "Albion meadow (flowers), walk 1.6 m/s, eye 1.7 m"
+
+[[segment]]
+kind = "fly"
+name = "motion-meadow"
+key = [
+  { t = 0.000, position = [40.5800000000, -111.6150000000, 2834.1200], heading_deg = 200.0, pitch_deg = -8.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 0.950, position = [40.5799873067, -111.6150060594, 2833.9300], heading_deg = 200.0, pitch_deg = -8.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 1.900, position = [40.5799746134, -111.6150121188, 2833.7400], heading_deg = 200.0, pitch_deg = -8.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]

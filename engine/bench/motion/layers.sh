@@ -10,11 +10,13 @@ one() { # clip run
   local clip=$1 run=$2 o=$OUT/$1-$2 path utc e=(STW_WIND=0,0); mkdir -p "$o"
   case $clip in
     owner) path=$D/slow-walk.path.toml utc=2012-06-25T21:00 ;;
+    meadow) path=$D/slow-meadow.path.toml utc=2012-07-19T18:30 ;;
     olympus) path=$D/slow-olympus.path.toml utc=2012-06-26T00:30 ;;
   esac
   local f=" --clouds --clouds-profile valley-view --trees --grass --shrubs --rock --forest --materials analytic --sky-vis --near-shadows --aod 0.05 --wb scene --response dorf --no-vignetting "
   case $run in
     windy) e=() ;;
+    whole) e+=(STW_FLOWERS_WHOLE=1) ;;
     grass|shrubs|trees) f=${f/ --$run / } ;;
     rock|forest) f=${f/ --$run / --no-$run } ;;
     clouds) f=${f/ --clouds --clouds-profile valley-view / } ;;

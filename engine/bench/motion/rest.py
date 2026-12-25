@@ -68,7 +68,7 @@ def RUNS_OF(out, clip): return sorted(p.name[len(clip) + 1:] for p in Path(out).
 
 def main():
     out, clip = sys.argv[1:3]; runs = sys.argv[3:] or RUNS_OF(out, clip); J = {}
-    whole = ("full", "repeat", "windy", "new"); own_of = [r for r in RUNS_OF(out, clip) if r not in whole]
+    whole = ("full", "repeat", "windy", "new", "whole"); own_of = [r for r in RUNS_OF(out, clip) if r not in whole]
     with ProcessPoolExecutor(int(os.environ.get("MEASURE_JOBS", 5))) as ex:
         for run in runs:
             n = Clip(f"{out}/{clip}-{run}", clip).n
