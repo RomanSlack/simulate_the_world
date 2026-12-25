@@ -6,7 +6,7 @@
 
 use rayon::prelude::*;
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
 use stw_atmosphere::model::{Luts, Model, Rgb, aerial_perspective, build_multiscatter_lut, build_transmittance_lut, refraction_deg, sky_radiance, sun_irradiance_at};
 use stw_celestial::spectral::rec709_to_photometric as lux;
 use stw_celestial::{EarthOrientation, SkyState, Tt, az_el};
@@ -102,7 +102,7 @@ fn main() {
     m.albedo = [rho; 3];
     let ([tw, th], [mw, mh]) = (TRANSMITTANCE_SIZE.map(|x| x as usize), MULTISCATTER_SIZE.map(|x| x as usize));
     let trans = build_transmittance_lut(&p, tw, th, TRANSMITTANCE_STEPS as usize);
-    let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(&p, &trans, mw, mh, 8, MULTISCATTER_STEPS as usize);
+    let (multiscatter, multiscatter_albedo) = build_multiscatter_lut(&p, &trans, mw, mh, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     let eye = [0.0, 0.0, m.bottom + (h - p.ground_altitude_m as f64).max(2.0)];
     let air = Air { p, m, luts: Luts { transmittance: trans, multiscatter, multiscatter_albedo }, toa, eye };
     let up = [0.0, 0.0, 1.0];
