@@ -155,6 +155,11 @@ fn still_on() -> bool {
 /// How far (pixels at the image centre) a resting camera's selection frustum is opened, so
 /// that one selection holds for every sub-pixel TAA jitter of that camera.
 const STILL_GUARD_PX: f64 = 4.0;
+/// A camera within this many metres of the last selection's is the same camera. The live
+/// camera at rest is not bit-stable (interpolation between fixed steps, geodetic round
+/// trips: some 1e-9 m); at 2 cm from a surface this is 0.05 px. Measured from the last
+/// selection, so it cannot add up.
+const STILL_M: f64 = 1e-6;
 
 /// What a selection depends on besides the resident set, and whether that set changed with it.
 struct LastSelect {
@@ -955,7 +960,7 @@ impl GpuSelect {
 
 impl LastSelect {
     fn at(&self, cam: &CameraState, params: &SelectParams) -> bool {
-        self.pos == cam.pos && self.ppr == cam.px_per_rad() && self.target_px == params.target_px && self.max_level == params.max_level
+        self.pos.distance_squared(cam.pos) <= STILL_M * STILL_M && self.ppr == cam.px_per_rad() && self.target_px == params.target_px && self.max_level == params.max_level
     }
 }
 
@@ -1797,6 +1802,56 @@ mod tests {
         assert!(off < 1 << 9, "{off} finest units off"); // a level-23 cell
     }
 
+    /// `terrain.page_bounds` holds the min and max of every node's sample window, for all
+    /// pages of a store's coarse levels (the kernel combines 4 x 4 blocks; this reads the
+    /// windows one by one).
+    #[test]
+    fn page_bounds_are_the_windows_min_and_max() {
+        if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+            eprintln!("STW_SKIP_GPU=1, skipped");
+            return;
+        }
+        let Ok(t) = Terrain::open_default() else {
+            eprintln!("pages not built, skipped");
+            return;
+        };
+        let gpu = GpuContext::headless().expect("GPU");
+        let mut graph = FrameGraph::new(&gpu, 2);
+        let view = crate::view::by_name("twin-peaks-5km").unwrap();
+        let mut tg = TerrainGpu::new_gpu_driven(&gpu, &mut graph, 64, 64, 16_384, 4_096, [0.0; 3]);
+        tg.pin_coarse(&gpu, &graph, &t.store, 9);
+        tg.prepare_gpu(&gpu, &graph, &t, &view.camera(&t, 64, 64), &view.look(), Budget::default(), &SelectParams::default());
+        graph.run_frame(&gpu).expect("frame");
+        tg.end_frame();
+        graph.finish(&gpu);
+        let src = graph.resources().buffer(PAGE_BOUNDS);
+        let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: src.size(),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(src, 0, &dst, 0, src.size());
+        gpu.queue.submit([enc.finish()]);
+        dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = dst.slice(..).get_mapped_range().expect("mapped");
+        let got: &[u32] = bytemuck::cast_slice(&data);
+        assert!(tg.page_map.len() > 100);
+        for (key, &slot) in &tg.page_map {
+            let w = t.store.get(*key).unwrap().words();
+            let q = |x: usize, y: usize| w[(y * 68 + x) / 2] >> (16 * (x & 1)) & 0xffff;
+            for e in 0..BOUNDS_WORDS as usize {
+                let (x0, y0, n) = if e < 64 { (e % 8 * 8, e / 8 * 8, 12) } else { ((e - 64) % 16 * 4, (e - 64) / 16 * 4, 8) };
+                let all = (0..n * n).map(|k| q(x0 + k % n, y0 + k / n));
+                let want = all.clone().min().unwrap() | all.max().unwrap() << 16;
+                assert_eq!(got[slot as usize * BOUNDS_WORDS as usize + e], want, "{key:?} window {e}");
+            }
+        }
+        assert!(gpu.take_errors().is_empty());
+    }
+
     /// One selection of a resting camera holds for every TAA jitter of it, not for a turn.
     #[test]
     fn a_resting_frustum_covers_every_jitter() {
@@ -1819,6 +1874,13 @@ mod tests {
                 assert!(frustum_inside(b, &exact, STILL_GUARD_PX * px));
                 assert!(frustum_inside(b, &open, 0.0));
             }
+            let last = LastSelect { frame: 1, pos, ppr: cam.px_per_rad(), target_px: 4.0, max_level: 29, planes: open, clean: true };
+            let moved = |m: f64| {
+                let mut c = *a;
+                c.pos += up * m;
+                last.at(&c, &SelectParams::default())
+            };
+            assert!(moved(0.0) && moved(2e-9) && !moved(1e-5));
             for t in [turned(20.0, 0.0), turned(-20.0, 0.0), turned(0.0, 20.0), turned(0.0, -20.0)] {
                 assert!(!frustum_inside(&t, &open, 0.0) && !frustum_inside(&t, &exact, STILL_GUARD_PX * px));
             }

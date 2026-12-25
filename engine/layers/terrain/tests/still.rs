@@ -29,7 +29,7 @@ fn a_resting_camera_draws_the_selected_picture() {
     let mut tg = TerrainGpu::new_gpu_driven(&gpu, &mut graph, w, h, 16_384, 131_072, look.clear);
     tg.pin_coarse(&gpu, &graph, &t.store, 9);
     let params = SelectParams::default();
-    let mut frame = |tg: &mut TerrainGpu, graph: &mut FrameGraph, cam: &CameraState| -> GpuFrame {
+    let frame = |tg: &mut TerrainGpu, graph: &mut FrameGraph, cam: &CameraState| -> GpuFrame {
         let f = tg.prepare_gpu(&gpu, graph, &t, cam, &look, Budget::default(), &params);
         graph.run_frame(&gpu).expect("frame");
         tg.end_frame();
