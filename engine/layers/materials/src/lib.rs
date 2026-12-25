@@ -14,7 +14,7 @@
 
 pub mod bands;
 pub mod measured;
-mod steppe;
+pub mod steppe;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
@@ -289,7 +289,7 @@ pub struct MatFrame {
 }
 
 /// Finest-unit coordinates (I, J) of the ground under `x` on `face`.
-fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
+pub fn lattice_ij(face: u8, x: DVec3) -> glam::DVec2 {
     use stw_planet_shape::cube::{face_xyz_to_uv, quadratic_uv_to_st};
     let (lat, lon, _) = ecef_to_geodetic(x);
     let uv = face_xyz_to_uv(face, normal_from_geodetic(lat, lon));
@@ -943,6 +943,11 @@ impl Materials {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
         Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
+    }
+
+    /// The cover map the standing steppe reads, for a layer that grows its plants near the camera.
+    pub fn cover(&self) -> Option<Arc<stw_ecology::landcover::LandCover>> {
+        self.cover.clone()
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.

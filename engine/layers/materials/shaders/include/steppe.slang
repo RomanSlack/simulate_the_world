@@ -298,9 +298,10 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
         float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
         float2 off = cu * cs - base; // units from the camera
         float3 foot = l.ei * off.x + l.ej * off.y;
-        // near by, `shrubs` draws the sagebrush: this one takes over plant by plant
-        if (shrub && fm > 0.0)
-            grows = grows && half01(r.z >> 16u) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
+        // near by, `shrubs` draws the sagebrush: this one takes over plant by plant, by a number of
+        // its own (steppe.rs `Bush::u`; r.z >> 16 is also where the plant stands in its cell)
+        if (shrub && grows && dot(foot, foot) < F.steppe_sage.y * F.steppe_sage.y)
+            grows = half01(pcg3d(r).y) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));
         if (grows && abs(dot(foot - a, side)) < rad)
         {
             // one head for shadows and for crowns of about 8 pixels and less
@@ -551,7 +552,9 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // two measurements: the drawn plants (audit-terrain) gave 0.6 of it with the sun ahead and 1.2
     // behind, a traced canopy (scout-farfield) 0.5 ahead, 0.6 beside and 0.8 behind.
     float3 vh = v - up * dot(v, up), lh = l - up * dot(l, up);
-    mean_r *= 1.0 - 0.25 * dot(vh, vh) - 0.25 * dot(vh, lh);
+    // Not the open ground among bushes that `shrubs` draws: a ring would show where they end.
+    float theirs = known * (1.0 - smooth01(0.28, PLANT_F, f)) * (1.0 - step(F.steppe_sage.x, dist));
+    mean_r *= 1.0 - (1.0 - theirs) * (0.25 * dot(vh, vh) + 0.25 * dot(vh, lh));
     if (ws > 0.0)
     {
         float3 r = o.ratio;

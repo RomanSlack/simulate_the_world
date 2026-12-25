@@ -60,6 +60,70 @@ pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 4] {
     [shrub, tuft, size, 0.0].map(|d| (d * 255.0 + 0.5) as u8)
 }
 
+/// One sagebrush of the standing steppe, as `march` of the shader places it.
+#[derive(Clone, Copy, Debug)]
+pub struct Bush {
+    /// Lattice point of its foot, finest units.
+    pub ij: [f64; 2],
+    pub h: f32,
+    pub r: f32,
+    /// Per plant, [0, 1): its colour.
+    pub tone: f32,
+    /// At distance d the shader draws it where `u < smoothstep(sage_near, d)`, else `shrubs` does.
+    pub u: f32,
+    pub seed: u32,
+}
+
+/// The sagebrush within `radius` (m) of the lattice point `at`: the CPU side of `march`, both
+/// lattices, bit for bit in what exists. `unit`: edge of a finest unit here (m). `density`:
+/// [`densities`] at the node (I, J), multiples of 4096 units.
+pub fn bushes(at: [f64; 2], unit: f64, radius: f64, density: impl Fn(u32, u32) -> [u8; 4]) -> Vec<Bush> {
+    let half = |x: u32| (x & 65535) as f32 / 65536.0;
+    let cam = at.map(|v| v.floor() as u32);
+    let fr = at.map(|v| v.fract());
+    let mut nodes = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for turned in [false, true] {
+        let (shift, unit) = if turned { (12u32, unit * 0.2) } else { (10, unit) };
+        let (c, f) = if turned {
+            let (x, y) = (cam[0], cam[1]);
+            let c = [x.wrapping_mul(4).wrapping_add(y.wrapping_mul(3)), y.wrapping_mul(4).wrapping_sub(x.wrapping_mul(3))];
+            (c, [4.0 * fr[0] + 3.0 * fr[1], 4.0 * fr[1] - 3.0 * fr[0]])
+        } else {
+            (cam, fr)
+        };
+        let size = 1i64 << shift;
+        let o = c.map(|v| (v as i64) & (size - 1));
+        let cell_m = size as f64 * unit;
+        let reach = (radius / cell_m).ceil() as i64 + 1;
+        for y in -reach..=reach {
+            for x in -reach..=reach {
+                let id = [(c[0] >> shift).wrapping_add(x as u32), (c[1] >> shift).wrapping_add(y as u32)];
+                let r = pcg3d([id[0], id[1], 0x5b1d + shift * 64]);
+                let corner = [x * size - o[0], y * size - o[1]];
+                let k = if turned { [(4 * corner[0] - 3 * corner[1]).div_euclid(25), (3 * corner[0] + 4 * corner[1]).div_euclid(25)] } else { corner };
+                let n = [0, 1].map(|a| (cam[a] as i64 + k[a] + (r[a + 1] & 4095) as i64) as u32 >> 12);
+                let node = *nodes.entry(n).or_insert_with(|| density(n[0] << 12, n[1] << 12));
+                if (r[0] >> 24) as u8 >= node[0] {
+                    continue;
+                }
+                let tall = (0.80 * half(r[0] >> 8) + 0.55 * node[2] as f32 / 255.0 - 0.175).clamp(0.0, 1.0);
+                let h = 0.30 + (1.0 - 0.30) * tall * tall; // SHRUB_H 1.0
+                let rad = (h * (0.40 + 0.38 * half(r[1] >> 16))).min(0.47 * cell_m as f32);
+                let room = 0.5 - rad as f64 / cell_m;
+                let q = [half(r[1]), half(r[2] >> 16)].map(|v| 0.5 + (v as f64 * 2.0 - 1.0) * room);
+                let off = [(x as f64 + q[0]) * size as f64 - o[0] as f64 - f[0], (y as f64 + q[1]) * size as f64 - o[1] as f64 - f[1]];
+                if off[0].hypot(off[1]) * unit > radius {
+                    continue;
+                }
+                let e = if turned { [(4.0 * off[0] - 3.0 * off[1]) / 25.0, (3.0 * off[0] + 4.0 * off[1]) / 25.0] } else { off };
+                out.push(Bush { ij: [at[0] + e[0], at[1] + e[1]], h, r: rad, tone: half(r[2]), u: half(pcg3d(r)[1]), seed: r[0] ^ r[1].rotate_left(13) ^ r[2].rotate_left(7) });
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +146,47 @@ mod tests {
         assert!(brush[0] > 1.4 * steppe[0], "{brush:?} {steppe:?}");
         assert_eq!(densities(&flat([115, 40, 13, 255]), 16384 * 40, 16384 * 40, 0.12)[..2], [0, 0]);
         assert!((0.15..0.5).contains(&steppe[0]), "{steppe:?}");
+    }
+
+    /// The same plants from two camera positions, sized as the shader's.
+    #[test]
+    fn bushes_do_not_move_with_the_camera() {
+        let dens = |_: u32, _: u32| [90u8, 0, 128, 0];
+        let unit = 0.0023;
+        let at = [3_000_000_123.25, 1_234_567_890.75];
+        let a = bushes(at, unit, 40.0, dens);
+        let b = bushes([at[0] + 3777.5, at[1] - 2911.25], unit, 40.0, dens);
+        let mut same = 0;
+        for p in a.iter().filter(|p| ((p.ij[0] - at[0]).hypot(p.ij[1] - at[1])) * unit < 25.0) {
+            let q = b.iter().find(|q| q.seed == p.seed && q.u == p.u).expect("same plant");
+            assert!((q.ij[0] - p.ij[0]).abs() < 0.01 && (q.ij[1] - p.ij[1]).abs() < 0.01 && q.h == p.h && q.r == p.r, "{p:?} {q:?}");
+            assert!((0.30..=1.0).contains(&p.h));
+            same += 1;
+        }
+        // two lattices of 5.5 and 3.6 m^2 cells, 90/256 of them taken
+        let want = 90.0 / 256.0 * std::f64::consts::PI * 625.0 * (1.0 / (1024.0 * unit).powi(2) + 1.0 / (4096.0 * 0.2 * unit).powi(2));
+        assert!((same as f64 / want - 1.0).abs() < 0.2, "{same} of {want}");
+    }
+
+    /// `bushes` repeats these lines of the shader: whoever changes one changes both.
+    #[test]
+    fn bushes_repeat_the_shader() {
+        let src = include_str!("../shaders/include/steppe.slang");
+        for line in [
+            "static const float SHRUB_H = 1.0;",
+            "uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));",
+            "bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);",
+            "float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);",
+            "tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);",
+            "float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall)",
+            "float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide)",
+            "float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;",
+            "grows = half01(pcg3d(r).y) < smooth01(F.steppe_sage.x, F.steppe_sage.y, length(foot));",
+            "march(la, b, v, len, up, false, true, fm, 10u, 30u)",
+            "march(lb, b, v, reach(h, len), up, true, true, fm, 12u, 36u)",
+        ] {
+            assert!(src.contains(line), "steppe.slang changed: {line}");
+        }
     }
 
     /// A cell half steppe, half forest grows half the plants of a whole one.

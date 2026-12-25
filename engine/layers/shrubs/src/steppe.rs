@@ -8,7 +8,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, DVec4, Vec3};
@@ -87,6 +87,8 @@ pub struct Spot {
     pub tint: [f32; 3],
     pub seed: u32,
     pub u: f32,
+    /// Distances over which it hands over to the far form (m).
+    pub fade: [f32; 2],
 }
 
 fn step(a: f32, b: f32, x: f32) -> f32 {
@@ -136,7 +138,48 @@ fn size_of(kind: Kind, h: f32, r: f32) -> (f32, f32) {
     }
 }
 
+/// Distances (m) over which the sagebrush of the standing steppe hands over from these plants to
+/// the march of `materials`, plant by plant. Both draw the same plants, so the line may lie where it
+/// costs least: a 0.6 m bush is still 13 px at 160 m in the long lens of photo vv009, and 300 m in
+/// place of 220 m would be 86% more plants.
+pub const GROWN_M: [f32; 2] = [160.0, 220.0];
+/// Rabbitbrush among them: 6 to 18% of the shrub cover in ecology's AIM rows, 3% of the plants in
+/// Utah DWR's range trend plots.
+const RABBIT_SHARE: f32 = 0.06;
+
+/// Whether the march draws a sagebrush of number `u` at this distance along the ground, so that
+/// this layer does not (steppe.slang, `march`).
+fn far_form_draws(u: f32, away: f32) -> bool {
+    u < step(GROWN_M[0], GROWN_M[1], away)
+}
+
+/// `STW_SAGE_PLACE=1`: sagebrush grows where the standing steppe of `materials` has it (ADR 0103),
+/// not on the crown lattice, so near and far are one population.
+pub fn on_steppe() -> bool {
+    std::env::var("STW_SAGE_PLACE").is_ok_and(|v| v != "0")
+}
+
+/// The standing steppe of `materials`: its cover map, and 1 - cos of the slope at a node (face, I, J).
+pub struct Standing {
+    pub cover: Arc<stw_ecology::landcover::LandCover>,
+    pub tilt: Box<dyn Fn(u8, u64, u64) -> f32 + Send + Sync>,
+}
+
+/// Species come in drifts of 8 to 30 m, [0, 1].
+fn drift_at(base: DVec3, oct: &OctaveSeed3) -> f32 {
+    let lp = LatticePoint3::from_metres(base.to_array());
+    noise_cdf(gnoise3(&lp, 12, &OctaveSeed3 { s: oct.s.map(|v| v ^ 0x9e37), off: oct.off }).v / GNOISE3_RMS)
+}
+
+/// The draw of a species: its own hash, pulled together by the drift.
+fn drawn(hash: f32, drift: f32) -> f32 {
+    let us = (0.55 * hash + 0.45 * drift).clamp(0.0, 1.0);
+    if us < 0.5 { us * us * 2.0 } else { 1.0 - (1.0 - us) * (1.0 - us) * 2.0 } // near uniform again
+}
+
 pub struct SteppePlacement {
+    /// Set: the sagebrush of the standing steppe, instead of the crown lattice's.
+    pub standing: OnceLock<Standing>,
     pub cover: ShrubCover,
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
@@ -145,7 +188,7 @@ pub struct SteppePlacement {
 
 impl SteppePlacement {
     pub fn new(cover: ShrubCover, field: Arc<CommunityField>, height: HeightFn) -> Self {
-        Self { cover, field, height, forms: forms_table() }
+        Self { standing: OnceLock::new(), cover, field, height, forms: forms_table() }
     }
 
     /// Steppe plants within `radius` of `centre`: the lattice's steppe crowns, and in cells it
@@ -190,6 +233,9 @@ impl SteppePlacement {
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
             let site = Site::of_with([f0, f1], w0, cv, hh as f32, true)?;
+            if site.sage && self.standing.get().is_some() {
+                return None; // `bushes`
+            }
             let e = DVec3::Z.cross(up).normalize();
             let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
@@ -219,9 +265,8 @@ impl SteppePlacement {
             }
             let h3 = pcg3d([h2[0] ^ 0x5361_6765, h2[1], hs[2]]);
             // species come in drifts of 8 to 30 m
-            let drift = noise_cdf(gnoise3(&lp, 12, &OctaveSeed3 { s: oct[2].2.s.map(|v| v ^ 0x9e37), off: oct[2].2.off }).v / GNOISE3_RMS);
-            let us = (0.55 * u24(h3[0]) + 0.45 * drift).clamp(0.0, 1.0);
-            let us = if us < 0.5 { us * us * 2.0 } else { 1.0 - (1.0 - us) * (1.0 - us) * 2.0 }; // near uniform again
+            let drift = drift_at(base, &oct[2].2);
+            let us = drawn(u24(h3[0]), drift);
             let moist = (0.8 * conc as f32).clamp(-1.0, 1.0) - 0.35 * (ins as f32 * 8.0).clamp(-1.0, 1.0);
             let lum = (0.86 + 0.28 * u24(h3[1])) * (0.90 + 0.20 * drift);
             let warm = 0.10 * (u24(h3[2]) - 0.5);
@@ -258,12 +303,45 @@ impl SteppePlacement {
                 let (h, r) = size_of(kind, h, h * 0.66);
                 (kind, h, r)
             };
-            Some(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2) })
+            Some(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2), fade: [SAGE_FADE_M[1], SAGE_FADE_M[0]] })
         };
         let mut out: Vec<Spot> = cells.into_par_iter().filter_map(plant).collect();
+        if let Some(st) = self.standing.get() {
+            self.bushes(st, &ras, centre, &oct[2].2, &mut out);
+        }
         // nearest first: whatever a full instance buffer drops is the farthest
         out.sort_by(|a, b| (a.base - centre).length_squared().total_cmp(&(b.base - centre).length_squared()));
         out
+    }
+
+    /// The sagebrush the materials pass would march here, as plants to grow in its place. Places,
+    /// heights and radii are the march's; species come from height and drift as on the lattice.
+    fn bushes(&self, st: &Standing, ras: &Raster, centre: DVec3, oct: &OctaveSeed3, out: &mut Vec<Spot>) {
+        use stw_planet_shape::{cube, geodetic_from_normal, geodetic_to_ecef};
+        let up = up_of(centre);
+        let face = cube::face_of(up);
+        if face as u32 != st.cover.face {
+            return;
+        }
+        let e = DVec3::Z.cross(up).normalize();
+        let n = up.cross(e);
+        let ij = |x: DVec3| stw_materials::lattice_ij(face, x);
+        // metres per unit, as `steppe_frame` of materials has it
+        let (de, dn) = ((ij(centre + e * 50.0) - ij(centre - e * 50.0)) / 100.0, (ij(centre + n * 50.0) - ij(centre - n * 50.0)) / 100.0);
+        let inv = glam::DMat2::from_cols(de, dn).inverse();
+        let unit = 0.5 * (inv.x_axis.length() + inv.y_axis.length());
+        let density = |i: u32, j: u32| stw_materials::steppe::densities(&st.cover, i, j, (st.tilt)(face, i as u64, j as u64));
+        let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
+        for b in stw_materials::steppe::bushes(ij(centre).to_array(), unit, GROWN_M[1] as f64 + REPLACE_M, density) {
+            let (lat, lon) = geodetic_from_normal(cube::st_to_normal(face, b.ij[0] / 4_294_967_296.0, b.ij[1] / 4_294_967_296.0));
+            let Some((base, _)) = ras.at(geodetic_to_ecef(lat, lon, 0.0)) else { continue };
+            let (_, _, hh) = ecef_to_geodetic(base);
+            let h3 = pcg3d([b.seed, 0x6661_6e00, 1]);
+            let kind = species(u24(h3[0]) < RABBIT_SHARE, drawn(u24(h3[2]), drift_at(base, oct)), hh as f32, 0.0);
+            let t = b.tone - 0.5; // the tone of the marched plant, about its mean
+            let tint = [1.0 + 0.29 * t, 1.0 + 0.23 * t, 1.0 + 0.19 * t];
+            out.push(Spot { base, up: up_of(base).as_vec3(), kind, h: b.h, r: b.r, tint, seed: h3[1], u: b.u, fade: GROWN_M });
+        }
     }
 }
 
@@ -464,6 +542,16 @@ impl SteppeShrubs {
         Self { shared, place: Arc::new(place) }
     }
 
+    /// Sagebrush from now on stands where the standing steppe of `materials` has it. Before the first frame.
+    pub fn stand_on(&self, st: Standing) {
+        let _ = self.place.standing.set(st);
+    }
+
+    /// Whether [`Self::stand_on`] was called: the plants then end at [`GROWN_M`].
+    pub fn on_steppe(&self) -> bool {
+        self.place.standing.get().is_some()
+    }
+
     /// Draws these plants instead of the placement's (the review sheet, examples/steppe_sheet.rs).
     pub fn pin(&self, list: Vec<Spot>) {
         let mut st = self.shared.state.borrow_mut();
@@ -518,6 +606,7 @@ impl SteppeShrubs {
         let mut lists: Vec<Vec<Inst>> = vec![Vec::new(); 5 * na * LEVELS];
         let first: Vec<usize> = KINDS.iter().map(|k| sh.lib.iter().position(|l| l.kind == *k).unwrap()).collect();
         let level = |n: f32, k: f32| ((n / (k + 1.0).min(n)).log2().floor().max(0.0) as usize).min(LEVELS - 1);
+        let cam_up = up_of(f.camera_ecef);
         let mut count = 0;
         for s in &st.list {
             let rel = s.base - f.camera_ecef;
@@ -549,7 +638,13 @@ impl SteppeShrubs {
                 }
                 count += 1;
             }
-            if s.u >= 1.0 - step(SAGE_FADE_M[1], SAGE_FADE_M[0], dist as f32) || planes.iter().any(|p| p.truncate().dot(c) + p.w < -bound) || count >= MAX_PLANTS {
+            let gone = if s.fade == GROWN_M {
+                // the march measures along the ground, and so must this
+                far_form_draws(s.u, (rel - cam_up * rel.dot(cam_up)).length() as f32)
+            } else {
+                s.u >= 1.0 - step(s.fade[0], s.fade[1], dist as f32)
+            };
+            if gone || planes.iter().any(|p| p.truncate().dot(c) + p.w < -bound) || count >= MAX_PLANTS {
                 continue;
             }
             count += 1;
@@ -675,6 +770,43 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 20, "{seen} plants compared");
+    }
+
+    /// With `Standing` set the sagebrush here is the materials' own, plant for plant, from any centre.
+    #[test]
+    fn grown_bushes_are_the_marched_ones() {
+        let (Ok(cover), Ok(field)) = (ShrubCover::open(&ShrubCover::default_dir()), CommunityField::load(&CommunityField::default_dir().join("wasatch"))) else {
+            eprintln!("skipped: no cover or community data");
+            return;
+        };
+        let c = geodetic_to_ecef(40.701214f64.to_radians(), (-111.858794f64).to_radians(), 1312.0);
+        let face = stw_planet_shape::cube::face_of(up_of(c));
+        let at = stw_materials::lattice_ij(face, c);
+        let origin = [at.x, at.y].map(|v| (v / 16384.0) as u32 - 32);
+        let land = Arc::new(stw_ecology::landcover::LandCover { face: face as u32, origin, size: [64, 64], rgba: [115, 40, 13, 255].repeat(64 * 64) });
+        let p = SteppePlacement::new(cover, Arc::new(field), Arc::new(|_, _| 1312.0));
+        assert!(p.standing.set(Standing { cover: land.clone(), tilt: Box::new(|_, _, _| 0.0) }).is_ok());
+        let e = DVec3::Z.cross(up_of(c)).normalize();
+        let bushes = |l: Vec<Spot>| l.into_iter().filter(|s| s.fade == GROWN_M).collect::<Vec<_>>();
+        let (a, b) = (bushes(p.place(c, 60.0)), bushes(p.place(c + e * 32.0, 60.0)));
+        let unit = 60.0 / (stw_materials::lattice_ij(face, c + e * 60.0) - at).length();
+        let want = stw_materials::steppe::bushes([at.x, at.y], unit, 25.0, |i, j| stw_materials::steppe::densities(&land, i, j, 0.0));
+        let near: Vec<_> = a.iter().filter(|s| (s.base - c).length() < 25.0).collect();
+        assert!(want.len() > 100 && near.len().abs_diff(want.len()) * 50 < want.len(), "{} grown, {} marched", near.len(), want.len());
+        for s in near {
+            let w = want.iter().filter(|w| w.h == s.h && w.u == s.u).count();
+            let t = b.iter().find(|t| t.seed == s.seed && t.u == s.u).expect("same plant from both centres");
+            assert!(w > 0 || (s.base - c).length() > 24.9, "no marched plant for {s:?}");
+            assert!((t.base - s.base).length() < 0.01 && t.kind == s.kind && t.h == s.h && (t.r - s.r).abs() < 1e-3);
+        }
+    }
+
+    /// Near ones all grown, far ones all marched.
+    #[test]
+    fn hand_over_is_complete_at_both_ends() {
+        for u in (0..65_536u32).step_by(255).map(|k| k as f32 / 65_536.0) {
+            assert!(!far_form_draws(u, 0.0) && !far_form_draws(u, GROWN_M[0]) && far_form_draws(u, GROWN_M[1]));
+        }
     }
 
     /// Flowers and berries keep to their season.
