@@ -85,7 +85,7 @@ pub fn param_words(
     p: &CloudParams,
     noise: &CloudNoise,
 ) -> Vec<u32> {
-    let (lat, lon, h) = WGS84.ecef_to_geodetic(anchor);
+    let (lat, lon, _) = WGS84.ecef_to_geodetic(anchor);
     let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
     let (e, n) = east_north(lat, lon);
     let mut params = vec![0u32; PARAM_WORDS];
@@ -94,9 +94,8 @@ pub fn param_words(
     params[3..6].copy_from_slice(&[f(up.x), f(up.y), f(up.z)]);
     params[6..9].copy_from_slice(&[f(e.x), f(e.y), f(e.z)]);
     params[9..12].copy_from_slice(&[f(n.x), f(n.y), f(n.z)]);
-    params[12] = f(h);
-    params[13] = f(WGS84.meridian_radius(lat));
-    params[14] = f(WGS84.prime_vertical_radius(lat));
+    // Q of the anchor for cl_height (clouds_common.slang); words 13 and 14 are free.
+    params[12] = f((anchor.x * anchor.x + anchor.y * anchor.y) / (WGS84.a * WGS84.a) + (anchor.z * anchor.z) / (WGS84.b * WGS84.b) - 1.0);
     params[15] = f(dt_s);
     let (i0, j0, nh, nw) = window;
     assert!(i0 + nh <= NLAT && j0 + nw <= NLON);

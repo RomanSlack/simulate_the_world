@@ -17,7 +17,7 @@ struct CloudFrame
     float4 shell_top_up;
     float4 shell_gnd;
     float4 shell_gnd_up;
-    float4 cam;              // x: camera height above the ellipsoid (m); y: D_near (m); z: pixel angle at march resolution (rad); w: frame index
+    float4 cam;              // x: camera height above the ellipsoid (m); y: D_near (m); z: pixel angle at march resolution (rad); w: golden-ratio phase of the frame, 0..1 (from f64)
     float4 ctl;              // x: temporal blend alpha; y: pre_exposure now / before; z: far steps max; w: near steps max
     float4 light;            // x: sun samples; y: octave count; z: weight of the high-camera ambient (0 = atmosphere SH9 at the camera); w: column refetch distance (m)
     float4 ms;               // Wrenninge a, b, c; w: ice asymmetry g
