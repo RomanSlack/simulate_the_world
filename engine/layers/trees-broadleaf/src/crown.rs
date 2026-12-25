@@ -329,7 +329,10 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         for b in &chains {
             let keep = b.radii.iter().take_while(|&&r| r >= WOOD_MIN_R[l]).count();
             if keep > 1 {
-                tube(m, &Branch { pts: b.pts[..keep].to_vec(), radii: b.radii[..keep].to_vec() }, WOOD_MIN_R[l], l);
+                // The far level (trees under 70 px, and the sun map) needs one ring in four.
+                let ring = |k: &usize| l < 2 || k.is_multiple_of(4) || *k == keep - 1;
+                let far = Branch { pts: (0..keep).filter(ring).map(|k| b.pts[k]).collect(), radii: (0..keep).filter(ring).map(|k| b.radii[k]).collect() };
+                tube(m, &far, WOOD_MIN_R[l], l);
             }
         }
     }

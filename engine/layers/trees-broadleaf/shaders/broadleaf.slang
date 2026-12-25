@@ -767,7 +767,8 @@ FsOut bark_fs(VOut i)
         float r = max(float(i.meta) * 0.001 * i.scale, 0.002);
         float n1 = wood_noise(p * float3(5.0, 5.0, 2.2), i.seed + 5u);
         float n2 = fp < 0.03 ? wood_noise(p * float3(55.0, 55.0, 30.0), i.seed + 9u) : 0.0;
-        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, i.seed);
+        float furrow = fp < 0.03 && p.z < 3.0 ? wood_noise(p * float3(40.0, 40.0, 5.5) + 0.6 * n1, i.seed + 13u) : 0.0;
+        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, furrow, i.seed);
         relief = aspen.w;
         split = 0.0;
         grain = n2;
