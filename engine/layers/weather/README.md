@@ -302,4 +302,8 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 - Light under cloud: the direct beam falls by the drawn optical depth, and two-stream diffuse light (1 / (1 + 0.11 tau)) comes through. Without the second part shafts turn into black slabs.
 - Why storm ground is dark: cloud shade, not wetness. `storm` against `storm,wet=0` changes the ground by 8% at most (linear, lower third, three views). Shaded valley floor 42,47,58 against 46,68,80 in the KSL storm photo.
 
+- Cost of `weather.air`, RTX 4090, shared, indicative: storm 1.09 ms, fog alone 0.45, haze alone 0.44, nothing in the air 0.002. The target of 1 ms is not proven: no exclusive timing yet.
+
+Known faults: thin bright arcs in the cloud where a near shaft begins (`storm-ksl`), small rainbow-coloured flecks under the base (`storm-valley`), the cloud base is not darker above the rain.
+
 Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.
