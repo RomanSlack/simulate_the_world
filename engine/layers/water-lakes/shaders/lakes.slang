@@ -396,11 +396,13 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float4 c = mul(lf.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0));
     float3 rel = c.xyz / c.w;
     float3 p = lf.cam.xyz + rel;
-    // Geodetic latitude from the ECEF point (Bowring's one-step formula is overkill at
-    // 0.5 m f32 resolution: geocentric -> geodetic via the WGS84 e^2 factor).
+    // Geodetic latitude from the ECEF point, to 0.5 m (f32). The height term matters: without it
+    // a tarn at 2,700 m lands 9 m north. Twin: shader_latitude_holds_at_height in src/pass.rs.
     float lon = atan2(p.y, p.x) / DEG;
     float rxy = length(p.xy);
-    float lat = atan2(p.z, rxy * (1.0 - 0.00669437999014)) / DEG;
+    float r_ecef = length(p), sin_c = p.z / r_ecef;
+    float h_ell = r_ecef - 6378137.0 * (1.0 - 0.00335281 * sin_c * sin_c);
+    float lat = atan2(p.z, rxy * (0.99330562 + 0.00669438 * h_ell / 6387000.0)) / DEG;
     float tx = (lon - lf.region.y) * lf.region.z;
     float ty = (lf.region.x - lat) * lf.region.z;
     if (lf.local_grid.z > 0.0 && dot(rel, rel) < 4000000.0)

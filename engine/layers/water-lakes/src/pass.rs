@@ -1428,4 +1428,18 @@ mod tests {
             }
         }
     }
+
+    /// f32 twin of the latitude in `fs_lakes`: within a metre from the salt lake to the tarns.
+    #[test]
+    fn shader_latitude_holds_at_height() {
+        for (lat, h) in [(41.0f64, 1262.0), (40.2, 1350.0), (40.606, 2720.0), (5.0, 4000.0), (70.0, 2000.0)] {
+            let p = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), -1.95, h).as_vec3();
+            let (r, rxy) = (p.length(), p.truncate().length());
+            let s = p.z / r;
+            let h_ell = r - 6_378_137.0 * (1.0 - 0.003_352_81 * s * s);
+            let got = p.z.atan2(rxy * (0.993_305_6 + 0.006_694_38 * h_ell / 6_387_000.0));
+            let north_m = (f64::from(got) - lat.to_radians()) * 6.36e6;
+            assert!(north_m.abs() < 1.0, "{lat} deg, {h} m: {north_m:.2} m north");
+        }
+    }
 }
