@@ -127,6 +127,42 @@ fn shrubs(alb: f32, a_c: f32, s: f32, h: f32, g: &Look) -> Seen {
     ((cv * lc + (1.0 - cv) * lg) / (alb * open(g)), (1.0 - cv) * (1.0 - sun))
 }
 
+/// The same statistics with their six terms from `veg_view` (the change proposed to shrubs).
+fn shrubs_veg(alb: f32, a_c: f32, s: f32, f: VegForm, g: &Look) -> f32 {
+    let cr = 0.9397f32;
+    let sd = (g.l - g.n * g.l.dot(g.n)).normalize_or_zero();
+    let w0 = veg_view(s, f, g.n, g.n * cr + sd * (1.0 - cr * cr).sqrt(), g.n, g.n);
+    let w = veg_view(s, f, g.v, g.l, g.n, UP);
+    let k_ref = 0.85 * w0.kg / w0.gv + 0.15 * w0.dg;
+    let gap = alb * ((alb - s * a_c) / ((1.0 - s) * k_ref * alb)).clamp(GAP.0, GAP.1);
+    let can = ((alb - (1.0 - s) * k_ref * gap) / s).clamp(0.7 * a_c, 1.6 * a_c);
+    let (r, r0) = (1.0 / (1.0 - w.gv).max(1e-4), 1.0 / (1.0 - w0.gv));
+    let (dir, dir0) = (w.kc_dir + 0.35 * w.kc_tr, w0.kc_dir + 0.35 * w0.kc_tr); // light through leaves
+    let sky = g.k * (0.6 + 0.4 * g.n.z);
+    let lc = can * (g.s * dir * r * cr / (dir0 * r0) + sky * w.kc_sky * r / (w0.kc_sky * r0));
+    let lg = gap * (g.s * g.l.dot(g.n).max(0.0) * w.kg / w.gv.max(1e-6) + sky * w.dg);
+    ((1.0 - w.gv) * lc + w.gv * lg) / (alb * open(g))
+}
+
+/// Two strata: sagebrush whose ground is bunchgrass over soil. Light on the lower stratum is the
+/// share the upper one lets through. Page albedo 0.09.
+fn steppe_veg(g: &Look, l0: Vec3) -> f32 {
+    let (sage, tuft) = (VegForm { r: 0.45, b: 0.35, hc: 0.45 }, VegForm { r: 0.15, b: 0.17, hc: 0.18 });
+    let c0 = l0.z;
+    let radiance = |v: Vec3, l: Vec3, n: Vec3, s: f32, k: f32, soil: f32| {
+        let (a, b) = (veg_view(0.16, sage, v, l, n, UP), veg_view(0.45, tuft, v, l, n, UP));
+        let lt = VegLight { sun: Vec3::splat(s), sky: Vec3::splat(k) };
+        let sunny = VegLight { sun: Vec3::splat(s * a.kg / a.gv.max(1e-9)), sky: Vec3::splat(k * a.dg) };
+        let under = veg_pixel(&b, &veg_terms(&b, sunny, l, n, UP, Vec3::splat(0.09)), &VegMatter { ground: Vec3::splat(soil), crown: Vec3::splat(0.12), leaf: Vec3::splat(0.02) }).mean.x;
+        let t = veg_terms(&a, lt, l, n, UP, Vec3::splat(0.09));
+        a.gv * under + 0.08 * t.crown.x + 0.005 * t.through.x
+    };
+    // soil that returns the page at nadir and noon (the radiance is linear in it)
+    let at = |soil: f32| radiance(UP, l0, UP, 0.85 / c0, 0.15, soil);
+    let soil = (0.09 - at(0.0)) / (at(1.0) - at(0.0));
+    radiance(g.v, g.l, g.n, g.s, g.k, soil) / (0.09 * open(g))
+}
+
 /// materials steppe.slang past its drawn plants: ratios over the page, lit at a normal that leans
 /// to the viewer. `shr`, `grs`: shrub and tussock shares; straw, dry ground.
 fn steppe(shr: f32, grs: f32, g: &Look) -> Seen {
@@ -214,10 +250,14 @@ fn main() {
             let tr = traced(f, cover, &g, alb, &m);
             let a = stand(alb, rho, tau, cover, f, &g, l0, true);
             let b = stand(alb, rho, tau, cover, f, &g, l0, false);
-            let h = shrubs(alb, rho, cover.min(0.9), 2.0 * f.b, &g);
+            // shrubs takes the reflectance of the whole canopy from above, not of a crown's surface
+            let rt = veg_terms(&at_ref, veg_ref_light(c0), l0, UP, UP, Vec3::splat(alb));
+            let a_c = (rho * rt.crown.x + tau * rt.through.x) / (1.0 - at_ref.gv);
+            let h = shrubs(alb, a_c, cover.min(0.9), 2.0 * f.b, &g);
             let gr = grass(alb, &g);
             let st = steppe(0.30, 0.65, &g);
-            println!("{name:15} sun {sun:20} view {:.0} | {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2}", g.v.dot(n).acos().to_degrees(), a.0, b.0, h.0, gr.0, st.0, p.mean.x / (alb * open(&g)), tr.0, a.1, h.1, gr.1, w.shadow(), tr.1, at_ref.shadow());
+            let h2 = shrubs_veg(alb, a_c, cover.min(0.9), f, &g);
+            println!("{name:15} sun {sun:20} view {:.0} | {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2} {:.2} {:.2} {:.2} {:.2} | {:.2} | shrubs with veg_view {h2:.2}, two strata steppe {:.2}", g.v.dot(n).acos().to_degrees(), a.0, b.0, h.0, gr.0, st.0, p.mean.x / (alb * open(&g)), tr.0, a.1, h.1, gr.1, w.shadow(), tr.1, at_ref.shadow(), steppe_veg(&g, l0));
             if az == 260.0 {
                 let sd0 = (p.lit.x - p.shade.x) * (p.share * (1.0 - p.share)).sqrt() / p.mean.x;
                 let row: Vec<String> = [50.0f32, 200.0, 1000.0, 5000.0].iter().map(|d| format!("{d:.0} m {:.2} m/px {:.2}", d * PX, sd0 * veg_keep(w.area, d * PX))).collect();
