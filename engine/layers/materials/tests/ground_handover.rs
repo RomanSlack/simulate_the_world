@@ -267,12 +267,16 @@ fn wet_ground_is_as_dark_near_as_far() {
 #[ignore = "behind STW_OLYMPUS_SUBSTRATE and STW_BANK_BLOCKS: outcrop 1.06 to 0.90, exposed bed 0.946"]
 fn opt_in_rock_terms_have_mean_one() {
     let s = resolve_shader("rock");
+    let mut bad = Vec::new();
     for (kind, tint, feet) in [(4.0, [1.04, 0.96, 0.90], [0.003, 0.2, 1.5, 3.0]), (3.0, [1.0; 3], [0.002, 0.08, 0.3, 0.8])] {
         for f in feet {
             let m = term(&s, kind, f);
-            assert!((0..3).all(|c| (m[c] / tint[c] - 1.0).abs() < 0.03), "term {kind} at {f} m a pixel: {m:.4?}");
+            if (0..3).any(|c| (m[c] / tint[c] - 1.0).abs() > 0.03) {
+                bad.push(format!("term {kind} at {f} m a pixel: {m:.4?}"));
+            }
         }
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 // ------------------------------------------------------------------ standing steppe
@@ -353,7 +357,7 @@ fn steppe_light(s: &Shader, cover: Row, foot: f64, el: f64, sun_az: f64) -> f64 
 /// Tussocks are drawn one by one to 0.10 m a pixel and are a mean from 0.22 m; sagebrush the same from
 /// 0.28 to 0.65 m. Between the two the light lies between what it is before and after: no ring.
 #[test]
-#[ignore = "10 degrees down, sun ahead: 0.30 near, 0.64 at 200 to 260 m, 0.42 far. Fix sent to valley-floor"]
+#[ignore = "10 degrees down, sun ahead: 0.30 near, 0.64 at 200 to 260 m, 0.42 far. fu-steppe 73184adf carries the fix"]
 fn no_bright_ring_where_tussocks_become_a_mean() {
     let s = steppe_shader();
     let mut bad = Vec::new();
