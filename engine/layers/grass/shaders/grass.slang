@@ -648,7 +648,7 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
     float rank = hashf(hash4(h.x, h.y, 3u, 5u).x);
     float fade = (1.0 - explicit_weight(d)) * (1.0 - smoothstep(FAR_R0, FAR_R1, d)) * far_keep(d, rank);
     float4 cp = mul(fr.view_proj, float4(pos, 1.0));
-    if (fr.cam_local.w > 0.5) fade *= saturate((SWARD_WISPS - rank) * 8.0); // the standing layer carries the rest
+    if (fr.cam_local.w > 0.5) fade *= saturate((SWARD_WISPS - rank) * 8.0) * smoothstep(110.0, 160.0, d); // the standing layer carries the rest
     if (fade < .02 || cp.w < 1.0 || abs(cp.x) > cp.w * 1.05 + 1.0 || abs(cp.y) > cp.w * 1.05 + 2.0) return;
     uint slot;
     InterlockedAdd(args[3u * 4u + 1u], 1u, slot);
@@ -829,7 +829,7 @@ uint forb_kind(uint seed)
 // bunchgrass straw). Blades, far tufts and canopy tint by the same planet-fixed cured patches.
 float3 drift_tint(float cure_bias)
 {
-    return lerp(float3(1.0), float3(.90, .78, .77), smoothstep(.0, .32, cure_bias));
+    return float3(1.0); // no rust: agreed between grass and col-herbs, 2026-12-25 (critics saw a red strip)
 }
 
 BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)

@@ -21,13 +21,15 @@ code = ((b > 128) * np.array([1, 2, 4])).sum(axis=2)
 h, w = code.shape
 band = np.full((h, w), -1)
 cur = code[h - 1].copy()  # nearest ground: band 0 to 7 as read
-alive = np.ones(w, bool)
+lost = np.zeros(w, int)
 band[h - 1] = cur
 for y in range(h - 2, -1, -1):
-    step = (code[y] - cur) % 8
-    alive &= step <= 4  # sky, trees: the code breaks
-    cur = np.where(alive, cur + step, cur)
-    band[y] = np.where(alive, cur, -1)
+    # a new code counts once it holds for two rows: smoothed edges pass through other colours
+    step = np.where((y > 0) & (code[y] == code[max(y - 1, 0)]), (code[y] - cur) % 8, 0)
+    ok = (step >= 1) & (step <= 3)
+    lost = np.where(step > 3, lost + 1, np.where(ok, 0, lost))  # sky, trees: the code breaks
+    cur = np.where(ok & (lost < 6), cur + step, cur)
+    band[y] = np.where(lost < 6, cur, -1)
 band[:, :a.x0] = -1; band[:, a.x1:] = -1
 Y = np.array([.2126, .7152, .0722])
 for p in a.images:

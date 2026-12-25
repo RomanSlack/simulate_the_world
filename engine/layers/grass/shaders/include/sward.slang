@@ -32,6 +32,17 @@ uint2 sward_pick(uint2 cell, uint shift)
     return uint2(k & 1u, (k >> 1u) & 1u);
 }
 
+// Height and tone in [0, 1] of the strand at s in [-1, 1] across a fan of `count` strands.
+float2 sward_strands(float s, float count, uint seed)
+{
+    float v = (s * .5 + .5) * count;
+    float iv = floor(v), f = v - iv;
+    uint k = uint(int(iv) + 512) + (uint(count) << 12u);
+    float2 a = float2(hash4(k, seed, 3u, 9u).xy & 0xffffu) / 65535.0;
+    float2 b = float2(hash4(k + 1u, seed, 3u, 9u).xy & 0xffffu) / 65535.0;
+    return lerp(a, b, f * f * (3.0 - 2.0 * f));
+}
+
 float sward_weight(float t) { return (1.0 - explicit_weight(t)) * (1.0 - smoothstep(FAR_R0, FAR_R1, t)); }
 
 void sward_over(float3 p, SwardMean m, inout GrassTargets o)
@@ -137,27 +148,24 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             float u = max(y / H, 0.0);
             float hw = wide * (.55 + .60 * min(u, 1.0)) + .5 * foot;
             float s = x / hw;
-            // strands: their own heights and tones while a pixel resolves them
-            float count = max(wide * 28.0, 5.0);
-            float v = (s * .5 + .5) * count + r.z * 64.0;
-            float iv = floor(v), fv = v - iv;
-            float2 n0 = float2(hash4(uint(int(iv) + 512), h.z, 3u, 9u).xy & 0xffffu) / 65535.0;
-            float2 n1 = float2(hash4(uint(int(iv) + 513), h.z, 3u, 9u).xy & 0xffffu) / 65535.0;
-            float2 ns = lerp(n0, n1, fv * fv * (3.0 - 2.0 * fv));
-            float fine = smoothstep(.9, 2.5, 2.0 * hw / count / foot);
-            float2 strand = lerp(float2(.5), ns, fine);
-            float tip = .55 + .65 * strand.x;
+            // Strands at about two pixels each, in two octaves so that nothing changes at once as
+            // the eye comes nearer: up to the count of real blade bundles, down to the fan's mean.
+            float want = clamp(2.0 * hw / (1.9 * foot), 1.0, wide * 90.0);
+            float lg = log2(want), lf = floor(lg);
+            float2 strand = lerp(sward_strands(s, exp2(lf), h.z), sward_strands(s, exp2(lf + 1.0), h.z), lg - lf);
+            strand = lerp(float2(.5), strand, smoothstep(1.0, 2.5, want));
+            float tip = .42 + .92 * strand.x;
             float soft = foot / H;
-            float body = (1.0 - smoothstep(tip - .30, tip + .06 + soft, u)) * lerp(.80, .45 + .75 * strand.y, .8);
-            float culm = .22 * (1.0 - smoothstep(.9, 1.15 + .75 * strand.y, u)) * lerp(1.0, 2.0 * strand.y, fine);
+            float body = (1.0 - smoothstep(tip - .22, tip + .06 + soft, u)) * (.42 + .80 * strand.y);
+            float culm = .55 * strand.y * strand.y * (1.0 - smoothstep(1.0, 1.25 + .75 * strand.x, u));
             float a = max(body, culm) * saturate((1.0 - s * s) * 1.8);
             a *= edge * keep * sward_weight(tc) * smoothstep(-.15, .15, occupied - r.w * .9) * saturate((d - tc) * 4.0 + 1.0);
             a = saturate(a) * (tc > fr.lod.x ? 1.0 : 0.0);
             // light: from the top down along the sun ray, the sunward flank first, tips against the sun glow
             float up1 = min(u, 1.15);
-            float sv = exp(-thick * (1.0 - up1)) * exp(thick * .28) * (1.0 + .45 * across_sun * clamp(s, -1.0, 1.0))
+            float sv = exp(-thick * (1.0 - up1)) * exp(thick * .42) * (1.0 + .45 * across_sun * clamp(s, -1.0, 1.0))
                      * (1.0 + ahead * .55 * (up1 - .6));
-            float kv = lerp(.62, 1.16, up1);
+            float kv = lerp(.66, 1.24, up1);
             float3 tone = lerp(float3(.80, .98, .84), float3(1.17, 1.05, 1.06), r.w * .55 + .45 * strand.y) * (.80 + .40 * strand.x);
             float3 dc = m.sun * tone * max(sv, 0.0);
             lit += clear * a * (dc + sky_lit * tone * kv);
@@ -171,7 +179,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
     const float3 Y = float3(0.2126, 0.7152, 0.0722);
     float a0 = o.ldr.a, share0 = o.surf.b;
     // what shows between tufts lies in their shade
-    float gap = 1.0 - .30 * cover * (d < FAR_R1 ? 1.0 : 0.0);
+    float gap = 1.0 - .18 * cover * (d < FAR_R1 ? 1.0 : 0.0);
     float a1 = cover + clear * a0;
     o.ldr = float4((lit + clear * a0 * gap * o.ldr.rgb) / max(a1, 1e-4), a1);
     o.surf = float4(cover, saturate(dot(direct, Y) / max(dot(lit, Y), 1e-6)) * cover, clear * share0, a1);
