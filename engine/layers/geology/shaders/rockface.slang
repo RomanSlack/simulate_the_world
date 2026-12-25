@@ -232,6 +232,27 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     if (l == 1u || l == 2u) st_.shatter *= lerp(1.0, 0.25 + 1.1 * smoothstep(0.35, 0.8, frac(u.x * 11.3 + u.y * 2.7)), w);
 }
 
+static const uint RF_OFF_CM = 256u;       // STW_QZ_OFF bit: the 3 to 1 cm octaves slide with distance again, no pits
+static const float RF_CM_SLOPE = 0.08;    // relief over cell size of the held octaves, quartzite
+static const float RF_PIT_MEAN = 0.988;   // mean tone of the pits' shade
+
+// Pits where a pebble, an iron nodule or a loosened grain has weathered out: round, 6 to 24 mm wide,
+// in groups. x: 0 outside to 1 at the floor, yzw: gradient of the height. ragged: noise that frays
+// the rim; group: noise that gathers them.
+float4 rf_pits(LatticePoint3 q, float ragged, float group)
+{
+    uint3 c = asuint(q.p + int3(floor(q.sub)));
+    float3 f = (float3(c & 7u) + frac(q.sub)) / 8.0; // cells of 3.1 cm
+    uint3 h = pcg3d((c >> 3u) ^ uint3(0x2545f491u, 0x9e3779b9u, 9984u));
+    if (rf_u(h.x) >= saturate(0.30 + 0.9 * group))
+        return 0.0;
+    uint3 k = pcg3d(h ^ 0x5bd1e995u);
+    float r = lerp(0.18, 0.38, rf_u(h.y) * rf_u(h.z));
+    float3 d = f - 0.5 - (0.98 - 2.0 * r) * 0.5 * (2.0 * float3(rf_u(k.x), rf_u(k.y), rf_u(k.z)) - 1.0);
+    float in_ = saturate(1.0 - dot(d, d) / (r * r) * (1.0 + 0.8 * ragged));
+    return float4(in_ * in_, 1.2 * in_ / r * d); // 0.3 r deep
+}
+
 // stone: a loose or rooted block drawn as geometry, which has its own faces: no block larger
 // than itself is drawn on it. past: what the face has been through, 0 fresh break, then iron
 // stain, varnish, and lichen crust at 1.
@@ -280,12 +301,13 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     float lod = log2(max(fp, 0.0008) * 256.0 * 3.0);
     float fl = floor(lod);
     float grain = 0.0;
+    bool held = (i.off & RF_OFF_CM) == 0u;
     [unroll] for (int k = 1; k <= 2; ++k)
     {
         float lw = fl + float(k);
         float x = lw - lod;
         float gw = saturate(x) * saturate(2.0 - x);
-        if (lw >= 1.0 && lw <= 11.0)
+        if (lw >= (held ? 4.0 : 1.0) && lw <= 11.0)
         {
             float4 g = gnoise3(i.q, uint(lw), qz_seed(QZ_SLOT_RELIEF));
             float3 gt = g.yzw * exp2(lw) * 0.20 * gw;
@@ -293,7 +315,35 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
             grain += gw * g.x;
         }
     }
-    tone *= 1.0 + 0.32 * grain;
+    // the octaves from 3 to 1 cm hold still: once resolved they keep their size, or a face goes smooth
+    // under a kneeling eye (docs/research/bands/band-3-1cm.md)
+    float pit = 1.0;
+    if (held)
+    {
+        float held_grain = 0.0;
+        // joint profiles of granite, slate and gneiss over rough aplite, which stands for quartzite
+        float smoother = lith == 5u ? 0.60 : lith == 4u ? 0.15 : lith == 3u ? 0.40 : 1.0;
+        [unroll] for (uint w = 3u; w >= 1u; --w)
+        {
+            float gw = qz_w(float(1u << w) / 256.0, fp);
+            if (gw > 0.0)
+            {
+                float4 g = gnoise3(i.q, w, qz_seed(QZ_SLOT_RELIEF));
+                float3 gt = g.yzw * float(1u << w) * RF_CM_SLOPE * smoother * gw;
+                tilt -= gt - n * dot(gt, n);
+                held_grain += gw * g.x;
+            }
+        }
+        grain += 0.6 * held_grain;
+        float pw = qz_w(0.0156, fp);
+        if (pw > 0.0 && lith != 4u) // shale splits before it pits
+        {
+            float4 h = rf_pits(i.q, 0.5 * held_grain, n05.x + 0.5 * n2.x);
+            tilt -= pw * smoother * (h.yzw - n * dot(h.yzw, n));
+            pit = lerp(1.0, (1.0 - 0.35 * h.x) / RF_PIT_MEAN, pw);
+        }
+    }
+    tone *= (1.0 + 0.32 * grain) * pit;
 
     // minerals: pale quartz to iron-stained; varnish sheets on some blocks; crust by the joints
     iron = pal.stain * iron + 0.18 * grain;
