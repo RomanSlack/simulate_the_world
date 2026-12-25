@@ -798,7 +798,7 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         float lhl = length(lh);
         float far = disc_fraction((el - h) / su.sun.w);
         float farc = disc_fraction((el - hc) / su.sun.w);
-        if (near_on && lhl > 1e-4 && (far > 0.0 || su.flags.w == 5u))
+        if (near_on && lhl > 1e-4 && (max(far, farc) > 0.0 || su.flags.w == 5u))
             o.vnear = local_sun(ns, dn, tcn, footprint, lh/lhl, jitter, el);
         o.vis = min(o.vnear, far);
         if (wf < 1.0)
