@@ -467,7 +467,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     // older, greyer and greener patches of grass, 4 to 35 m
     float patch = octave(du, 14u, 0x3501u, along) + 0.8 * octave(du, 13u, 0x3502u, along) + 0.7 * octave(du, 12u, 0x3503u, along) + 0.6 * octave(du, 11u, 0x3504u, along);
     float3 straw = lerp(float3(1.18, 1.10, 0.96), float3(0.92, 1.00, 0.76), green) * (1.0 + float3(0.20, 0.15, 0.11) * patch);
-    float3 sage = lerp(float3(0.72, 0.84, 0.99), float3(0.68, 0.81, 0.90), green);
+    float3 sage = lerp(float3(0.74, 0.84, 0.95), float3(0.70, 0.81, 0.87), green);
     // salt ground grows pale grey shadscale (an estimate: measured-optics.md has no spectrum of it)
     sage = lerp(sage, float3(0.98, 0.95, 1.05), smoothstep(0.62, 0.74, lc.z));
     // stands differ in age and vigour over 280 m to 2.2 km: what is left to see from kilometres away
@@ -517,8 +517,17 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     {
         float st = min(TUFT_H / g, 0.96 * dist);
         float3 a = p - v * st;
-        SteppeHit h = march(la, a, v, st, up, false, false, fm, 8u, 16u);
-        h = nearest(h, march(lb, a, v, reach(h, st), up, true, false, fm, 10u, 20u));
+        SteppeHit h;
+        h.hit = 0.0;
+        h.t = 0.0;
+        float from = 0.0;
+        for (uint i = 0u; i < 4u && (i == 0u || (h.hit < 0.5 && h.t < 0.0)); i++)
+        {
+            from -= h.t;
+            h = march(la, a + v * from, v, st - from, up, false, false, fm, 8u, 16u);
+            h = nearest(h, march(lb, a + v * from, v, reach(h, st - from), up, true, false, fm, 10u, 20u));
+        }
+        h.t += h.t < 0.0 ? 0.0 : from;
         float3 r = soil;
         float3 nn = n0;
         if (h.hit > 0.5)
@@ -563,7 +572,8 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
             float4 q = leaf_noise(sprig(x, up), fm * length(x));
             float lit = smoothstep(-0.35, 0.75, dot(hs.nrm, l)); // the far side shades itself through its leaves
             float3 kind = lerp(float3(0.82, 0.87, 0.84), float3(1.10, 1.10, 1.02), hs.tone);
-            r = sage * kind * lerp(0.56, 1.28, smoothstep(0.05, 0.85, hs.rise)) * lerp(0.66, 1.18, lit) * max(1.0 + 0.62 * q.x, 0.25);
+            r = sage * kind * lerp(0.48, 1.26, smoothstep(0.0, 0.85, hs.rise)) * lerp(0.64, 1.18, lit)
+                * max(1.0 + (0.58 + (q.x < 0.0 ? 0.6 * (1.0 - hs.rise) * (1.0 - lit) : 0.0)) * q.x, 0.15); // hollows low on the shaded side
             // the underside is lit by the ground, not black: no leaf faces below the horizon
             nn = normalize(hs.nrm - up * min(dot(hs.nrm, up), 0.0) + 0.45 * up + 0.26 * q.yzw);
             pl = 1.0;
@@ -580,7 +590,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
             float shade = march(la, seen, l, 5.0, up, false, true, 0.0, 10u, 4u).hit;
             if (shade < 0.5)
                 shade = march(lb, seen, l, 5.0, up, true, true, 0.0, 12u, 5u).hit;
-            r *= 1.0 - 0.50 * shade;
+            r *= 1.0 - 0.66 * shade;
         }
         mean_r = lerp(mean_r, r, ws);
         mean_n = normalize(lerp(mean_n, nn, ws));
