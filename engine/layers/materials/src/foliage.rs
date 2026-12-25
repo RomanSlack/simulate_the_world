@@ -11,11 +11,6 @@ use std::f32::consts::PI;
 
 pub type C = [f32; 3];
 
-/// `shaders/foliage_probe.slang`, for the parity test.
-#[doc(hidden)]
-#[cfg(not(foliage_alone))]
-pub const PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/foliage_probe.spv"));
-
 fn map2(a: C, b: C, f: impl Fn(f32, f32) -> f32) -> C {
     std::array::from_fn(|i| f(a[i], b[i]))
 }

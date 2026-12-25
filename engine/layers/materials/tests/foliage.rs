@@ -173,7 +173,7 @@ fn cpu_probe(q: &[[f32; 4]; 5]) -> [[f32; 4]; 8] {
 fn gpu_probe(gpu: &stw_render_core::GpuContext, input: &[[[f32; 4]; 5]]) -> Vec<[f32; 4]> {
     use wgpu::BufferUsages as B;
     let dev = &gpu.device;
-    let module = gpu.shader_module("foliage.probe", stw_materials::foliage::PROBE_SPIRV);
+    let module = gpu.shader_module("foliage.probe", stw_materials::FOLIAGE_PROBE_SPIRV);
     let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("foliage.probe"),
         layout: None,
