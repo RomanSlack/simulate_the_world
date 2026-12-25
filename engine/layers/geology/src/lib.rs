@@ -53,11 +53,12 @@ pub const ROCK_NORMAL: ResourceId = ResourceId::Shared("geology.rock_normal");
 /// Joint set A strikes along the cliff faces: the lidar's cliff samples (slope > 50 deg,
 /// 1.5 km around the summit, 1.54 M samples of level 23) face north and south-southwest,
 /// axial mean downslope azimuth 17.9 deg (resultant 0.40), so the faces strike 108 deg.
-/// Set B is at right angles. The bed dip (30 deg to the north) is provisional: not yet
-/// measured (lidar ledges or the geologic map's attitudes, geology-0001 log).
+/// Set B is at right angles. The beds dip 40 to 65 deg toward azimuth 334 to 351 around the
+/// summit (Crittenden 1965 in Utah Geological Survey map M-285DM, Sugar House quadrangle);
+/// the value here is the lidar's dominant plane within 1.5 km (lane scout-fracture).
 const ATTITUDE_ANCHOR: (f64, f64, f64) = (40.6566, -111.7712, 2800.0);
 const JOINT_A_NORMAL_AZ: f64 = 17.9;
-const BED_DIP: (f64, f64) = (30.0, 17.9); // dip, dip azimuth
+const BED_DIP: (f64, f64) = (52.7, 340.1); // dip, dip azimuth
 /// Spacings (m) of the beds and joint sets, as quartzite.slang QZ_BED, QZ_JA, QZ_JB; the
 /// camera phases are reduced modulo 64 spacings in f64.
 const SPACING_BED: f64 = 1.5;
@@ -359,7 +360,7 @@ struct RockFrame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
-    /// Camera minus anchor in the joint frame (n_ja, n_jb, vertical), 2^-8 m units (floor), and
+    /// Camera minus anchor in the block frame (strike, down dip, bed normal), 2^-8 m units (floor), and
     /// its fraction: the blocks' lattice (rockface.slang).
     cam_j: [i32; 4],
     cam_jsub: [f32; 4],
@@ -560,7 +561,9 @@ impl Geology {
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
         f.mat_on = [self.material as u32, off, kind, 0];
-        let j = glam::DVec3::new(n_ja.dot(rel), n_jb.dot(rel), up.dot(rel)) * 256.0;
+        // the blocks lie in the bedding: along strike, down the dip, across the beds
+        let strike = up.cross(n_bed).normalize();
+        let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
         let jf = j.floor();
         f.cam_j = [jf.x as i32, jf.y as i32, jf.z as i32, 0];
         f.cam_jsub = [(j.x - jf.x) as f32, (j.y - jf.y) as f32, (j.z - jf.z) as f32, 0.0];
