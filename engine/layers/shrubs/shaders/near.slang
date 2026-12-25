@@ -92,6 +92,14 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     bool gone = float(e) >= drawn;
     float3 eye = -float3(dot(pos_h.xyz, ex), dot(pos_h.xyz, ey), dot(pos_h.xyz, up)); // crown frame
     bool caster = F.sky_w.w > 0.5;
+    // Wind (layers/plant-motion): the bough this element hangs on, how far out on it, and the
+    // turn of a leaf on its stalk this frame and the last (crown frame, m).
+    const float SHRUB_HZ = 1.2;
+    bool osc = plant_osc(F.wind_field);
+    float4 felt = osc ? osc_air(F.wind_field, pos_h.xyz, SHRUB_HZ) : float4(0.0, 0.0, 0.0, 0.0);
+    uint bough = 0u;
+    float out_on = 0.0;
+    float3 turned[2] = { float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0) };
     if (caster)
         eye = sun * 1e4; // stems face the light
     o.light = float4(1.0, 1.0, 1.0, resolved);
@@ -122,6 +130,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float wa = w0 * (j < half_n ? 1.0 - 0.3 * float(j) / float(half_n) : lerp(0.55, 0.2, float(j - half_n) / float(half_n)));
         float wb = w0 * (j < half_n ? 1.0 - 0.3 * float(j + 1u) / float(half_n) : lerp(0.55, 0.2, float(j + 1u - half_n) / float(half_n)));
         bool end = corner >= 2u;
+        bough = k;
+        out_on = max(float(j + (end ? 1u : 0u)) - float(half_n), 0.0) / float(half_n);
         float sd = (corner == 1u || corner == 2u) ? 1.0 : -1.0;
         float3 ax = normalize(b - a);
         float3 across = normalize(cross(ax, normalize(eye - a)));
@@ -180,6 +190,18 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float2 cn = kind == 0u ? float2((corner == 1u || corner == 2u) ? 1.0 : -1.0, corner >= 2u ? 1.0 : 0.0) : float2(side, t);
         p += (along * ((cn.y - 0.4) * len) + across * (cn.x * 0.5 * wid)) * scale - float3(0.0, 0.0, 0.1 * len * cn.y * cn.y);
         n = normalize(n - across * (cn.x * 0.35));
+        bough = k;
+        out_on = 1.0;
+        if (osc)
+        {
+            [unroll] for (uint f = 0u; f < 2u; f++)
+            {
+                float a = resolved * leaf_tremble(F.wind_field, f, length(f == 0u ? felt.xy : felt.zw), h3.z, false);
+                turned[f] = ((across * (cos(a) - 1.0) + n * sin(a)) * (cn.x * 0.5 * wid) + n * (0.35 * sin(a) * cn.y * len)) * scale;
+                if (f == 0u)
+                    n = normalize(n * cos(a) - across * sin(a));
+            }
+        }
         o.uv = cn;
         // Sun: path through this crown's ellipsoid, then the thicket around it. Flecks: twig-sized
         // patches are lit or shaded.
@@ -212,23 +234,29 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;
-    float hz = max(p.z, 0.0);
+    float hz2 = max(p.z, 0.0) * max(p.z, 0.0);
     // The crown bends as one, as in shrubs.slang: the wind is read at its root.
     float3 lean[2];
-    const float SHRUB_HZ = 1.2;
-    float4 felt = plant_osc(F.wind_field) ? osc_air(F.wind_field, pos_h.xyz, SHRUB_HZ) : float4(0.0, 0.0, 0.0, 0.0);
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
         float2 air;
-        if (plant_osc(F.wind_field))
+        float3 own = float3(0.0, 0.0, 0.0);
+        if (osc)
         {
             air = f == 0u ? felt.xy : felt.zw;
-            float2 r = ring(F.wind_field, f, SHRUB_HZ, 0.12, h3.x) * ring_size(F.wind_field, SHRUB_HZ, 0.12);
-            air += r.x * air + r.y * float2(-air.y, air.x);
+            // each bough swings at its own rate about the bend it grows from
+            float3 hb = rnd3(seed + bough, 41u);
+            float hz = 1.6 * (0.8 + 0.4 * hb.x);
+            float2 b = ring(F.wind_field, f, hz, 0.12, hb.y) * (ring_size(F.wind_field, hz, 0.12) * 0.02 * h * out_on);
+            float3 along_wind = F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y;
+            own = along_wind * b.x + (cross(up, along_wind) + up * (0.6 * length(air))) * b.y;
+            own += ex * turned[f].x + ey * turned[f].y + up * turned[f].z;
+            float2 r2 = ring(F.wind_field, f, SHRUB_HZ, 0.12, rnd3(seed, 42u).x) * ring_size(F.wind_field, SHRUB_HZ, 0.12);
+            air += r2.x * air + r2.y * float2(-air.y, air.x);
         }
         else
             air = wind_velocity(F.wind_field, pos_h.xyz, f, 0.4);
-        lean[f] = (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz * hz / (1.0 + 0.05 * length(air)));
+        lean[f] = own + (F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y) * (0.004 * hz2 / (1.0 + 0.05 * length(air)));
     }
     float3 before = w + lean[1];
     w += lean[0];
