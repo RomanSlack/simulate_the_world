@@ -36,7 +36,8 @@ struct CelestialGpu
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<CelestialGpu> cel;
-// celestial.stars: per star, xyz ICRS unit vector propagated to the epoch, rgb
+// celestial.stars, brightest first: per star, xyz ICRS unit vector propagated to the
+// epoch, w its catalogue index, rgb
 // irradiance at the top of the atmosphere (W m^-2 per channel).
 struct StarGpu
 {
@@ -349,7 +350,7 @@ StarOut star_vs(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     float gain = 1.;
     if (cel.amplitude.x > .0001)
     {
-        uint h = iid * 747796405u + 2891336453u;
+        uint h = uint(s.dir.w) * 747796405u + 2891336453u;
         h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
         h ^= h >> 22u;
         float4 offset = float4(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u, h >> 24u);

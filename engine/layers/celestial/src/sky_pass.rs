@@ -16,9 +16,11 @@
 //! dependency would be a cycle.
 //!
 //! What is drawn when (the budget rule of the spec): the two disc quads every frame;
-//! the stars only when the brightest star, all in one pixel at full transmittance,
-//! would reach `VISIBILITY_FRACTION` of display white; the Milky Way (one full-screen
-//! draw including airglow) under the same rule for its brightest texel or glow estimate.
+//! the stars that, all in one pixel at full transmittance, would reach
+//! `VISIBILITY_FRACTION` of display white. They are stored brightest first, so that is a
+//! shorter draw: 15 of 45,585 at noon with a 40 degree lens (`STW_STAR_CUT=0` draws all of
+//! them as soon as one reaches it). The Milky Way (one full-screen draw including airglow)
+//! follows the same rule for its brightest texel or glow estimate.
 //!
 //! Data: the `research` profile (Hipparcos and Tycho-2 points, Gaia DR3 Milky Way, all
 //! CC BY-NC 3.0 IGO) loads from `$STW_DATA/derived/celestial/`, never from git. The
@@ -159,6 +161,8 @@ pub struct Drawn {
     pub discs: bool,
     pub milky_way: bool,
     pub stars: bool,
+    /// Stars submitted to the vertex shader.
+    pub star_count: u32,
 }
 
 #[derive(Debug, Default)]
@@ -230,6 +234,16 @@ pub fn moon_irradiance_interim(sky: &SkyState, p: DVec3) -> [f64; 3] {
     star_irradiance_rec709(v, MOON_BV)
 }
 
+/// Largest Rec.709 channel of a star's irradiance (W m^-2).
+fn star_peak(s: &CatalogStar) -> f64 {
+    s.irradiance_rec709().into_iter().fold(0.0, f64::max)
+}
+
+/// How many of the stars reach the budget rule's threshold; `peaks` falls.
+pub fn stars_visible(peaks: &[f64], pre_exposure: f64, pixel_omega: f64) -> u32 {
+    peaks.partition_point(|&e| points_visible(e, pre_exposure, pixel_omega)) as u32
+}
+
 /// Draw decisions of the budget rule (module docs). `pixel_omega`: solid angle of a
 /// pixel at the image centre.
 pub fn points_visible(max_irradiance: f64, pre_exposure: f64, pixel_omega: f64) -> bool {
@@ -298,7 +312,7 @@ impl CelestialGpu {
 
 // ---------------------------------------------------------------- data products
 
-/// One star in `celestial.stars`.
+/// One star in `celestial.stars`. `dir.w` is its index in the catalogue (phase of the twinkle).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct StarGpu {
@@ -306,14 +320,14 @@ pub struct StarGpu {
     pub rgb: [f32; 4],
 }
 
-/// Stars propagated to `epoch_jd` (TT) for `celestial.stars`.
-pub fn star_records(stars: &[CatalogStar], epoch_jd: f64) -> Vec<StarGpu> {
+/// Stars (catalogue index, star) propagated to `epoch_jd` (TT) for `celestial.stars`.
+pub fn star_records(stars: &[(u32, CatalogStar)], epoch_jd: f64) -> Vec<StarGpu> {
     stars
         .iter()
-        .map(|s| {
+        .map(|(index, s)| {
             let d = s.dir_at(epoch_jd);
             let e = s.irradiance_rec709();
-            StarGpu { dir: [d.x as f32, d.y as f32, d.z as f32, 0.0], rgb: [e[0] as f32, e[1] as f32, e[2] as f32, 0.0] }
+            StarGpu { dir: [d.x as f32, d.y as f32, d.z as f32, *index as f32], rgb: [e[0] as f32, e[1] as f32, e[2] as f32, 0.0] }
         })
         .collect()
 }
@@ -355,10 +369,11 @@ pub fn cube_dir(face: u32, s: f64, t: f64) -> DVec3 {
 }
 
 /// The Milky Way cube (6 faces x `n`^2 texels, RGB9E5 of radiance x `MILKY_WAY_SCALE`),
-/// each texel the mean of 2 x 2 nearest HEALPix lookups.
+/// each texel the mean of 2 x 2 nearest HEALPix lookups. One thread per face: 6.3 million
+/// lookups held up every start.
 pub fn milky_way_cube(hpx8: &[[f32; 3]], n: u32) -> Vec<u32> {
-    let mut out = Vec::with_capacity(6 * (n * n) as usize);
-    for face in 0..6 {
+    let face = |face| {
+        let mut out = Vec::with_capacity((n * n) as usize);
         for j in 0..n {
             for i in 0..n {
                 let mut acc = [0f64; 3];
@@ -375,8 +390,12 @@ pub fn milky_way_cube(hpx8: &[[f32; 3]], n: u32) -> Vec<u32> {
                 out.push(rgb9e5(acc.map(|a| (a * 0.25 * MILKY_WAY_SCALE) as f32)));
             }
         }
-    }
-    out
+        out
+    };
+    std::thread::scope(|s| {
+        let faces: Vec<_> = (0..6).map(|f| s.spawn(move || face(f))).collect();
+        faces.into_iter().flat_map(|h| h.join().expect("Milky Way face")).collect()
+    })
 }
 
 // ---------------------------------------------------------------- the pass
@@ -432,10 +451,13 @@ pub fn add_sky_pass(graph: &mut FrameGraph, gpu: &GpuContext, data: &SkyData, at
 
 struct SkyPass {
     state: SharedCelestialState,
-    stars: Vec<CatalogStar>,
+    /// (catalogue index, star), brightest first, and their [`star_peak`].
+    stars: Vec<(u32, CatalogStar)>,
+    star_peaks: Vec<f64>,
+    /// `STW_STAR_CUT`: draw only the stars the exposure can show.
+    star_cut: bool,
     star_epoch_jd: Option<f64>,
-    /// Brightest star (max channel irradiance, W m^-2) and Milky Way texel (W m^-2 sr^-1).
-    star_max: f64,
+    /// Brightest Milky Way texel (W m^-2 sr^-1).
     milky_way_max: f64,
     reads: &'static [ResourceId],
     own_layout: wgpu::BindGroupLayout,
@@ -517,13 +539,16 @@ impl SkyPass {
         let points = pipeline("star_vs", "star_fs");
         let mut reads = vec![UNIFORMS, STARS, MILKY_WAY, VIS_DEPTH];
         reads.extend_from_slice(atmo.reads);
-        let star_max = data.stars.iter().map(|s| s.irradiance_rec709().into_iter().fold(0.0, f64::max)).fold(0.0, f64::max);
+        let mut stars: Vec<_> = (0u32..).zip(data.stars.iter().cloned()).collect();
+        stars.sort_by_cached_key(|(_, s)| std::cmp::Reverse((star_peak(s) * 1e30) as u128));
+        let star_peaks = stars.iter().map(|(_, s)| star_peak(s)).collect();
         let milky_way_max = data.milky_way_hpx8.iter().map(|p| p.iter().fold(0f32, |a, &b| a.max(b)) as f64).fold(0.0, f64::max);
         Self {
             state,
-            stars: data.stars.clone(),
+            stars,
+            star_peaks,
+            star_cut: std::env::var("STW_STAR_CUT").as_deref() != Ok("0"),
             star_epoch_jd: None,
-            star_max,
             milky_way_max,
             reads: Box::leak(reads.into_boxed_slice()),
             own_layout,
@@ -562,10 +587,15 @@ impl Pass for SkyPass {
         let u = CelestialGpu::new(&frame, &sky, self.stars.len() as u32);
         ctx.gpu.queue.write_buffer(res.buffer(UNIFORMS), 0, bytemuck::bytes_of(&u));
         let omega = (u.pix[0] * u.pix[1]) as f64;
+        let mut star_count = stars_visible(&self.star_peaks, frame.pre_exposure, omega);
+        if star_count > 0 && !self.star_cut {
+            star_count = self.stars.len() as u32;
+        }
         let drawn = Drawn {
             discs: true,
             milky_way: milky_way_visible(self.milky_way_max.max(6.0 * AIRGLOW), frame.pre_exposure),
-            stars: !self.stars.is_empty() && points_visible(self.star_max, frame.pre_exposure, omega),
+            stars: star_count > 0,
+            star_count,
         };
         self.state.lock().unwrap().drawn = drawn;
 
@@ -599,7 +629,7 @@ impl Pass for SkyPass {
         }
         if drawn.stars {
             r.set_pipeline(&self.points);
-            r.draw(0..6, 0..self.stars.len() as u32);
+            r.draw(0..6, 0..star_count);
         }
     }
 }
@@ -656,6 +686,72 @@ mod tests {
         assert_eq!(scintillation(t, None, 0.).1, [0.; 4]);
         assert_eq!(scintillation(t, Some(0.04), 20_000.).1, [0.; 4]);
         assert_eq!(scintillation(t, Some(16.), 0.).1, [0.; 4]);
+    }
+
+    /// Noon, dusk and night at 1920 x 1080 and 40 deg: the stars the exposure can show, and
+    /// every star left out stays under the threshold.
+    #[test]
+    fn star_count_follows_the_exposure() {
+        let peaks: Vec<f64> = (0..1000).map(|k| star_irradiance_rec709(-1.5 + 0.0095 * k as f64, 0.5).into_iter().fold(0.0, f64::max)).collect();
+        let omega = (2.0 * 20f64.to_radians().tan() / 1080.0).powi(2);
+        let mut last = 0;
+        for l_cd_m2 in [5000.0, 500.0, 50.0] {
+            let pre = 0.0625 * 683.0 / l_cd_m2;
+            let n = stars_visible(&peaks, pre, omega);
+            assert!(peaks[..n as usize].iter().all(|&e| points_visible(e, pre, omega)));
+            assert!(!peaks[n as usize..].iter().any(|&e| points_visible(e, pre, omega)));
+            assert!(n > last, "{l_cd_m2} cd/m2: {n}");
+            last = n;
+        }
+        assert_eq!(stars_visible(&peaks, 0.0625 * 683.0 / 0.001, omega), 1000);
+        assert_eq!(stars_visible(&[], 1.0, omega), 0);
+    }
+
+    fn old_cube(hpx8: &[[f32; 3]], n: u32) -> Vec<u32> {
+        let mut out = Vec::with_capacity(6 * (n * n) as usize);
+        for face in 0..6 {
+            for j in 0..n {
+                for i in 0..n {
+                    let mut acc = [0f64; 3];
+                    for sj in 0..2 {
+                        for si in 0..2 {
+                            let s = 2.0 * (i as f64 + 0.25 + 0.5 * si as f64) / n as f64 - 1.0;
+                            let t = 2.0 * (j as f64 + 0.25 + 0.5 * sj as f64) / n as f64 - 1.0;
+                            let p = hpx8[healpix_nest(8, cube_dir(face, s, t).normalize()) as usize];
+                            for c in 0..3 {
+                                acc[c] += p[c] as f64;
+                            }
+                        }
+                    }
+                    out.push(rgb9e5(acc.map(|a| (a * 0.25 * MILKY_WAY_SCALE) as f32)));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    #[ignore = "TEMP counts"]
+    fn temp_counts() {
+        let d = SkyData::load(&SkyData::default_dir(), "research").unwrap();
+        let mut p: Vec<f64> = d.stars.iter().map(star_peak).collect();
+        p.sort_by(|a, b| b.total_cmp(a));
+        for (name, fov) in [("40deg", 40f64), ("60deg", 60.0), ("8deg", 8.0)] {
+            let omega = (2.0 * (0.5 * fov).to_radians().tan() / 1080.0).powi(2);
+            for l in [8000.0, 5000.0, 2000.0, 500.0, 100.0, 10.0, 1.0, 0.1, 0.01, 0.001] {
+                println!("{name} adapt {l} cd/m2: {} of {}", stars_visible(&p, 0.0625 * 683.0 / l, omega), p.len());
+            }
+        }
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let c = milky_way_cube(&d.milky_way_hpx8, MILKY_WAY_FACE);
+            println!("cube {:?} {}", t.elapsed(), c.iter().fold(0u64, |a, &b| a.wrapping_mul(31).wrapping_add(b as u64)));
+        }
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let c = old_cube(&d.milky_way_hpx8, MILKY_WAY_FACE);
+            println!("old cube {:?} {}", t.elapsed(), c.iter().fold(0u64, |a, &b| a.wrapping_mul(31).wrapping_add(b as u64)));
+        }
     }
 
     #[test]

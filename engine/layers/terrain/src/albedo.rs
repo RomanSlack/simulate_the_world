@@ -15,8 +15,10 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use glam::DVec3;
+use memmap2::Mmap;
 use rustc_hash::FxHashMap;
 use stw_planet_shape::cube::normal_to_key;
 use stw_planet_shape::normal_from_geodetic;
@@ -33,12 +35,28 @@ pub struct AlbedoLevel {
     pub level: u8,
     pub keys: Vec<(u8, u32, u32)>,
     index: FxHashMap<(u8, u32, u32), u32>,
-    data: Vec<u16>,
+    data: LevelData,
     /// Atlas tile of this level's first page.
     first: u32,
 }
 
-/// The whole albedo pyramid in memory.
+/// The samples of a level file, mapped instead of read whole (as the height pages,
+/// terrain-0021): a set is up to 451 MB, and a fall day opens June as well for the trees.
+struct LevelData {
+    map: Mmap,
+    /// Byte offset of the first sample.
+    start: usize,
+}
+
+impl LevelData {
+    fn page(&self, n: usize) -> &[u16] {
+        let o = self.start + n * PAGE_U16 * 2;
+        // the map is page-aligned and `start` (20 + 12 n) is even; the files are little-endian
+        bytemuck::cast_slice(&self.map[o..o + PAGE_U16 * 2])
+    }
+}
+
+/// The whole albedo pyramid.
 pub struct AlbedoStore {
     pub root: PathBuf,
     pub levels: BTreeMap<u8, AlbedoLevel>,
@@ -152,7 +170,7 @@ impl AlbedoStore {
     pub fn samples(&self, key: PageKey) -> Option<&[u16]> {
         let lv = self.levels.get(&key.level)?;
         let &n = lv.index.get(&(key.face, key.pi, key.pj))?;
-        Some(&lv.data[n as usize * PAGE_U16..(n as usize + 1) * PAGE_U16])
+        Some(lv.data.page(n as usize))
     }
 
     /// Every page in atlas order: (tile, key).
@@ -165,14 +183,8 @@ impl AlbedoStore {
     /// Page `key` as `Rgba8UnormSrgb` bytes (rgb sRGB-encoded, alpha linear), rows along j.
     pub fn rgba8_srgb(&self, key: PageKey) -> Option<Vec<u8>> {
         let s = self.samples(key)?;
-        Some(
-            s.chunks_exact(4)
-                .flat_map(|p| {
-                    let c = |v: u16| (srgb_encode(v as f32 / 65535.0) * 255.0).round() as u8;
-                    [c(p[0]), c(p[1]), c(p[2]), ((p[3] as f32 / 65535.0) * 255.0).round() as u8]
-                })
-                .collect(),
-        )
+        let t = byte_tables();
+        Some(s.chunks_exact(4).flat_map(|p| [t[p[0] as usize][0], t[p[1] as usize][0], t[p[2] as usize][0], t[p[3] as usize][1]]).collect())
     }
 
     /// Bilinear albedo (linear rgb, alpha) at geodetic normal `n` from the deepest page level
@@ -245,8 +257,25 @@ pub fn srgb_encode(x: f32) -> f32 {
     if x <= 0.003_130_8 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 }
 }
 
+/// (sRGB-encoded, linear) byte of every u16 sample. A set holds 170 million colour samples, and
+/// the power function per sample took seconds at every start and season reload.
+fn byte_tables() -> &'static [[u8; 2]] {
+    static T: OnceLock<Vec<[u8; 2]>> = OnceLock::new();
+    T.get_or_init(|| {
+        (0..=u16::MAX)
+            .map(|v| {
+                let x = v as f32 / 65535.0;
+                [(srgb_encode(x) * 255.0).round() as u8, (x * 255.0).round() as u8]
+            })
+            .collect()
+    })
+}
+
+#[allow(unsafe_code)]
 fn read_level(path: &Path) -> Result<AlbedoLevel, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: a private read-only map of a page file the albedo builder never edits in place.
+    let bytes = unsafe { Mmap::map(&file) }.map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes.len() < 20 || &bytes[..8] != b"STWAPG01" {
         return Err(format!("{}: bad magic", path.display()));
     }
@@ -268,8 +297,7 @@ fn read_level(path: &Path) -> Result<AlbedoLevel, String> {
     if bytes.len() != start + count * PAGE_U16 * 2 {
         return Err(format!("{}: size {} != {}", path.display(), bytes.len(), start + count * PAGE_U16 * 2));
     }
-    let data = bytes[start..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    Ok(AlbedoLevel { level, keys, index, data, first: 0 })
+    Ok(AlbedoLevel { level, keys, index, data: LevelData { map: bytes, start }, first: 0 })
 }
 
 #[cfg(test)]
@@ -288,6 +316,62 @@ mod tests {
         assert_eq!((near(177), near(186), near(188), near(274), near(341)), ("v6-june", "v6-july", "v6-july", "v6-fall", "v6-fall"));
         assert_eq!((near(182), near(183)), ("v6-june", "v6-july")); // 183 is a tie: the earlier entry (July) wins
         assert_eq!((near(233), near(234)), ("v6-july", "v6-fall"));
+    }
+
+    /// The table gives the bytes of the formula, and the mapped samples are the file's.
+    #[test]
+    fn atlas_bytes_equal_the_formula() {
+        for (v, t) in byte_tables().iter().enumerate() {
+            let x = v as u16 as f32 / 65535.0;
+            assert_eq!(*t, [(srgb_encode(x) * 255.0).round() as u8, (x * 255.0).round() as u8]);
+        }
+        let Some(s) = store() else {
+            eprintln!("no albedo pages: skipped");
+            return;
+        };
+        for lv in s.levels.values() {
+            let bytes = std::fs::read(s.root.join(format!("A{:02}.pages", lv.level))).unwrap();
+            let start = 20 + lv.keys.len() * 12;
+            for (n, &(face, pi, pj)) in lv.keys.iter().enumerate() {
+                let page = &bytes[start + n * PAGE_U16 * 2..][..PAGE_U16 * 2];
+                let got = s.samples(PageKey { level: lv.level, face, pi, pj }).unwrap();
+                assert!(page.chunks_exact(2).zip(got).all(|(b, &v)| u16::from_le_bytes([b[0], b[1]]) == v), "level {} page {n}", lv.level);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "TEMP timing"]
+    fn temp_cost() {
+        use std::time::Instant;
+        let rss = || std::fs::read_to_string("/proc/self/status").unwrap().lines().filter(|l| l.starts_with("RssAnon") || l.starts_with("RssFile")).collect::<Vec<_>>().join(" ");
+        for _ in 0..2 {
+            println!("before {}", rss());
+            let t = Instant::now();
+            let s = store().unwrap();
+            println!("new open {:?} {}", t.elapsed(), rss());
+            let t = Instant::now();
+            let mut h = 0u64;
+            for (_, k) in s.tiles() { h += s.rgba8_srgb(k).unwrap().iter().map(|&b| b as u64).sum::<u64>(); }
+            println!("new encode {} pages {:?} {h} {}", s.pages, t.elapsed(), rss());
+            let t = Instant::now();
+            let old: Vec<Vec<u16>> = s.levels.keys().map(|l| {
+                let b = std::fs::read(s.root.join(format!("A{l:02}.pages"))).unwrap();
+                let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+                b[20 + 12 * n..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            }).collect();
+            println!("old open {:?} {}", t.elapsed(), rss());
+            let t = Instant::now();
+            let mut h = 0u64;
+            for p in old.iter().flat_map(|l| l.chunks_exact(PAGE_U16)) {
+                let v: Vec<u8> = p.chunks_exact(4).flat_map(|p| {
+                    let c = |v: u16| (srgb_encode(v as f32 / 65535.0) * 255.0).round() as u8;
+                    [c(p[0]), c(p[1]), c(p[2]), ((p[3] as f32 / 65535.0) * 255.0).round() as u8]
+                }).collect();
+                h += v.iter().map(|&b| b as u64).sum::<u64>();
+            }
+            println!("old encode {:?} {h}", t.elapsed());
+        }
     }
 
     fn store() -> Option<AlbedoStore> {

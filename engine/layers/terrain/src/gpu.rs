@@ -380,20 +380,7 @@ impl TerrainGpu {
         let Some(a) = &t.albedo else { return };
         let cols = a.atlas_cols();
         let tex = albedo_atlas(gpu, cols);
-        for (tile, key) in a.tiles() {
-            let bytes = a.rgba8_srgb(key).expect("albedo page");
-            gpu.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x: (tile % cols) * SIDE, y: (tile / cols) * SIDE, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &bytes,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIDE * 4), rows_per_image: Some(SIDE) },
-                wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: 1 },
-            );
-        }
+        write_albedo(gpu, &tex, a);
         graph.import_texture(ALBEDO, tex);
     }
 
@@ -770,6 +757,36 @@ fn albedo_atlas(gpu: &GpuContext, cols: u32) -> wgpu::Texture {
     })
 }
 
+/// Writes every page of `a` into its tile of the atlas `tex`.
+fn write_albedo(gpu: &GpuContext, tex: &wgpu::Texture, a: &crate::AlbedoStore) {
+    let cols = a.atlas_cols();
+    // One write per row of tiles: every write makes its own staging buffer, and the wide sets
+    // hold 12,189 pages.
+    let line = (cols * SIDE * 4) as usize;
+    let tile_line = (SIDE * 4) as usize;
+    let tiles: Vec<_> = a.tiles().collect(); // in tile order, without gaps
+    for (row, keys) in tiles.chunks(cols as usize).enumerate() {
+        let mut bytes = vec![0u8; line * SIDE as usize];
+        for (col, &(_, key)) in keys.iter().enumerate() {
+            let page = a.rgba8_srgb(key).expect("albedo page");
+            for (y, src) in page.chunks_exact(tile_line).enumerate() {
+                bytes[y * line + col * tile_line..][..tile_line].copy_from_slice(src);
+            }
+        }
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: row as u32 * SIDE, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bytes,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(line as u32), rows_per_image: Some(SIDE) },
+            wgpu::Extent3d { width: cols * SIDE, height: SIDE, depth_or_array_layers: 1 },
+        );
+    }
+}
+
 /// Reference heights are rounded to 1/256 m so they are exact in f32 (|h| < 2^16 m):
 /// the GPU places cluster anchors from the f32 value and must agree with the f64 one.
 pub fn quantize_href(h: f64) -> f64 {
@@ -1096,5 +1113,60 @@ mod tests {
         pages.keys[3] = Some(4);
         pages.used[3] = 100;
         assert_eq!(pages.take(100 - lag), None);
+    }
+}
+
+#[cfg(test)]
+mod temp {
+    use super::*;
+    #[test]
+    #[ignore = "TEMP"]
+    fn temp_atlas() {
+        let gpu = GpuContext::headless().expect("gpu");
+        let a = crate::AlbedoStore::open(&crate::AlbedoStore::default_dir()).unwrap();
+        let cols = a.atlas_cols();
+        let side = cols * SIDE;
+        println!("{} pages, atlas {side} px, {}", a.pages, a.root.display());
+        let make = || gpu.device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: ALBEDO_FORMAT, usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        let wait = || { gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap(); };
+        let read = |t: &wgpu::Texture| -> Vec<u8> {
+            let bpr = (side * 4).next_multiple_of(256);
+            let b = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bpr as u64 * side as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+            let mut e = gpu.device.create_command_encoder(&Default::default());
+            e.copy_texture_to_buffer(t.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &b, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: None } }, t.size());
+            gpu.queue.submit([e.finish()]);
+            b.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            wait();
+            let d = b.slice(..).get_mapped_range().expect("mapped");
+            (0..side as usize).flat_map(|y| d[y * bpr as usize..][..side as usize * 4].to_vec()).collect()
+        };
+        for _ in 0..2 {
+            let (new, old) = (make(), make());
+            let t = std::time::Instant::now();
+            write_albedo(&gpu, &new, &a);
+            let cpu = t.elapsed();
+            gpu.queue.submit([]);
+            wait();
+            println!("new: calls {cpu:?}, done {:?}", t.elapsed());
+            let t = std::time::Instant::now();
+            for (tile, key) in a.tiles() {
+                let s = a.samples(key).unwrap();
+                let bytes: Vec<u8> = s.chunks_exact(4).flat_map(|p| {
+                    let c = |v: u16| (crate::albedo::srgb_encode(v as f32 / 65535.0) * 255.0).round() as u8;
+                    [c(p[0]), c(p[1]), c(p[2]), ((p[3] as f32 / 65535.0) * 255.0).round() as u8]
+                }).collect();
+                gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &old, mip_level: 0, origin: wgpu::Origin3d { x: (tile % cols) * SIDE, y: (tile / cols) * SIDE, z: 0 }, aspect: wgpu::TextureAspect::All },
+                    &bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIDE * 4), rows_per_image: Some(SIDE) },
+                    wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: 1 });
+            }
+            let cpu = t.elapsed();
+            gpu.queue.submit([]);
+            wait();
+            println!("old: calls {cpu:?}, done {:?}", t.elapsed());
+            assert!(read(&new) == read(&old), "atlas differs");
+            println!("atlas equal");
+        }
+        println!("errors {:?}", gpu.take_errors());
     }
 }
