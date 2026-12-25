@@ -30,6 +30,12 @@ its strip is wider than the belt, often beside the creek, and holds every specie
 6. The channel mask of `grass` marks creek beds, and the canopy pass paints them as gravel and
    cobbles. Before, no layer drew ground there, and the far colour of the surrounding community
    (oak, conifer) showed on the bed and as a black strip along the water.
+   The bed ends 0.35 m above the June water (an estimate), because the mapped channel is wider
+   than the creek and steep banks stand inside it. Pixels of loose blocks (ADR 0112) are skipped.
+   Coverage 1 in `grass.surface` marks a bed, and the resolve does not unmix terrain's cell
+   colour there.
+7. `water.rivers` allows the ground to stand 0.3 m above the water in mid-channel, but only
+   0.05 m next to the banks. Before, the water climbed the banks.
 
 ## Alternatives considered
 

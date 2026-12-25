@@ -78,6 +78,8 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 
 ## Log
 
+- 2026-12-24 (swarm `canyon`): profile 5, canyon creek bank; gravel, cobbles and flat stones on creek beds up to 0.35 m above the June water; the canopy pass reads `terrain.normal` and skips loose blocks (alpha 2/3). Without that check the gravel was projected down the sides of blocks lying in the creek.
+
 Every attempt is in `experiments.jsonl`.
 
 - 2026-12-11 (grass-0002, claude-agent-grass1): v1 in the live engine behind `--grass` (gallery 970); owner rejected it as far too sparse. v5 density x2.3 and wind lean (gallery 971). v7: canopy no longer re-lights the Wasatch (it covered every pixel ecology maps as steppe or oak; now fades 1.2-2 km), dry-grass reflectance from spectral data, explicit blades to 60 m (gallery 972). Grass 1.66 ms p50 on the 4070 SUPER at the stand view.

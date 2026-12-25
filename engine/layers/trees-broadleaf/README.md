@@ -76,6 +76,8 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 
 ## Log
 
+- 2026-12-24 (swarm `canyon`): creeks above 1,450 m get a belt of plants placed by distance to the water (ADR 0129, Proposed): willow, dogwood, alder, birch, cottonwood, with lady fern, thimbleberry and cow parsnip below. Blind review with a photo: creek and bank both new, by a wide margin. Cost on an RTX 4090, shared GPU, indicative only: `trees_broadleaf.draw` p50 1.15 to 3.39 ms. Known faults: leaves near the eye are kites (fixed on `aspen` and `valley-trees`), herbs vanish at 115 m.
+
 - 2026-12-11: layer created (trees-broadleaf-0001). Species table, placement through ecology's field, procedural archetypes (5 species x 4 variants x 3 LODs), live pass behind `--trees`.
 
 ### 2026-12-12, trees-broadleaf-0005, measured canopy pilot

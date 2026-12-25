@@ -107,6 +107,7 @@ struct Clump
 [[vk::binding(14, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
 [[vk::binding(15, 0)]] StructuredBuffer<uint> tufts_ro; // grass.emergent, read by the ground between tufts
+[[vk::binding(17, 0)]] Texture2D<float4> terrain_n; // terrain.normal: alpha 2/3 marks loose blocks (ADR 0112)
 [[vk::binding(16, 0)]] Texture2D<float2> far_ground; // 600 m window: height above the anchor, root exclusion
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
@@ -1806,6 +1807,10 @@ float4 canopy_main(FsIn i, out float share, out bool bed_only)
     float depth = depth_tex.Load(int3(px, 0));
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 0.0); // sky: blended out (alpha 0 keeps the destination)
+    // A fallen block stands on the ground this pass paints: nothing grows on its faces.
+    float mark = terrain_n.Load(int3(px, 0)).w;
+    if (mark > 0.5 && mark < 0.8)
+        return float4(0.0, 0.0, 0.0, 0.0);
     uint2 size;
     depth_tex.GetDimensions(size.x, size.y);
     float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
