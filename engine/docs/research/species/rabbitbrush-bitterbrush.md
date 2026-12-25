@@ -11,7 +11,7 @@
 - **PH**: reference photos `$STW_DATA/refs/sage/rabbit0` to `rabbit7` (Wikimedia Commons).
 - Not read: FEIS, Flora of North America and Jepson refuse automated reading. Their numbers are not used here.
 
-**Bias of DWR.** The plots are deer and elk winter range, chosen for their browse. Bitterbrush is likely over-represented and is hedged low; roadsides and town lots, where rabbitbrush is common, are absent. No plot lies on the valley floor.
+**Bias of DWR.** The plots are deer and elk winter range, chosen for their browse. Bitterbrush is likely over-represented and is hedged low; roadsides and town lots, where rabbitbrush is common, are absent. Only 5 of the 85 plots with a known elevation lie below 1,585 m, so the valley floor is hardly covered.
 
 ## Size and shape
 
@@ -51,7 +51,7 @@
 
 | ground | plots | rabbitbrush | bitterbrush | sagebrush | plants per m2 |
 |---|---|---|---|---|---|
-| rabbitbrush at least 23% (several burnt, or on slopes with gullies) | 9, all below 2,010 m (of 66 there: 14%) | 38.9% | 11.9% | 49.2% | 0.19 |
+| rabbitbrush at least 23% (at least three of them burnt: 17-14, 17-26, 04-3) | 9, all below 2,010 m (of 66 there: 14%) | 38.9% | 11.9% | 49.2% | 0.19 |
 | bitterbrush over 20% | 16 (19%) | 0.2% | 51.9% | 47.9% | 0.37 |
 | the rest | 60 | 1.5% | 2.2% | 96.3% | 0.53 |
 
