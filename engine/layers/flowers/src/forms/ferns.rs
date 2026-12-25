@@ -336,6 +336,7 @@ pub fn leaf_area(f: &Frond) -> f32 {
     f.blade_m * f.blade_m * (2.0 * pairs * a + FILL * l * l * 0.5)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn axis(b: &Build, o: V, t: V, s: V, len: f32, level: usize, cut: usize, out: &mut Vec<Leaflet>) {
     let n = if level >= 3 { 0 } else { b.sub[level - 1].0 };
     if level == cut || n == 0 {

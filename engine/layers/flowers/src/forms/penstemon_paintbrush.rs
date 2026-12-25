@@ -284,6 +284,7 @@ pub fn bracts(kind: Kind, addr: [u32; 3], seed: u32, stem: u32) -> Vec<Bract> {
 }
 
 /// Flower colours a kind comes in: (plants out of 64, linear Rec.709 reflectance).
+#[allow(clippy::approx_constant)] // 0.318 is a reflectance
 pub fn morphs(kind: Kind) -> &'static [(u32, [f32; 3])] {
     match kind {
         WasatchPenstemon => &[(48, [0.066, 0.082, 0.330]), (16, [0.114, 0.094, 0.290])],
