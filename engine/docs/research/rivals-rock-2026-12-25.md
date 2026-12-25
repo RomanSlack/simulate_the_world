@@ -96,7 +96,29 @@ Measured in a small crate with this file and the lanes' own functions, on the L4
 points (23 of 4,000, 1.6 m blocks) the same place of the same block shows up twice. Without the stray there are none,
 and flat sides fit better (0.04 m median at 1.6 m).
 
-## 6. What is not shared yet, and the way there
+## 6. First user: `terrain-b-b3`'s blocks on these planes
+
+Branch `swarm/port-rock-b3` (on `terrain-b-b3` e1613212), `STW_OUTCROP_NET=1` with `STW_OUTCROP=1`, off by default:
+its cells of 12, 3 and 0.8 m become the network's 20, 6 and 1.6 m blocks. **Nobody has seen a picture of it.** Measured in
+the small crate on pod 6:
+
+| | own cells | network |
+|---|---|---|
+| Points in no block or in two (4,000) | 553 (its test allows 8 and fails on the lane's tip) | 6 m: 222, 1.6 m: 368 |
+| One all-rock tile of 153 m: blocks, triangles | 1,074, 24,584 | about 190, 4,400 |
+| Same tile: size at 10, 50, 90 and 100 % | 1.1, 2.0, 3.3, 5.8 m | 1.9, 3.6, 6.2, 10.6 m |
+| Same tile: rock volume | 16,446 m3 | 17,933 m3 |
+| Same tile: time to make, loaded pod | about 50 ms | about 75 ms |
+
+- Off, the blocks of 32 tiles at the two finer details equal the lane's vertex for vertex.
+- On, two of the lane's own tests miss their limits, which were set for small blocks: `solids_are_closed` wants more than
+  40 blocks in a 19 m tile (it gets about 13), and `cover_equals_the_mask` counts a block only within 9 m of its middle (282 of
+  539 rock points; 521 with a reach of 40 m). With that reach 48 points lie more than 4 m outside the mask, against 0: larger blocks
+  follow the edge of the rock less well.
+- Risk to look for first: the blocks are larger and fewer, so near views may miss the small ones.
+- Tried and removed: letting a block that does not suit the ground fall into its parts. It changed the volume by 0.2 %.
+
+## 7. What is not shared yet, and the way there
 
 - **Pages.** `terrain-a`'s 20 and 8 m blocks need the walk in Python (`stack`, `ledges`): the 20 m level of the network
   instead of `cell_of`. It moves every page, so it needs a new set and a vv014 pair. Its frame is in UTM metres with north
