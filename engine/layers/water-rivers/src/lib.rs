@@ -370,7 +370,8 @@ impl Rivers {
     }
 
     pub fn distance_to_water_plane(&self, e: f64, n: f64, max_m: f64) -> f32 {
-        let k = (max_m / self.cell_m).ceil() as i64 + 1;
+        // A cell lists every segment whose edge is within `pad_m` of any of its points.
+        let k = if max_m <= self.pad_m { 0 } else { (max_m / self.cell_m).ceil() as i64 + 1 };
         let c0 = ((e - self.e0) / self.cell_m).floor() as i64;
         let r0 = ((n - self.n0) / self.cell_m).floor() as i64;
         let mut best = f64::MAX;
@@ -774,6 +775,29 @@ mod tests {
             "{:?}",
             r.mouths()
         );
+    }
+
+    /// One cell gives the same answer as those around it wherever the water is within reach.
+    #[test]
+    fn product_distance_from_one_cell() {
+        let Some(r) = product() else { return };
+        let (mut near, mut seed) = (0, 7u32);
+        let mut u = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            f64::from(seed >> 8) / 16777216.0
+        };
+        for s in r.segments.iter().step_by(5) {
+            let (e, n) = (f64::from(s.a[0]) + 80.0 * u() - 40.0, f64::from(s.a[1]) + 80.0 * u() - 40.0);
+            let wide = r.distance_to_water_plane(e, n, r.pad_m + 0.01);
+            let one = r.distance_to_water_plane(e, n, r.pad_m);
+            if f64::from(wide) <= r.pad_m {
+                near += 1;
+                assert_eq!(one, wide, "at {e}, {n}");
+            } else {
+                assert!(f64::from(one) > r.pad_m, "at {e}, {n}: {one}, {wide}");
+            }
+        }
+        assert!(near > 10_000, "{near}");
     }
 
     #[test]
