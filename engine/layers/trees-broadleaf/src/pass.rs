@@ -83,7 +83,7 @@ const LEAF_STEPS: usize = 4;
 const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
 /// `STW_TREE_CUTS`: bits of the cost cuts in use (1 leaf steps, 2 near to far, 4 position-only
 /// sun map, 8 far shadow cells, 16 far stems, 32 larger far
-/// caster leaves). All by default; 0 for before and after timings.
+/// caster leaves, 64 trees by cell). All by default; 0 for before and after timings.
 pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
 
 /// Leaves in a draw of this level, of `n`.
@@ -276,6 +276,9 @@ struct Placed {
     enu: DMat3,
     /// ENU base position, scale, yaw (cos, sin), seed, archetype.
     trees: Vec<PlacedTree>,
+    /// The trees by square cells: their range, a middle, the farthest tree centre from it and
+    /// the largest radius of a tree at its natural width.
+    cells: Vec<(std::ops::Range<usize>, DVec3, f64, f64)>,
 }
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
@@ -297,7 +300,37 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let scale = t.height_m / lib[arch as usize].height_m;
         (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
-    Placed { anchor, enu, trees: own.chain(extra).collect() }
+    let mut trees: Vec<PlacedTree> = own.chain(extra).collect();
+    let cells = tree_cells(&mut trees, lib);
+    Placed { anchor, enu, trees, cells }
+}
+
+/// Sorts the trees by cells of `CELL_M` and bounds each cell, so that a frame can pass over the
+/// cells it neither sees nor needs in the sun map.
+fn tree_cells(trees: &mut [PlacedTree], lib: &[Archetype]) -> Vec<(std::ops::Range<usize>, DVec3, f64, f64)> {
+    const CELL_M: f64 = 64.0;
+    let of = |t: &PlacedTree| ((t.0[1] / CELL_M).floor() as i32, (t.0[0] / CELL_M).floor() as i32);
+    trees.sort_by_cached_key(of);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for list in trees.chunk_by(|a, b| of(a) == of(b)) {
+        // The spheres `set_frame` culls by.
+        let ball = |t: &PlacedTree| {
+            let a = &lib[t.4 as usize];
+            (DVec3::from_array(t.0) + DVec3::Z * 0.5 * a.height_m as f64 * t.1 as f64, a.bound_r as f64 * t.1 as f64)
+        };
+        let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for t in list {
+            low = low.min(ball(t).0);
+            high = high.max(ball(t).0);
+        }
+        let mid = 0.5 * (low + high);
+        let (spread, r) = list.iter().map(ball).fold((0.0f64, 0.0f64), |m, (c, r)| (m.0.max(c.distance(mid)), m.1.max(r)));
+        out.push((at..at + list.len(), mid, spread, r));|(c, r)| c.distance(mid) + r).fold(0.0, f64::max);
+        out.push((at..at + list.len(), mid, r));
+        at += list.len();
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -966,7 +999,14 @@ impl TreesBroadleaf {
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
-        for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
+        let loop_started = std::time::Instant::now();
+        // Whole cells of trees that are neither in view nor cast into it.
+        let widest = if st.canopy.is_empty() { 1.0 } else { canopy::WIDEST as f64 };
+        let cells = p.cells.iter().filter(|(_, mid, spread, r)| {
+            let (pos, r) = (p.enu * (*mid - cam), spread + r * widest);
+            *CUTS & 64 == 0 || in_view(pos, r) || in_shadow(pos, r + 3.0)
+        });
+        for &(pos, scale, rot, seed, arch, fade_u) in cells.flat_map(|c| &p.trees[c.0.clone()]) {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
@@ -1043,6 +1083,7 @@ impl TreesBroadleaf {
                 buckets[arch as usize * BUCKETS + lod].push(inst);
             }
         }
+        let loop_ms = loop_started.elapsed().as_secs_f64() * 1e3;
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
         let mut dropped = 0;
@@ -1172,7 +1213,7 @@ impl TreesBroadleaf {
                     eprintln!("COUNT {name} {kind:?}: draws {draws} inst {inst} tris {} needed {:.0} | under 12 px: inst {tiny} tris {}", idx / 3, 2.0 * need, tiny_idx / 3);
                 }
             }
-            eprintln!("COUNT placed {} own {}", p.trees.len(), p.trees.iter().filter(|t| (t.4 as usize) < own).count());
+            eprintln!("COUNT loop {loop_ms:.2} ms, placed {} own {}", p.trees.len(), p.trees.iter().filter(|t| (t.4 as usize) < own).count());
             for (k, a) in st.lib.iter().enumerate().take(own) {
                 if a.variant == 0 { eprintln!("COUNT arch {k} species {} h {:.1} leaves {} bark tris {:?}", a.species, a.height_m, st.leaves[k].1, st.ranges[k].map(|r| r[0].count / 3)); }
             }
@@ -1293,6 +1334,28 @@ impl Pass for TreePass {
 #[cfg(test)]
 mod cost_tests {
     use super::*;
+
+    /// Every tree is in one cell, inside its bounds.
+    #[test]
+    fn tree_cells_hold_their_trees() {
+        let lib: Vec<Archetype> = library().into_iter().map(|c| c.arch).collect();
+        let mut trees: Vec<PlacedTree> = (0..5000u32)
+            .map(|i| {
+                let (x, y) = ((i * 7919 % 6001) as f64 - 3000.0, (i * 104_729 % 5987) as f64 - 2993.0);
+                ([x, y, 0.6 * x], 0.4 + (i % 9) as f32 * 0.1, [1.0, 0.0], i, i % lib.len() as u32, -1.0)
+            })
+            .collect();
+        let cells = tree_cells(&mut trees, &lib);
+        assert_eq!(cells.iter().map(|c| c.0.len()).sum::<usize>(), trees.len());
+        assert!(cells.windows(2).all(|c| c[0].0.end == c[1].0.start));
+        for (range, mid, spread, r) in cells {
+            for t in &trees[range] {
+                let a = &lib[t.4 as usize];
+                let centre = DVec3::from_array(t.0) + DVec3::Z * 0.5 * a.height_m as f64 * t.1 as f64;
+                assert!(centre.distance(mid) <= spread && a.bound_r as f64 * t.1 as f64 <= r);
+            }
+        }
+    }
 
     /// The far stems run from the ground to the same top as the wood they stand for.
     #[test]
