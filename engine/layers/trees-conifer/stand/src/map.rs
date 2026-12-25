@@ -163,7 +163,7 @@ impl Ground {
     /// Bilinear height at a position within cell (x, y).
     fn within(&self, x: i64, y: i64, jit: [u8; 2]) -> f32 {
         let f = jit.map(|v| (v as f32 + 0.5) / 256.0 - 0.5);
-        let (x0, y0) = (x + (f[0] < 0.0) as i64 * -1, y + (f[1] < 0.0) as i64 * -1);
+        let (x0, y0) = (x - (f[0] < 0.0) as i64, y - (f[1] < 0.0) as i64);
         let t = f.map(|v| if v < 0.0 { v + 1.0 } else { v });
         let row = |yy: i64| self.at(x0, yy) + (self.at(x0 + 1, yy) - self.at(x0, yy)) * t[0];
         row(y0) + (row(y0 + 1) - row(y0)) * t[1]
@@ -260,9 +260,9 @@ impl NearPlacement {
         let suit = (0.8 * conc(7, 2.5) + 0.7 * conc(24, 9.0) + 0.35 * conc(2, 0.5) + 0.45 * ledge + 0.45 * pocket + 0.4 * shade + 0.75 * noise[0]) / 1.35 - steep;
         let cut = phi_inv(1.0 - (cover / BAND_COVER).min(0.97));
         // Cracks and pockets of the bare face between the bands: single small trees.
-        let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.55;
+        let rooted = on_rock && 0.8 * pocket + 0.7 * ledge + 0.5 * conc(2, 0.5) + 0.25 * noise[0] > 0.45;
         let banded = unit(h[2]) < smoothstep(cut - 0.35, cut + 0.35, suit);
-        if !banded && !(rooted && unit(h[2]) < 0.35) {
+        if !(banded || rooted && unit(h[2]) < 0.45) {
             return None;
         }
         // Size: tall in the middle of a band, stunted at its edge, on rock and near timberline;
@@ -271,7 +271,7 @@ impl NearPlacement {
         let site = if on_rock { 0.75 } else { 1.0 };
         let tall = (if group > 0.5 { 18.0 } else { 20.0 }) * site * (1.0 - 0.6 * smoothstep(2_750.0, 3_250.0, ground));
         let u = unit(h2[2]);
-        let age = 0.30 + 0.62 * u + if u > 0.93 { 0.40 } else { 0.0 };
+        let age = 0.22 + 0.70 * u.powf(1.4) + if u > 0.93 { 0.40 } else { 0.0 };
         let height_m = (tall * (0.42 + 0.58 * vigour) * age).clamp(1.8, MAX_TREE_M);
         // Species: spruce-fir high up, Douglas fir and white fir below, in patches.
         let high = if needle { group > 0.5 } else { ground > 2_700.0 };
@@ -279,8 +279,8 @@ impl NearPlacement {
         // Dead tops and snags stand in patches (bark beetle, old fires) as well as singly.
         let dead = unit(h2[1].rotate_left(13)) < 0.035 + 0.22 * smoothstep(1.1, 1.9, noise[1]);
         let species = if dead { CONIFERS.len() as u8 } else { 2 * high as u8 + second as u8 };
-        // broad, open-grown forms at the bands' edges, slim ones inside
-        let variant = (((h[1] >> 3) & 1) + if vigour < 0.45 && height_m < 15.0 { 2 } else { (h[1] >> 4) & 1 }) as u8;
+        // bushy while short, broad at the bands' edges, slim inside
+        let variant = if height_m < 4.0 + 3.5 * unit(h[1].rotate_left(9)) { 3 } else { ((h[1] >> 3) & 1) + (vigour < 0.6) as u32 } as u8;
         let jit = [(h2[0] >> 24) as u8, (h2[1] >> 24) as u8];
         Some(MapTree {
             ci: c[0],

@@ -201,7 +201,7 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// Mapped crowns over the June community's crown reflectance: the lit conifers of vv014's bands
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
 /// the June mean holds the maple and oak among them).
-const NEEDLE_LIT: [f32; 3] = [0.50, 0.52, 0.40];
+const NEEDLE_LIT: [f32; 3] = [0.52, 0.50, 0.32];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
