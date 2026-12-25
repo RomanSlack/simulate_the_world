@@ -87,24 +87,16 @@ for l in range(1, 9):
                 tag = "" if ends[l, 3] > 0.5 else "  NO END MEMBER: never drawn as rock"
                 print(f"{NAMES[l]:14} {c}  {lo:.2f}-{min(hi, 1):.2f} {q.sum():8d}  {f[q].mean():.3f} | {a[0]:.3f} {a[1]:.3f} {a[2]:.3f} | {b[0]:.3f} {b[1]:.3f} {b[2]:.3f} | {e[0]:.3f} {e[1]:.3f} {e[2]:.3f}{tag}")
 
-print("\nthe same ground read at a coarser level: ground with f > 0.12 at level 15 (300 m cells)")
+print("\nthe same ground read at a coarser level: whole level 12 cells (2.4 km) with f > 0.03")
 print("level  cell m   f mean   drawn rgb            over level 18")
-sh = 3
-par = ((key >> 32 >> sh) << 32) | ((key & 0xFFFFFFFF) >> sh)
-k15, f15, *_ = load(15)
-want = np.sort(k15[f15 > 0.12])
-sel = np.isin(par, want)
+k12, f12, *_ = load(12)
 base = None
+par = lambda k, level: ((k >> 32 >> (level - 12)) << 32) | ((k & 0xFFFFFFFF) >> (level - 12))
+full = [c for c in k12[f12 > 0.03] if (par(key, 18) == c).sum() == 4096]
 for level in range(18, 11, -1):
     k, fl, li, cl, rh = (key, f, lith, cls, rho) if level == 18 else load(level)
-    i, j = k >> 32, k & 0xFFFFFFFF
-    if level >= 15:
-        q = np.isin(((i >> (level - 15)) << 32) | (j >> (level - 15)), want)
-        w = np.ones(q.sum())
-    else:  # weight a coarse cell by the wanted level 15 cells in it
-        p, n = np.unique(((want >> 32 >> (15 - level)) << 32) | ((want & 0xFFFFFFFF) >> (15 - level)), return_counts=True)
-        q = np.isin(k, p)
-        w = n[np.searchsorted(p, k[q])].astype(float)
+    q = np.isin(par(k, level), full)
+    w = np.ones(q.sum())
     if q.any():
         x = np.average(drawn(fl[q], li[q], cl[q], rh[q])[0], axis=0, weights=w)
         base = x if base is None else base

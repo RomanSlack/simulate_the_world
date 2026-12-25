@@ -151,12 +151,20 @@ struct RfSum
 {
     float3 tilt, nf;
     float tone, shade, iron, varnish, edge_wet, shatter;
+    float bent; // slope variance of the facets too small to draw
 };
 struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
 
 // What the joints of a level leave of its brightness (measured per level: 0.981 to 0.995).
 static const float RF_JOINT_TONE = 0.986;
 static const float RF_VARNISHED = 0.115; // share of blocks with a varnish sheet
+// Slope variance (per axis) that the facets, risers and rims of a level take from the light when they are too
+// small to draw. 0.65 of what the mean normal loses: they lie by the dark joints (tools/agree_rock.py).
+static const float RF_BENT[6] = { 0.0085, 0.015, 0.021, 0.0175, 0.018, 0.003 };
+
+// Weight of blocks of size S (m) at footprint fp. The mean over a pixel still holds three quarters of the
+// contrast of blocks two pixels wide, so they stay until they are about one pixel wide.
+float rf_w(float S, float fp) { return qz_smooth(0.8, 2.6, S / max(fp, 1e-5)); }
 
 // One level of blocks. Unrolled by the caller: as a loop over constant tables this pass took
 // 6.5 ms close to a face on the L40S.
@@ -164,11 +172,14 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
 {
     float S = L.size, fp = x.fp;
     float3 n = x.n;
-    float w = qz_w(S, fp);
+    float w = rf_w(S, fp);
     // quiet slabs: between the great fissures most of the face is one clean surface
     float busy = l == 5u ? 1.0 : (l == 0u ? x.busy : lerp(l == 1u ? x.busy : 0.45 + 0.55 * x.busy, 1.0, x.close));
     L.step *= busy; L.open *= busy; L.tilt *= busy; L.face *= busy; L.tone *= busy;
-    float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
+    // the mean shadow of the steps, fitted to the drawn one for suns 1 to 74 deg above the face (audit-terrain)
+    float low = length(x.st) / max(x.sn, 0.05);
+    float mean_sh = min(l == 0u || l == 5u ? 0.05 : 0.20, (0.15 * min(1.0, 4.0 * low) + 0.23 * low) * L.step / S);
+    st_.bent += (1.0 - w) * RF_BENT[l];
     if (w <= 0.0)
     {
         st_.tone *= RF_JOINT_TONE;
@@ -269,6 +280,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     x.close = w05;
     x.warp8 = warp8; x.warp2 = warp2; x.warp05 = warp05; x.n2 = n2.x; x.n05 = n05.x;
     RfSum s;
+    s.bent = 0.0;
     s.tilt = 0.0; s.nf = n; s.tone = 1.0; s.shade = 1.0; s.varnish = 0.0; s.edge_wet = 0.0; s.shatter = stone ? 0.2 : 1.0; // a loose stone broke along its open joints
     s.iron = 0.40 * n128.x + 0.34 * n32.x + (0.14 + 0.36 * w05) * n8.x + 0.30 * w05 * n2.x;
     { RfLevel L = { 32.0, 6.0, 1.7, 0.05, 0.22, 0.05 }; if (!stone) rf_level(5u, L, qj, N, pal, x, s); }
@@ -333,7 +345,14 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
 
     RfOut o;
     o.refl = col * tone / pal.mean;
-    o.n = normalize(nf + tilt);
-    o.sun = shade;
+    // Sun on the facets below the pixel: the mean of max(n.s, 0) over normals spread by s.bent. Less than
+    // the plain face gives where it is lit, more where only a few facets reach the light.
+    float3 nn = normalize(nf + tilt);
+    float mu = dot(nn, i.sun);
+    float dev = sqrt(max(s.bent * (1.0 - mu * mu), 1e-6));
+    float z = mu / dev;
+    float lit = max(mu * (1.0 - s.bent) / (1.0 + exp(-1.702 * z)) + 0.3989 * dev * exp(-0.5 * z * z), 0.0);
+    o.n = normalize(nn + i.sun * max(lit - mu, 0.0));
+    o.sun = shade * lit / max(dot(o.n, i.sun), 1e-3);
     return o;
 }

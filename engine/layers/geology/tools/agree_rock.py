@@ -48,12 +48,15 @@ void face_main(uint3 id : SV_DispatchThreadID)
     float3 v = mul(N, a.xyz) * 256.0;
     q.p = int3(floor(v));
     q.sub = v - floor(v);
-    RfOut r = rock_face(i, q, N, uint(b.w), false, 0.0);
+    RfOut r = rock_face(i, q, N, uint(b.w) & 15u, false, 0.0);
     // the resolve's rock light over terrain's (app.slang f_rock), flat sky
     float num = s.w * max(dot(r.n, s.xyz), 0.0) * r.sun + n.w * (0.6 + 0.4 * r.n.z);
     float den = s.w * max(dot(n.xyz, s.xyz), 0.0) + n.w * (0.6 + 0.4 * n.z);
     res[2u * id.x] = float4(clamp(r.refl, 0.05, 4.0), r.sun);
-    res[2u * id.x + 1u] = float4(num / den, max(dot(r.n, s.xyz), 0.0), dot(r.n, n.xyz), 0.0);
+    if (b.w >= 16.0) // --normals: the drawn normal itself
+        res[2u * id.x + 1u] = float4(r.n, 0.0);
+    else
+        res[2u * id.x + 1u] = float4(num / den, max(dot(r.n, s.xyz), 0.0), dot(r.n, n.xyz), 0.0);
 }"""
 LIB = None
 
@@ -144,14 +147,39 @@ def case(job):
     return out
 
 
+
+
+def normals():
+    """Mean drawn normal over random points of a face, by footprint: along the dip line, across it, and off the face."""
+    rng = np.random.default_rng(5)
+    for lith in (2, 5):
+        for face, (dip, az) in FACES.items():
+            n = direction(90.0 - dip, az)
+            along = np.cross([0.0, 0.0, 1.0], n)
+            along /= np.linalg.norm(along)
+            down = np.cross(n, along)
+            for fp in (0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 40.0):
+                xy = rng.uniform(-3000, 3000, (60000, 2))
+                p = np.zeros((len(xy), 5, 4))
+                p[:, 0, :3] = xy[:, :1] * along + xy[:, 1:] * down
+                p[:, 0, 3] = fp
+                p[:, 1] = [*direction(5.0, az + 20.0), lith + 16]
+                p[:, 2] = [*direction(45, az + 30.0), 850.0]
+                p[:, 3] = [*n, 85.0]
+                p[:, 4] = [*direction(90.0 - BED[0], BED[1]), fp / PIX]
+                m = run(p)[:, 1, :3].mean(0)
+                print(f"{LITH[lith]:9} {face:5} fp {fp:5.2f}  along {m @ along:+.3f}  down {m @ down:+.3f}  off the face {m @ n:.3f}")
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--quick", action="store_true")
     a.add_argument("--check", action="store_true")
     a.add_argument("--shaders", default=str(L / "geology/shaders"))
     a.add_argument("--json")
+    a.add_argument("--normals", action="store_true")
     a = a.parse_args()
     build(a.shaders)
+    if a.normals:
+        return normals()
     px, sub = (600, 60) if a.quick else (3000, 200)
     dists = (5, 60, 300, 1000, 3000, 17000) if not a.quick else (5, 300, 3000, 17000)
     jobs = [(l, f, el, sd, float(d), px, sub) for l in LITH for f in FACES for el in LIGHT for sd in ("front", "back") for d in dists
