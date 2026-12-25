@@ -31,7 +31,7 @@ pub struct Crest {
 /// The curvature of the coarse surface falls from k0 on the line to 0 at `SEEN`, so gradient over
 /// curvature is not the distance. With u = 1 - |to| / SEEN: g = k0 SEEN (1 - u u) / 2, k = k0 u, solved for u.
 pub fn crest(s: &Site) -> Crest {
-    let (d, [a, c], twist) = (s.down(), s.curv, s.twist);
+    let (d, [a, c], twist) = (if s.slope() < 1e-6 { [1.0, 0.0] } else { s.down() }, s.curv, s.twist);
     let k = ((a - c) * 0.5).hypot(twist) - (a + c) * 0.5;
     if k <= 1e-4 { return Crest { slope: 0.0, n: [1.0, 0.0], to: SEEN }; }
     let phi = 0.5 * (2.0 * twist).atan2(a - c) + std::f32::consts::FRAC_PI_2;
@@ -107,7 +107,7 @@ pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
     let (h, w) = blocks(&at(s, [a * c.n[0], a * c.n[1]]), seed, hard);
     let e = to + (w[0] * c.n[0] + w[1] * c.n[1]) * near;
     let soft = if s.ground == Ground::Shale { 1.5 } else { 1.0 };
-    let r = (soft * ROUND * slope.powf(-1.2)).clamp(2.3, 8.0);
+    let r = (soft * ROUND * slope.powf(-0.8)).clamp(1.0, 8.0);
     // Two flanks with a round top of radius `r` come, the bent coarse section goes; equal at WIDE.
     let far = WIDE.hypot(r);
     let lift = far - 2.0 * WIDE / 3.0 + to * to * (1.0 - t / 3.0) / WIDE - e.hypot(r);
@@ -116,7 +116,7 @@ pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
     slope * (lift - area / (WIDE * 16.0 / 15.0) * near) + h * slope * near
 }
 /// Radius of the crest's round top at a flank slope of 1, m.
-const ROUND: f32 = 2.3;
+const ROUND: f32 = 2.0;
 
 pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_at(s, crest(s), seed) }
 
@@ -141,7 +141,7 @@ mod tests {
         let (gn, k) = (-(f0 * (f - f * f / (2.0 * SEEN))).copysign(d), f0 * (1.0 - f / SEEN));
         let g = [0, 1].map(|c| gn * n[c] + plunge * al[c]);
         let mut s = Site::flat(at + f64::from(d * n[0] + l * al[0]), f64::from(d * n[1] + l * al[1]), g, Ground::Quartzite);
-        let w = s.down();
+        let w = if s.slope() < 1e-6 { [1.0, 0.0] } else { s.down() };
         let (a, b) = (w[0] * n[0] + w[1] * n[1], w[0] * n[1] - w[1] * n[0]);
         (s.curv, s.twist, s.rock) = ([-k * a * a, -k * b * b], -k * a * b, smooth(0.4, 0.9, slope));
         let h = -k0 * (t * t / 2.0 - t * t * t / (6.0 * WIDE)) - slope * (d.abs() - t) + plunge * l;
