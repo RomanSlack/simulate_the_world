@@ -2015,7 +2015,7 @@ impl Engine {
             sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32],
-            camera: v4(cam.pos),
+            camera: { let mut c = v4(cam.pos); c[3] = stw_geology::ribs_bare() as u32 as f32; c },
             // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
             substrate: (cam.pos - if self.substrate < 0.0 {
                 DVec3::new(-1792705.4163, -4508175.0420, 4130999.5820)

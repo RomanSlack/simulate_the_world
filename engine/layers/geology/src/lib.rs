@@ -28,6 +28,11 @@ pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/n
 /// Test kernel of the rock face blocks (`tests/rockface_gpu.rs`).
 pub const ROCKFACE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rockface_check.spv"));
 
+/// `STW_RIB_SCRUB=0`: no scrub over the lower ribs (ADR 0120), for before and after pictures.
+pub fn ribs_bare() -> bool {
+    std::env::var("STW_RIB_SCRUB").is_ok_and(|v| v == "0")
+}
+
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
 pub const MATERIAL_PASS: &str = "geology.rock_material";
@@ -607,7 +612,7 @@ impl Geology {
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
         let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
-        f.mat_on = [self.material as u32, off, kind, 0];
+        f.mat_on = [self.material as u32, off, kind, ribs_bare() as u32];
         // the blocks lie in the bedding: along strike, down the dip, across the beds
         let strike = up.cross(n_bed).normalize();
         let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
