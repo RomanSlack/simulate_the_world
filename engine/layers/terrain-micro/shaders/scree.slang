@@ -120,7 +120,7 @@ Rough scree(float4 pos)
         sum += on * normalize(n + 1.3 * (2.0 * r - 1.0));
         o.tilt += on;
         // gaps between stones are dark, faces differ; the mean stays 1
-        o.tone *= 1.0 + on * ((0.72 + 0.56 * r.x) * (0.45 + 0.73 * smoothstep(0.0, 0.22, edge)) - 1.0);
+        o.tone *= 1.0 + on * ((0.72 + 0.56 * r.x) * (0.45 + 0.835 * smoothstep(0.0, 0.22, edge)) - 1.0);
     }
     o.face = o.tilt > 0.0 ? normalize(sum + 1e-4 * n) : n;
     o.tilt = 0.62 * saturate(o.tilt);
