@@ -235,9 +235,14 @@ pub enum CameraResponse {
     /// Held out (36 scenes): darker than `DorfDigitalMedian` (frame L* 42 vs 51, as the
     /// phone JPEGs), highlights rolled off. A global stand-in for HDR+'s local tone mapping.
     PhoneHdrPlus,
-    /// Measured camera rendering (camera-optics-0003): population median of 35 daylight raw
-    /// files (up to 2 per camera model) on raw.pixls.us against each camera's embedded JPEG, same
-    /// form as `PhoneHdrPlus` with [`CAMERA_CURVE`] and [`CAMERA_SATURATION`].
+    /// Measured camera rendering (camera-optics-0016, the default for viewing): population median
+    /// of 92 daylight raw files from interchangeable-lens and large-sensor cameras (raw.pixls.us and
+    /// Nikon D80-era bodies) against each camera's own JPEG: per-channel curve [`CAMERA_CURVE`] of
+    /// the signal over the metered level, then the chroma gain by hue [`CAMERA_CHROMA`]. Held out
+    /// (50 scenes, each at its best exposure; at the metered one total dE is no better, 9.8 against
+    /// 9.6): dE 3.5 against 4.6 for `DorfDigitalMedian`, chroma 1.03x the
+    /// JPEGs' against 1.12x. Highlights roll off to white 4 stops over the meter instead of
+    /// clipping 2.7 stops over it.
     CameraMedian,
 }
 
@@ -251,11 +256,15 @@ pub const PHONE_CURVE: [f32; 15] =
 /// [`CameraResponse::PhoneHdrPlus`] saturation: scale of (rgb - Y) in linear display values
 /// that matches the JPEGs' mean CIELAB chroma after the curve (median of the training scenes).
 pub const PHONE_SATURATION: f32 = 1.481;
-/// [`CameraResponse::CameraMedian`] tone curve, as [`PHONE_CURVE`].
+/// [`CameraResponse::CameraMedian`] tone curve, as [`PHONE_CURVE`] (`tools/camera_fit.py`;
+/// scenes lined up in exposure before the median; from 4 stops up the shoulder is extrapolated).
 pub const CAMERA_CURVE: [f32; 15] =
-    [0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697, 0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906];
-/// [`CameraResponse::CameraMedian`] saturation.
-pub const CAMERA_SATURATION: f32 = 0.984;
+    [0.0001, 0.00019, 0.00038, 0.00077, 0.00154, 0.00308, 0.00662, 0.01809, 0.0569, 0.16271, 0.36418, 0.64667, 0.90339, 0.98068, 0.99614];
+/// [`CameraResponse::CameraMedian`] chroma gain by hue angle h of the encoded picture (HSV-like:
+/// red 0, green 120, blue 240): `a + b cos h + c sin h + d cos 2h + e sin 2h`. Real cameras keep
+/// foliage green at 0.84 of what the bare curve makes of it, skin and soil at 1.00, blue
+/// sky at 1.13. Must match `optics.slang` `camera_colour`.
+pub const CAMERA_CHROMA: [f32; 5] = [0.982, 0.05, -0.102, -0.052, 0.065];
 
 /// Deep-shadow chroma of camera JPEGs relative to their midtones (camera-optics-0013): knots
 /// (display L*, factor). Measured on 93 daylight raw.pixls.us scenes (`tools/dark_chroma.py`):
@@ -961,6 +970,16 @@ mod tests {
             assert!(f >= prev);
             prev = f;
         }
+    }
+
+    #[test]
+    fn camera_chroma_calms_green_and_keeps_sky() {
+        let gain = |deg: f32| {
+            let (s, c) = deg.to_radians().sin_cos();
+            let k = CAMERA_CHROMA;
+            k[0] + k[1] * c + k[2] * s + k[3] * (c * c - s * s) + k[4] * 2.0 * s * c
+        };
+        assert!((gain(120.0) - 0.84).abs() < 0.01 && (gain(240.0) - 1.13).abs() < 0.01 && (gain(30.0) - 1.00).abs() < 0.01);
     }
 
     #[test]

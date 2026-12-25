@@ -112,17 +112,27 @@ float3 shadow_chroma(float3 y)
 // Measured renderings (pass.rs PHONE_CURVE, CAMERA_CURVE and their saturations): linear
 // display value at log2(signal / metered level) = -9 .. 5.
 static const float PHONE_SATURATION = 1.481;
-static const float CAMERA_SATURATION = 0.984;
+// Camera colour (pass.rs CAMERA_CHROMA): chroma gain by hue in the encoded picture, a second
+// order Fourier series of the hue angle, so no angle is needed: a 1, b cos h, c sin h, d cos 2h, e sin 2h.
+float3 camera_colour(float3 s)
+{
+    float l = dot(s, float3(0.2126, 0.7152, 0.0722));
+    float2 v = float2(s.r - 0.5 * (s.g + s.b), 0.8660254 * (s.g - s.b));
+    float n2 = max(dot(v, v), 1e-9);
+    float2 h = v * rsqrt(n2);
+    float g = 0.982 + 0.05 * h.x - 0.102 * h.y - 0.052 * (h.x * h.x - h.y * h.y) + 0.13 * h.x * h.y;
+    return saturate(l + g * (s - l));
+}
 static const float ISO_METER_FRACTION = 0.104; // q K / 78: metered level, fraction of saturation
 
 // PHONE_CURVE = { 0.0001, 0.00012, 0.00023, 0.00025, 0.00034, 0.00078, 0.00324, 0.01465, 0.0541, 0.1451, 0.25668, 0.3648, 0.50086, 0.67348, 0.84608 }
-// CAMERA_CURVE = { 0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697, 0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906 }
+// CAMERA_CURVE = { 0.0001, 0.00019, 0.00038, 0.00077, 0.00154, 0.00308, 0.00662, 0.01809, 0.0569, 0.16271, 0.36418, 0.64667, 0.90339, 0.98068, 0.99614 }
 // Knot i of either curve, read with a select tree rather than a runtime-indexed static const
 // array (those became function-scope copies zero-initialised per pixel: render-core-0013).
 float curve_at(bool phone, int i)
 {
     float p = (i <= 7 ? (i <= 3 ? (i <= 1 ? (i <= 0 ? 0.0001 : 0.00012) : (i <= 2 ? 0.00023 : 0.00025)) : (i <= 5 ? (i <= 4 ? 0.00034 : 0.00078) : (i <= 6 ? 0.00324 : 0.01465))) : (i <= 11 ? (i <= 9 ? (i <= 8 ? 0.0541 : 0.1451) : (i <= 10 ? 0.25668 : 0.3648)) : (i <= 13 ? (i <= 12 ? 0.50086 : 0.67348) : 0.84608)));
-    float c = (i <= 7 ? (i <= 3 ? (i <= 1 ? (i <= 0 ? 0.00005 : 0.00042) : (i <= 2 ? 0.00092 : 0.00096)) : (i <= 5 ? (i <= 4 ? 0.00129 : 0.00289) : (i <= 6 ? 0.00624 : 0.01697))) : (i <= 11 ? (i <= 9 ? (i <= 8 ? 0.05384 : 0.15301) : (i <= 10 ? 0.34733 : 0.60596)) : (i <= 13 ? (i <= 12 ? 0.76893 : 0.83494) : 0.89906)));
+    float c = (i <= 7 ? (i <= 3 ? (i <= 1 ? (i <= 0 ? 0.0001 : 0.00019) : (i <= 2 ? 0.00038 : 0.00077)) : (i <= 5 ? (i <= 4 ? 0.00154 : 0.00308) : (i <= 6 ? 0.00662 : 0.01809))) : (i <= 11 ? (i <= 9 ? (i <= 8 ? 0.0569 : 0.16271) : (i <= 10 ? 0.36418 : 0.64667)) : (i <= 13 ? (i <= 12 ? 0.90339 : 0.98068) : 0.99614)));
     return phone ? p : c;
 }
 
@@ -574,7 +584,9 @@ float3 blur_line(int2 px, int2 axis)
     if (chroma)
     {
         float3 oc = accc / wc;
-        o = oc + dot(o - oc, REC709_Y); // luma of the lens path, chroma of the wide one
+        // Luma of the lens path, colour ratios of the wide one. Adding the difference instead
+        // turns negative beside the Sun's disc and drew a yellow ring round it.
+        o = oc * (dot(o, REC709_Y) / max(dot(oc, REC709_Y), 1e-9));
     }
     return o;
 }
@@ -631,15 +643,17 @@ void finish(uint3 id : SV_DispatchThreadID)
         if (P.sensor.w > 1.5)
         {
             // Measured phone (2) or camera (3) rendering: per-channel curve of the signal
-            // relative to the metered level, then saturation around luminance.
+            // relative to the metered level, then its chroma.
             bool phone = P.sensor.w < 2.5;
             float3 x = max(e / fwc, 0.0) / ISO_METER_FRACTION;
             float3 y = float3(measured_curve(phone, x.r), measured_curve(phone, x.g), measured_curve(phone, x.b));
             float yl = dot(y, REC709_Y);
-            y = max(yl + (phone ? PHONE_SATURATION : CAMERA_SATURATION) * (y - yl), 0.0);
+            if (phone)
+                y = max(yl + PHONE_SATURATION * (y - yl), 0.0);
             if (P.wb.w > 0.5)
                 y = shadow_chroma(y);
-            display_out.Store(id.xy, float4(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b), 1.0));
+            float3 s = float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
+            display_out.Store(id.xy, float4(phone ? s : camera_colour(s), 1.0));
             return;
         }
         c = min(e / fwc, 1.0); // clip at saturation
