@@ -20,7 +20,7 @@ fn usno_lux(alt: f64) -> f64 {
 }
 
 fn main() {
-    let p = AtmosphereParams::natural_present_slc();
+    let p = AtmosphereParams::natural_present_slc_clean_summer(); // clean air, as over Paranal
     let toa = [190.0f64, 196.0, 206.0]; // celestial's Rec.709 split at 1 au
     let m = Model::new(&p);
     let t = build_transmittance_lut(&p, 512, 128, 500);

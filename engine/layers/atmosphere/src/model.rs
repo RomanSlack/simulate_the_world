@@ -534,6 +534,38 @@ pub fn build_transmittance_lut(p: &AtmosphereParams, w: usize, h: usize, steps: 
     Lut2 { width: w, height: h, data }
 }
 
+/// Correction of the multiple-scattering factor in twilight, per channel (time-slider-0006, ADR
+/// 0108): sun elevation at the point (deg), red, green, blue. The factor closes scattering with
+/// a local isotropic series, so it misses light carried in from the side where the sun is still
+/// higher, and it falls behind once the direct beam only reaches thin air. The knots bring the
+/// zenith to the brightness measured in U B V R I at Paranal (Patat et al. 2006, A&A 455, 385,
+/// table 1, sun -5 to -15 deg), over the Sun and less the night sky, smoothed. The horizontal
+/// illuminance was not used and then follows the USNO curve (Janiczek and DeYoung 1987) within
+/// 1.4x from -6 to -13 deg (it was up to 5.7x too dark). `examples/twilight_table` prints both.
+const TWILIGHT_GAIN: [[f64; 4]; 11] = [
+    [-14.0, 12.5, 6.0, 3.5],
+    [-12.0, 10.4, 4.7, 2.5],
+    [-11.0, 9.2, 4.1, 2.15],
+    [-10.0, 8.2, 3.6, 1.8],
+    [-9.0, 7.6, 3.4, 1.7],
+    [-8.0, 6.4, 2.9, 1.5],
+    [-7.0, 3.6, 1.9, 1.15],
+    [-6.0, 2.6, 1.35, 0.85],
+    [-5.0, 2.0, 1.1, 0.8],
+    [-3.0, 1.3, 1.0, 0.95],
+    [-2.0, 1.0, 1.0, 1.0],
+];
+
+pub fn twilight_gain(elevation_deg: f64) -> [f64; 3] {
+    let k = &TWILIGHT_GAIN;
+    let mut g = [k[0][1].ln(), k[0][2].ln(), k[0][3].ln()];
+    for i in 1..k.len() {
+        let t = ((elevation_deg - k[i - 1][0]) / (k[i][0] - k[i - 1][0])).clamp(0.0, 1.0);
+        g = std::array::from_fn(|c| g[c] + (k[i][c + 1].ln() - g[c]) * t);
+    }
+    g.map(f64::exp)
+}
+
 /// CPU multiple-scattering LUT (Hillaire 2020 section 5.5), `dirs_sqrt`^2 directions and
 /// `steps` midpoint samples per ray, sun transmittance from `trans`. Returns the two
 /// layers (ADR 0016): psi at ground albedo 0, and d psi / d albedo. Hillaire's transfer
@@ -601,7 +633,8 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
                 }
             }
             let nd = (dirs_sqrt * dirs_sqrt) as f64;
-            let k = |c: usize, v: &[f64; 3]| ((v[c] / nd) / (1.0 - f_sum[c] / nd)) as f32;
+            let gain = twilight_gain(mu_s.asin().to_degrees());
+            let k = |c: usize, v: &[f64; 3]| (gain[c] * (v[c] / nd) / (1.0 - f_sum[c] / nd)) as f32;
             data.push([k(0, &l_sum), k(1, &l_sum), k(2, &l_sum), 1.0]);
             data_albedo.push([k(0, &g_sum), k(1, &g_sum), k(2, &g_sum), 1.0]);
         }
@@ -693,6 +726,23 @@ pub fn aerial_perspective(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
     (lum, thr)
 }
 
+/// Distance (m) at which a ray leaves Earth's shadow, 0 if it starts in the light: the cylinder
+/// of the ground sphere behind the plane through its centre. `mu`, `mu_s`: cosines of the view
+/// and sun zenith angles at radius `r`; `nu`: cosine between view and sun.
+fn shadow_exit(m: &Model, r: f64, mu: f64, mu_s: f64, nu: f64) -> f64 {
+    let c = r * r * (1.0 - mu_s * mu_s) - m.bottom * m.bottom;
+    if mu_s >= 0.0 || c >= 0.0 {
+        return 0.0;
+    }
+    let a = 1.0 - nu * nu;
+    let b = r * (mu - mu_s * nu);
+    let t = if a > 1e-6 { ((b * b - a * c).max(0.0).sqrt() - b) / a } else { f64::INFINITY };
+    if nu > 1e-6 { t.min(-r * mu_s / nu) } else { t }
+}
+
+/// Extra steps for the part of a sky ray in Earth's shadow.
+const SHADOW_STEPS: usize = 8;
+
 /// [`sky_radiance`] with the aerosol phase function factored out ([`SkyParts`]).
 pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: [f64; 3], steps: usize) -> SkyParts {
     let mut o = pos;
@@ -715,10 +765,17 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
     let mut thr = [1.0; 3];
     let mut thr_dm = [1.0; 3];
     // Non-uniform steps: denser near the start, where the camera's own air is densest.
-    let n = steps as f64;
+    // The ray is split where it leaves Earth's shadow (sky.slang `shadow_exit`).
+    let t_lit = shadow_exit(m, r, mu, dot(o, sun) / r, cos_theta).min(t_max);
+    let n0 = if t_lit > 0.0 { SHADOW_STEPS } else { 0 };
+    let steps = if n0 > 0 && cos_theta > 0.5 { 4 * steps } else { steps };
     let mut t_prev = 0.0;
-    for s in 0..steps {
-        let t1 = t_max * ((s as f64 + 1.0) / n).powi(2);
+    for s in 0..n0 + steps {
+        let t1 = if s < n0 {
+            t_lit * ((s as f64 + 1.0) / n0 as f64).powi(2)
+        } else {
+            t_lit + (t_max - t_lit) * (((s - n0) as f64 + 1.0) / steps as f64).powi(2)
+        };
         let dt = t1 - t_prev;
         let t = t_prev + 0.5 * dt;
         t_prev = t1;
@@ -798,5 +855,29 @@ fn sun_leaves_the_valley_before_the_crest() {
             assert!(i == 0 || t[i][0] >= t[i - 1][0] * 0.999, "{k} {i}");
         }
         last = t;
+    }
+}
+
+#[test]
+fn twilight_arch_has_no_hard_edge() {
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let m = Model::new(&p);
+    let t = build_transmittance_lut(&p, 256, 64, 200);
+    let (ms, ms_a) = build_multiscatter_lut(&p, &t, 64, 32, 8, 20);
+    let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
+    let obs = [0.0, 0.0, m.bottom + 1.0];
+    for e in [-2.0f64, -4.65, -5.7, -8.0] {
+        let sun = [e.to_radians().cos(), 0.0, e.to_radians().sin()];
+        let mut last = None;
+        for i in 2..90 {
+            let h = f64::from(i).to_radians();
+            let v = [h.cos(), 0.0, h.sin()];
+            let l = |n| sky_radiance_parts(&m, &luts, obs, v, sun, n).radiance(m.mie_phase(dot(v, sun)))[1];
+            let q = l(32) / l(1500);
+            assert!((q - 1.0).abs() < 0.05, "sun {e} view {i}: {q}");
+            // One degree must not step (it was 1.7x at 17 deg).
+            assert!(last.is_none_or(|p: f64| (q / p - 1.0).abs() < 0.06), "sun {e} view {i}: {last:?} {q}");
+            last = Some(q);
+        }
     }
 }

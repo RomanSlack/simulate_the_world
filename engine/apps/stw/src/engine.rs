@@ -378,6 +378,9 @@ pub fn dusk_compensation(l: f64) -> f64 {
     -1.5 * t * t * (3.0 - 2.0 * t)
 }
 
+/// Metered luminance over the glow's when the glow sits at white (2.5 stops over the meter's grey).
+const GLOW_KEY: f64 = 0.18;
+
 /// White-balance gains (green 1) for a horizontal light `g`. Cameras balance automatically only
 /// down to a limit on the blue side (Canon states 3000 to 7000 K for its ambience-priority AWB):
 /// past it the gains stay at those of 7000 K daylight (linear Rec.709 0.958, 1, 1.071), so the
@@ -408,6 +411,8 @@ pub struct Exposure {
     pub tau_s: f64,
     /// Black space may be in view: by day at any height, at night only above 80 km.
     pub space: bool,
+    /// Weight of exposing for the brightest part of the sky: 0 by day, 1 once the Sun has set.
+    pub glow: f64,
     /// Sensor pixels averaged into one image pixel (a 24 megapixel camera): a photo shown at
     /// this size has that much less noise.
     pub binning: f64,
@@ -453,6 +458,7 @@ impl Exposure {
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
             space: false,
+            glow: 0.0,
             binning: 1.0,
             protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
@@ -484,6 +490,11 @@ impl Exposure {
                 // field fills with shade. Discount small specular glints.
                 m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
             } else { m };
+            // At sunset and later the glow is 100 times brighter than the ground. Expose for it, as
+            // a photographer does: its brightest tenth stays at white after `dusk_compensation`.
+            if self.glow > 0.0 && let Some(hi) = metered_luminance(h, 0.90, 0.99) {
+                self.metered = self.metered.max(self.glow * GLOW_KEY * hi * self.program.compensation_ev.exp2());
+            }
         }
         let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
@@ -1507,9 +1518,8 @@ impl Engine {
         let moon = self.celestial.moon_dir_from(cam.pos);
         self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
         let weight = twilight_weight(el.to_degrees());
-        let dusk_gain = stw_celestial::sun::twilight_gain(el.to_degrees());
         let twilight = (self.moon_key && weight > 0.).then(|| {
-            (sun, std::array::from_fn(|c| f64::from(self.celestial.sun_irradiance_toa[c]) * weight * dusk_gain[c]))
+            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
         });
         let (sun, light_toa) = if self.moon_key {
             (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
@@ -1532,6 +1542,8 @@ impl Engine {
             }
         }
         self.exposure.binning = (24e6 / (f64::from(self.width) * f64::from(self.height))).max(1.0);
+        let set = ((1.5 - el.to_degrees()) / 2.0).clamp(0.0, 1.0);
+        self.exposure.glow = if h < 80_000.0 { set * set * (3.0 - 2.0 * set) } else { 0.0 };
         self.exposure.space = el.to_degrees() > -3.0 || h > 80_000.0;
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
@@ -2069,7 +2081,7 @@ impl Engine {
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
             st.frame.twilight = twilight;
-            st.frame.solar_irradiance = std::array::from_fn(|c| f64::from(light_toa[c]) * if self.moon_key { 1.0 } else { dusk_gain[c] });
+            st.frame.solar_irradiance = light_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
                 st.frame.ground_albedo = a;
@@ -2437,6 +2449,23 @@ mod tests {
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
         assert_eq!(meter(&d, true), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    #[test]
+    fn dusk_exposes_for_the_glow() {
+        let mut e = Exposure::new(1.0);
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(0.1)] = 700;
+        h[hist_bin(20.0)] = 300;
+        e.update(Some(&h), 1e3);
+        assert!(e.metered < 1.0, "{}", e.metered);
+        e.glow = 1.0;
+        for _ in 0..20 {
+            e.update(Some(&h), 1e3);
+        }
+        // The glow is within 3 stops of the grey the exposure is set for, compensation included.
+        let grey = e.metered * (-e.program.compensation_ev).exp2();
+        assert!((2.0..3.0).contains(&(20.0 / grey).log2()), "{grey}");
     }
 
     #[test]

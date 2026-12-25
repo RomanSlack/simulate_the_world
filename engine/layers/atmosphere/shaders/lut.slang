@@ -74,6 +74,31 @@ float3 sun_transmittance(float r, float mu_s)
     return transmittance_dm_from_lut(transmittance_lut, atmo, r - atmo.radii.x, mu_s);
 }
 
+// Twilight correction of the scattering factor per channel, by the sun's elevation (deg) at the
+// point: model.rs TWILIGHT_GAIN, which says where it comes from.
+static const float4 TWILIGHT_GAIN[11] = {
+    float4(-14.0, 12.5, 6, 3.5),
+    float4(-12.0, 10.4, 4.7, 2.5),
+    float4(-11.0, 9.2, 4.1, 2.15),
+    float4(-10.0, 8.2, 3.6, 1.8),
+    float4(-9.0, 7.6, 3.4, 1.7),
+    float4(-8.0, 6.4, 2.9, 1.5),
+    float4(-7.0, 3.6, 1.9, 1.15),
+    float4(-6.0, 2.6, 1.35, 0.85),
+    float4(-5.0, 2, 1.1, 0.8),
+    float4(-3.0, 1.3, 1, 0.95),
+    float4(-2.0, 1, 1, 1)
+};
+
+float3 twilight_gain(float mu_s)
+{
+    float el = degrees(asin(clamp(mu_s, -1.0, 1.0)));
+    float3 g = log(TWILIGHT_GAIN[0].yzw);
+    for (int i = 1; i < 11; i++)
+        g = lerp(g, log(TWILIGHT_GAIN[i].yzw), saturate((el - TWILIGHT_GAIN[i - 1].x) / (TWILIGHT_GAIN[i].x - TWILIGHT_GAIN[i - 1].x)));
+    return exp(g);
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
@@ -155,7 +180,7 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         // Mean over the sphere times 4 pi solid angle, times the isotropic phase 1/(4 pi):
         // the two cancel, leaving the plain mean.
         // f_ms has no ground term, so psi is exactly linear in the albedo.
-        float3 inv = 1.0 / (1.0 - shared_f[0] / 64.0);
+        float3 inv = twilight_gain(mu_s) / (1.0 - shared_f[0] / 64.0);
         multiscatter_out.Store(uint3(gid.xy, 0), float4(shared_l[0] / 64.0 * inv * MULTISCATTER_SCALE, 1.0));
         multiscatter_out.Store(uint3(gid.xy, 1), float4(shared_g[0] / 64.0 * inv * MULTISCATTER_SCALE, 1.0));
     }

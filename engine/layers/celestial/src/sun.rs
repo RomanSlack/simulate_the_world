@@ -58,33 +58,6 @@ pub fn sun_apparent_from_geometric(x: DVec3, v: DVec3) -> DVec3 {
     x - v * (x.length() / C_M_S)
 }
 
-/// Per channel factor on the Sun's light for the scattered sky in twilight (time-slider-0006,
-/// ADR 0108). The real-time sky closes multiple scattering with a local isotropic series, which
-/// falls behind once the direct beam only reaches thin air: at -8 deg the zenith is 2 times too
-/// dark and its blue 1.7 times too strong. The colour of the knots is the zenith in U B V R I
-/// measured at Paranal (Patat et al. 2006, A&A 455, 385, table 1), over the Sun, less the night
-/// sky, over the model's (`stw-atmosphere` example `twilight_table`). Their brightness lies
-/// between that zenith and the horizontal illuminance of the USNO curve (Janiczek and DeYoung
-/// 1987), which disagree by up to 1.6x. Past -14 deg (night sky level) the factor stops growing.
-pub fn twilight_gain(elevation_deg: f64) -> [f64; 3] {
-    const KNOTS: [(f64, [f64; 3]); 9] = [
-        (-14.0, [7.2, 6.45, 5.5]),
-        (-12.0, [6.0, 4.2, 2.5]),
-        (-10.0, [4.95, 3.05, 1.7]),
-        (-9.0, [4.45, 2.75, 1.5]),
-        (-8.0, [3.4, 2.2, 1.28]),
-        (-7.0, [1.75, 1.4, 1.03]),
-        (-6.0, [1.24, 1.0, 0.79]),
-        (-5.0, [1.22, 1.0, 0.78]),
-        (-3.0, [1.0, 1.0, 1.0]),
-    ];
-    let Some(i) = KNOTS.iter().rposition(|k| k.0 <= elevation_deg) else { return KNOTS[0].1 };
-    let Some(b) = KNOTS.get(i + 1) else { return [1.0; 3] };
-    let a = KNOTS[i];
-    let t = (elevation_deg - a.0) / (b.0 - a.0);
-    std::array::from_fn(|c| (a.1[c].ln() * (1.0 - t) + b.1[c].ln() * t).exp())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,19 +85,5 @@ mod tests {
         let (b, _) = sun_geocentric_geometric(Tt(t.0 + h_us / 2));
         let fd = (b - a) / 864.0;
         assert!((fd - v).length() < 2e-3 * v.length(), "{fd} vs {v}");
-    }
-
-    #[test]
-    fn twilight_gain_is_continuous() {
-        assert_eq!(twilight_gain(10.0), [1.0; 3]);
-        assert_eq!(twilight_gain(-30.0), [7.2, 6.45, 5.5]);
-        let mut last = [1.0; 3];
-        for i in 0..=1200 {
-            let g = twilight_gain(-3.0 - 0.01 * f64::from(i));
-            for c in 0..3 {
-                assert!((g[c] / last[c] - 1.0).abs() < 0.01, "{i}: {last:?} -> {g:?}");
-            }
-            last = g;
-        }
     }
 }
