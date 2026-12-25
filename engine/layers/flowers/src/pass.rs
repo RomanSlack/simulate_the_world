@@ -136,6 +136,8 @@ struct Built {
     /// Species with a plant here; whether anything blooms in the window at all.
     here: Vec<bool>,
     blooms: bool,
+    /// Sphere around the plants, from the anchor, m.
+    ball: (DVec3, f64),
     /// The bloom window when it was rebuilt for this anchor.
     window: Arc<Window>,
     new_window: bool,
@@ -166,10 +168,12 @@ struct Shared {
     deterministic: bool,
     /// Snow deeper than [`SNOWED_IN_M`] lies on the plants.
     snowed_in: bool,
-    /// The ground the plants stand on is in the frame.
+    /// The plants placed are in the frame.
     in_view: bool,
     /// Switches of the savings: STW_FLOWERS_LEAN, _SKIP, _HIGH, _VIEW, _FIELD.
     save: [bool; 5],
+    /// Highest ground in reach of the plants, and the cell (face, 9 m steps) it was read for.
+    top: Option<((u8, i64, i64), f64)>,
     /// `trees_broadleaf.surface` exists: the tint stays off its pixels.
     trees: bool,
     no_trees: wgpu::Texture,
@@ -202,7 +206,7 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
         Some(f) => (f, false),
         None => (Arc::new(build_field(want)), true),
     };
-    Built { key, off, plants, here, blooms, window, new_window, field, new_field }
+    Built { key, off, ball: ball(&plants), plants, here, blooms, window, new_window, field, new_field }
 }
 
 impl Flowers {
@@ -294,6 +298,7 @@ impl Flowers {
             failed: None,
             frame: 0,
             deterministic: true,
+            top: None,
             snowed_in: false,
             in_view: true,
             save: ["LEAN", "SKIP", "HIGH", "VIEW", "FIELD"].map(|n| on(&format!("STW_FLOWERS_{n}"))),
@@ -327,7 +332,13 @@ impl Flowers {
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(cam.pos);
         let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
         let ppr = cam.viewport.y as f64 / (2.0 * (cam.fov_y * 0.5).tan());
-        let above = h - s.terrain.height_at_key(k.face, k.i as u64, k.j as u64, glam::DVec2::ZERO, 18).0;
+        // over the highest ground in reach of the plants: at a cliff edge they stand beside the eye
+        let cell = (k.face, k.i as i64 / SNAP as i64, k.j as i64 / SNAP as i64);
+        if s.top.is_none_or(|t| t.0 != cell) {
+            let height = |i: i64, j: i64| s.terrain.height_at_key(k.face, i.clamp(0, u32::MAX as i64) as u64, j.clamp(0, u32::MAX as i64) as u64, glam::DVec2::ZERO, 18).0;
+            s.top = Some((cell, top_near(height, k.i as i64, k.j as i64)));
+        }
+        let above = h - s.top.unwrap().1;
         let px = if s.save[2] { plant_px(ppr, above) } else { f32::MAX };
         // the plants are placed a little before the first of them shows
         let high = px < 0.9 * HIGH_PX[1];
@@ -377,10 +388,12 @@ impl Flowers {
         let col = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
         let m = unit_to_local(&cur.off).inverse();
         let at = |c: i64, x: u64| ((c << WINDOW_SHIFT) - x as i64) as i32;
-        let reach = if std::env::var_os("STW_FLOWERS_FAR").is_some() { [0.0, 0.01] } else { reach_at(px) };
-        // plants stand within this many metres of the camera's foot, on slopes up to 48 degrees
-        let foot = -basis.z_axis * above;
-        s.in_view = !s.save[3] || (reach[0] > 0.0 && sphere_in_view(&vp, foot, reach[1] as f64 * 1.5 + 3.0));
+        // the tint gives way only to plants that are there: none are placed from the air
+        let bare = cur.key.4 || std::env::var_os("STW_FLOWERS_FAR").is_some();
+        let reach = if bare { [0.0, 0.01] } else { reach_at(px) };
+        let (mid, radius) = cur.ball;
+        let mid = r + basis * mid;
+        s.in_view = !s.save[3] || (reach[0] > 0.0 && sphere_in_view(&vp, mid, radius));
         let fg = FrameGpu {
             view_proj: vp.as_mat4().to_cols_array_2d(),
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
@@ -402,6 +415,19 @@ impl Flowers {
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
+}
+
+/// Highest ground within reach of the plants (every 27 m, to 54 m each way), m.
+fn top_near(height: impl Fn(i64, i64) -> f64, i: i64, j: i64) -> f64 {
+    let step = 3 * SNAP as i64;
+    (0..25).map(|q| height(i + (q % 5 - 2) * step, j + (q / 5 - 2) * step)).fold(f64::MIN, f64::max)
+}
+
+/// Sphere around all placed plants, from the anchor, m.
+fn ball(plants: &[Plant]) -> (DVec3, f64) {
+    let at = |p: &Plant| DVec3::new(p.pos[0] as f64, p.pos[1] as f64, p.pos[2] as f64);
+    let (lo, hi) = plants.iter().map(at).fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)));
+    if plants.is_empty() { (DVec3::ZERO, 0.0) } else { ((lo + hi) * 0.5, (hi - lo).length() * 0.5 + 3.0) }
 }
 
 /// Whether a sphere (centre relative to the camera, m) reaches into the frame.
@@ -710,6 +736,18 @@ mod tests {
         assert_eq!(reach_at(plant_px(ppr, 140.0)), [R0_M, R1_M]);
         assert_eq!(reach_at(plant_px(ppr, 260.0)), [0.0, 0.01]);
         assert!((1..260).all(|h| reach_at(plant_px(ppr, h as f64 + 1.0))[1] <= reach_at(plant_px(ppr, h as f64))[1]));
+    }
+
+    /// 20 m out past a 300 m cliff the meadow beside the eye keeps its plants.
+    #[test]
+    fn plants_stay_at_a_cliff_edge() {
+        let ppr = 1080.0 / (2.0 * 20f64.to_radians().tan());
+        let edge = 10_000_000i64;
+        let height = |i: i64, _: i64| if i < edge { 300.0 } else { 0.0 };
+        let eye = 301.7;
+        let past = edge + 20 * SNAP as i64 / 9; // 20 m out
+        assert_eq!(reach_at(plant_px(ppr, eye - top_near(height, past, 0))), [R0_M, R1_M]);
+        assert_eq!(reach_at(plant_px(ppr, eye - height(past, 0))), [0.0, 0.01], "the height under the camera alone would drop them");
     }
 
     /// Port of drift_fs for a closed stand of leaves past OWN_LEVEL: rule 4, the tint keeps the
