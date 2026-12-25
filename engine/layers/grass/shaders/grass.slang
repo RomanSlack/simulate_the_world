@@ -1136,6 +1136,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     bool osc = plant_osc(fr.wind_field);
     float4 felt = (osc ? osc_air(fr.wind_field, c.pos.xyz, GRASS_HZ) : wind_pair(fr.wind_field, c.pos.xyz, .12)) * shelter;
     o.shine = honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, c.pos.xyz) * shelter);
+    float swing = osc ? ring_size(fr.wind_field, GRASS_HZ, GRASS_DAMP) : 0.;
+    float tuft_phase = hashf(hash4(c.info.y, c.info.z, 77u, 5u).x);
     float2x3 gusts;
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
@@ -1144,8 +1146,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         if (osc)
         {
             // Tillers of one tuft ring nearly together, each at its own rate.
-            float hz = GRASS_HZ * (.8 + .5 * r5);
-            float2 r = ring(fr.wind_field, f, hz, GRASS_DAMP, hashf(hash4(c.info.y, c.info.z, 77u, 5u).x) + .3 * r3) * ring_size(fr.wind_field, hz, GRASS_DAMP);
+            float2 r = ring(fr.wind_field, f, GRASS_HZ * (.8 + .5 * r5), GRASS_DAMP, tuft_phase + .3 * r3) * swing;
             gusts[f] = (ea * (air.x * (1. + r.x) - air.y * r.y) + no * (air.y * (1. + r.x) + air.x * r.y)) * (.95 / (8. + speed));
         }
         else

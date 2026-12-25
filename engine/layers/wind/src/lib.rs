@@ -93,7 +93,9 @@ pub fn field_rows(camera: DVec3, up: DVec3, wind: [f32; 2], exposure: &Shelter, 
         rows[8][f] = at.time_s.rem_euclid(512.) as f32;
     }
     rows[8][2] = speed;
-    rows[28][0] = f32::from(u8::from(std::env::var("STW_PLANT_OSC").is_ok_and(|v| v == "1")));
+    // ADR 0191: plants answer as damped oscillators.
+    static OSC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    rows[28][0] = f32::from(u8::from(*OSC.get_or_init(|| std::env::var("STW_PLANT_OSC").is_ok_and(|v| v == "1"))));
     rows
 }
 

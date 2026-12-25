@@ -34,7 +34,8 @@ float ring_size(float4 w[WIND_ROWS], float hz, float damping)
 }
 
 // Ringing along (x) and across (y) the wind, rms 1: three lines within the width of the
-// resonance, so it swells and dies away instead of beating like a clock.
+// resonance, so it swells and dies away instead of beating like a clock. `hz`, `damping` and
+// `phase` must not change with time: the clock multiplies them, and a small step would jump.
 float2 ring(float4 w[WIND_ROWS], uint prev, float hz, float damping, float phase)
 {
     float2 a = wind_beat(w, prev, hz * (1.0 - 1.3 * damping), phase);
@@ -68,18 +69,24 @@ float2 crown_eddy(float4 w[WIND_ROWS], float3 root, float2 at)
     return wind_eddy2(wind_lattice(w, 0u, 2u, m.z), m.xy + at, e, 2u).xz * (1.35 * 1.6);
 }
 
+float limb_hz(bool conifer, float rnd) { return (conifer ? 1.1 : 0.9) * (0.85 + 0.3 * rnd); }
+
+// Sizes of the ringing of a tree's stem and limbs. Damping of the stem: conifers 3 to 8 %,
+// broadleaf trees in leaf 8.6 % (Jackson et al. 2019); the air adds to it.
+float2 tree_ring_size(float4 w[WIND_ROWS], float tall, float4 rnd, bool conifer)
+{
+    return float2(ring_size(w, stem_hz(tall, rnd.y), (conifer ? 0.045 : 0.075) + 0.003 * w[8].z),
+                  ring_size(w, limb_hz(conifer, rnd.x), 0.12));
+}
+
 // tree_sway_in as an oscillator: a stem that carries its bend in the upper part, limbs that swing
 // about their own joints without stretching.
-float3 tree_osc(float4 w[WIND_ROWS], uint prev, float2 air, float3 p, float tall, float4 rnd, bool conifer, float eddy)
+float3 tree_osc(float4 w[WIND_ROWS], uint prev, float2 air, float3 p, float tall, float4 rnd, bool conifer, float eddy, float2 size)
 {
     if (w[8].z < 0.01 || p.z <= 0.0)
         return float3(0.0, 0.0, 0.0);
-    float speed = length(air);
     float s = saturate(p.z / tall);
-    // Damping: conifers 3 to 8 %, broadleaf trees in leaf 8.6 % (Jackson et al. 2019); the air adds.
-    float damping = (conifer ? 0.045 : 0.075) + 0.003 * speed;
-    float hz = stem_hz(tall, rnd.y);
-    float2 r = ring(w, prev, hz, damping, rnd.z) * ring_size(w, hz, damping);
+    float2 r = ring(w, prev, stem_hz(tall, rnd.y), conifer ? 0.06 : 0.09, rnd.z) * size.x;
     float2 f = plant_drag(air);
     f += r.x * f + r.y * float2(-f.y, f.x);
     float tip = tall * tall / (3.0 + tall) * (0.0012 + 0.0008 * rnd.x) * (conifer ? 1.5 : 1.45);
@@ -90,9 +97,8 @@ float3 tree_osc(float4 w[WIND_ROWS], uint prev, float2 air, float3 p, float tall
     float reach = length(p.xy);
     float2 out_dir = p.xy / max(reach, 0.01);
     float over = max(reach - 0.25, 0.0) * smoothstep(0.3, 1.5, p.z);
-    float limb_hz = (conifer ? 1.1 : 0.9) * (0.85 + 0.3 * rnd.x);
     float phase = rnd.y + 0.55 * sin(2.0 * out_dir.x + 5.0 * rnd.w + 0.5 * p.z) + 0.55 * sin(2.3 * out_dir.y + 5.0 * rnd.z - 0.37 * p.z);
-    float2 q = ring(w, prev, limb_hz, 0.12, phase) * ring_size(w, limb_hz, 0.12);
+    float2 q = ring(w, prev, limb_hz(conifer, rnd.x), 0.12, phase) * size.y;
     float2 g = plant_drag(air) * max(1.0 + eddy, 0.1);
     float3 pull = float3(g * (1.0 + q.x), 0.9 * length(g) * q.y);
     float3 limb = float3(out_dir * 0.86, 0.5);
@@ -169,8 +175,9 @@ float4 tree_sway_pair(float4 w[WIND_ROWS], float3 root, float3 p, float tall, fl
     if (plant_osc(w))
     {
         float2 eddy = crown_eddy(w, root, p.xy);
-        now = tree_osc(w, 0u, air.xy, p, tall, rnd, conifer, eddy.x);
-        was = tree_osc(w, 1u, air.zw, p, tall, rnd, conifer, eddy.y);
+        float2 size = tree_ring_size(w, tall, rnd, conifer);
+        now = tree_osc(w, 0u, air.xy, p, tall, rnd, conifer, eddy.x, size);
+        was = tree_osc(w, 1u, air.zw, p, tall, rnd, conifer, eddy.y, size);
         return air * float4((1.0 + eddy.x).xx, (1.0 + eddy.y).xx);
     }
     now = tree_sway_in(w, 0u, air.xy, p, tall, rnd, conifer);

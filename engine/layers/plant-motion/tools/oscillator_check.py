@@ -57,3 +57,15 @@ def main():
 
 
 main()
+
+
+def largest_step(moving):  # reviewer 3's test: damping that follows the gust makes the lines jump
+    t = np.arange(400, 420, 1 / 100.); v = 10 * CARRY / CELL
+    n = sum(AMP[k] * octave(k, 100 + t * v[k], np.full_like(t, 7.37 + k * 11.1)) for k in range(3))
+    speed = 10 * np.exp(1.35 * n); hz = .32; z = .075 + .003 * speed if moving else np.full_like(t, .09)
+    line = lambda f, p: np.sin(2 * np.pi * ((t * np.round(f * 512) / 512 + p) % 1))
+    r = .816 * (line(hz * (1 - 1.3 * z), .4) + line(hz * (1 + .3 * z), 1.39) + line(hz * (1 + 1.6 * z), 2.49))
+    return np.abs(np.diff(r)).max()
+
+
+print(f"largest step of a stem's ringing in 10 ms (rms 1): fixed lines {largest_step(False):.3f}, lines that follow the gust {largest_step(True):.3f}")

@@ -237,6 +237,10 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float hz2 = max(p.z, 0.0) * max(p.z, 0.0);
     // The crown bends as one, as in shrubs.slang: the wind is read at its root.
     float3 lean[2];
+    // each bough swings at its own rate about the bend it grows from
+    float3 hb = rnd3(seed + bough, 41u);
+    float bough_hz = 1.6 * (0.8 + 0.4 * hb.x), crown_phase = rnd3(seed, 42u).x;
+    float2 swing = osc ? float2(ring_size(F.wind_field, SHRUB_HZ, 0.12), ring_size(F.wind_field, 1.6, 0.12) * 0.02 * h * out_on) : float2(0.0, 0.0);
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
         float2 air;
@@ -244,14 +248,11 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (osc)
         {
             air = f == 0u ? felt.xy : felt.zw;
-            // each bough swings at its own rate about the bend it grows from
-            float3 hb = rnd3(seed + bough, 41u);
-            float hz = 1.6 * (0.8 + 0.4 * hb.x);
-            float2 b = ring(F.wind_field, f, hz, 0.12, hb.y) * (ring_size(F.wind_field, hz, 0.12) * 0.02 * h * out_on);
+            float2 b = ring(F.wind_field, f, bough_hz, 0.12, hb.y) * swing.y;
             float3 along_wind = F.wind_field[0].xyz * air.x + F.wind_field[1].xyz * air.y;
             own = along_wind * b.x + (cross(up, along_wind) + up * (0.6 * length(air))) * b.y;
             own += ex * turned[f].x + ey * turned[f].y + up * turned[f].z;
-            float2 r2 = ring(F.wind_field, f, SHRUB_HZ, 0.12, rnd3(seed, 42u).x) * ring_size(F.wind_field, SHRUB_HZ, 0.12);
+            float2 r2 = ring(F.wind_field, f, SHRUB_HZ, 0.12, crown_phase) * swing.x;
             air += r2.x * air + r2.y * float2(-air.y, air.x);
         }
         else
