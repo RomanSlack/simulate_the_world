@@ -175,7 +175,6 @@ impl DepositGpu {
             ready.extend(self.rx.recv());
         }
         ready.extend(self.rx.try_iter());
-|k, _| k.0 == cam.face && (k.1 as i64 - cam.i as i64).abs() <= half && (k.2 as i64 - cam.j as i64).abs() <= half);
         for (key, d) in ready {
             // it left the ring while it was made: its place belongs to another tile now
             if !held.contains_key(&key) {
