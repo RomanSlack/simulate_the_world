@@ -73,6 +73,38 @@ impl ExposureProgram {
     }
 }
 
+/// Incident-light meter constant C (lx s), ISO 2720, for a dome receptor (Sekonic: 340).
+pub const METER_C_DOME: f64 = 340.0;
+
+/// Scene luminance (cd/m^2) an incident-light meter stands for: a dome receptor held upright at
+/// the camera, averaged over the headings it could face. A dome takes `(1 + cos theta) / 2` of a
+/// beam, so the average over headings is half the beam whatever the sun's height, plus the
+/// sky's illuminance on a level card. The settings follow as for a reflected reading:
+/// `N^2 / t = E S / C`, so `L = E K / C`.
+pub fn incident_luminance(beam_normal_lux: f64, sky_lux: f64) -> f64 {
+    (0.5 * beam_normal_lux + sky_lux) * METER_K / METER_C_DOME
+}
+
+/// Share of the frame meter's departure from the light that the exposure follows inside
+/// [`STEADY_RANGE_STOPS`] when the frame is the brighter (sky and cloud: hold still).
+pub const STEADY_FOLLOW: f64 = 0.4;
+/// The same when the frame is the darker: it is filled with shaded or dark land, and a camera
+/// pointed at shade opens up for it.
+pub const SHADE_FOLLOW: f64 = 0.8;
+/// Departure (stops) up to which the frame counts as the same place seen another way.
+pub const STEADY_RANGE_STOPS: f64 = 1.5;
+
+/// Metered luminance that stays put while the camera looks around: the light on the scene sets
+/// it, and the frame's own average moves it by [`STEADY_FOLLOW`] or [`SHADE_FOLLOW`] of the
+/// difference within [`STEADY_RANGE_STOPS`]. Beyond that (under a canopy, in a gorge) the rest is followed in full.
+/// `light_share` 1 = this rule, 0 = the frame's average alone (night, space).
+pub fn steady_metered(light: f64, frame: f64, light_share: f64) -> f64 {
+    let d = (frame / light).log2();
+    let inside = d.clamp(-STEADY_RANGE_STOPS, STEADY_RANGE_STOPS);
+    let follow = if d > 0.0 { STEADY_FOLLOW } else { SHADE_FOLLOW };
+    frame * (-light_share * (1.0 - follow) * inside).exp2()
+}
+
 /// Number of log2-luminance bins of the GPU meter histogram.
 pub const HIST_BINS: usize = 128;
 /// log2(cd/m^2) of the lower edge of bin 0 (1e-6 cd/m^2, below the absolute threshold).
@@ -128,6 +160,13 @@ mod tests {
     }
 
     #[test]
+    fn compensation_brightens() {
+        let p = ExposureProgram::handheld();
+        let q = ExposureProgram { compensation_ev: 0.5, ..p };
+        assert!((p.settings_for(3000.0).ev100() - q.settings_for(3000.0).ev100() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
     fn handheld_runs_out_at_night() {
         let p = ExposureProgram::handheld();
         let night = p.settings_for(1e-3);
@@ -135,6 +174,21 @@ mod tests {
         assert_eq!(night.iso, p.iso_max);
         // Underexposed: the metered level lands far below 10.4% of saturation.
         assert!(1e-3 / night.saturation_luminance() < 1e-3);
+    }
+
+    #[test]
+    fn light_meter_holds_still_and_follows_real_darkness() {
+        // Clear noon (100 klx beam, 15 klx sky) lands near the sunny 16 rule, EV100 14.6.
+        let l = incident_luminance(100_000.0, 15_000.0);
+        let ev = ExposureProgram::handheld().settings_for(l).ev100();
+        assert!((14.0..15.0).contains(&ev), "{ev}");
+        // Looking from dark grass to bright cloud (2 stops) moves the exposure by 1.2.
+        let swing = (steady_metered(l, 2.0 * l, 1.0) / steady_metered(l, 0.5 * l, 1.0)).log2();
+        assert!((swing - 1.2).abs() < 1e-9, "{swing}");
+        // Five stops down (a cave of trees) is followed but for the steady range.
+        let deep = (steady_metered(l, l / 32.0, 1.0) / l).log2();
+        assert!((deep + 5.0 - 0.2 * STEADY_RANGE_STOPS).abs() < 1e-9, "{deep}");
+        assert_eq!(steady_metered(l, 3.0, 0.0), 3.0);
     }
 
     #[test]
