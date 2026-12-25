@@ -11,12 +11,14 @@ skips what is there):
   s2_<season>/<tile>.npz  Sentinel-2 L2A (B04, B03, B02) at 160 m, the /16 overviews, box S2_BOX:
                        median of the clear dates (scene classification at the same overview).
                        Only its detail below about 6 km is used (wide_build.py keeps MODIS colour above).
+  cover/<tile>.npy     ESA WorldCover 2021 v200, 3 degree tiles at 1/600 degree: share of cropland and
+                       built-up (0), share of water (1), as bytes. Masks today's fields and towns.
   dem/<tile>.npy       Copernicus GLO-30 overviews: 240 m over DEM_WIDE, 120 m over DEM_NEAR.
 
 Sources: Microsoft Planetary Computer (MODIS: NASA LP DAAC, public domain; Sentinel-2: Copernicus,
-free and open) and the Copernicus DEM bucket on AWS (free licence, attribution in SOURCES).
+free and open) and the Copernicus DEM bucket on AWS (free licence, attribution in SOURCES); ESA WorldCover 2021 (CC BY 4.0) on AWS.
 
-Usage (pod): /workspace/venv-pipe/bin/python -I wide_fetch.py dem|modis|s2 [--season fall|june] [--out DIR]
+Usage (pod): /workspace/venv-pipe/bin/python -I wide_fetch.py dem|cover|modis|s2 [--season fall|june] [--out DIR]
 """
 import argparse
 import os
@@ -38,6 +40,7 @@ S2_NEAR = (-115.6, 38.0, -107.9, 43.1)  # levels 15 and 16
 DEM_WIDE = (-124, 32, -100, 49)
 DEM_NEAR = (-117, 37, -107, 44)
 DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"
+COVER_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N{0:02d}W{1:03d}_Map.tif"
 S2_TOKEN = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a"
 S2_DATES = {"fall": [(y, "09-08", "10-14") for y in (2019, 2020, 2021, 2022, 2023)],
             "june": [(y, "06-08", "07-12") for y in (2019, 2020, 2021, 2022, 2023)]}
@@ -77,6 +80,28 @@ def do_dem(out):
     with ThreadPoolExecutor(WORKERS) as ex:
         n = sum(ex.map(dem_tile, jobs))
     print(f"dem: {len(jobs)} tiles, {n} new, {time.time() - t0:.0f} s", flush=True)
+
+
+def do_cover(out):
+    out = out / "cover"
+    out.mkdir(parents=True, exist_ok=True)
+
+    def one(k):
+        p = out / f"N{k[0]:02d}W{-k[1]:03d}.npy"
+        if p.exists():
+            return
+        with rasterio.open(COVER_URL.format(k[0], -k[1])) as d:
+            a = d.read(1, out_shape=(9000, 9000), resampling=rasterio.enums.Resampling.nearest)
+        share = lambda m: np.round(m.reshape(1800, 5, 1800, 5).mean(axis=(1, 3)) * 255).astype(np.uint8)  # noqa: E731
+        np.save(p.with_suffix(".tmp.npy"), np.stack([share((a == 40) | (a == 50)), share(a == 80)]))
+        os.replace(p.with_suffix(".tmp.npy"), p)
+
+    t0 = time.time()
+    lo, la = np.floor(np.array(S2_BOX[:2]) / 3).astype(int) * 3
+    ks = [(j, i) for j in range(la, int(np.ceil(S2_BOX[3])), 3) for i in range(lo, int(np.ceil(S2_BOX[2])), 3)]
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(one, ks))
+    print(f"cover: {len(ks)} tiles, {time.time() - t0:.0f} s", flush=True)
 
 
 def do_modis(out, season):
@@ -179,12 +204,12 @@ def do_s2(out, season):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["dem", "modis", "s2"])
+    ap.add_argument("what", choices=["dem", "cover", "modis", "s2"])
     ap.add_argument("--season", default="fall", choices=["fall", "june"])
     ap.add_argument("--out", type=Path, default=Path("/dev/shm/orbit/src"))
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    {"dem": lambda: do_dem(a.out), "modis": lambda: do_modis(a.out, a.season), "s2": lambda: do_s2(a.out, a.season)}[a.what]()
+    {"dem": lambda: do_dem(a.out), "cover": lambda: do_cover(a.out), "modis": lambda: do_modis(a.out, a.season), "s2": lambda: do_s2(a.out, a.season)}[a.what]()
 
 
 if __name__ == "__main__":

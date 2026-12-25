@@ -702,8 +702,29 @@ float3 sea_up(VsOut i)
     return normalize(du.up.xyz * du.haze.w + i.rel);
 }
 
+// Smooth noise in [-1, 1] on the integer lattice of p (planet-fixed: p is ECEF / wavelength).
+float sea_noise(float3 p)
+{
+    int3 c = int3(floor(p));
+    float3 f = p - float3(c);
+    f = f * f * (3.0 - 2.0 * f);
+    float r = 0.0;
+    for (uint k = 0u; k < 8u; ++k)
+    {
+        uint3 o = uint3(k & 1u, (k >> 1u) & 1u, k >> 2u);
+        uint3 q = uint3(c) + o;
+        uint h = (q.x * 73856093u) ^ (q.y * 19349663u) ^ (q.z * 83492791u);
+        h = (h ^ (h >> 15u)) * 747796405u;
+        h = (h ^ (h >> 13u)) * 2891336453u;
+        float3 w = lerp(1.0 - f, f, float3(o));
+        r += w.x * w.y * w.z * (float(h >> 16u) / 32767.5 - 1.0);
+    }
+    return r;
+}
+
 // ocean-0009: sun glint of a wind-roughened sea, as a factor on the sun term (pi x BRDF x
-// cos): Cox and Munk (1954) isotropic slopes at 6 m/s, Fresnel reflection of sea water.
+// cos): Cox and Munk (1954) isotropic slopes, Fresnel reflection of sea water. The wind
+// (median 8 m/s) varies over 900 to 80 km, so calm streaks and rough patches break the disc up.
 float sea_glint(float3 up, float3 sun, float3 v)
 {
     float cv = dot(up, v);
@@ -711,7 +732,9 @@ float sea_glint(float3 up, float3 sun, float3 v)
         return 0.0;
     float3 h = normalize(sun + v);
     float cb2 = max(dot(h, up) * dot(h, up), 1e-4);
-    float s2 = 0.003 + 0.00512 * 6.0;
+    float3 p = up * 6371.0; // km
+    float wind = 8.0 * exp2(1.1 * sea_noise(p / 900.0) + 0.7 * sea_noise(p / 270.0) + 0.45 * sea_noise(p / 80.0));
+    float s2 = 0.003 + 0.00512 * min(wind, 20.0);
     float fr = 0.021 + 0.979 * pow(1.0 - saturate(dot(h, v)), 5.0);
     return fr * exp(-(1.0 - cb2) / (cb2 * s2)) / (4.0 * s2 * max(cv, 0.1) * cb2 * cb2);
 }

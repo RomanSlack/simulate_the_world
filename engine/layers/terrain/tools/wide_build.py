@@ -11,7 +11,8 @@
             constant per band), times the ratio of MODIS to Sentinel-2 smoothed over CAL_CELLS:
             MODIS sets the colour at 6 km and up, Sentinel-2 everything finer. (Forcing each 500 m
             cell to MODIS, as the first build did, printed the gridded product's own 1 to 2 km
-            blur over the detail.) Coarser levels are means of these (rule 4). Where the base set's finer Wasatch
+            blur over the detail.) WorldCover's fields and towns are
+            filled from the natural ground around them. Coarser levels are means of these (rule 4). Where the base set's finer Wasatch
             community model lies underneath, its values stay.
 
 Usage (pod): wide_build.py heights --base V4DIR --out RAWDIR
@@ -238,6 +239,46 @@ def s2_grid(season, face, level, i0, j0, ni, nj):
     return np.where(ws[..., None] > 0.005, acc / np.maximum(ws, 1e-9)[..., None], np.nan), lat, lon
 
 
+def cover_grid(lat, lon):
+    """WorldCover shares at the points: (cropland and built-up, water)."""
+    out = np.zeros((2,) + lat.shape, np.float32)
+    for p in sorted((SRC / "cover").glob("N*W*.npy")):
+        la, lo = int(p.stem[1:3]), -int(p.stem[4:7])
+        m = (lat >= la) & (lat < la + 3) & (lon >= lo) & (lon < lo + 3)
+        if m.any():
+            a = np.load(p)
+            r, c = np.minimum((la + 3 - lat[m]) * 600, 1799).astype(int), np.minimum((lon[m] - lo) * 600, 1799).astype(int)
+            out[:, m] = a[:, r, c] / 255.0
+    return out
+
+
+def without_people(rgb, lat, lon, dem, cell_m):
+    """Fields and towns take the colour of the flat, dry, natural ground around them (2 km, then
+    10 and 40 km where there is none so near): this world has no built things."""
+    human, water = cover_grid(lat, lon)
+    human = ndimage.gaussian_filter(ndimage.maximum_filter(human, 3), 1.0)
+    keep = 1.0 - np.clip((human - 0.05) / 0.25, 0, 1)
+    dla, dlo = 90.0 / 111_000.0, 90.0 / (111_320.0 * np.cos(np.radians(lat)))
+    slope = np.hypot(dem(lat, lon + dlo) - dem(lat, lon - dlo), dem(lat + dla, lon) - dem(lat - dla, lon)) / 180.0
+    ok = np.isfinite(rgb[..., 0])
+    w = ((keep > 0.99) & (water < 0.02) & ok) * np.exp(-((slope / 0.04) ** 2))
+    num, den = 0.0, 1e-12
+    for sigma_m, gain in ((2e3, 1.0), (1e4, 1e-2), (4e4, 1e-4)):
+        k = max(1, int(sigma_m / cell_m / 6))  # blur on a coarser grid: same result, far cheaper
+        def blur(x):
+            c = np.pad(x, ((0, -x.shape[0] % k), (0, -x.shape[1] % k)))
+            c = c.reshape(c.shape[0] // k, k, c.shape[1] // k, k).mean(axis=(1, 3))
+            c = ndimage.gaussian_filter(c, sigma_m / cell_m / k)
+            jj, ii = np.mgrid[0:x.shape[0], 0:x.shape[1]]
+            return ndimage.map_coordinates(c, [(jj + 0.5) / k - 0.5, (ii + 0.5) / k - 0.5], order=1, mode="nearest")
+        num = num + gain * np.stack([blur(np.where(ok, rgb[..., b], 0) * w) for b in range(3)], -1)
+        den = den + gain * blur(w)
+    fill = num / den[..., None]
+    good = den > 1e-9
+    k = np.where(good, keep, 1.0)[..., None]
+    return np.where(ok[..., None], rgb * k + np.where(good[..., None], fill, 0) * (1 - k), np.nan), round(float((keep < 0.5).mean()), 4)
+
+
 def flatten_sun(rgb, lat, lon, dem, season):
     """Removes the overpass sun's shading: rho (cos sz + C) / (cos i + C), C = a / b of the
     regression rho = a + b cos i per band on slopes over 5 degrees."""
@@ -316,6 +357,7 @@ def albedo(a):
         ratio = np.clip((num + eps * mean[1]) / (den + eps * mean[0]), 0.4, 2.5)
         have = T[..., 3:] > 0.5
         t = np.where(have, T[..., :3] / np.maximum(T[..., 3:], 1e-6), 0.06)
+        s2, rep[f"people_l{level}_face{f}"] = without_people(s2, lat, lon, dem, 265.0 / (1 << (level - 15)))
         y = np.where(ok, s2 * up(ratio), up(t))
         rep[f"ratio_l{level}_face{f}"] = np.percentile(ratio.reshape(-1, 3), [5, 50, 95], axis=0).round(3).tolist()
         print(f"level {level} face {f}: {ni} x {nj} cells, {time.time() - t0:.0f} s", flush=True)
