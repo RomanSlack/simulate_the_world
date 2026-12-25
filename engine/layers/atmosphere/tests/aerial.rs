@@ -126,6 +126,35 @@ fn horizontal_aerial_perspective_vs_cpu() {
     assert!(worst_l <= 0.03, "in-scatter vs CPU: {worst_l}");
 }
 
+/// A black object at the end of the air is as bright as the sky the composite draws beside it
+/// (ADR 0301): no line along a far, hazy crest. In-scatter (froxels, then the march) against
+/// the sky-view LUT, from the valley floor.
+#[test]
+fn far_haze_meets_the_sky_at_the_skyline() {
+    let gpu = ctx();
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    let (mut g, sky) = standalone_graph(&gpu, p, W, H);
+    let mut worst: f64 = 0.0;
+    for sun_el in [5.0, 60.0] {
+        let vp = setup(&sky, 1.7, 1.0, sun_el, 1.0);
+        g.run_frame(&gpu).unwrap();
+        g.finish(&gpu);
+        for el in [0.3, 1.0, 2.0, 4.0] {
+            for az in [5.0, 30.0, 55.0] {
+                let d = dir(el, az);
+                let pos = f3(d * 1.2e6);
+                let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApInscatter { uv: uv_of(vp, d), pos }, ConsumerQuery::SkyRadiance(f3(d))]);
+                let e = rel(v[0], v[1].map(|x| x as f64));
+                println!("{{\"sun\": {sun_el}, \"el\": {el}, \"az\": {az}, \"haze_over_sky\": {e:.4?}}}");
+                worst = worst.max(max_abs(e));
+            }
+        }
+    }
+    let e = gpu.take_errors();
+    assert!(e.is_empty(), "{e:?}");
+    assert!(worst <= 0.02, "far haze is {worst:.4} off the sky beside it");
+}
+
 /// Acceptance (atmosphere-0005): froxels and the per-pixel march agree at the 128 km seam
 /// within 1% (the jump across it), from 10 km up looking 4 deg down. Both sides and the
 /// march beyond (to 280 km) against the CPU march: transmittance (per pixel) within 1%,

@@ -2,7 +2,8 @@
 # What the air adds to the pictures (ADR 0184). Runs on the pod through tools/remote.
 #   bench/haze.sh split OUT VIEW EV100   the view at one fixed exposure: full, surface (no air in
 #                                        front), air (its light alone), noaer (gases only), layer
-#   bench/haze.sh ab OUT VIEW [flags]    the live picture without and with STW_HAZE_LAYER=1
+#   bench/haze.sh ab OUT VIEW [flags]    the live picture: old profile, default, STW_HAZE_LAYER=1
+#   bench/haze.sh one OUT VIEW NAME VAR=VALUE [flags]
 # VIEW: a solved photo pose of bench/mountains/views.json, or a name below. One render at a time.
 set -uo pipefail
 mode=$1; OUT=$(realpath -m "$2"); V=$3; shift 3
@@ -36,7 +37,10 @@ if [ "$mode" = split ]; then
   one air STW_AIR_SPLIT=air $X
   one layer STW_HAZE_LAYER=1 $X
   A=$(sed 's/--aod [0-9.]*//' <<< "$A"); one noaer STW_NOOP=1 $X --aod 0.0001
+elif [ "$mode" = one ]; then
+  n=$1 e=$2; shift 2; one "$n" "$e" "$@"
 else
-  one before STW_NOOP=1 "$@"
+  one old STW_HAZE_STIRRED=0 "$@"      # OPAC profile, before ADR 0301
+  one stirred STW_NOOP=1 "$@"         # the default
   one layer STW_HAZE_LAYER=1 "$@"
 fi

@@ -256,6 +256,13 @@ test for the terminator. The twilight sweep in sky-07 kept the late
 terrain visible. Mean final ground code value rose from 0.43 to 28.02
 with both the observer timing and lighting changes.
 
+### 2026-12-25, air-distance: haze by distance held to measurements (ADR 0301 proposed)
+
+The clean summer preset had the right haze column and 1.8 times too much haze at the valley floor (19.6 against 8.8 to 12.6 1/Mm at
+seven IMPROVE sites on days with that column). `with_stirred_haze` spreads it through 3 km: floor 10.7 1/Mm, visual range 189 km instead
+of 132, column unchanged. `tests/distance.rs` checks ground, height, contrast at 1 to 80 km and the limit at the horizon.
+`STW_HAZE_STIRRED=0` gives the old picture. Tables: `docs/research/air/air-distance.md`.
+
 ### 2026-12-24, scout-skylight, spectral reference and the multiple-scattering LUT
 
 - **Reference** `tools/reference/sky_mc.py`: backward Monte Carlo in spherical shells, 41 wavelengths, all orders, any sun elevation, sky rays and paths of finite length. Scalar, no refraction. Checked against libRadtran MYSTIC (sun 5 and 2 deg: 13 to 20 rays each within 1.5%), Kider et al. 2014 (224 directions, sun 41 to 68 deg: mean 0.95 with Bruneton's aerosol, 1.09 with a cleaner one) and Patat et al. 2006 (zenith, sun -6 deg, V: 1.05 to 1.12 with Paranal's altitude and an assumed AOD of 0.02; his scatter is 0.18 mag). 284 cases: `skylight_ref.py`, compared by `ray-bench` and `skylight_compare.py`.

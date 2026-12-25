@@ -62,8 +62,9 @@ const RH_MAX: f64 = 90.0;
 /// Haze given off at the ground per hour as a share of the column: half of the sources at the
 /// ground (assumed) and a lifetime of 5 days (4 to 6 in global models, Textor et al. 2006).
 const GROUND_SOURCE_PER_H: f64 = 0.5 / 120.0;
-/// Above this height (km) the preset's own profile holds (free troposphere, stratosphere).
-const FREE_AIR_KM: f64 = 3.0;
+/// From this height (km) up the preset's own profile holds (free troposphere, stratosphere). The
+/// clean summer preset is stirred to 3 km (ADR 0301), so its free air starts at the next node.
+const FREE_AIR_KM: f64 = 4.0;
 
 /// The state of the layer. Rounded, so a running clock rebuilds the LUTs in small steps and
 /// not every frame.
@@ -126,7 +127,7 @@ impl MixedLayer {
         // Water vapour at one mixing ratio in dry adiabatic air.
         let t0 = self.t_day_c as f64;
         let es = |t: f64| (17.67 * t / (t + 243.5)).exp();
-        let lift = (-z / 8.4).exp() * es(t0) / es(t0 - 9.8 * z.min(FREE_AIR_KM + 1.0));
+        let lift = (-z / 8.4).exp() * es(t0) / es(t0 - 9.8 * z.min(FREE_AIR_KM));
         let swell = |rh0: f32| {
             let rh = (rh0 as f64 * lift).min(RH_MAX);
             let i = F_RH.partition_point(|p| p.0 <= rh).min(F_RH.len() - 1);
