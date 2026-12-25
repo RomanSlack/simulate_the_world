@@ -467,7 +467,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         // Keep the large-scale tilt finite. Advect the two detail fields
         // at quarter and three-quarter height so each keeps its bandwidth.
         float3 adv = L.d + L.shear * (l == 0u ? 0.0 : 90.0 * (hn - 0.5));
-        float3 slip = L.shear * (0.25 * cl_pf(15u));
+        float3 slip = L.shear * (0.25 * cl_pf(13u));
         float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off, -0.75);
         // Erosion moves the edge by at most 0.58: no cloud below -0.75 (ADR 0111).
         if (ex <= -0.75) strat *= 1.0 - cold;

@@ -21,6 +21,15 @@
 [[vk::binding(24, 0)]] Texture2D<float> r_fdepth;
 [[vk::binding(7, 0)]] Texture2D<float> cf_vis_depth;
 
+// How far the cloud at distance d along dir moved since the last frame. Without it a fast
+// clock (60x, 600x) lays every frame's cloud edge beside the last one, as a comb.
+float3 cloud_drift(float3 dir, float d)
+{
+    float up = dot(dir, cf.shell_gnd_up.xyz);
+    float h = cf.cam.x + d * up + d * d * (1.0 - up * up) / (2.0 * 6371000.0);
+    return h < cf.drift[0].w ? cf.drift[0].xyz : (h < cf.drift[1].w ? cf.drift[1].xyz : cf.drift[2].xyz);
+}
+
 // A march sample says something about a pixel only when both rays end on the same thing.
 bool same_end(float t_px, float t_tex)
 {
@@ -111,7 +120,7 @@ void reconstruct_main(uint3 id: SV_DispatchThreadID)
     {
         // The far segment's mean cloud point in the previous camera's frame (direction
         // only where it is clear).
-        float3 q = df < CL_NONE ? dir * df + cf.prev_delta.xyz : dir;
+        float3 q = df < CL_NONE ? dir * df + cf.prev_delta.xyz - cloud_drift(dir, df) : dir;
         float4 clip = mul(cf.prev_view_proj, float4(q, 1.0));
         if (clip.w > 0.0)
         {
