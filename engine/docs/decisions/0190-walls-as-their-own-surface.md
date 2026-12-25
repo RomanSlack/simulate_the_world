@@ -18,6 +18,12 @@ Terrain is a height field: one surface per point of the map. On a wall its sampl
 6. **Light.** Each vertex stores its horizon in eight directions around the outward one. The shader reads from it the sun and the sky that pass the wall's own roofs and buttresses, at every distance. Near the eye the wall is also drawn into the loose rock's sun map.
 7. **Material.** Pixels are stones for `geology.rock` (alpha 2/3 in `terrain.normal`). `terrain.color` alpha is 128 + sky (0 to 7) x 16 + sun (0 to 3) x 4 + weathering (0 to 3). Loose rock keeps 0 to 127. Ledges give up most of their rock cover to soil and plants.
 
+## What is known on 2026-12-25
+
+- Tested on ideal slopes, on the CPU: closed rims, the same mesh for the same address, the 6 m limit, roofs and ledges on a 65 degree plane.
+- Not known: how it looks, what it costs, whether it beats ADR 0127. No picture was made. The streaming code after the first review has not been compiled.
+- Off unless `STW_WALLS=1`. Its alpha packing excludes ADR 0127 in the same build.
+
 ## Alternatives considered
 
 | Option | Why not (or why later) |

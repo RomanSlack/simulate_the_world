@@ -54,6 +54,16 @@ On in the live app by default (`STW_TALUS=0` turns it off). Separate from the gr
 
 Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
 
+## Great walls as their own surface (`terrain_micro.wall`, ADR 0190, off unless `STW_WALLS=1`)
+
+A rival to the blocks of ADR 0127, for steep rock seen from 2 m to 3 km. `src/wall.rs` meshes the steep ground again in tiles of 76 to 9.5 m and pushes it outwards by the beds and joints; `src/wall_pass.rs` streams the tiles and draws them into terrain's targets and into the loose rock's sun map; `shaders/wall.slang` only places vertices and packs sun, sky and weathering into terrain.color's alpha. It needs the loose rock (`--rock`, `STW_TALUS` not 0) and the rock field; without them nothing is drawn.
+
+- **State on 2026-12-25: never seen in a picture.** The mesh tests of `wall.rs` passed; the present `wall_pass.rs`, `wall.slang` and the binding in geology have not been compiled together or run.
+- Review poses: `tools/wall_views.sh OUT "sundial near mid W1 W4 air blanche"`. Counts and frame thread time: `STW_WALL_LOG=1`.
+- Tuning: `SIZE` (beds and joints), `push` (how far each stands out), `wall_share` (where a wall begins), `RANGE` in the pass.
+- Tests: borders of neighbours meet, same address gives the same mesh, never farther out than 6 m and buried where the ground is no wall, a 65 degree slope gets roofs, ledges and upright faces, a tile stays drawn until its parts are ready.
+- The alpha packing clashes with ADR 0127, `terrain-b-b3` and `boulders-b2` (live/BINDINGS.txt): only one of the four can be merged as it is.
+
 ## Scale consistency (AGENTS.md rule 4)
 
 The tables in `src/tables.rs` are measured from the same grain function the GPU evaluates (CPU twin `src/ground.rs`: `point_sample`, `grain_normal`, `sun_visibility`, which repeats the GPU's shadow march step for step), on 4,096 shared sample points (common random numbers), one row per level (15 for the talus recipe). Built in about 0.3 s at startup.
