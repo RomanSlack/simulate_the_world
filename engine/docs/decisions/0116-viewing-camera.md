@@ -35,7 +35,7 @@ A meter that averages the frame also changes the exposure whenever the camera tu
 ## Consequences
 
 - Every default picture changes. Compare pictures only with others from the same camera.
-- Snow and pale rock stay bright and dark forest stays dark, since the meter no longer pulls each to grey.
+- Snow and pale rock come out brighter and dark forest darker than with the frame meter, by at most 0.71 stop in sunlit snow (0.25 of the meter gap of 1.5, plus 0.33; calculated). The measured gap in snow is 1.1 to 1.3 stops, so part of it stays.
 
 ## How we would know we were wrong
 
