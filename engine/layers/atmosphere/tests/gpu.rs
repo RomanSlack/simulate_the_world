@@ -34,8 +34,8 @@ fn graph_with_luts(gpu: &GpuContext, p: AtmosphereParams) -> (FrameGraph, stw_at
 /// CPU integrator with 10,000 steps, at 1,000 random (height, direction) pairs that do
 /// not hit the ground (the LUT's domain). Heights uniform in [0, top), directions uniform
 /// on the sphere (rejecting ground hits).
-fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64, serde_json::Value) {
-    let Some(gpu) = GpuContext::for_test() else { return };
+fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> Option<(f64, f64, f64, serde_json::Value)> {
+    let gpu = GpuContext::for_test()?;
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);
@@ -89,7 +89,7 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
         "max_rel_t_above_1e-3": worst_visible.0, "worst_t_above_1e-3": worst_visible.1,
         "adapter": gpu.adapter_info.name,
     });
-    (max, p99, mean, info)
+    Some((max, p99, mean, info))
 }
 
 /// With the layered profile (atmosphere-0006) the gate holds where the transmittance is
@@ -100,7 +100,7 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
 /// single exponentials.
 #[test]
 fn transmittance_err_natural_present() {
-    let (max, _, _, info) = transmittance_err(AtmosphereParams::natural_present_slc(), 1000, 20261210);
+    let Some((max, _, _, info)) = transmittance_err(AtmosphereParams::natural_present_slc(), 1000, 20261210) else { return };
     println!("{info}");
     let visible = info["max_rel_t_above_1e-3"].as_f64().unwrap();
     assert!(visible <= 0.005, "atmosphere.transmittance_err max {visible} > 0.5% where T >= 1e-3: {info}");
@@ -109,7 +109,7 @@ fn transmittance_err_natural_present() {
 
 #[test]
 fn transmittance_err_hillaire_constants() {
-    let (max, _, _, info) = transmittance_err(AtmosphereParams::hillaire2020(), 1000, 20261210);
+    let Some((max, _, _, info)) = transmittance_err(AtmosphereParams::hillaire2020(), 1000, 20261210) else { return };
     println!("{info}");
     assert!(max <= 0.005, "atmosphere.transmittance_err max {max} > 0.5%: {info}");
 }

@@ -146,8 +146,8 @@ const MARKER: [f64; 4] = [3.0, 2.0, 1.0, 1.0];
 const CLEAR_COLOR: &[ColorTarget] =
     &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color { r: MARKER[0], g: MARKER[1], b: MARKER[2], a: MARKER[3] }) }];
 
-fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
-    let Some(gpu) = GpuContext::for_test() else { return };
+fn composite_frame(depth: f32) -> Option<(Vec<[f32; 4]>, Vec<[f32; 4]>, f32)> {
+    let gpu = GpuContext::for_test()?;
     let (w, h) = (160u32, 90u32);
     let (mut g, sky): (FrameGraph, _) = standalone_graph(&gpu, AtmosphereParams::natural_present_slc(), w, h);
     register_pass(&mut g, Box::new(Clear { color: CLEAR_COLOR, depth }));
@@ -180,13 +180,13 @@ fn composite_frame(depth: f32) -> (Vec<[f32; 4]>, Vec<[f32; 4]>, f32) {
     let probe = probe_sky(&gpu, &g, &sky, &dirs);
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
-    (px, probe, pre as f32)
+    Some((px, probe, pre as f32))
 }
 
 /// Sky pixels hold sky_radiance(dir) x pre_exposure (f16 output).
 #[test]
 fn composite_writes_sky_radiance_times_pre_exposure() {
-    let (px, probe, pre) = composite_frame(0.0);
+    let Some((px, probe, pre)) = composite_frame(0.0) else { return };
 
     let mut worst = 0.0f32;
     for (a, b) in px.iter().zip(&probe) {
@@ -204,7 +204,7 @@ fn composite_writes_sky_radiance_times_pre_exposure() {
 /// tests/aerial.rs checks it at distance.
 #[test]
 fn composite_keeps_near_geometry_pixels() {
-    let (px, _, _) = composite_frame(0.5);
+    let Some((px, _, _)) = composite_frame(0.5) else { return };
     for p in px {
         assert_eq!(p[3] as f64, MARKER[3], "alpha changed: {p:?}");
         for c in 0..3 {
