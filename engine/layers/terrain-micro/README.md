@@ -61,6 +61,7 @@ Steep rock (about 45 degrees and more, by the rock field) is drawn as the blocks
 - Review poses: `tools/cliff_views.sh OUT "W1 W2 W3 W4 near mid far"` (one engine start). More wall feet: `cliff-survey LAT LON HALF STEP`.
 - Tuning: `rise` (how far rock stands out), `JUMP` (how much neighbours differ, per level), `face` (how a mass weathers back), `solid` in the shader (broken edges, corners, spalls).
 - Small plants root in the cracks at a block's upper edge, up to 45 m away (`vs_plant`).
+- Blind reviews (2026-12-25): blocks win at 50 to 700 m, the plain wall still wins at 1 to 30 m. Next: cut the blocks from the drawn joints (ADR 0127, "Open").
 - Not yet: loose rock and shrubs on the ledges, walking on blocks, block shadows past the loose rock's sun map, the lean of level 1 to 5 joints that `joints.slang` draws.
 
 ## Scale consistency (AGENTS.md rule 4)

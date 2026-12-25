@@ -10,7 +10,7 @@ Terrain is a height field: one surface per point. On a wall its 1 m samples are 
 
 ## Decision
 
-1. **A wall is what is left of a fracture network.** Two joint sets and the beds split space, coarse to fine, into boxes that fill it exactly: the integer walk of scout-fracture's `joints.rs` (levels 64x128x32, 20x40x8, 6x9x2.5 and 1.6x2.4x0.7 m, same hashes and constants, measured attitude: beds 52.7 toward 340.1). `layers/terrain-micro/src/cliff.rs`.
+1. **A wall is what is left of a fracture network.** Two joint sets and the beds split space, coarse to fine, into boxes that fill it exactly: the integer walk of scout-fracture's `joints.rs` (levels 64x128x32, 20x40x8, 6x9x2.5 and 1.6x2.4x0.7 m, same cell sizes and constants, measured attitude: beds 52.7 toward 340.1; the walk starts from another key than the drawn joints and the lean differs, so block edges do not yet lie on the cracks drawn on the terrain, see "Open"). `layers/terrain-micro/src/cliff.rs`.
 2. **Which blocks are there.** A block exists if its middle lies under the terrain raised by a hashed amount that adds up over the blocks it is part of (0 to 2.6 m). Whole masses stand proud or are missing: ledges, roofs, corners, chimneys and cracks are the outline of the rest. Most amounts are small, so most faces are nearly flush and a few blocks stand out or lie back. A 6 to 9 m mass must reach into the ground, a block sits in the rock, and none is kept where the ground falls away under one of its corners. Only quartzite: the joints were measured there. The raise turns negative off the walls (gentler than about 45 to 55 degrees, or no rock), so blocks sink away there.
 3. **Shape.** Each box is skewed, by an amount hashed per 6 to 9 m mass, so joints do not meet at right angles; in half of the masses every other joint of a set is missing, which merges blocks into longer ones. It is then cut by one plane shared by its 6 to 9 m mass (the weathered face, on a joint plane where one lies close to the wall) and by 8 hashed planes (4 edges, 2 corners, 2 spalls). A grid vertex slides along the ray from an inner point to the nearest plane, so every level of detail lies on the same solid. The pixel finds the plane it is on, so edges stay sharp on a coarse grid. Etched thin beds, 0.5 and 0.12 m roughness and a 32 and 8 m bend of the planes are added on top.
 4. **The terrain stays underneath** and closes every gap. With distance the blocks sink into it between 55% and 95% of the range where a 2 m block covers 4 pixels (700 m at most); ADR 0093 carries the look from there with the same frame and palette.
@@ -38,3 +38,10 @@ Terrain is a height field: one surface per point. On a wall its 1 m samples are 
 - A blind reviewer prefers the wall without blocks at 2 m, 20 m or 1 km.
 - Blocks visibly slide or pop on approach between 300 and 700 m.
 - The pass costs more than its slice (layer README) at the wall-foot poses on the reference machine.
+
+## Open (2026-12-25)
+
+- The first test above fails today: blind reviewers prefer the blocks at 50 to 700 m, and the plain wall at 1 to 30 m. Close up, a few boxes several metres wide stand on the wall instead of growing out of it.
+- Block edges and drawn cracks are two different nets. Lane port-rock measured a median distance of 2.86 m between a mass's side and the nearest drawn joint, as good as random (2.84 m), and wrote the exact planes in `layers/geology/src/joint_net.rs` (branch swarm/port-rock, e762fd250). Blocks should be cut from those planes.
+- Below about 2,280 m ADR 0120 covers slopes up to 32 degrees with brush. `Cliff::wall` does not know that line, so blocks may stand on brush there (read in the code by mh-3, not seen).
+- Sides of near blocks show a dotted pattern, probably the sun map shadowing its own caster (not investigated).

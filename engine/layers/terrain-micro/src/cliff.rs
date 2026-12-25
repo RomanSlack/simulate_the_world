@@ -411,7 +411,7 @@ impl Cliffs {
                 // the corner between their joints
                 let (on, w, of) = c.face;
                 let mut at = (on - q).dot(w).min(rise - here.s + 0.7) - if own[0] < 0.30 { 0.45 * own[1] } else { 0.03 * own[1] };
-                if l == 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
+                if l == 4 && own[0] > 0.86 && half.max_element() < 0.9 && here.s + 0.2 * ext < rise {
                     at = 1e3;
                 }
                 // what is left of it, along the face's normal
