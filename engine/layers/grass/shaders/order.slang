@@ -12,7 +12,7 @@ struct Clump
 {
     float4 pos; // xyz: camera-relative root (m)
     uint4 info;
-    float4 air;
+    uint4 air;
 };
 
 static const uint BUCKETS = 4u;

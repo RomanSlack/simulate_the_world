@@ -84,6 +84,17 @@ mod tests {
         }
     }
 
+    /// naga takes both modules (slangc alone does not show it: 16 bit integers stopped the app here).
+    #[test]
+    fn shaders_load() {
+        if std::env::var_os("STW_SKIP_GPU").is_some() {
+            return;
+        }
+        let gpu = GpuContext::headless().unwrap();
+        gpu.shader_module("stw-grass", crate::SPIRV);
+        gpu.shader_module("grass.order", include_bytes!(concat!(env!("OUT_DIR"), "/order.spv")));
+    }
+
     /// Every group of blades of every clump is drawn exactly once, and never one more than a bin (0.35%) farther after a nearer.
     #[test]
     fn clumps_are_drawn_far_to_near() {

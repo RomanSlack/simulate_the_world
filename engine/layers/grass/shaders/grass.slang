@@ -84,7 +84,7 @@ struct Clump
 {
     float4 pos;  // xyz: root, camera-relative ECEF; w: blade widen factor
     uint4 info;  // x: species | (blades drawn << 8) | (culms drawn << 16); y, z: seeds; w: f32 bits of height scale
-    float4 air;  // wind felt by the whole clump: xy: m/s (east, north), z: half2 bits, last frame minus this; w: honami
+    uint4 air;   // wind felt by the whole clump: xy: f32 m/s (east, north), z: last frame minus this, 2 x 16 bit in 1/4096 m/s; w: f32 honami
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
@@ -235,17 +235,20 @@ float explicit_weight(float d)
 }
 
 // The wind at a clump, sampled once here and shared by all its vertices (`share`: ADR 0075 lee).
-float4 clump_air(float3 p, float share)
+uint4 clump_air(float3 p, float share)
 {
     float4 felt = wind_pair(fr.wind_field, p, .12) * share;
     float2 back = felt.zw - felt.xy;
-    return float4(felt.xy, asfloat(f32tof16(back.x) | (f32tof16(back.y) << 16u)), honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, p) * share));
+    // plain 32 bit arithmetic: naga takes no 16 bit integers, which f32tof16 turns into
+    uint2 q = uint2(int2(round(clamp(back, -7.99, 7.99) * 4096.0))) & 0xffffu;
+    return uint4(asuint(felt.xy), q.x | (q.y << 16u), asuint(honami(felt.xy, fr.wind_field[8].z * wind_exposure(fr.wind_field, p) * share)));
 }
 // xy: this frame, zw: the last.
 float4 clump_felt(Clump c)
 {
-    uint back = asuint(c.air.z);
-    return float4(c.air.xy, c.air.xy + float2(f16tof32(back & 0xffffu), f16tof32(back >> 16u)));
+    int2 back = int2(int(c.air.z << 16u), int(c.air.z)) >> 16; // sign extended
+    float2 now = asfloat(c.air.xy);
+    return float4(now, now + float2(back) / 4096.0);
 }
 
 // ------------------------------------------------------------------ patch field
@@ -583,7 +586,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     Clump o;
                     // camera-relative root: anchor_rel + basis * loc; w: kept leaves (float)
                     o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), fl);
-                    o.air = float4(0.0);
+                    o.air = uint4(0u);
                     if (!fallen) o.air = clump_air(o.pos.xyz, wind_fraction(o.pos.xyz));
                     // Shorten only drawn tufts in the footprint of nearby
                     // wood. Keep the placement hash and snow field intact.
@@ -889,7 +892,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float3 p = pc + across * (.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.motion = object_motion(fr.view_proj, p, p + (was - axis) * (len * t));
-    o.shine = c.air.w;
+    o.shine = asfloat(c.air.w);
     o.rel = pc;
     o.n = normalize(cross(axis, across));
     o.t = axis;
@@ -1182,7 +1185,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // wind: the shared field at the clump (layers/wind), this frame and the last. Keep the
     // growing lean fixed; only the exposed span follows the gust, with a springy tremble.
     float4 felt = clump_felt(c);
-    o.shine = c.air.w;
+    o.shine = asfloat(c.air.w);
     float2x3 gusts;
     [unroll] for (uint f = 0u; f < 2u; f++)
     {
