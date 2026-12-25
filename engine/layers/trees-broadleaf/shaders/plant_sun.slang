@@ -3,7 +3,7 @@
 // only within 0.00465 d of the ray: a shadow is sharp at a stem's foot, a gap in a crown 10 m up
 // lays down a round image of the sun 9 cm wide, and a tall tree's edge is soft. Every sample is
 // weighed for the disc at its own blocker's distance, so low and high plants mix correctly.
-// Included by the resolve after its bindings (tree_depth, tree_near, tree_far) and
+// Included by the resolve after its bindings (tree_depth, tree_near, tree_sun_range, tree_far) and
 // far_shadow_read.slang.
 
 static const float SUN_RADIUS = 0.00465;
@@ -30,10 +30,27 @@ float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2
 {
     high = 0.0;
     float2 uv = (q.xy * float2(0.5, -0.5) + 0.5) * SUN_MAP_N - 0.5;
-    int2 base = int2(floor(uv)) - (Half - 1);
+    int2 at = int2(floor(uv));
+    // Highest and lowest blocker over every texel the kernel can touch (sun_range.slang).
+    float2 range = tree_sun_range.Load(int4(at >> 2, Fine ? 1 : 0, 0)).xy;
+    float top = range.x > 0.0 ? (range.x - q.z) * SUN_MAP_DEPTH_M : 0.0;
+    if (top <= bias.x)
+        return 0.0;
+    float low = range.y > 0.0 ? (range.y - q.z) * SUN_MAP_DEPTH_M : 0.0;
+    float reach = clamp(SUN_RADIUS / texel * top, 0.5, float(Half) - 0.5);
+    // Leaves on every texel, all high enough to count in full, their discs nearly the same size.
+    if (low >= max(bias.y, 5.0) && reach - SUN_RADIUS / texel * low < 0.1)
+    {
+        high = 1.0;
+        return 1.0;
+    }
+    // Texels past the widest disc have weight 0, so the kernel ends there: 4 texels where the
+    // blockers are low, all of them only under tall crowns.
+    int half = int(ceil(reach + 0.5));
+    int2 base = at - (half - 1);
     float hidden = 0.0, radius = 0.0;
-    for (int y = 0; y < 2 * Half; y++)
-        for (int x = 0; x < 2 * Half; x++)
+    for (int y = 0; y < 2 * half; y++)
+        for (int x = 0; x < 2 * half; x++)
         {
             int2 t = base + int2(x, y);
             float z = sun_map<Fine>(t);
@@ -48,8 +65,8 @@ float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2
         return 0.0;
     // A small disc's weights sum to more or less than one by where the point lies in its texel.
     float sum = 0.0;
-    for (int y = 0; y < 2 * Half; y++)
-        for (int x = 0; x < 2 * Half; x++)
+    for (int y = 0; y < 2 * half; y++)
+        for (int x = 0; x < 2 * half; x++)
             sum += disc_weight(radius / hidden, length(float2(base + int2(x, y)) - uv));
     high = saturate(high / sum);
     return saturate(hidden / sum);

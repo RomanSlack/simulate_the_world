@@ -123,6 +123,7 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(36, 0)]] Texture2D<float> tree_near; // the trees' fine sun map (ADR 0135)
+[[vk::binding(45, 0)]] Texture2DArray<float4> tree_sun_range; // highest and lowest depth around 4 x 4 texels of tree_depth, tree_near
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
 #include "../../../layers/trees-broadleaf/shaders/plant_sun.slang"
@@ -442,8 +443,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
     float4x4 to_sun = rp.tree_sun;
     float up_sun = dot(rp.sun.xyz, normalize(rp.camera.xyz));
-    float far_sun = far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
-    float sunlight = incident * plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover) * far_sun;
+    // Nothing is left for plants to hide where a cloud, a slope or a block takes the whole sun.
+    float far_sun = 1.0, plants = 1.0;
+    high_cover = 0.0;
+    if (max(own_sun, incident) > 0.0)
+    {
+        far_sun = far_plant_sun(p, to_sun, rp.tree_far, up_sun, tr.a >= 1.0);
+        plants = plant_sun(p, to_sun, rp.tree_near, tr.a >= 1.0, high_cover);
+    }
+    float sunlight = incident * plants * far_sun;
     // What only taller plants shade: shrubs.surface holds its own crowns' shadows and sun_vis.
     float over_shrubs = (1.0 - high_cover) * far_sun;
     if (rp.trees.x > 0.5)

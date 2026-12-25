@@ -1,4 +1,4 @@
-//! Compiles `shaders/broadleaf.slang` and `shaders/leaves.slang` to SPIR-V in `$OUT_DIR` (ADR 0001: Slang -> SPIR-V
+//! Compiles `shaders/broadleaf.slang`, `shaders/sun_range.slang` and `shaders/leaves.slang` to SPIR-V in `$OUT_DIR` (ADR 0001: Slang -> SPIR-V
 //! -> naga), with `procgen-core`'s shader module (seeds, 3D noise) on the include path. slangc is found like
 //! render-core's build script: `$SLANGC`, else `$STW_DATA/tools/slang/<pinned>/bin/slangc`.
 
@@ -24,7 +24,7 @@ fn main() {
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
     assert!(slangc.is_file(), "stw-trees-broadleaf: slangc not found at {} (see render-core build.rs)", slangc.display());
-    for name in ["broadleaf", "leaves", "far_shadow"] {
+    for name in ["broadleaf", "leaves", "far_shadow", "sun_range"] {
         let result = Command::new(&slangc)
             .arg(root.join(format!("shaders/{name}.slang")))
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])

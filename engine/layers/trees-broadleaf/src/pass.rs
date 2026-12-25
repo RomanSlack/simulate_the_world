@@ -351,7 +351,7 @@ struct State {
 pub const SUN_DEPTH: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
 /// Fine sun map around the camera, for sunflecks and the shadows of single leaves (ADR 0135).
 pub const SUN_NEAR: ResourceId = ResourceId::Shared("trees_broadleaf.sun_near");
-const SHADOW_N: u32 = 2048;
+pub(crate) const SHADOW_N: u32 = 2048;
 
 /// Use the same switch for shadow production and the app's depth binding.
 pub fn tree_shadows() -> bool {
@@ -728,6 +728,7 @@ impl TreesBroadleaf {
         if shared.shadow.is_some() {
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::Sun, bind: None }));
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::SunNear, bind: None }));
+            crate::sun_range::add(gpu, graph);
         }
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), view: View::Camera, bind: None }));
         TreesBroadleaf { shared }

@@ -322,6 +322,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         if stw_trees_broadleaf::pass::tree_shadows() {
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
             v.push(stw_trees_broadleaf::pass::SUN_NEAR);
+            v.push(stw_trees_broadleaf::sun_range::SUN_RANGE);
             v.push(stw_trees_broadleaf::far_shadow::FAR_SHADOW);
         }
     }
@@ -430,6 +431,9 @@ impl Pass for SurfaceResolve {
                     ) },
                     wgpu::BindGroupEntry { binding: 36, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_NEAR) { r.view(stw_trees_broadleaf::pass::SUN_NEAR) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 45, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::sun_range::SUN_RANGE) { r.view(stw_trees_broadleaf::sun_range::SUN_RANGE) } else { &self.no_far }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
                     wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
