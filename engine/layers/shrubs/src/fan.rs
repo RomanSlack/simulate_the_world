@@ -65,14 +65,14 @@ struct Habit {
 /// Grows an individual; returns its nominal height and radius.
 pub(crate) fn grow_fan(g: &mut Grower, kind: Kind, variant: u32) -> (f32, f32) {
     let mut tips: Vec<Tip> = Vec::new();
-    let habit;
+    let mut habit;
     let (h, r);
     if kind == Kind::Sagebrush {
         let age = (variant / 2) as f32 / 4.0;
         h = SAGE_H[(variant / 2) as usize];
         r = h * lerp(0.68, 0.72, age);
         let tufts = lerp(4.0, 12.0, age).round() as u32;
-        let per = (lerp(110.0, 420.0, age) / tufts as f32) as u32;
+        let per = (lerp(62.0, 540.0, age.powf(1.25)) / tufts as f32) as u32;
         let az0 = g.g.r(0.0, TAU);
         for i in 0..tufts {
             let q = (i as f32 + 0.35) / tufts as f32;
@@ -84,21 +84,22 @@ pub(crate) fn grow_fan(g: &mut Grower, kind: Kind, variant: u32) -> (f32, f32) {
             let top = h * (1.0 - 0.38 * (rr / r).powi(2)) * g.g.r(0.76, 1.04);
             tuft(g, &mut tips, out * rr, top, (out * (0.75 * rr / r) + Vec3::Z).normalize(), rt, (per as f32 * (rt / (r * lerp(0.50, 0.32, age))).powi(2)) as u32, true);
         }
-        // low limbs that lean out to the grass; old plants have lost most of them
-        let low = lerp(5.0, 3.0, age).round() as u32;
+        // low limbs that lean out into the grass
+        let low = lerp(5.0, 8.0, age).round() as u32;
         for i in 0..low {
             let a = az0 + 0.7 + (i as f32 + g.g.r(-0.3, 0.3)) * TAU / low as f32;
             let out = Vec3::new(a.cos(), a.sin(), 0.0);
-            let rt = r * lerp(0.36, 0.22, age) * g.g.r(0.8, 1.25);
-            tuft(g, &mut tips, out * (r * g.g.r(0.70, 0.92)), h * g.g.r(0.30, 0.52), (out * 0.9 + Vec3::Z).normalize(), rt, (per as f32 * 0.45) as u32, false);
+            let rt = r * lerp(0.40, 0.27, age) * g.g.r(0.75, 1.3);
+            let (rr, top) = (r * g.g.r(0.55, 0.92), h * g.g.r(0.20, 0.48));
+            tuft(g, &mut tips, out * rr, top, (out * 0.9 + Vec3::Z).normalize(), rt, (per as f32 * 0.60) as u32, false);
         }
         habit = Habit {
             kind,
             fo: Foliage { kind: 0, len: [0.009, 0.019], wid: 0.23, out: 0.62, flat: 0.05, per_m: 620.0 },
             age, h,
-            per_stem: usize::MAX, twig_r: 0.0010, pipe: lerp(0.50, 0.56, age),
+            per_stem: 0, twig_r: 0.0010, pipe: lerp(0.50, 0.56, age),
             end: lerp(0.09, 0.13, age), crook: lerp(0.07, 0.13, age), dead: lerp(0.02, 0.10, age), shred: 110.0,
-            side: [2, 4], shoot: [0.045, 0.10], base: 0.0,
+            side: [2, 4], shoot: [0.045, 0.10], base: lerp(0.012, 0.035, age),
         };
     } else {
         let age = variant as f32 / 4.0;
@@ -123,6 +124,11 @@ pub(crate) fn grow_fan(g: &mut Grower, kind: Kind, variant: u32) -> (f32, f32) {
             end: 0.17, crook: 0.035, dead: 0.05, shred: 16.0,
             side: [2, 4], shoot: [0.08, 0.16], base: lerp(0.02, 0.06, age),
         };
+    }
+    if kind == Kind::Sagebrush {
+        // two to four stems leave the root crown, a young plant often has one
+        let stems = g.g.n(1, 2) + (2.4 * habit.age) as u32;
+        habit.per_stem = tips.len() / stems as usize + 1;
     }
     limb(g, &habit, &mut tips, Vec3::new(0.0, 0.0, -0.12), Vec3::Z, 0, false);
     (h, r)
@@ -165,28 +171,29 @@ fn limb(g: &mut Grower, h: &Habit, tips: &mut [Tip], from: Vec3, dir: Vec3, dept
     let dist = way.length();
     let levels = (n as f32).log2().max(1.0);
     let (mut at, mut along) = (from, dir);
-    if n <= h.per_stem || h.per_stem == usize::MAX {
+    if n <= h.per_stem {
         // the way left, shared among the forks left; the first forks come close to the ground
-        let early = if depth == 0 { 0.0 } else if depth < 3 && n > 30 { 0.45 } else { 1.0 };
+        let rooted = from.z < 0.0;
+        let early = if n > 30 && 3 * n > h.per_stem { 0.45 } else { 1.0 };
         let mut len = (dist - h.end * 0.9).max(0.0) / (levels + 0.35) * g.g.r(0.70, 1.35) * early;
-        if depth == 0 {
-            len = 0.12 + h.h * lerp(0.03, 0.10, h.age) * g.g.r(0.6, 1.3);
+        if rooted {
+            len = 0.12 + if h.kind == Kind::Sagebrush { h.h * g.g.r(0.01, 0.08) } else { 0.02 + len };
         }
         if len > 0.012 {
             let steer = way.normalize_or(Vec3::Z);
             let d = (dir * 0.55 + steer * 0.75 + g.g.sph() * if n > 12 { 0.24 } else { 0.10 }).normalize_or(Vec3::Z);
             let to = from + d * len;
             let pipe = |n: f32| h.twig_r * n.powf(h.pipe);
-            let r0 = pipe(n as f32 + 0.6) * if depth == 0 { 1.15 } else { 1.0 };
+            let r0 = pipe(n as f32 + 0.6) * if rooted { 1.15 } else { 1.0 };
             let r1 = pipe(n as f32 * 0.8);
             let k = if dead { wood::DEAD } else if h.kind == Kind::Rabbitbrush { wood::GREEN } else if n > 5 { wood::BARK } else { wood::TWIG };
             let parts = if n > 40 { 9 } else if n > 10 { 6 } else { 3 };
-            let nodes = g.stem(from, dir * 0.8 + d * 0.4, to, r0, r1, parts, if depth == 0 { 0.05 } else { h.crook }, k);
+            let nodes = g.stem(from, dir * 0.8 + d * 0.4, to, r0, r1, parts, if rooted { 0.06 } else { h.crook }, k);
             if r0 > 0.0035 {
                 g.shred(&nodes, r0, r1, h.shred * (r0 / 0.012).min(1.5));
             }
             // dead side branches low on the old wood stay for years
-            if n > 14 && depth > 0 && h.kind == Kind::Sagebrush {
+            if n > 14 && !rooted && h.kind == Kind::Sagebrush {
                 for _ in 0..g.g.n(0, 1 + (2.4 * h.age) as u32) {
                     let from = nodes[g.g.n(1, parts as u32 - 1) as usize];
                     let out = (d * 0.35 + g.g.sph() * 0.9 + Vec3::new(way.x, way.y, 0.0).normalize_or(Vec3::X) * 0.5 + Vec3::Z * 0.15).normalize_or(Vec3::X);
@@ -220,7 +227,7 @@ fn limb(g: &mut Grower, h: &Habit, tips: &mut [Tip], from: Vec3, dir: Vec3, dept
         // limbs leave wide and turn up
         let wide = if depth < 4 { Vec3::new(toward.x, toward.y, 0.0) * 0.45 } else { Vec3::ZERO };
         let mut foot = at;
-        if part.len() > h.per_stem && h.per_stem != usize::MAX || (n > h.per_stem && h.per_stem != usize::MAX) {
+        if n > h.per_stem {
             foot += Vec3::new(toward.x, toward.y, 0.0) * h.base * g.g.r(0.2, 0.6);
         }
         let dies = dead || (part.len() <= 14 && part.len() >= 3 && g.g.f() < h.dead * 0.30);
