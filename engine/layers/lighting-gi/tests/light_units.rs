@@ -242,7 +242,7 @@ float3 stone(float rho)
 struct Fr {{ float4 sun; float4 sun_w; float4 sky_w; float4 basis_u; }};
 static Fr fr;
 static const float PI = 3.14159265;
-{}{}{}{}{}{}{}{}{}
+{}{}{}{}{}{}{}{}
 void light() {{ tuft_near = 1.0; fr.sun = float4(L, 0.0); fr.sun_w = float4(S, 0.0); fr.sky_w = float4(K, 0.0); fr.basis_u = float4(UP, 0.0); }}
 float4 blade(float rho)
 {{
@@ -254,7 +254,7 @@ float4 blade(float rho)
 float4 canopy(float rho)
 {{
     light();
-    float3 gcol = rho, gn = UP, up = UP;
+    float3 gcol = rho, gn = UP, up = UP, ground_sun, ground_lit;
     float3 foot_light = 1.0;
     struct {{ float open; }} fl0;
     fl0.open = 1.0;
@@ -263,9 +263,9 @@ float4 canopy(float rho)
 {}    return float4(c, share);
 }}
 "#, whole("layers/lighting-gi/shaders/foliage_light.slang", "\u{0}"), line(f, "static float tuft_h ="), line(f, "static float tuft_near ="),
-        block(f, "float cyl_lambert("), block(f, "float cuticle_spec("), block(f, "float3 leaf_shade("), block(f, "float3 leaf_shade2("),
+        block(f, "float2 cyl_lambert("), block(f, "float cuticle_spec("), block(f, "float3 leaf_shade2("),
         line(f, "float tuft_vis_sun("), line(f, "float tuft_vis_sky("),
-        lines(f, "float ls = dot(lit,", "float share ="), lines(f, "float3 ground_sun =", "float3 ground_lit ="), line(f, "share = saturate(dot(direct,")));
+        lines(f, "float ls = dot(lit,", "float share ="), line(f, "ground_sun = gcol") + &line(f, "ground_lit = ground_sun"), line(f, "share = saturate(dot(direct,")));
 
     let f = "layers/shrubs/shaders/near.slang";
     layer("shrub_near", format!(r#"
