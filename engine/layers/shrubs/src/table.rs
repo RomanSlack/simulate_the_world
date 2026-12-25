@@ -4,10 +4,12 @@
 use crate::forms::*;
 use crate::kinds::*;
 
+/// Where, how tall and when from the measured table; stems, bark and leaf colour stay as drawn before,
+/// so that `STW_SHRUB_KINDS=0` is the old picture and oak itself does not change with the mix.
 const OAK: ShrubKind = ShrubKind {
     name: "Gambel oak",
-    height_m: [1.5, 3.5, 6.0],
-    width: 0.75,
+    height_m: gambel_oak::GAMBEL_OAK.height_m,
+    width: gambel_oak::GAMBEL_OAK.width,
     foot: 0.16,
     lobes: 11,
     lobe_r: 0.40,
@@ -23,22 +25,22 @@ const OAK: ShrubKind = ShrubKind {
     lai: 3.5,
     refl: [0.076, 0.095, 0.041],
     trans: [0.066, 0.092, 0.012],
-    days: [125.0, 150.0, 278.0, 300.0],
-    autumn: [0.20, 0.12, 0.04],
+    days: gambel_oak::GAMBEL_OAK.days,
+    autumn: gambel_oak::GAMBEL_OAK.autumn,
     accent: [0.0; 3],
     accent_share: 0.0,
     accent_days: [0.0, 0.0],
     clonal: true,
-    share: [0.80, 0.35, 0.15, 0.25, 0.10, 0.25],
-    elev_m: [1200.0, 1350.0, 2500.0, 2800.0],
-    north: -0.2,
+    share: gambel_oak::GAMBEL_OAK.share,
+    elev_m: gambel_oak::GAMBEL_OAK.elev_m,
+    north: gambel_oak::GAMBEL_OAK.north,
 };
 /// Numbers of the bigtooth maple agent (docs/research/species/bigtooth-maple.md): FIA stands and
 /// crowns; the leaf is oak's until its own measured one is compared.
 const MAPLE: ShrubKind = ShrubKind {
     name: "bigtooth maple",
     height_m: [3.0, 6.5, 10.5],
-    width: 0.60,
+    width: 0.51,
     share: [0.06, 0.60, 0.02, 0.01, 0.15, 0.04],
     elev_m: [1400.0, 1650.0, 2390.0, 2600.0],
     north: 0.5,

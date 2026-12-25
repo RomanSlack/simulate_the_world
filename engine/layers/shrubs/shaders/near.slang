@@ -109,7 +109,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         // camera. Oak and maple: the lobes' boughs leave four shared, crooked ramets at the bend.
         uint k = e / segs, j = e % segs, half_n = segs / 2u;
         float4 lb = lobe(seed, k, lobes, kind);
-        float3 tip = float3(lb.xy * r, lerp(k_form.y, 1.0, lb.z) * h);
+        float3 tip = float3(lb.xy * r, lerp(k_form.y * closed, 1.0, lb.z) * h);
         uint tk = kind == 0u ? k % ramets : k;
         float3 tl = lobe(seed, tk, lobes, kind).xyz * float3(r, r, h);
         float3 root = float3(tl.xy * (kind == 0u ? k_form.z : 0.18), -0.12);
@@ -151,7 +151,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * (kind == 0u ? 0.62 : 0.62)) * pow(0.25 + 0.75 * h2.x, 0.4);
         q.z = clamp(q.z, 0.03 + 0.05 * h2.y, 1.02);
         if (kind == 0u)
-            q.z = lerp(k_form.y, 1.0, q.z);
+            q.z = lerp(k_form.y * closed, 1.0, q.z);
         p = float3(q.xy * r, q.z * h);
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));

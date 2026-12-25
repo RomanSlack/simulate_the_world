@@ -6,9 +6,7 @@
 //! Lengths that decide something are integers in 2^-8 m: which clones exist, which points and
 //! stems lie inside. Heights and distances are floats.
 
-#[path = "../kinds.rs"]
-mod kinds;
-use kinds::*;
+use crate::kinds::*;
 
 /// Oak for the kind table. Stem numbers are for a crown of the 2 m lattice (radius 1.4 m), which
 /// stands for several stems of a clone.
