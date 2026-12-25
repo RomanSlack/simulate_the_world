@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! GroundMin::new   once per placement (a worker thread): lowest ground per cell
-//! Skyline::new     once per eye position: per direction, the steepest ground up to each distance
+//! Skyline::new     once per eye position: per direction asked for, the steepest ground up to each distance
 //! Skyline::hides   per instance: two to a few table reads
 //! ```
 //!
@@ -22,10 +22,13 @@
 //! Frame: any fixed local axes with z up (trees-broadleaf's anchor ENU). Curvature is in the
 //! heights: give the z of the ground point in that frame, not its height above the ellipsoid.
 
+use std::sync::Arc;
+
 use glam::DVec3;
 
 /// Directions of the table (0.5 degrees each).
 const BINS: usize = 720;
+const TURN: f64 = std::f64::consts::TAU / BINS as f64;
 /// Ground nearer than this is never used (m).
 const FIRST_M: f64 = 6.0;
 /// Each distance of the table over the one before.
@@ -106,62 +109,72 @@ impl GroundMin {
     }
 }
 
-/// The steepest ground in every direction, by distance, from one eye.
+/// The steepest ground in every direction, by distance, from one eye. A direction is worked
+/// out when it is first asked for, so the cost follows what is in view.
 pub struct Skyline {
+    ground: Arc<GroundMin>,
     /// Eye it was made for.
     pub eye: DVec3,
     slack: f32,
-    steps: usize,
-    /// `[bin * steps + k]`: largest (z - eye z) / distance over the distances 0 to k.
-    slope: Vec<f32>,
+    /// Distances of the table, and the level whose cells are wide enough there.
+    dist: Vec<(f64, usize)>,
+    /// `[bin][k]`: largest (z - eye z) / distance over the distances 0 to k; empty: not asked for.
+    slope: Vec<Vec<f32>>,
 }
 
 impl Skyline {
     /// `slack` (radians): two or three pixels.
-    pub fn new(ground: &GroundMin, eye: DVec3, slack: f64) -> Self {
+    pub fn new(ground: Arc<GroundMin>, eye: DVec3, slack: f64) -> Self {
         let reach = std::f64::consts::SQRT_2 * ground.half_m;
         let steps = ((reach / FIRST_M).ln() / RATIO.ln()).ceil() as usize + 1;
-        let turn = std::f64::consts::TAU / BINS as f64;
-        let dist: Vec<(f64, usize)> = (0..steps)
+        let dist = (0..steps)
             .map(|k| {
                 let d = FIRST_M * RATIO.powi(k as i32);
-                let level = (0.5 * turn * d / ground.cell_m).log2().ceil().max(0.0) as usize;
+                let level = (0.5 * TURN * d / ground.cell_m).log2().ceil().max(0.0) as usize;
                 (d, level.min(ground.levels.len() - 1))
             })
             .collect();
-        let mut slope = Vec::with_capacity(BINS * steps);
-        for b in 0..BINS {
-            let (s, c) = ((b as f64 + 0.5) * turn).sin_cos();
-            let mut top = OPEN;
-            for &(d, level) in &dist {
-                let z = ground.low(level, eye.x + d * c, eye.y + d * s);
+        Skyline { ground, eye, slack: slack as f32, dist, slope: vec![Vec::new(); BINS] }
+    }
+
+    fn look(&self, bin: usize) -> Vec<f32> {
+        let (s, c) = ((bin as f64 + 0.5) * TURN).sin_cos();
+        let mut top = OPEN;
+        self.dist
+            .iter()
+            .map(|&(d, level)| {
+                let z = self.ground.low(level, self.eye.x + d * c, self.eye.y + d * s);
                 if z > OPEN {
-                    top = top.max(((z as f64 - eye.z) / d) as f32);
+                    top = top.max(((z as f64 - self.eye.z) / d) as f32);
                 }
-                slope.push(top);
-            }
-        }
-        Skyline { eye, slack: slack as f32, steps, slope }
+                top
+            })
+            .collect()
     }
 
     /// Whether the ground hides all of an upright thing: `foot` relative to the eye (same
     /// axes), its `radius` around the vertical through the foot, and its top, `height` above
     /// the foot.
-    pub fn hides(&self, foot: DVec3, radius: f64, height: f64) -> bool {
+    pub fn hides(&mut self, foot: DVec3, radius: f64, height: f64) -> bool {
         let d = foot.x.hypot(foot.y);
         let near = d - radius;
         if near <= FIRST_M {
             return false;
         }
-        let k = ((near / FIRST_M).ln() / RATIO.ln()) as usize;
+        let k = (((near / FIRST_M).ln() / RATIO.ln()) as usize).min(self.dist.len() - 1);
         let top = foot.z + height;
         let slope = (top / if top > 0.0 { near } else { d + radius }) as f32;
         // a slope of s is an angle whose change costs 1 + s^2
         let need = slope + self.slack * (1.0 + slope * slope);
-        let per = BINS as f64 / std::f64::consts::TAU;
-        let mid = foot.y.atan2(foot.x) * per + BINS as f64;
-        let half = (radius / d).asin() * per;
-        ((mid - half).floor() as usize..=(mid + half).floor() as usize).all(|b| self.slope[b % BINS * self.steps + k.min(self.steps - 1)] > need)
+        let mid = foot.y.atan2(foot.x) / TURN + BINS as f64;
+        let half = (radius / d).asin() / TURN;
+        ((mid - half).floor() as usize..=(mid + half).floor() as usize).all(|b| {
+            let b = b % BINS;
+            if self.slope[b].is_empty() {
+                self.slope[b] = self.look(b);
+            }
+            self.slope[b][k] > need
+        })
     }
 }
 
@@ -172,17 +185,17 @@ mod tests {
     const HALF: f64 = 1200.0;
     const CELL: f64 = 12.0;
 
-    /// Rolling ground with a ridge that has a notch 30 m wide, and holes.
+    /// Rolling ground with a ridge that has a notch 30 m wide.
     fn ground(x: f64, y: f64) -> f64 {
         let ridge = 60.0 * (-((x - 400.0) / 50.0).powi(2)).exp();
         let notch = if (y - 80.0).abs() < 15.0 { 0.0 } else { 1.0 };
         ridge * notch + 6.0 * (x / 37.0).sin() * (y / 53.0).cos() + 0.02 * y
     }
 
-    fn field() -> GroundMin {
+    fn field() -> Arc<GroundMin> {
         let n = GroundMin::side(HALF, CELL) + 1;
         let z: Vec<f32> = (0..n * n).map(|k| GroundMin::at(HALF, CELL, k)).map(|[x, y]| ground(x, y) as f32).collect();
-        GroundMin::new(HALF, CELL, &z)
+        Arc::new(GroundMin::new(HALF, CELL, &z))
     }
 
     /// A ray from the eye to a point, 0.5 m steps over the true ground.
@@ -202,7 +215,7 @@ mod tests {
         let (mut hidden, mut found) = (0, 0);
         for (ex, ey, up) in [(0.0, 0.0, 2.0), (-300.0, 200.0, 2.0), (340.0, -100.0, 8.0), (0.0, 80.0, 1.7), (100.0, -400.0, 150.0)] {
             let eye = DVec3::new(ex, ey, ground(ex, ey) + up);
-            let sky = Skyline::new(&g, eye, 0.0);
+            let mut sky = Skyline::new(g.clone(), eye, 0.0);
             for i in 0..38 {
                 for j in 0..38 {
                     let (x, y) = (-1080.0 + 57.0 * i as f64, -1070.0 + 57.3 * j as f64);
@@ -223,10 +236,10 @@ mod tests {
     #[test]
     fn open_ground_missing_data_and_outside_hide_nothing() {
         let n = GroundMin::side(HALF, CELL) + 1;
-        let flat = GroundMin::new(HALF, CELL, &vec![0.0; n * n]);
-        let none = GroundMin::new(HALF, CELL, &vec![f32::NAN; n * n]);
+        let flat = Arc::new(GroundMin::new(HALF, CELL, &vec![0.0; n * n]));
+        let none = Arc::new(GroundMin::new(HALF, CELL, &vec![f32::NAN; n * n]));
         for (g, eye) in [(&flat, DVec3::Z * 2.0), (&none, DVec3::Z * -50.0), (&flat, DVec3::new(9000.0, 0.0, -90.0))] {
-            let sky = Skyline::new(g, eye, 0.002);
+            let mut sky = Skyline::new(g.clone(), eye, 0.002);
             for k in 0..400 {
                 let (s, c) = (k as f64 * 0.7).sin_cos();
                 let d = 3.0 + 2.5 * k as f64;
