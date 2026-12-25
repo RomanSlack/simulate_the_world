@@ -18,7 +18,7 @@ Code: `layers/terrain/src/landforms/moraines.rs`. Boulders, matrix, colour and m
 | direction of ridges at 20 m | gradient energy along the fall over across: 0.55 where the coarse ground bends across the fall, 1.09 where it bends along it | M, 6 windows |
 | small ridges over 0.3 m, ridged ground without big laterals | spacing 33 to 43 m (medians), p10 to p90 16 to 63 m; height 1.1 to 1.5 m, p10 to p90 0.4 to 6 m | M, 4 windows, profiles of 140 m |
 | rough patches | local relief p90 over p10 about 2; as rough in hollows as on humps | M |
-| lateral flanks | 27 to 34 degrees in the upper half of the slopes | M; till.md has 30 to 34 for the steepest 20 m |
+| lateral flanks | Bells: 29 to 33 degrees (median to upper quartile of the slope) | M, 2 windows; till.md has 30 to 34 for the steepest 20 m |
 
 ## Process and law
 
