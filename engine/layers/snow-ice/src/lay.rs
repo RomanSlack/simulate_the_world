@@ -27,7 +27,8 @@ pub const BAKED_W: [u32; 3] = [12, 14, 15];
 pub const MIPS: u32 = 8;
 /// Anchor lattice (degrees): at most 1.4 km from the camera, inside the finest grid's 3 km.
 pub const ANCHOR_DEG: f64 = 1.0 / 40.0;
-/// Rank blocks (m) and quantiles kept per block.
+/// Rank blocks are cut between fixed parallels and meridians, a whole number per anchor step, so
+/// ground keeps its rank when the grid moves: about this wide (m). Quantiles kept per block.
 const BLOCK_M: f64 = 1000.0;
 const Q: usize = 33;
 /// Encoding: rank z = (r - 0.5) x Z_SPAN, lost standard deviation = g x S_SPAN.
@@ -58,7 +59,9 @@ impl Season {
         // Wasatch snowpack: peak near 1 April, gone from open slopes by late June; the new
         // season starts in October.
         let t = ((day_of_year - 75.0) / 75.0).clamp(0.0, 1.0) as f32;
-        let melt = if day_of_year > 280.0 { 0.0 } else { t * t * (3.0 - 2.0 * t) };
+        // The sun's say fades over 40 autumn days: no reshuffle of the field in one step.
+        let a = ((305.0 - day_of_year) / 40.0).clamp(0.0, 1.0) as f32;
+        let melt = t * t * (3.0 - 2.0 * t) * a * a * (3.0 - 2.0 * a);
         // No measured storm wind: the Wasatch storm wind, from the west-northwest (assumption).
         Season { winds: if winds.is_empty() { vec![(115.0, 1.0)] } else { winds }, decl, melt }
     }
@@ -258,7 +261,8 @@ pub fn bake_level(ground: &Ground, a: (i32, i32), n: usize, cell_m: f64, baked_w
         })
         .collect();
     let v: Vec<f32> = score.iter().map(|s| s.0).collect();
-    let mut z = ranks(&v, &steep, n, (BLOCK_M / cell_m).round() as usize);
+    let block = |step_m: f64| step_m / (step_m / BLOCK_M).round().max(1.0) / cell_m;
+    let mut z = ranks(&v, &steep, n, [block(ANCHOR_DEG * M_PER_DEG * cos0), block(ANCHOR_DEG * M_PER_DEG)]);
     let smooth = Grid { h: tpi.first().map_or(&h, |t| &t.1), n, cell: cell_m as f32 };
     let flat: Vec<f32> = (0..n * n)
         .into_par_iter()
@@ -289,19 +293,27 @@ pub fn ecef(lat_deg: f64, lon_deg: f64, h: f64) -> [f64; 3] {
     [(v + h) * la.cos() * lo.cos(), (v + h) * la.cos() * lo.sin(), (v * (1.0 - e2) + h) * la.sin()]
 }
 
-/// Normal rank of each value among the holding (not steep) cells around it: quantiles per block,
-/// blended between the four nearest block centres.
-fn ranks(v: &[f32], steep: &[f32], n: usize, block: usize) -> Vec<f32> {
-    let b = (n as f32 / block as f32).round().max(1.0) as usize;
-    let side = n as f32 / b as f32;
-    let table: Vec<[f32; Q]> = (0..b * b)
+/// Normal rank of each value among the holding (not steep) cells around it: quantiles per block
+/// (`side` cells east and north, one corner on the grid centre), blended between the four nearest
+/// block centres.
+fn ranks(v: &[f32], steep: &[f32], n: usize, side: [f64; 2]) -> Vec<f32> {
+    let c0 = n as f64 / 2.0;
+    // Whole blocks on either side of the centre; the strip outside joins the last one.
+    let half = side.map(|s| (c0 / s).floor().max(1.0));
+    let b = half.map(|h| 2 * h as usize);
+    let table: Vec<[f32; Q]> = (0..b[0] * b[1])
         .into_par_iter()
         .map(|k| {
-            let span = |i: usize| (i as f32 * side) as usize..(((i + 1) as f32 * side) as usize).min(n);
+            let span = |i: usize, a: usize| {
+                let e = |i: usize| (c0 + (i as f64 - half[a]) * side[a]).round() as usize;
+                let hi = if i + 1 == b[a] { n } else { e(i + 1) };
+                (if i == 0 { 0 } else { e(i) })..hi.min(n)
+            };
             let mut s: Vec<f32> = Vec::new();
             let mut all: Vec<f32> = Vec::new();
-            for y in span(k / b).step_by(1 + block / 160) {
-                for x in span(k % b).step_by(1 + block / 160) {
+            let step = 1 + side[0] as usize / 160;
+            for y in span(k / b[0], 1).step_by(step) {
+                for x in span(k % b[0], 0).step_by(step) {
                     all.push(v[y * n + x]);
                     if steep[y * n + x] < 0.5 {
                         s.push(v[y * n + x]);
@@ -326,11 +338,11 @@ fn ranks(v: &[f32], steep: &[f32], n: usize, block: usize) -> Vec<f32> {
     (0..n * n)
         .into_par_iter()
         .map(|k| {
-            let c = |i: usize| ((i as f32 + 0.5) / side - 0.5).clamp(0.0, b as f32 - 1.0);
-            let (fx, fy) = (c(k % n), c(k / n));
+            let c = |i: usize, a: usize| ((i as f64 + 0.5 - c0) / side[a] + half[a] - 0.5).clamp(0.0, b[a] as f64 - 1.0) as f32;
+            let (fx, fy) = (c(k % n, 0), c(k / n, 1));
             let (x0, y0) = (fx as usize, fy as usize);
             let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-            let r = |i: usize, j: usize| cdf(&table[(y0 + j).min(b - 1) * b + (x0 + i).min(b - 1)], v[k]);
+            let r = |i: usize, j: usize| cdf(&table[(y0 + j).min(b[1] - 1) * b[0] + (x0 + i).min(b[0] - 1)], v[k]);
             let p = (r(0, 0) * (1.0 - tx) + r(1, 0) * tx) * (1.0 - ty) + (r(0, 1) * (1.0 - tx) + r(1, 1) * tx) * ty;
             probit(p)
         })
@@ -389,7 +401,7 @@ pub fn dust(load: f32) -> [f32; 3] {
 /// Dust load (see [`dust`]) of settled snow in midwinter and at the end of melt: the Wasatch gets
 /// spring dust storms from the Great Basin (estimates; optics has the measured spectra).
 pub const DUST_WINTER: f32 = 0.004;
-pub const DUST_MELT: f32 = 0.14;
+pub const DUST_MELT: f32 = 0.10;
 pub const DUST_KAPPA: [f32; 3] = [0.665, 1.0, 1.888];
 
 #[cfg(test)]
@@ -484,6 +496,36 @@ mod tests {
         let c = |f: &dyn Fn(&(f32, f32)) -> f32| pairs.iter().map(f).sum::<f32>() / n;
         let r = c(&|p| (p.0 - ma) * (p.1 - mb)) / (c(&|p| (p.0 - ma).powi(2)) * c(&|p| (p.1 - mb).powi(2))).sqrt();
         assert!(r > 0.85, "correlation {r}");
+    }
+
+    /// Ground keeps its rank when the camera crosses an anchor line and the grid jumps.
+    #[test]
+    fn ranks_do_not_move_with_the_anchor() {
+        let s = Season::new(35.0, vec![(90.0, 1.0)]);
+        // 12 m cells: one anchor step is 231.65 cells north, so compare at the nearest cell.
+        let (n, cell) = (768, 12.0);
+        let (a, b) = (bake_level(&hills, A, n, cell, BAKED_W[1], &s), bake_level(&hills, (A.0 + 1, A.1), n, cell, BAKED_W[1], &s));
+        let step = ANCHOR_DEG * M_PER_DEG / cell;
+        let (mut sum, mut flips, mut count) = (0.0, 0, 0);
+        for y in 300..700 {
+            for x in 100..668 {
+                let (za, zb) = (a.z[y * n + x], b.z[(y as f64 - step).round() as usize * n + x]);
+                let d = (cover(0.5, za, a.lost[y * n + x].sqrt()) - cover(0.5, zb, b.lost[(y as f64 - step).round() as usize * n + x].sqrt())).abs();
+                sum += d;
+                flips += i32::from(d > 0.5);
+                count += 1;
+            }
+        }
+        let (mean, share) = (sum / count as f32, flips as f32 / count as f32);
+        eprintln!("anchor step: cover changes {mean} on average, {share} flips");
+        assert!(mean < 0.02 && share < 0.01, "mean {mean} flips {share}");
+    }
+
+    #[test]
+    fn the_season_turns_without_a_jump() {
+        let m = |d: f64| Season::new(d, Vec::new()).melt;
+        assert!((0..366).all(|d| (m(f64::from(d)) - m(f64::from(d + 1).min(365.0))).abs() < 0.05));
+        assert!(m(170.0) == 1.0 && m(320.0) == 0.0);
     }
 
     #[test]

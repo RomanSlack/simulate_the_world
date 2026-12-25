@@ -502,8 +502,11 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float lost = 0.0;
         // On faces the pattern runs level, four times longer than high: ledges. The height is
         // planet-fixed to centimetres (the anchor's tangent plane plus the sphere's drop).
+        // Both patterns blend over steep 0.4 to 0.6: no line at the foot of a cliff.
         LatticePoint3 lf = lp;
-        if (steep > 0.5)
+        float ledge = smoothstep(0.4, 0.6, steep);
+        float mix_rms = rsqrt(ledge * ledge + (1.0 - ledge) * (1.0 - ledge));
+        if (ledge > 0.0)
         {
             float3 q = F.lay_rel.xyz + p;
             float2 qh = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz));
@@ -524,7 +527,12 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                     OctaveSeed3 os;
                     os.s = F.oct[o].xyz;
                     os.off = F.off[o].xyz;
-                    z += amp * m * F.alb_aged.w * gnoise3(lf, w, os).x;
+                    float g = 0.0;
+                    if (ledge > 0.0)
+                        g += ledge * gnoise3(lf, w, os).x;
+                    if (ledge < 1.0)
+                        g += (1.0 - ledge) * gnoise3(lp, w, os).x;
+                    z += amp * m * F.alb_aged.w * mix_rms * g;
                 }
                 lost += amp * amp * (1.0 - m * m);
             }
@@ -587,7 +595,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     // thinning edge, in patches. exp(-u sqrt(kappa load)): Kokhanovsky et al. 2018.
     if (F.lay_cell.w > 0.0 && lay.w > 0.0)
     {
-        float load = F.lay_cell.w * settled * lay.w * saturate(0.25 + 0.55 * lay.dose + 0.9 * thin + 0.5 * pockets);
+        float load = F.lay_cell.w * settled * lay.w * saturate(0.06 + 0.28 * saturate(lay.dose - 0.4) + 0.8 * thin + 0.4 * pockets);
         alb *= exp(-sqrt(load * float3(0.665, 1.0, 1.888))); // lay::DUST_KAPPA
     }
     // Packed grains below the drift band. Filter on the longer surface
