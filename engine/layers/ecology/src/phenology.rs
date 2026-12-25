@@ -132,10 +132,13 @@ pub fn mean(kind: Kind, days: f32) -> Plant {
 ///
 /// Curing: greenness of 113 perennial grass plots at 1,300 to 2,000 m. Greening: a quarter of the
 /// yearly rise by day 90 at Onaqui, 80% in April. Higher ground is 2.7 days later per 100 m, measured
-/// from 1,340 to 1,780 m; above that an extrapolation (docs/research/grass-year.md).
+/// from 1,340 to 1,780 m (docs/research/grass-year.md). Above that no plots: up to `GRASS_UPSLOPE_DAYS`
+/// more before they cure keep the mountain meadows green in late June, as they were tuned.
 pub fn grass_dry(doy: f32, elevation_m: f32) -> f32 {
-    let d = doy - GRASS_DAYS_PER_M * (elevation_m.clamp(GRASS_RANGE_M[0], GRASS_RANGE_M[1]) - GRASS_LEVEL_M);
-    1.0 - smoothstep(GRASS_GREENING[0], GRASS_GREENING[1], d) * (1.0 - smoothstep(GRASS_CURING[0], GRASS_CURING[1], d))
+    let z = elevation_m.clamp(GRASS_RANGE_M[0], GRASS_RANGE_M[1]);
+    let d = doy - GRASS_DAYS_PER_M * (z - GRASS_LEVEL_M);
+    let late = GRASS_UPSLOPE_DAYS * smoothstep(GRASS_UPSLOPE_M[0], GRASS_UPSLOPE_M[1], z);
+    1.0 - smoothstep(GRASS_GREENING[0], GRASS_GREENING[1], d) * (1.0 - smoothstep(GRASS_CURING[0], GRASS_CURING[1], d - late))
 }
 
 /// `dry` against the owner's bench on 25 June, for which the layers' colours were tuned: the share
@@ -149,6 +152,9 @@ pub const GRASS_CURING: [f32; 2] = [98.0, 230.0];
 pub const GRASS_LEVEL_M: f32 = 1600.0;
 pub const GRASS_DAYS_PER_M: f32 = 0.027;
 pub const GRASS_RANGE_M: [f32; 2] = [1200.0, 3300.0];
+pub const GRASS_UPSLOPE_M: [f32; 2] = [1750.0, 2700.0];
+/// An estimate, see `grass_dry`.
+pub const GRASS_UPSLOPE_DAYS: f32 = 35.0;
 /// `grass_dry` at the owner's bench (1,290 m) on 25 June 2012, day 177.
 pub const GRASS_JUNE: f32 = 0.7342;
 
@@ -266,8 +272,9 @@ mod tests {
             }
             assert_eq!((grass_dry(366.0, z), grass_dry(1.0, z)), (1.0, 1.0));
         }
-        // half cured 2.7 days later per 100 m
-        assert!((grass_dry(164.0, 1600.0) - grass_dry(174.8, 2000.0)).abs() < 1e-3);
+        // 2.7 days later per 100 m where it was measured; mountain meadows green on 25 June, straw in October
+        assert!((grass_dry(164.0, 1600.0) - grass_dry(166.7, 1700.0)).abs() < 1e-3);
+        assert!(grass_dry(177.0, 2700.0) < 0.05 && grass_dry(290.0, 2700.0) > 0.95);
         assert!((grass_dry(177.0, 1290.0) - GRASS_JUNE).abs() < 1e-3);
         assert!(grass_since_june(GRASS_JUNE) == [0.0, 0.0] && grass_since_june(1.0) == [0.0, 1.0] && grass_since_june(0.0) == [1.0, 0.0]);
     }
@@ -284,20 +291,23 @@ mod tests {
         assert_eq!(get("GRASS_GREENING"), GRASS_GREENING);
         assert_eq!(get("GRASS_CURING"), GRASS_CURING);
         assert_eq!(get("GRASS_RANGE_M"), GRASS_RANGE_M);
+        assert_eq!((get("GRASS_UPSLOPE_M"), get("GRASS_UPSLOPE_DAYS")), (GRASS_UPSLOPE_M.to_vec(), vec![GRASS_UPSLOPE_DAYS]));
         assert_eq!((get("GRASS_LEVEL_M"), get("GRASS_DAYS_PER_M"), get("GRASS_JUNE")), (vec![GRASS_LEVEL_M], vec![GRASS_DAYS_PER_M], vec![GRASS_JUNE]));
         for line in [
-            "doy - GRASS_DAYS_PER_M * (clamp(elevation_m, GRASS_RANGE_M.x, GRASS_RANGE_M.y) - GRASS_LEVEL_M)",
-            "1.0 - smoothstep(GRASS_GREENING.x, GRASS_GREENING.y, d) * (1.0 - smoothstep(GRASS_CURING.x, GRASS_CURING.y, d))",
+            "float z = clamp(elevation_m, GRASS_RANGE_M.x, GRASS_RANGE_M.y);",
+            "doy - GRASS_DAYS_PER_M * (z - GRASS_LEVEL_M);",
+            "GRASS_UPSLOPE_DAYS * smoothstep(GRASS_UPSLOPE_M.x, GRASS_UPSLOPE_M.y, z);",
+            "1.0 - smoothstep(GRASS_GREENING.x, GRASS_GREENING.y, d) * (1.0 - smoothstep(GRASS_CURING.x, GRASS_CURING.y, d - late))",
             "saturate(float2(1.0 - dry / GRASS_JUNE, (dry - GRASS_JUNE) / (1.0 - GRASS_JUNE)))",
         ] {
             assert!(src.contains(line), "{line}");
         }
-        for (name, user, calls) in [
-            ("grass.slang: blades, far tufts, canopy", include_str!("../../grass/shaders/grass.slang"), 3),
-            ("shrubs.slang: openings", include_str!("../../shrubs/shaders/shrubs.slang"), 1),
-            ("steppe.slang: far steppe", include_str!("../../materials/shaders/include/steppe.slang"), 1),
+        for (name, user, call, calls) in [
+            ("grass.slang: blades, far tufts, canopy", include_str!("../../grass/shaders/grass.slang"), "= grass_year(", 3),
+            ("shrubs.slang: openings", include_str!("../../shrubs/shaders/shrubs.slang"), "grass_dry(F.season.x, hh)", 1),
+            ("steppe.slang: far steppe", include_str!("../../materials/shaders/include/steppe.slang"), "grass_dry(F.steppe_sage.z, ", 1),
         ] {
-            assert!(user.contains("ecology/shaders/grass_year.slang\"") && user.matches("grass_dry(").count() == calls, "{name}");
+            assert!(user.contains("ecology/shaders/grass_year.slang\"") && user.matches("grass_dry(").count() == 1 && user.matches(call).count() == calls, "{name}");
         }
     }
 

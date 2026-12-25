@@ -264,3 +264,7 @@ The height window now carries exposed cliff exclusion in the first wet mask chan
   - 60 to 70% of `grass.draw` is pixel shading (probe with a constant shade). `straw_fs` serves everything past 20 m: coverage first, light only where something is left, no branches for forbs and wood. A drawn instance is a group of 8 blades.
   - Blades are drawn far to near (`order.slang`, from lanes perf and scout-antialias). They blend by coverage and write depth, so near first cut dark pits into the tufts behind.
   - A thin blade writes depth, so every later lookup by depth is at the blade, not at the ground seen through it. For snow that gave white cones (open seed heads over bare ground). The resolve now takes the snow of the nearest pixel without a blade. Any new pass that adds ground cover from `vis.depth` needs the same care.
+
+### 2026-12-25, one drying curve (fix-drygrass)
+
+The cured share now follows `stw_ecology::phenology::grass_dry(day, height)` at each root, spring and New Year included. It replaces `green_delay` and the share the CPU wrote per day; blades, far tufts and canopy read the same value, and the far steppe and the openings between shrubs use the same function. The species table still holds the owner's bench on 25 June. Above about 1,800 m the later curing (up to 35 days more) is an estimate that keeps the old June look of mountain meadows; no plots reach there. Aspect is missing: north slopes cure 14 days after south slopes (scout-grassyear). Not rendered yet.

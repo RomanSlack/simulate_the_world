@@ -10,6 +10,8 @@
 //
 // Loops have constant trip counts and no `break` or `continue` (they hung the L40S).
 
+#include "../../../ecology/shaders/grass_year.slang"
+
 static const float SHRUB_H = 1.0;   // tallest plant (m)
 static const float TUFT_H = 0.62;
 
