@@ -19,6 +19,39 @@ The weather.snowfall pass composites depth-tested airborne flakes and
 extinction in HDR after TAA and before camera optics. It never deposits
 mass. Three periodic 6, 18 and 54 m ECEF cubes bound the local work.
 
+### Proposed: one function for snow or rain (hold-storm, 2026-12-25, not built)
+
+Today two functions named `snow_share` decide it: `day.rs` for what falls (date, latitude,
+height; half snow at 0.75 C) and `snow-ice/src/storm.rs` for what reaches the ground (the
+event's temperature; half at 0.5 C). `tests/storm_contract.rs` compares them and prints the
+two snow lines by month (ignored until this is built). Weather would publish:
+
+```rust
+/// Air temperature at a place and height, C. Inside an event: the event's own, carried from
+/// its height with the lapse rate, blended by the event's weight. Elsewhere: the storm of that date.
+pub fn air_c(unix_s: f64, lat_deg: f64, altitude_m: f64, event: Option<EventAir>) -> f64;
+pub struct EventAir { pub temp_c: f64, pub altitude_m: f64, pub weight: f64 }
+/// Share of the water that falls as snow.
+pub fn snow_share(temp_c: f64, humidity: f64, pressure_pa: f64) -> f64;
+```
+
+`snow-ice`, the falling flakes, the shafts and the wet ground would all call the second with the first.
+
+- **Can both temperatures come from one source?** Not yet. `day.rs` has a climate mean by
+  date and height. An event file has one temperature by hour and does not say for which height
+  (thaw.json snows at -8 C on 25 June). The files need one new field, the height of their
+  temperature. Then `air_c` can be the one source.
+- **The threshold is open, and weather decides.** Two measurements differ. Half snow at 2.0 C
+  at Salt Lake City airport (hourly reports, `constants-air.md` row 3, 411eb98b6). Half at
+  1.0 C as the mean of 6,883 stations, 0.7 C at 90 to 100% humidity and 2.2 C at 70 to 80%,
+  1.3 C at 80 to 90 kPa and 1.7 C at 70 to 80 kPa (`constants-snow-water.md` row 5, bed3ffd18).
+  The first is one dry, high, continental valley, the second a mean over many climates: in
+  dry or thin air a flake cools by evaporation and stays frozen in warmer air. That is why the
+  proposed function takes humidity and pressure. The airport is still above the value for its
+  pressure alone.
+- **The storm's temperature is open too.** 6 C under the monthly mean in every storm is 3 to
+  8 C too cold at the airport from November to February (`constants-air.md` row 2).
+
 ## Measurements and log
 
 2026-12-13. Live 7.2 s walk at Lake Blanche, 1920x1080, L40S, exclusive

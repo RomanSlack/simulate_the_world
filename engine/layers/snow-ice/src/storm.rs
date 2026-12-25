@@ -222,12 +222,6 @@ impl Storm {
         t * t * (3. - 2. * t)
     }
 
-    /// Clearing index of the deck at any time. Outside the event it stays at its first or
-    /// last value, so the sky does not jump when the clock enters the event.
-    pub fn clearing(&self, time: f64) -> f32 {
-        self.at(time).map_or(self.samples[0].solar_fraction, |q| q.solar_fraction)
-    }
-
     pub fn at(&self, time: f64) -> Option<Snapshot> {
         if time < self.start {
             return None;

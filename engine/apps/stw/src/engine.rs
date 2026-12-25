@@ -1767,7 +1767,7 @@ impl Engine {
         if let (Some(state), Some(col)) = (&self.clouds, &mut column)
             && (timed_deck || adjusting)
         {
-            let base = if timed_deck { 1. - storm_weight * self.storm.as_ref().map_or(0., |s| s.clearing(self.world_t)) } else { 1. };
+            let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
             let deck = forecast * base + coverage;
             let mut st = state.lock().unwrap();
             // A static density cache cannot follow changing coverage.

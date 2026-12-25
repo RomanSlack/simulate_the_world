@@ -72,9 +72,8 @@ fn storm(hour: f64) -> (f32, f32, f32, f32) {
     let deck = 0.34 + 0.56 * smooth(11.5, 15., hour) - 0.56 * smooth(16.6, 19.2, hour);
     let deck = deck * smooth(0., 1.5, (hour - 3.).abs());
     let rain = smooth(14.1, 15.2, hour) * (1. - smooth(16.6, 17.6, hour));
-    // Wetness follows the rain up and then dries exponentially, past midnight too.
-    let dry = (-(hour - 17.).rem_euclid(24.) / DRY_H).exp();
-    let wet = if hour < 17. { smooth(14.4, 15.4, hour).max(dry) } else { dry };
+    // Wetness follows the rain up and then dries exponentially.
+    let wet = if hour < 17. { smooth(14.4, 15.4, hour) } else { (-(hour - 17.) / DRY_H).exp() };
     let mist = smooth(15.6, 17.4, hour) * (1. - smooth(19., 21.5, hour));
     (deck as f32, rain as f32, wet as f32, mist as f32)
 }

@@ -1,11 +1,5 @@
 //! `weather.map`, `weather.air` and `weather.air_composite` (ADR 0110).
-use std::ce        for (k, l) in column.layers[..2].iter().enumerate().filter(|(_, l)| l.cover > 0.01 && l.top_m > l.base_m) {
-            // This layer alone: the two overlap.
-            let mut one = column;
-            for other in (0..3).filter(|o| *o != k) {
-                (one.layers[other].cover, one.layers[other].cover_lod0) = (0., 0.);
-            }
-            let mut t = 0.;l::RefCell;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 
@@ -93,54 +87,25 @@ pub fn cloud_tau_near(camera: DVec3, snapshot: &stw_clouds::Snapshot, params: &s
     best as f32
 }
 
-/// Way from a drop back to where it left the cloud, per metre a second of the cloud's
-/// wind, after `fallen` metres: the lean of the shafts in air.slang.
-pub fn rain_lean_s(fallen: f64) -> f64 {
-    0.05 * fallen * (0.35 + 0.65 * (fallen / 1600.).clamp(0., 1.))
-}
-
-/// Rain at the eye in mm/h: the cloud this rain fell from, upwind along the lean of the
-/// drawn shafts, through the threshold `weather.map` applies.
+/// Rain at the eye in mm/h: the cloud column overhead through the threshold
+/// `weather.map` applies.
 pub fn rain_mm_h(camera: DVec3, cloud_s: f64, now: &Now, snapshot: &stw_clouds::Snapshot, params: &stw_clouds::CloudParams, noise: &stw_clouds::CloudNoise) -> f32 {
     let (lat, lon, h) = ecef_to_geodetic(camera);
-    let (east, north, up) = local_axes(lat.to_degrees(), lon.to_degrees());
-    let mut column = stw_clouds::cloud_column(camera, snapshot);
-    // The storm's cloud amount, as the shader scales its columns.
-    let deck = f64::from(now.deck.unwrap_or(1.));
-    for l in &mut column.layers {
-        l.cover *= deck;
-        l.cover_lod0 *= deck;
-        l.water_path_g_m2 *= deck;
-    }
-    // Optical depth and mean base of the low and middle cloud over a point at the eye's height.
-    let over = |foot: DVec3| {
-        // Bases weighted by depth, in clear air evenly, as weather.map does.
-        let (mut tau, mut base, mut weight) = (0., 0., 0.);
-        for (i, l) in column.layers[..2].iter().enumerate().filter(|(_, l)| l.cover > 0.01 && l.top_m > l.base_m) {
-            // This layer alone: the two overlap.
-            let mut one = column;
-            for o in (0..3).filter(|o| *o != i) {
-                (one.layers[o].cover, one.layers[o].cover_lod0) = (0., 0.);
-            }
-            let dz = (l.top_m - l.base_m) / 8.;
-            let mut t = 0.;
-            for k in 0..8 {
-                let z = l.base_m + (f64::from(k) + 0.5) * dz;
-                let s = stw_clouds::density::density_at(foot + up * (z - h), lat, lon, z, &one, cloud_s, 150., params, noise);
-                t += dz * f64::from(s.sigma_t_per_m);
-            }
-            tau += t;
-            base += (t + 0.001) * l.base_m;
-            weight += t + 0.001;
+    let up = normal_from_geodetic(lat, lon);
+    let column = stw_clouds::cloud_column(camera, snapshot);
+    let mut tau = 0f64;
+    let mut base = f64::MAX;
+    for l in column.layers[..2].iter().filter(|l| l.cover > 0.01 && l.top_m > l.base_m) {
+        base = base.min(l.base_m);
+        let dz = (l.top_m - l.base_m) / 8.;
+        for k in 0..8 {
+            let p = camera + up * (l.base_m + (f64::from(k) + 0.5) * dz - h);
+            tau += dz * f64::from(stw_clouds::cloud_density(p, cloud_s, 150., params, snapshot, noise).sigma_t_per_m);
         }
-        (tau, base / weight)
-    };
-    let fallen = over(camera).1 - h;
-    if fallen.is_nan() || fallen < 0. {
+    }
+    if h > base {
         return 0.;
     }
-    let low = &column.layers[0];
-    let tau = over(camera - (east * low.wind_u + north * low.wind_v) * rain_lean_s(fallen)).0;
     let t = ((tau as f32 / now.threshold - 1.) / 1.6).clamp(0., 1.);
     12. * now.rain * t * t * (3. - 2. * t)
 }
