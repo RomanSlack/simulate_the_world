@@ -102,6 +102,7 @@ fn cells(f: &MatFrame, turned: bool, shift: u32) -> Cells {
 /// Appends the tiles of one lattice that may hold a visible plant. `below`: the camera's height
 /// over the ground under it (m); the ground elsewhere is allowed to rise or fall by 35 percent of
 /// the distance.
+#[allow(clippy::too_many_arguments)]
 fn tiles_in_view(out: &mut Vec<[i32; 4]>, id: i32, c: &Cells, up: DVec3, below: f64, reach: f64, near: f64, planes: &[DVec4; 4]) {
     let cell = 0.5 * (c.ei.length() + c.ej.length());
     let root = 1i64 << 9;

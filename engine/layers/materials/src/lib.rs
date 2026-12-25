@@ -385,6 +385,9 @@ struct Patch {
     plants: Vec<u8>,
 }
 
+/// What one fill brings: the height patches, and the albedo grid when it moved.
+type Filled = (Vec<Patch>, Option<Vec<[u8; 4]>>);
+
 /// The albedo grid: its place and square-root rgb, wrapped.
 struct Tint {
     at: Option<GridAt>,
@@ -424,7 +427,7 @@ struct GroundGrid {
     density: wgpu::Texture,
     at: Cell<[Option<GridAt>; 2]>,
     jobs: mpsc::Sender<([Option<GridAt>; 2], [GridAt; 2])>,
-    done: mpsc::Receiver<(Vec<Patch>, Option<Vec<[u8; 4]>>)>,
+    done: mpsc::Receiver<Filled>,
     /// The windows the thread is filling.
     filling: Cell<Option<[GridAt; 2]>>,
 }
