@@ -117,6 +117,10 @@ fn gpu_matches_truth_and_naive_fails() {
         worst_naive_small > 0.1,
         "naive f32 should be off by decimetres on short offsets: {worst_naive_small}"
     );
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") && std::env::var_os("STW_SOFTWARE").is_none() {
+        eprintln!("GPU part skipped: STW_SKIP_GPU=1");
+        return;
+    }
     let probe = match RelOffsetProbe::new() {
         Ok(p) => p,
         Err(e) => {

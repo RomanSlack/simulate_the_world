@@ -86,6 +86,10 @@ fn bicubic_within_1cm_of_geoideval() {
 fn gpu_matches_cpu_on_same_grid() {
     let Some(g) = grid() else { return };
     let g5 = g.subsample(2);
+    if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") && std::env::var_os("STW_SOFTWARE").is_none() {
+        eprintln!("GPU part skipped: STW_SKIP_GPU=1");
+        return;
+    }
     let probe = match stw_planet_shape::gpu::GeoidProbe::new(&g5) {
         Ok(p) => p,
         Err(e) => {
