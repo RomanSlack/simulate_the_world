@@ -284,10 +284,12 @@ impl Mix {
 }
 
 /// Snow score that must be exceeded for snow to lie on a day of the year: broad fields in June,
-/// hollows under cliffs in late July, nothing in September, building up again from October to
-/// New Year. Periodic, so no day jumps.
+/// hollows under cliffs in July, nothing in September, building up again from October to New
+/// Year. The summer knots give the snow area of the median year 2016 to 2026 above 2,900 m
+/// (Sentinel-2, docs/research/snowline-wasatch.md of lane scout-snowline: 8.6 km2
+/// on 15 June, 1.2 on 1 July, 0.04 on 15 July). Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.00), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const YEAR: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.97), (196.0, 1.11), (213.0, 1.14), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
     let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
     let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
