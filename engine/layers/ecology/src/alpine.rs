@@ -235,6 +235,7 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wet: &(dyn Fn(f64, f64
             for j in j0 - rj..=j0 + rj {
                 let hs = hash(i, j, 101);
                 let (la, lo) = ((i as f64 + 0.15 + 0.7 * unit(hash(i, j, 102)) as f64) * ISLAND_LAT, (j as f64 + 0.15 + 0.7 * unit(hash(i, j, 103)) as f64) * ISLAND_LON);
+                let coslat = la.to_radians().cos(); // the tree's own latitude, not the window's
                 let (dy, dx) = ((la - lat) * M_PER_DEG, (lo - lon) * M_PER_DEG * coslat);
                 if dx * dx + dy * dy > radius_m * radius_m {
                     continue;
