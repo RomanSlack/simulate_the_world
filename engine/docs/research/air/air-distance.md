@@ -63,6 +63,13 @@ From the valley stand (40.7012 N 111.8588 W; peak positions and heights from mem
   `screen_reflection` reads the scene before the composite, so a mirrored range has no air at all. Under 2% within 1 km (alpine
   lakes); 30 to 50% for a range 20 km behind a valley lake. Sent to `view-lake`.
 
+## Independent check and photo views
+
+`scout-haze` (docs/research/valley-haze.md on its branch) reached the same result alone: 9.5 1/Mm at Great Basin NP for AOD .05, against 19.6
+in the engine, effective height 4.6 to 6.1 km. Its ground values for the photo days, 12 / 24 / 37 1/Mm (vv014 / vv009 / vv001, plus or minus a
+third, from city monitors), need `--aod` .056 / .113 / .174 with the stirred profile. At today's flags (.07 / .075 / .11) the engine now gives
+14.9 / 16.0 / 23.5: vv014 comes closer (before 27.5), vv009 and vv001 become clearer than their day. Those two days had city haze near the ground.
+
 ## Limits
 
 IMPROVE values are 24 h means with monthly mean humidity and leave out dust above 10 um; the sites are roughly 100 to 450 km from ONAQ.
