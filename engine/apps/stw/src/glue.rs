@@ -415,7 +415,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
-                    wgpu::BindGroupEntry { binding: 44, resource: wgpu::BindingResource::TextureView(gs) },
+                    wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(gs) },
                     wgpu::BindGroupEntry { binding: 42, resource: wgpu::BindingResource::TextureView(gt) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
                     wgpu::BindGroupEntry { binding: 38, resource: wgpu::BindingResource::TextureView(&self.alpine) },

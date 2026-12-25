@@ -49,7 +49,7 @@ Blind reviews on 2026-12-25 (olympus-air domes and vv014 lower slopes, RTX 4090,
 
 The reviewers name the reason: the shares are a flat tint with no blade, bush or shadow, so a smooth yellow-green ring remains around the rock. The first lane has grain there. **Recommendation: do not merge this as it stands.** Its usable parts are the depth field and the frayed rock edge.
 
-Not known: GPU cost, behaviour in motion, the one-frame upload of 22 MB when the window moves, and the look after the last two changes (tuft grain, thickets left in place).
+Not known: GPU cost, behaviour in motion (no flight across a window change), the one-frame upload of 22 MB when the window moves, and the look after the last two changes (tuft grain, thickets left in place).
 
 ## How we would know we were wrong
 
