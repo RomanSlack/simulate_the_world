@@ -10,7 +10,7 @@ for f in $FRAMES; do
   for k in off off2 $CUTS; do
     d=$OUT/$f/$k; mkdir -p "$d"; [[ $k = off* ]] && c= || c=${k//+/,}
     tools/gpu-lock --shared env STW_CUT="$c" STW_NEEDLES_LOG=1 STW_TALUS_LOG=1 timeout 170 "$BIN" --headless --no-hud --size 1920x1080 \
-      --shots-dir "$d" --warm "${WARM:-120}" --per-pass --stats "$d/stats.jsonl" --path dive-orbit-to-summit --shots "$f" $FULL "$@" > "$d/log.txt" 2>&1 \
+      --shots-dir "$d" --warm "${WARM:-250}" --exif 8,0.0025,100 --per-pass --stats "$d/stats.jsonl" --path dive-orbit-to-summit --shots "$f" $FULL "$@" > "$d/log.txt" 2>&1 \
       || echo "FAIL $f $k: $(tail -1 "$d/log.txt" | cut -c1-200)"
   done
   python3 - "$OUT/$f" $CUTS <<'P'
