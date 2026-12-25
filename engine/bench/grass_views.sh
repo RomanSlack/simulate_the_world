@@ -5,7 +5,7 @@ set -uo pipefail
 OUT=$(realpath -m "$1"); V=$2; shift 2; mkdir -p "$OUT"
 # Not the shaders: tools/remote copies newer files back and would undo edits made meanwhile.
 touch layers/grass/build.rs apps/stw/build.rs
-CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^error|panicked|error\[|\.slang\(" -A8 && exit 1
+CARGO_BUILD_JOBS=6 cargo build --release -p stw-app 2>&1 | grep -E "^error|panicked|error\[|\.slang\(" -A8; [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED, nothing rendered" >&2; exit 1; }
 BIN=$CARGO_TARGET_DIR/release/stw
 P=40.701214,-111.858794
 F=${FLAGS:---clouds --trees --grass --shrubs --rock --forest --materials analytic}

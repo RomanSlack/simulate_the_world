@@ -4,7 +4,7 @@
 # Views: vv001 (photo pose), steppe (its natural foreground), wide (same spot, phone lens), vv014, owner. BUILD=1 builds first.
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
-[ "${BUILD:-1}" = 1 ] && { cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|panicked|Finished" -A8 || true; }
+[ "${BUILD:-1}" = 1 ] && { cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|panicked|Finished" -A8; [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED, nothing rendered" >&2; exit 1; }; }
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 one() { # name, flags...

@@ -4,7 +4,7 @@
 # owner view (tools/valley-view-live pose, 2012-06-25T21:00) for each arm. Shared GPU lock per still.
 set -uo pipefail
 OUT=$1; shift
-cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8
+cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8; [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED, nothing rendered" >&2; exit 1; }
 BIN=$CARGO_TARGET_DIR/release/stw
 VIEWS=${VIEWS:-"vv014 owner"}
 WARM=${WARM:-400}

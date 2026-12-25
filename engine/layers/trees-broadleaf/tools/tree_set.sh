@@ -5,7 +5,7 @@ set -uo pipefail
 OUT=$(realpath -m "$1"); NAMES=${2:-near15 front side foot backlit creek tele}; shift 2; mkdir -p "$OUT"
 if [ "${BUILD:-1}" = 1 ]; then
   touch layers/trees-broadleaf/shaders/*.slang
-  CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)" -A12 && exit 1
+  CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)" -A12; [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED, nothing rendered" >&2; exit 1; }
 fi
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--trees --grass --shrubs --rock --forest --materials analytic"

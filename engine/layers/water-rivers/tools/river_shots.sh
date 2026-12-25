@@ -13,7 +13,7 @@ UTC=${UTC:-2012-06-25T21:00}
 COMMON="--headless --no-hud --size $SIZE --utc $UTC --trees --grass --materials analytic"
 skip() { case " ${SKIP:-} " in *" $1 "*) return 0 ;; esac; return 1; }
 if ! skip build; then
-  nice -n 10 cargo build --release -p stw-app -p stw-water-rivers 2>&1 | grep -E "^(error|warning: unused)|Finished" | tail -5
+  nice -n 10 cargo build --release -p stw-app -p stw-water-rivers 2>&1 | grep -E "^(error|warning: unused)|Finished" | tail -5; [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED, nothing rendered" >&2; exit 1; }
 fi
 if ! skip probe; then
   tools/gpu-lock --shared timeout 120 $B/rivers-probe | tee $O/probe.json
