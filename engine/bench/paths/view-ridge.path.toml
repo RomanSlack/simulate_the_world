@@ -1,0 +1,26 @@
+format = "stw.path/1"
+name = "view-ridge"
+planet = "wgs84"
+description = "Flying 50 to 800 m from the mountains: stills at the keys (frame = 100 t), bench/view_ridge.sh. Ellipsoid heights."
+
+[[segment]]
+kind = "fly"
+name = "views"
+key = [
+  # air: the olympus-air view of bench/swarm_set.sh
+  { t = 0.0, position = [40.65600000, -111.79000000, 2411.67], heading_deg = 95, pitch_deg = -8, roll_deg = 0.0, fov_y_deg = 45 },
+  # west: camera of refs/olympus/oblique/ref-22.png (olympus-west.path.toml)
+  { t = 2.0, position = [40.65631330, -111.78607387, 2478.65], heading_deg = 94.38588, pitch_deg = -0.52829, roll_deg = 0.0, fov_y_deg = 34.113 },
+  # face: camera of ref-9.png
+  { t = 4.0, position = [40.66225677, -111.78904092, 2444.88], heading_deg = 115.22745, pitch_deg = -3.9257, roll_deg = 0.0, fov_y_deg = 34.113 },
+  # close: 120 m over the west slope
+  { t = 6.0, position = [40.65600000, -111.77900000, 2471.82], heading_deg = 95, pitch_deg = -5, roll_deg = 0.0, fov_y_deg = 45 },
+  # canyon: up Big Cottonwood Canyon
+  { t = 8.0, position = [40.62650000, -111.75600000, 2128.56], heading_deg = 100, pitch_deg = -6, roll_deg = 0.0, fov_y_deg = 50 },
+  # crest0: along the crest, 35 m/s
+  { t = 10.0, position = [40.65300000, -111.76800000, 2474.94], heading_deg = 120, pitch_deg = -12, roll_deg = 0.0, fov_y_deg = 50 },
+  # crest1: one second later
+  { t = 11.0, position = [40.65284000, -111.76764000, 2476.00], heading_deg = 120, pitch_deg = -12, roll_deg = 0.0, fov_y_deg = 50 },
+  # crest2: two seconds later
+  { t = 12.0, position = [40.65268000, -111.76728000, 2477.00], heading_deg = 120, pitch_deg = -12, roll_deg = 0.0, fov_y_deg = 50 },
+]
