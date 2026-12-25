@@ -299,7 +299,7 @@ impl TerrainGpu {
         );
         graph.import_buffer(SLOTS, storage(gpu, "terrain.slots", vertex_slots as u64 * std::mem::size_of::<SlotInfo>() as u64, wgpu::BufferUsages::empty()));
         graph.import_buffer(SLOT_META, storage(gpu, "terrain.slot_meta", vertex_slots as u64 * 8, wgpu::BufferUsages::empty()));
-        graph.import_buffer(DRAW_ARGS, storage(gpu, "terrain.draw_args", 32, wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC));
+        graph.import_buffer(DRAW_ARGS, storage(gpu, "terrain.draw_args", 32 + 128 * 4, wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC));
         graph.import_buffer(INSTANCES, storage(gpu, "terrain.instances", vertex_slots as u64 * 16, wgpu::BufferUsages::COPY_SRC));
         // terrain-0026: normal tiles (only GPU-driven selection assigns them)
         let nside = if gpu_driven { NTILE_COLS * NTILE_SIDE } else { NTILE_SIDE };

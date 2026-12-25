@@ -18,7 +18,7 @@ From 100 m to 10 km everything on a mountain that is neither rock nor trees was 
 1. The bands are converted once, where terrain samples its albedo, with `bands_to_rgb` (materials, optics lane, ADR 0117). Every later reader (rock, stand, shrubs, resolve) sees linear Rec.709. Thresholds tuned on bands take the inverse.
 2. `rock_unmix` solves the rest in luminance and keeps the pixel's own hue.
 3. Slopes steeper than about 8 to 14 degrees get `slope_cover` (`layers/terrain/shaders/slope_cover.slang`): a mix of green forbs, curing grass, low brush and bare soil. The mix follows the measured greenness, the aspect, the drainage window and six octaves of planet-fixed noise, three of them averaged along the fall line (chutes, rills, and thin stone chutes on steep ribs); the two finest are crowns with dark creases between them. The measured luminance still sets the mean.
-4. It is painted by its own screen pass, `terrain.slope_cover`, over `terrain.color`, once per visible pixel. The forward pass hands it the measured colour and the drainage texel in two Rgba8 targets (16.6 MB together at 1080p).
+4. It is painted by its own screen pass, `terrain.slope_cover`, over `terrain.color`, once per visible pixel. The forward pass hands it the measured colour in one Rgba8 target (8.3 MB at 1080p); it finds its cell of the drainage window itself.
 5. `terrain.drainage`: a 1024 x 1024 window of level 19 cells around the camera with contributing area, relief and the 100 m fall line, computed at run time from the height pages. No new data product.
 6. The grass canopy gives way to the slope cover between 70 and 200 m on slopes. Flats belong to `valley-floor` with the complementary weight.
 

@@ -66,6 +66,8 @@ pub const PAGE_INFO: ResourceId = ResourceId::Shared("terrain.page_info");
 pub const PAGE_BOUNDS: ResourceId = ResourceId::Shared("terrain.page_bounds");
 pub const CHILD: ResourceId = ResourceId::Shared("terrain.child");
 pub const LISTS: ResourceId = ResourceId::Shared("terrain.sel_lists");
+/// The drawn clusters in the order the levels found them; the order pass writes INSTANCES from it.
+pub const EMITTED: ResourceId = ResourceId::Shared("terrain.emitted");
 pub const COUNTERS: ResourceId = ResourceId::Shared("terrain.sel_counters");
 pub const ARGS_A: ResourceId = ResourceId::Shared("terrain.sel_args_even");
 pub const ARGS_B: ResourceId = ResourceId::Shared("terrain.sel_args_odd");
@@ -682,6 +684,7 @@ impl GpuSelect {
         let child = storage(gpu, "terrain.child", vertex_slots as u64 * 16, none);
         gpu.queue.write_buffer(&child, 0, bytemuck::cast_slice(&vec![INVALID; vertex_slots as usize * 4]));
         graph.import_buffer(CHILD, child);
+        graph.import_buffer(EMITTED, storage(gpu, "terrain.emitted", vertex_slots as u64 * 16, none));
         graph.import_buffer(LISTS, storage(gpu, "terrain.sel_lists", 2 * LIST_CAP * 16, none));
         graph.import_buffer(COUNTERS, storage(gpu, "terrain.sel_counters", 256, none));
         graph.import_buffer(ARGS_A, storage(gpu, "terrain.sel_args_even", 32 * 16, wgpu::BufferUsages::INDIRECT));
@@ -1498,9 +1501,11 @@ impl Pass for BoundsPass {
 struct SelectPass {
     reset: wgpu::ComputePipeline,
     expand: wgpu::ComputePipeline,
+    /// `cs_order_sum`, `cs_order` (none with STW_TERRAIN_ORDER=0: drawn in the order of the levels).
+    order: Option<[(wgpu::ComputePipeline, wgpu::BindGroupLayout); 2]>,
     reset_bgl: wgpu::BindGroupLayout,
     expand_bgl: wgpu::BindGroupLayout,
-    binds: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>)>,
+    binds: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>, Vec<wgpu::BindGroup>)>,
     shared: Rc<RefCell<Shared>>,
 }
 
@@ -1534,7 +1539,13 @@ impl SelectPass {
                 (22, B::W),
             ],
         );
+        let order = (!std::env::var("STW_TERRAIN_ORDER").is_ok_and(|v| v == "0")).then(|| {
+            let sum = layout(gpu, "terrain.order.sum", &[(10, B::W), (13, B::W)]);
+            let scatter = layout(gpu, "terrain.order", &[(0, B::U(sp)), (12, B::W), (13, B::W), (23, B::W)]);
+            [(pipeline(gpu, m, &sum, "cs_order_sum"), sum), (pipeline(gpu, m, &scatter, "cs_order"), scatter)]
+        });
         SelectPass {
+            order,
             reset: pipeline(gpu, m, &reset_bgl, "cs_reset"),
             expand: pipeline(gpu, m, &expand_bgl, "cs_expand"),
             reset_bgl,
@@ -1551,7 +1562,7 @@ impl Pass for SelectPass {
             name: "terrain.select",
             kind: PassKind::Compute,
             reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
-            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, EMITTED, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
             max_dispatches: 32,
         }
     }
@@ -1568,6 +1579,10 @@ impl Pass for SelectPass {
                 label: Some("terrain.select.reset"),
                 layout: &self.reset_bgl,
                 entries: &[e(0, SEL_PARAMS), e(3, PAGE_TABLE), e(4, PAGE_INFO), e(6, CHILD), e(8, LISTS), e(9, COUNTERS), e(10, ARGS_A), e(11, ARGS_B), e(13, DRAW_ARGS), e(19, EDITS)],
+            });
+            let order = self.order.as_ref().map_or(Vec::new(), |o| {
+                let bg = |i: usize, entries: &[wgpu::BindGroupEntry]| d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("terrain.order"), layout: &o[i].1, entries });
+                vec![bg(0, &[e(10, ARGS_A), e(13, DRAW_ARGS)]), bg(1, &[e(0, SEL_PARAMS), e(12, EMITTED), e(13, DRAW_ARGS), e(23, INSTANCES)])]
             });
             let levels: Vec<wgpu::BindGroup> = (0..32u64)
                 .map(|l| {
@@ -1589,7 +1604,7 @@ impl Pass for SelectPass {
                             e(8, LISTS),
                             e(9, COUNTERS),
                             e(10, args_of(l + 3)),
-                            e(12, INSTANCES),
+                            e(12, if self.order.is_some() { EMITTED } else { INSTANCES }),
                             e(13, DRAW_ARGS),
                             e(14, REQUESTS),
                             e(15, PAGE_REQUESTS),
@@ -1602,20 +1617,28 @@ impl Pass for SelectPass {
                     })
                 })
                 .collect();
-            self.binds = Some((ctx.generation, reset, levels));
+            self.binds = Some((ctx.generation, reset, levels, order));
         }
-        let (_, reset_bg, level_bgs) = self.binds.as_ref().unwrap();
+        let (_, reset_bg, level_bgs, order_bgs) = self.binds.as_ref().unwrap();
         let args_a = r.buffer(ARGS_A);
         let args_b = r.buffer(ARGS_B);
         let mut c = ctx.compute();
         c.set_pipeline(&self.reset);
         c.set_bind_group(0, reset_bg, &[]);
-        c.dispatch_workgroups(edits.div_ceil(64).max(2), 1, 1);
+        c.dispatch_workgroups(edits.div_ceil(64).max(3), 1, 1);
         c.set_pipeline(&self.expand);
         // one dispatch per three levels (descendants of list L down to L + 3, writes list L + 3)
         for l in (2..max_level).step_by(3) {
             c.set_bind_group(0, &level_bgs[l as usize], &[]);
             c.dispatch_workgroups_indirect(if args_of(l as u64) == ARGS_A { args_a } else { args_b }, l as u64 * 16);
+        }
+        if let Some([sum, scatter]) = &self.order {
+            c.set_pipeline(&sum.0);
+            c.set_bind_group(0, &order_bgs[0], &[]);
+            c.dispatch_workgroups(1, 1, 1);
+            c.set_pipeline(&scatter.0);
+            c.set_bind_group(0, &order_bgs[1], &[]);
+            c.dispatch_workgroups_indirect(args_a, 0);
         }
     }
 }

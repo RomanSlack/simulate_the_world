@@ -128,7 +128,7 @@ struct Edit
 [[vk::binding(10, 0)]] RWStructuredBuffer<uint> args_w;  // expand: next level's parity; reset: even levels
 [[vk::binding(11, 0)]] RWStructuredBuffer<uint> args_w2; // reset only: odd levels
 [[vk::binding(12, 0)]] RWStructuredBuffer<float4> instances;
-[[vk::binding(13, 0)]] RWStructuredBuffer<uint> draw_args;
+[[vk::binding(13, 0)]] RWStructuredBuffer<uint> draw_args; // 5 arguments, then from ORDER_AT the order pass's buckets
 [[vk::binding(14, 0)]] RWStructuredBuffer<uint4> requests;
 [[vk::binding(15, 0)]] RWStructuredBuffer<uint4> page_requests;
 [[vk::binding(16, 0)]] RWStructuredBuffer<uint4> leaves;
@@ -138,6 +138,7 @@ struct Edit
 [[vk::binding(20, 0)]] StructuredBuffer<uint> root_slots; // 384 level-3 cluster slots, face-major, j-major
 [[vk::binding(21, 0)]] StructuredBuffer<uint> bounds_list; // page slots whose tables to build
 [[vk::binding(22, 0)]] RWStructuredBuffer<uint> preq_seen; // frame stamp per hashed wanted page (PREQ_SEEN entries)
+[[vk::binding(23, 0)]] RWStructuredBuffer<float4> ordered;  // cs_order only: the instances front to back
 
 // ---------------------------------------------------------------- pages
 
@@ -252,6 +253,8 @@ void cs_reset(uint3 gid : SV_DispatchThreadID)
     }
     if (t < 5u)
         draw_args[t] = (t == 0u) ? 576u : 0u;
+    if (t >= ORDER_AT && t < ORDER_AT + ORDER_N)
+        draw_args[t] = 0u;
     if (t < 96u)
     {
         // virtual level-2 nodes (4 x 4 per face): not drawable, cluster slot unused
@@ -652,6 +655,15 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     return r;
 }
 
+// Draw order: buckets of a quarter octave of distance to the cluster's centre, from 1/4 m up.
+static const uint ORDER_AT = 8u;
+static const uint ORDER_N = 128u;
+
+uint order_bucket(float3 e)
+{
+    return uint(clamp(int(asuint(length(e)) >> 21u) - 500, 0, int(ORDER_N) - 1));
+}
+
 void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
 {
     uint s = 32u - level;
@@ -670,7 +682,10 @@ void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
     uint k;
     InterlockedAdd(draw_args[1], 1u, k);
     if (k < sp.caps.x)
+    {
         instances[k] = float4(e, asfloat(slot | (near ? FALLBACK_BIT : 0u)));
+        InterlockedAdd(draw_args[ORDER_AT + order_bucket(e)], 1u);
+    }
     InterlockedAdd(counters[C_DRAWN], 1u);
     if (near)
         InterlockedAdd(counters[C_NEAR_FALLBACK], 1u);
@@ -966,4 +981,35 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         if (k % NODES_PER_GROUP == 0u)
             InterlockedMax(args_w[H * 4u], k / NODES_PER_GROUP + 1u);
     }
+}
+
+// ---------------------------------------------------------------- draw order
+
+// Front to back, so that the depth test rejects what a ridge hides before it is shaded: a
+// counting sort of the drawn clusters by order_bucket. cs_order_sum turns the counts into each
+// bucket's first place and writes the dispatch of cs_order (args_w[0..2], level 0 is unused).
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void cs_order_sum()
+{
+    uint sum = 0u;
+    for (uint b = 0u; b < ORDER_N; b++)
+    {
+        uint n = draw_args[ORDER_AT + b];
+        draw_args[ORDER_AT + b] = sum;
+        sum += n;
+    }
+    args_w[0] = (sum + 63u) / 64u;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_order(uint3 gid : SV_DispatchThreadID)
+{
+    if (gid.x >= min(draw_args[1], sp.caps.x))
+        return;
+    float4 v = instances[gid.x];
+    uint k;
+    InterlockedAdd(draw_args[ORDER_AT + order_bucket(v.xyz)], 1u, k);
+    ordered[k] = v;
 }
