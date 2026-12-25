@@ -449,3 +449,11 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
 cracks land on steep soil, and there is no talus at the foot of the walls.
+
+**The first version (9b568c3a) was pulled out of the terrain train.** At vv009 it broke closed forest into orange shreds.
+Same build, box (1530 to 1680, 60 to 190): warm pixels 3 % with the cover off, 15 % on, photo 0. The far stand reads its
+tree cover from the pixel's terrain colour, so every bright streak of straw or soil deleted trees. Now the cover is a
+ratio around the measured colour, closed where the measurement is dark, and fades between 0.9 and 3 m per pixel: 3 % warm,
+fine contrast 10.7 (off 9.4, first version 12.4, photo 6.2). Lesson: a layer that changes the terrain colour changes the
+far forest, so check vv009 and vv001 with every colour change. After changing thresholds in `slope_cover.slang`, refit
+its mean with `tools/slope_cover_mean.py`.

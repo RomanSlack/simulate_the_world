@@ -4,9 +4,10 @@
 #   tools/remote bench/slope_mean.sh OUT
 set -uo pipefail
 OUT=$(realpath -m "$1"); mkdir -p "$OUT"; BIN=$CARGO_TARGET_DIR/release/stw
+LOCK="tools/gpu-lock --shared"; [ "${LOCKED:-0}" = 1 ] && LOCK=  # the caller holds the lock
 one() { # name cover stand eye fov
   local r=$OUT/$1-$2; mkdir -p "$r"
-  STW_SLOPE_COVER=$2 tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$r" --warm 100 --size 960x540 \
+  STW_SLOPE_COVER=$2 $LOCK timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$r" --warm 100 --size 960x540 \
     --stand "$3" --eye "$4" --fov "$5" --utc 2012-06-25T22:00 --exif 8,0.005,100 --look off --aod 0.02 > "$r/log.txt" 2>&1 || { echo "FAIL $1"; tail -2 "$r/log.txt"; }
 }
 for c in 0 1; do
