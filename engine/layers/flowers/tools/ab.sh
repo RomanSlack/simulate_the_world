@@ -41,5 +41,12 @@ def diff(x, y):
     e = abs(im[x] - im[y]); return "mean %.3f max %d, over 8: %d px" % (e.mean(), e.max(), (e.max(2) > 8).sum())
 print(f"{p}: on-off {diff('a','b')} | off-off {diff('b','c')}")
 for k in "ab": Image.fromarray(im[k].astype("uint8")).save(f"{out}/{p}-{k}.jpg", quality=85)
+import json, statistics
+def p50(k):
+    r = [json.loads(l) for l in open(f"{d}/{k}/stats.jsonl")]
+    r = [x["passes"] for x in r if x["type"] == "gpu"][-60:]
+    return {n: statistics.median(x.get(n, 0.0) for x in r) for n in {n for x in r for n in x} if n.startswith("flowers")}
+t = {k: p50(k) for k in "abc"}
+print("   p50 ms, shared GPU, on / off / off:", ", ".join("%s %s" % (n, " / ".join("%.3f" % t[k].get(n, 0.0) for k in "abc")) for n in sorted(set().union(*t.values()))))
 PY
 done
