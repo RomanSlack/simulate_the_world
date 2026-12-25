@@ -114,7 +114,7 @@ const NORM_LEVEL: u8 = 20;
 /// (the shader's FAR_N, FAR_UNITS), and the distance they reach (its FAR_R1).
 const FAR: u32 = 128;
 const FAR_UNITS: i64 = 2048;
-const FAR_R1_M: f32 = 210.0;
+const FAR_R1_M: f32 = 285.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]

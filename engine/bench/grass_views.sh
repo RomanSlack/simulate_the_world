@@ -23,7 +23,13 @@ one() {
     *) echo "unknown $v"; return;;
   esac
   mkdir -p "$OUT/raw/$v"
-  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$v" --warm "${WARM:-120}" $F $A "$@" > "$OUT/raw/$v/log.txt" 2>&1 || { echo "FAIL $v"; tail -4 "$OUT/raw/$v/log.txt"; return; }
+  local try ok=0
+  for try in 1 2 3 4; do # other lanes share the GPU: a full card gives a black frame, so try again
+    tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT/raw/$v" --warm "${WARM:-120}" $F $A "$@" > "$OUT/raw/$v/log.txt" 2>&1 || { echo "FAIL $v"; tail -4 "$OUT/raw/$v/log.txt"; return; }
+    grep -q "Out of Memory" "$OUT/raw/$v/log.txt" || { ok=1; break; }
+    sleep 12
+  done
+  [ $ok = 1 ] || { echo "OOM $v"; return; }
   python3 -c "from PIL import Image; Image.open('$OUT/raw/$v/shot-00000.ppm').save('$OUT/$v.jpg', quality=92)" && rm -f "$OUT/raw/$v/"*.ppm && echo "ok $v"
 }
 for v in $V; do

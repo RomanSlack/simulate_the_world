@@ -179,7 +179,10 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 // and bluer than the explicit blades at the 60-90 m handoff (south and stand views:
 // blades (112,103,53) and (101,93,53) vs canopy (101,94,55) and (93,85,57)); the visible
 // mix at grazing views has more seed heads and sunlit tops than the area-weighted mean.
-static const float3 CANOPY_CAL = float3(1.10, 1.095, 0.945);
+// 2026-12-24: with the new tussock colours the field drifted from linear r/g 1.30, b/g 0.45 at 10 to
+// 30 m to 1.08, 0.37 past 100 m; the 17 wide-native-field photos hold r/g 1.23, b/g 0.39 from the
+// feet to the far edge and get slightly brighter, so the canopy and the far tufts follow the blades.
+static const float3 CANOPY_CAL = float3(1.32, 1.18, 1.24);
 
 // Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
 // steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
@@ -573,8 +576,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
 // silhouette. One tuft group per level-24 cell (0.6 m) carries it on to FAR_R1: six wisps (leaf
 // fans and stalk bundles) about a pixel wide, alpha-blended over the residual canopy whose mean
 // they share.
-static const float FAR_R0 = 140.0; // wisps start to fade
-static const float FAR_R1 = 210.0;
+static const float FAR_R0 = 180.0; // wisps start to fade
+static const float FAR_R1 = 285.0;
 static const int FAR_UNITS = 2048; // finest units per far_ground texel (4.7 m)
 static const int FAR_N = 128;
 
@@ -811,7 +814,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
-    o.refl = rho * (.74 + .52 * hashf(k.y));
+    o.refl = rho * float3(1.12, 1.02, 1.20) * (.74 + .52 * hashf(k.y));
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
     o.load = 0.0;
@@ -1390,7 +1393,8 @@ float tuft_vis_sky(float hf) { return lerp(0.32, 1.0, smoothstep(0.0, 0.78, hf))
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
 // coverage of the pixel, g = blade coverage times the direct sun's share of the blade shade
 // (light.sun_vis scales that share), a = canopy coverage of the ground under the blades (the
-// canopy writes it; ground detail is held back by it). rgb of app.surface_ldr is the shade.
+// canopy writes it; ground detail is held back by it), b = the direct sun's share of the canopy
+// and ground shade under the blades (divide by 1 - r). rgb of app.surface_ldr is the shade.
 struct GrassTargets
 {
     float4 ldr : SV_Target0;
@@ -1695,7 +1699,7 @@ float vnoise(float2 x, uint2 origin)
 float3 tuft_foot(float2 at, float3 sun_l)
 {
     float2 g = at / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
-    if (any(g < 3.0) || any(g > float(EMERGENT_N) - 3.0)) return float3(1.0, 1.0, .25);
+    if (any(g < 3.0) || any(g > float(EMERGENT_N) - 3.0)) return float3(.80, .86, .32);
     int2 c0 = int2(floor(g));
     float2 low = sun_l.xy / max(sun_l.z, .35); // long shadows end inside the searched cells
     float depth = 0.0, sky = 1.0, thatch = 0.0;
@@ -1725,8 +1729,9 @@ float3 tuft_foot(float2 at, float3 sun_l)
     return float3(lerp(.12, 1.0, exp(-.9 * depth)), max(sky, .30), thatch);
 }
 
-float4 canopy_main(FsIn i)
+float4 canopy_main(FsIn i, out float share)
 {
+    share = 0.0;
     int2 px = int2(i.pos.xy);
     float depth = depth_tex.Load(int3(px, 0));
     if (depth <= 0.0)
@@ -1884,11 +1889,12 @@ float4 canopy_main(FsIn i)
         tuft += vnoise(x,origin >> shift) * (1.0 - smoothstep(.25,.50,footprint/span));
     }
     float delay = green_delay(fr.debug.w + loc.z);
-    float shade_sun = exp(-0.35 * patch) * clamp(1.0 + .54 * tuft, .22, 1.78);
+    float shade_sun = exp(-0.35 * patch) * clamp(1.0 + lerp(.22, .54, smoothstep(FAR_R0, FAR_R1, d)) * tuft, .22, 1.78);
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float tau = 0.0; // optical depth of the grass along the view ray
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
+    float3 canopy_sun = float3(0.0, 0.0, 0.0); // the direct part of canopy_lit
     for (uint q = 0u; q < NUM_PROFILES; q++)
     {
         float wq = (q == 4u ? montane : sh[min(q,3u)]) / grass_share;
@@ -1914,6 +1920,7 @@ float4 canopy_main(FsIn i)
             // out continuously. v1-v9 flipped flat leaves to face the eye at equal weight: with
             // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
             float wsum = 0.0;
+            float3 ms = float3(0.0);
             for (uint k = 0u; k < 16u; k++)
             {
                 float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
@@ -1924,10 +1931,13 @@ float4 canopy_main(FsIn i)
                 bool round = (k & 1u) == 1u && P.t24.y != 0u;
                 float tv = dot(tg, v);
                 float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-                m += wk * leaf_shade(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
+                float3 mdp;
+                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round, mdp);
+                ms += wk * mdp;
                 wsum += wk;
             }
             canopy_lit += wq * cq * m / max(wsum, 1e-4);
+            canopy_sun += wq * cq * ms / max(wsum, 1e-4);
             cover += wq * cq;
             tau += wq * lam * A;
             ground += wq * P.ground.rgb;
@@ -1948,10 +1958,11 @@ float4 canopy_main(FsIn i)
         nv += amp * keep * vnoise(x, origin >> shift);
         amp *= 0.8;
     }
-    float3 foot_light = float3(1.0, 1.0, .25);
+    const float3 foot_mean = float3(.80, .86, .32);
+    float3 foot_light = foot_mean;
     float3 sun_l = to_local(L);
     if (d < 40.0 && fr.snow.x <= 0.0)
-        foot_light = lerp(tuft_foot(loc.xy, sun_l), foot_light, smoothstep(18.0, 40.0, d));
+        foot_light = lerp(tuft_foot(loc.xy, sun_l), foot_mean, smoothstep(9.0, 26.0, d));
     float per_m = length(fr.l2f.xy);
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.
@@ -1960,8 +1971,8 @@ float4 canopy_main(FsIn i)
     // slope is per finest-unit axis; the lattice axes are not east and north
     float2 sl = float2(dot(float2(fr.l2f.x, fr.l2f.z), fl0.slope), dot(float2(fr.l2f.y, fr.l2f.w), fl0.slope)) / per_m;
     gn = normalize(gn - (ea * sl.x + no * sl.y));
-    float3 ground_lit = gcol * (fr.sun_w.rgb * (max(dot(gn, L), 0.0) * foot_light.x * fl0.open)
-                              + fr.sky_w.rgb * ((0.6 + 0.4 * dot(gn, up)) * foot_light.y * lerp(1.0, fl0.open, .55)));
+    float3 ground_sun = gcol * fr.sun_w.rgb * (max(dot(gn, L), 0.0) * foot_light.x * fl0.open);
+    float3 ground_lit = ground_sun + gcol * (fr.sky_w.rgb * ((0.6 + 0.4 * dot(gn, up)) * foot_light.y * lerp(1.0, fl0.open, .55)));
     // Shrubs (v13, sagebrush and other steppe shrubs; the shrubs layer will draw them as
     // geometry): a second Boolean layer with its own cover per profile, beyond the blade
     // range only (residual weight 1 - b), competing with the grass for the view ray by
@@ -1999,6 +2010,9 @@ float4 canopy_main(FsIn i)
         // density before projection. Only uncovered soil mixes by land share.
         opacity = hit + f0 * grass_share;
         c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
+        float3 direct = (f0 * grass_share * ground_sun + fg * canopy_sun / max(cover, 1e-4)) * sh_dark
+                      + fs * SHRUB_REFL * fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0);
+        share = saturate(dot(direct, float3(0.2126, 0.7152, 0.0722)) / max(dot(c, float3(0.2126, 0.7152, 0.0722)) * opacity, 1e-6));
     }
     // debug views (STW_GRASS_DEBUG=N): 1 profiles, 2 grass share, 3 cover, 4 normal (ENU),
     // 5 interspace ground only, 6 canopy only
@@ -2023,7 +2037,8 @@ float4 canopy_main(FsIn i)
 GrassTargets canopy_fs(FsIn i)
 {
     GrassTargets o;
-    o.ldr = canopy_main(i);
-    o.surf = float4(0.0, 0.0, 0.0, o.ldr.a);
+    float share;
+    o.ldr = canopy_main(i, share);
+    o.surf = float4(0.0, 0.0, share, o.ldr.a);
     return o;
 }
