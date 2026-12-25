@@ -9,6 +9,7 @@
 //! - [`pass`]: `trees_broadleaf.draw`, the live raster pass (writes `vis.depth` and
 //!   `trees_broadleaf.surface`, which the material resolve turns into radiance).
 
+pub mod cover;
 pub mod crown;
 pub mod far_shadow;
 pub mod grow;

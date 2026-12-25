@@ -24,6 +24,7 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
+use crate::cover::{Cover, leaf_share, leaf_step};
 use crate::crown::{ASPEN_OPEN, Leaf, VARIANTS, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
@@ -85,7 +86,7 @@ const LEAF_STEPS: usize = 4;
 const LEAF_LEVELS: usize = 14 * LEAF_STEPS;
 /// `STW_TREE_CUTS`: bits of the cost cuts in use (1 leaf steps, 2 near to far, 4 position-only
 /// sun map, 8 far shadow cells, 16 far stems, 32 larger far
-/// caster leaves). All by default; 0 for before and after timings.
+/// caster leaves, 64 fewer leaves on aspens behind others). All by default; 0 for before and after timings.
 pub(crate) static CUTS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| std::env::var("STW_TREE_CUTS").ok().and_then(|v| v.parse().ok()).unwrap_or(!0));
 
 /// Leaves in a draw of this level, of `n`.
@@ -327,6 +328,16 @@ struct Range {
     base_vertex: i32,
 }
 
+/// A tree in leaf that the camera or the sun map sees.
+struct Seen {
+    inst: Inst,
+    /// Distance of its middle from the eye (m), and its height in pixels.
+    away: f32,
+    px: f32,
+    visible: bool,
+    casts: bool,
+}
+
 /// Pipeline of a draw, in draw order: opaque wood and leaves before alpha-tested cards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -347,6 +358,7 @@ struct Draw {
 }
 
 struct State {
+    cover: Cover,
     /// Species left to another layer.
     left: Option<u8>,
     roots: [[f32; 4]; 16],
@@ -791,7 +803,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves, lib[..leaf_ranges.len()].iter().map(|a| a.bound_r).collect()));
-        let state = RefCell::new(State { left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, stems, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { cover: Cover::default(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, stems, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -973,6 +985,7 @@ impl TreesBroadleaf {
         // This layer's leaves: camera draws and sun map draws, by leaf count.
         let own = st.leaves.len();
         let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
+        let mut seen: Vec<Seen> = Vec::new();
         let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
         let in_shadow = |pos: DVec3, r: f64| {
@@ -1047,23 +1060,7 @@ impl TreesBroadleaf {
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
             if (arch as usize) < own && !f.leaf_off && !dead {
-                let n = st.leaves[arch as usize].1 as f32;
-                let full = n * scale.min(1.0).powi(2);
-                // The shader's count, with a margin for rounding.
-                let level = |want: f32| {
-                    let k = (1.02 * want).max(25.0).min(full + 1.0);
-                    leaf_level(n, k)
-                };
-                let first = 2 * arch as usize * LEAF_LEVELS;
-                if visible {
-                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
-                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
-                }
-                if casts {
-                    let blade = SPECIES[a.species as usize].blade_m;
-                    leafy[first + LEAF_LEVELS + level(full * (blade / caster_leaf(d as f32)).powi(2))].push(inst);
-                }
+                seen.push(Seen { inst, away: d as f32, px: px as f32, visible, casts });
             }
             let lod = if !visible || !bole { 2 * LODS } else { (if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 }) + if casts { LODS } else { 0 } };
             if visible && bole && px < (if a.species == QUAKING_ASPEN { ASPEN_STEM_PX } else { STEM_PX }) && !f.leaf_off && (arch as usize) < own && *CUTS & 16 != 0 {
@@ -1073,6 +1070,38 @@ impl TreesBroadleaf {
                 }
             } else {
                 buckets[arch as usize * BUCKETS + lod].push(inst);
+            }
+        }
+        // Near to far: the cover of the crowns in front is known, and the depth test hides more.
+        seen.sort_unstable_by_key(|s| s.away.to_bits());
+        st.cover.clear();
+        for Seen { mut inst, away, px, visible, casts } in seen {
+            let a = &st.lib[inst.arch as usize];
+            let (arch, scale) = (inst.arch as usize, inst.pos[3]);
+            let n = st.leaves[arch].1 as f32;
+            let full = n * scale.min(1.0).powi(2);
+            // The shader's count, with a margin for rounding.
+            let level = |want: f32| leaf_level(n, (1.02 * want).max(25.0).min(full + 1.0));
+            let first = 2 * arch * LEAF_LEVELS;
+            if casts {
+                let blade = SPECIES[a.species as usize].blade_m;
+                leafy[first + LEAF_LEVELS + level(full * (blade / caster_leaf(away)).powi(2))].push(inst);
+            }
+            if visible {
+                let mut want = LEAVES_PER_PX2 * px * px;
+                let wide = glam::Vec2::from_array(inst.rot).length();
+                let centre = glam::Vec3::new(inst.pos[0], inst.pos[1], inst.pos[2] + a.crown_c.z * scale);
+                let open = st.cover.add(centre, a.crown_r.x * scale * wide, a.crown_r.z * scale, a.k_ext / scale);
+                if a.species == QUAKING_ASPEN {
+                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                    want *= (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0);
+                    if *CUTS & 64 != 0 {
+                        let step = leaf_step(open);
+                        want *= leaf_share(step);
+                        inst.arch |= step << 24;
+                    }
+                }
+                leafy[first + level(want)].push(inst);
             }
         }
         let mut roots = Vec::new();
@@ -1189,14 +1218,15 @@ impl TreesBroadleaf {
                         inst += d.instances.len();
                         idx += d.instances.len() * r.count as usize;
                         for i in &all[d.instances.start as usize..d.instances.end as usize] {
-                            let Some(a) = st.lib.get(i.arch as usize) else { continue };
+                            let arch = i.arch & 0xff_ffff;
+                            let Some(a) = st.lib.get(arch as usize) else { continue };
                             let h = a.height_m * i.pos[3];
                             let px = h / (glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length().max(0.5) * f.px_angle as f32);
                             if px < 12.0 { tiny += 1; tiny_idx += r.count as usize; }
-                            if (i.arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
-                                let full = st.leaves[i.arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
+                            if (arch as usize) < own && (kind == Kind::Leaves || kind == Kind::NearLeaves) {
+                                let full = st.leaves[arch as usize].1 as f32 * i.pos[3].min(1.0).powi(2);
                                 let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
-                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px };
+                                let want = if sun { full * (SPECIES[a.species as usize].blade_m / caster_leaf(glam::Vec3::new(i.pos[0], i.pos[1], i.pos[2] + 0.5 * h).length())).powi(2) } else { share * px * px * leaf_share(i.arch >> 24) };
                                 need += want.clamp(24.0f32.min(full), full) as f64;
                             }
                         }
@@ -1359,6 +1389,9 @@ mod cost_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod aspen_cost;
 
 #[cfg(test)]
 mod root_tests {

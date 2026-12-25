@@ -119,7 +119,8 @@ float2 leaf_lod(float rank, float k, float full)
 VOut leaf_vertex(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
 {
     VOut o;
-    LeafArch a = archs[iarch];
+    // The top byte holds the step of a crown behind others (cover.rs): fewer, larger leaves.
+    LeafArch a = archs[iarch & 0xffffffu];
     Spec s = specs[uint(a.crown_r.w)];
     uint index = vid >> 2u;
     uint corner = vid & 3u;
@@ -137,6 +138,7 @@ VOut leaf_vertex(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
     // Most of an aspen's height is bare stem: count leaves by the crown's own pixels (pass.rs).
     if (uint(a.crown_r.w) == SP_ASPEN)
         want *= min(5.0 * a.crown_r.x * a.crown_r.z / (a.crown_c.w * a.crown_c.w), 1.0);
+    want *= exp2(float(iarch >> 24u) * (-1.0 / 32.0));
     if (fr.leaf.y > 0.0)
     {
         float edge = fr.leaf.y * clamp(away_m * fr.leaf.x, 1.0, 1.8); // CASTER_GROW, pass.rs
