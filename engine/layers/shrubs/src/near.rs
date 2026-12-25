@@ -103,6 +103,19 @@ fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
+/// Whether the ground may come within `reach` (m) of the camera although the ground straight
+/// below is farther: beside a steep face, where `shrubs.surface` still leaves its near crowns
+/// to this pass. Sixteen samples and a margin; a false yes only costs a placement.
+fn ground_within(height: &HeightFn, camera: DVec3, reach: f64) -> bool {
+    let (lat, lon, _) = ecef_to_geodetic(camera);
+    (0..16).any(|k| {
+        let (r, a) = (reach * if k < 8 { 0.5 } else { 1.0 }, k as f64 * std::f64::consts::FRAC_PI_4);
+        let (la, lo) = (lat + r * a.sin() / 6_371_000.0, lon + r * a.cos() / (6_386_000.0 * lat.cos()));
+        let ground = geodetic_to_ecef(la, lo, height(la.to_degrees(), lo.to_degrees()));
+        (ground - camera).length() < 1.35 * reach
+    })
+}
+
 struct Raster {
     o: DVec3,
     e: DVec3,
@@ -331,7 +344,8 @@ impl NearShrubs {
         let (lat, lon, h) = ecef_to_geodetic(f.camera_ecef);
         st.draws.clear();
         st.casters.clear();
-        if h - (self.place.height)(lat.to_degrees(), lon.to_degrees()) > outer {
+        let below = (self.place.height)(lat.to_degrees(), lon.to_degrees());
+        if h - below > outer && !ground_within(&self.place.height, f.camera_ecef, outer) {
             return;
         }
         // Centres snap to a planet-fixed grid, so the set drawn depends on the pose only.
@@ -466,5 +480,30 @@ impl Pass for NearPass {
         for (n, inst) in if self.sun { &st.casters } else { &st.draws } {
             e.draw(0..*n, inst.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Flying beside a slope: the ground below is out of reach, the slope is not. The far shader
+    /// drops the crowns within the fade distance of the camera, so the near pass must run.
+    #[test]
+    fn a_steep_face_beside_the_camera_is_in_reach() {
+        let reach = NEAR_FADE_M[0] as f64;
+        let (lat, lon) = (40.6f64, -111.7f64);
+        let camera = |above: f64| geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 2000.0 + above);
+        // Rises 40 degrees toward the direction `az`, through 2000 m under the camera.
+        for az in [0.0f64, 0.4, 2.0, 4.5] {
+            let slope: HeightFn = Arc::new(move |la, lo| {
+                let (x, y) = ((lo - lon).to_radians() * 6_386_000.0 * lat.to_radians().cos(), (la - lat).to_radians() * 6_371_000.0);
+                2000.0 + 40f64.to_radians().tan() * (x * az.cos() + y * az.sin())
+            });
+            // 200 m above the ground below, 153 m from the slope.
+            assert!(ground_within(&slope, camera(200.0), reach), "slope toward {az}");
+        }
+        let flat: HeightFn = Arc::new(|_, _| 2000.0);
+        assert!(!ground_within(&flat, camera(1.4 * reach), reach));
     }
 }

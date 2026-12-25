@@ -408,7 +408,7 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
                             h.t = t;
                             h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
                             float tone = float(cl.y >> 8u) * (1.0 / 16777216.0);            // 0 maple .. 1 oak
-                            float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float(hs.y >> 22u) / 1023.0);
+                            float lum = (0.80 + 0.40 * float(cl.z >> 8u) * (1.0 / 16777216.0)) * (0.86 + 0.28 * float((hs.y >> 10u) & 1023u) / 1023.0);
                             h.tint = lum * float3(0.90 + 0.20 * tone, 0.98 + 0.04 * tone, 1.04 - 0.10 * tone);
                             if (sage) // one in four is rabbitbrush
                                 h.tint = (hs.y >> 30u) == 0u ? lum * float3(0.80, 1.05, 0.62) : float3(lum, lum, lum);

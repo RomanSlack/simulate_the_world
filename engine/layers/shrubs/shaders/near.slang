@@ -53,6 +53,15 @@ float4 lobe(uint seed, uint k, uint n, uint kind)
     return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
 }
 
+// Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
+// The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
+// full count, where every leaf has its own size (twin: trees-broadleaf leaves.slang).
+float2 leaf_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
 [shader("vertex")]
 VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(0)]] float4 pos_h, [[vk::location(1)]] float4 up_r,
@@ -127,8 +136,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         p = float3(q.xy * r, q.z * h);
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
-        float grow = drawn >= full ? 1.0 : saturate((drawn - float(e)) / (0.2 * drawn));
-        float scale = (drawn >= full ? 1.0 : sqrt(full / (0.867 * drawn))) * grow * (0.75 + 0.5 * h2.y);
+        float2 lod = leaf_lod(float(e), drawn, full);
+        float scale = sqrt(lod.y) * lod.x * (0.75 + 0.5 * h2.y);
         float3 along;
         float len, wid;
         float3 rv = sphere(h3.xy);
