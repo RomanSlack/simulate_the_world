@@ -461,6 +461,9 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         }
         joints
     };
+    // How far blades hang below the shoot's direction; peachleaf willow's fall to 10 to 25 degrees
+    // from straight down (docs/research/species/peachleaf-willow.md).
+    let pull = if sp.symbol == "SAAM2" { (1.4, 3.0) } else { (0.1, 0.9) };
     // Vigour differs from bough to bough: some are nearly bare, so the sky shows between
     // clusters of leaves.
     let clump = 0.045 * h;
@@ -510,7 +513,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
                     let side = u * ang.cos() + v * ang.sin();
                     // Blades lie on their petioles: outward from the shoot, drooping, the
                     // upper face turned up and out to the light.
-                    let blade = (side * 0.8 + d * if end { 0.6 } else { 0.35 } - Vec3::Z * rng.range(0.1, 0.9) + rng.unit() * 0.3).normalize();
+                    let blade = (side * 0.8 + d * if end { 0.6 } else { 0.35 } - Vec3::Z * rng.range(pull.0, pull.1) + rng.unit() * 0.3).normalize();
                     let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.75;
                     let nrm = (face - blade * face.dot(blade)).normalize_or(Vec3::Z);
                     let size = rng.range(0.7, 1.25);

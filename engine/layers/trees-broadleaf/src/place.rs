@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
-use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
+use crate::species::{BIGTOOTH_MAPLE, BOX_ELDER, CHOKECHERRY, COYOTE_WILLOW, FREMONT_COTTONWOOD, NARROWLEAF_COTTONWOOD, PEACHLEAF_WILLOW, QUAKING_ASPEN, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
 pub const TREE_LEVEL: u8 = 22;
@@ -65,10 +65,21 @@ const UNDER_P: (f64, f64) = (0.032, 0.006);
 const UNDER: &[(u8, u32, (f32, f32))] =
     &[(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];
 
+/// Of the two cottonwoods, how many of a thousand are narrowleaf at a height (m) above sea level:
+/// 302 records of the Wasatch Front, crossing near 1,430 m
+/// (docs/research/species/narrowleaf-cottonwood.md).
+pub fn narrowleaf_per_mille(elev_m: i32) -> u32 {
+    const T: [(i32, i32); 7] = [(1250, 130), (1300, 220), (1400, 410), (1500, 800), (1700, 840), (1900, 920), (2050, 980)];
+    let e = elev_m.clamp(T[0].0, T[6].0);
+    let k = T.iter().rposition(|t| t.0 <= e).unwrap_or(0).min(5);
+    let (a, b) = (T[k], T[k + 1]);
+    (a.1 + (b.1 - a.1) * (e - a.0) / (b.0 - a.0)) as u32
+}
+
 /// Under aspens: root suckers of the clone and chokecherry (FIA understory: aspen 16%,
 /// chokecherry 5% of understory cover), per candidate and by mix.
 const ASPEN_UNDER_P: f64 = 0.028;
-const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0)), (CHOKECHERRY, 360, (1.2, 3.2))];
+const ASPEN_UNDER: &[(u8, u32, (f32, f32))] = &[(QUAKING_ASPEN, 640, (1.0, 4.0)), (CHOKECHERRY, 360, (0.6, 2.2))];
 
 /// Crown cover inside an aspen grove (closed stands: 0.6 to 0.8, Shepperd et al. 2006), and
 /// the range of mean stem height over clones (m). Stems of a clone are about even aged.
@@ -385,6 +396,13 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             if !h.is_finite() {
                 return None; // water
             }
+            // Which of the two cottonwoods: by the tree's height above sea level.
+            let species = if species == FREMONT_COTTONWOOD || species == NARROWLEAF_COTTONWOOD {
+                let roll = (look[2] ^ look[0].rotate_left(9)).wrapping_mul(0x9e37_79b9) >> 8;
+                if roll % 1000 < narrowleaf_per_mille(h as i32) { NARROWLEAF_COTTONWOOD } else { FREMONT_COTTONWOOD }
+            } else {
+                species
+            };
             let sp = &SPECIES[species as usize];
             let u = stw_procgen_core::rand01(look[1]);
             // One riparian tree in four is a younger cohort.
