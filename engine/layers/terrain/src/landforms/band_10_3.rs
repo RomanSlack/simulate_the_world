@@ -1,6 +1,6 @@
 //! Ground at wavelengths of 10 to 3 m: how much relief a slope has there (band-10-3).
 //!
-//! The lidar's relief hardly changes from a slope of 0.25 to 0.7 and then grows four times to 1.1, where rock begins.
+//! The lidar's relief hardly changes from a slope of 0.25 to 0.7 and is six times larger at 1.1, where rock is bare.
 //! Today's `refine_noise` grows evenly with the slope and stops at 35 degrees: up to 1.8 times too rough on steep
 //! soil, 2 to 4 times too smooth on rock. [`target`] is the measured amount that landforms and noise should reach
 //! together, [`left`] what the noise should add beside the landforms. All of it outside the lidar: inside, the
