@@ -1034,9 +1034,9 @@ impl Engine {
                     params: lighting_gi::sun::SunParams {
                         sky_from_horizon: d.sky_horizon,
                         sky_near_steps: std::env::var("STW_SKY_NEAR_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
-                        near_steps: crate::horizon::hzk(3, 24.0) as u32,
+                        near_steps: crate::horizon::hzk(3, 40.0) as u32,
                         near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
-                        near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
+                        near_max_levels: crate::horizon::hzk(5, 7.0) as u32,
                         near_footprint: crate::horizon::hzk(9, 1.0) as f32,
                         near_start_footprints: crate::horizon::hzk(11, 1.0) as f32,
                         ..Default::default()

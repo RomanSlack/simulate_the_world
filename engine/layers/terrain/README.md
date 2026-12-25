@@ -399,3 +399,28 @@ and a drainage window computed from the height pages, in the pass `terrain.slope
 0.28 ms for the pass, `draw_forward` unchanged within 0.03 ms (inside the forward pass it cost 1.2 to 1.8 ms). Three
 blind same-pose comparisons against the base, all for the new one. Not proven: motion, the mean colour with distance,
 exclusive timing. `STW_SLOPE_COVER=0` turns the cover off, `bench/slope_views.sh` renders the views.
+
+### 2026-12-24, terrain-0047 joint-block cliffs
+
+[ADR 0092](../../docs/decisions/0092-joint-block-cliffs.md). `tools/wasatch_rock.py`
+rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
+L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
+olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
+agree within 12.1 mm and parents within 5.7 mm. The page set had no measurable pass cost at
+olympus-air (L40S, shared runs, indicative).
+
+Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
+top of v4 and a few minutes on 12 threads. Off by default until ADR 0092 is accepted: set
+`STW_TERRAIN_PAGES=$STW_DATA/derived/terrain/rock1` to use them.
+
+    NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
+        $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
+
+`--preview --window face` writes grey CPU stills in about a minute, for exploring.
+
+The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
+instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
+indicative). On survey terrain alone a blind reviewer called that change a tie.
+
+Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
+cracks land on steep soil, and there is no talus at the foot of the walls.
