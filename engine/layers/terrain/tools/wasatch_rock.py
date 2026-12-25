@@ -79,27 +79,63 @@ def slab(c, s, fam):
     return k, (hi - q) * s, k + 1
 
 
+# The block frame, oldest joints first: strike joints (long ledges across the face), dip joints
+# (clefts down it), beds. The same directions as geology's joint network: beds dip 52.7 degrees
+# toward 340.1 (lidar, confirmed by UGS map M-285DM). Rows are unit normals (east, north, up).
+DIP, AZ = np.radians(52.7), np.radians(340.1)
+BLOCK = np.array([[-np.cos(DIP) * np.sin(AZ), -np.cos(DIP) * np.cos(AZ), np.sin(DIP)],
+                  [np.cos(AZ), -np.sin(AZ), 0.0],
+                  [np.sin(DIP) * np.sin(AZ), np.sin(DIP) * np.cos(AZ), np.cos(DIP)]])
+
+
+@nb.njit(inline="always")
+def cell_of(c, s, fam):
+    """Slab index and bounds (metres) with spacing that varies along the axis."""
+    c = c + 1.3 * s * noise3(c / (7 * s), 0.5, fam + 0.5, fam)
+    q = c / s
+    k = np.int64(np.floor(q))
+    lo = k + 0.6 * u01(mix(k, fam), 4)
+    if q < lo:
+        k -= 1
+        hi = lo
+        lo = k + 0.6 * u01(mix(k, fam), 4)
+    else:
+        hi = k + 1 + 0.6 * u01(mix(k + 1, fam), 4)
+    return k, (lo - q) * s, (hi - q) * s  # bounds relative to c, metres (locally)
+
+
 @nb.njit(cache=True, parallel=True, fastmath=True)
-def cleft_field(h, fr, lead, sizes, width, fam):
-    """Weakness 0..1 along the two steep joint sets. Each plane has its own strength and
-    fades in and out along its length, so clefts start, stop and hand over."""
+def cleft_field(h, fr, lead, sizes, width, course, fam):
+    """Weakness 0..1 along the two steep joint sets. A few great clefts run through. All others
+    belong to one course between two cross ledges: each course has its own spacing and lean, so
+    clefts end on ledges, meet and part instead of running side by side down the whole face."""
     out = np.zeros_like(h)
     n, m = h.shape
     for y in nb.prange(n):
         for x in range(m):
             e, nn, z = fr[0, 0]*x + fr[0, 1]*y + fr[0, 2], fr[1, 0]*x + fr[1, 1]*y + fr[1, 2], h[y, x] - 2500
+            q = 1.5 * course
+            across = BLOCK[0, 0]*e + BLOCK[0, 1]*nn + BLOCK[0, 2]*z + 0.35 * course * noise3(e / q, nn / q, z / q, fam + 40)
+            row, lo, hi = cell_of(across, course, fam + 41)
             best = 0.0
             for a in range(2):
                 q = 3.0 * sizes[a]
                 bend = 0.45 * sizes[a] * noise3(e / q, nn / q, z / q, fam + 10 + a)
                 c = SETS[a, 0]*e + SETS[a, 1]*nn + SETS[a, 2]*z + bend
-                _, d, plane = slab(c, sizes[a], fam + a)
-                key = mix(plane, fam + 20 + a)
                 q = 2.5 * sizes[a]
-                live = ramp(0.35 + 1.8 * noise3(e / q + 7 * a, nn / q, z / q + (key & np.uint64(255)), fam + 30))
-                force = 0.12 + 0.88 * u01(key, 32)**3  # a few great clefts, many faint ones
-                w = width * (0.4 + 1.2 * force)
-                best = max(best, (1.0 if a == lead[y, x] else 0.4) * force * live * max(0.0, 1 - d / w))
+                for great in range(2):
+                    if great:
+                        s, cc, k = 2.6 * sizes[a], c, np.int64(0)
+                    else:
+                        own = mix(row, fam + 50 + a)
+                        s = sizes[a] * (0.5 + 1.1 * u01(own, 0)**2)
+                        cc, k = c + 0.9 * (u01(own, 16) - 0.5) * 0.5 * (lo + hi), row
+                    _, d, plane = slab(cc, s, fam + a + 2 * great)
+                    key = mix(mix(plane, k), fam + 20 + a + 2 * great)
+                    live = ramp(0.35 + 1.8 * noise3(e / q + 7 * a, nn / q, z / q + (key & np.uint64(255)), fam + 30))
+                    force = 0.55 + 0.45 * u01(key, 32) if great else 0.1 + 0.9 * u01(key, 32)**2
+                    w = width * (0.4 + 1.2 * force)
+                    best = max(best, (1.0 if a == lead[y, x] else 0.4) * force * live * max(0.0, 1 - d / w))
             out[y, x] = best
     return out
 
@@ -243,7 +279,7 @@ def slopes(h, fr):
 def carve(h, fr, lead, rock, o):
     """Gullies at this level: clefts pick the lines, water joins them up, broad mass stays."""
     dist, of = metric(fr)
-    weak = cleft_field(h, fr, lead, np.array([o.cleft, 1.5 * o.cleft]), o.cleft_width, 100)
+    weak = cleft_field(h, fr, lead, np.array([o.cleft, 1.5 * o.cleft]), o.cleft_width, o.course, 100)
     g = h - rock * o.notch * weak
     cell = abs(np.linalg.det(fr[:, :2]))
     k = o.incise * (0.02 + 0.10 * rock + 0.88 * rock * weak)
@@ -279,28 +315,6 @@ def leading(h, fr):
     return (along[1] < along[0]).astype(np.int64)
 
 
-# The block system: the measured beds, the cleft joint, and the gently dipping joint square to
-# both, which makes ledges. Rows are unit normals (east, north, up).
-BLOCK = np.array([[0.90, 0.40, 0.15], [-0.53, 0.77, 0.37], [0.21, -0.30, 0.93]])
-BLOCK /= np.linalg.norm(BLOCK, axis=1)[:, None]
-
-
-@nb.njit(inline="always")
-def cell_of(c, s, fam):
-    """Slab index and bounds (metres) with spacing that varies along the axis."""
-    c = c + 1.3 * s * noise3(c / (7 * s), 0.5, fam + 0.5, fam)
-    q = c / s
-    k = np.int64(np.floor(q))
-    lo = k + 0.6 * u01(mix(k, fam), 4)
-    if q < lo:
-        k -= 1
-        hi = lo
-        lo = k + 0.6 * u01(mix(k, fam), 4)
-    else:
-        hi = k + 1 + 0.6 * u01(mix(k + 1, fam), 4)
-    return k, (lo - q) * s, (hi - q) * s  # bounds relative to c, metres (locally)
-
-
 @nb.njit(cache=True, parallel=True, fastmath=True)
 def stack(base, rock, fr, J, Ji, sizes, amp, fam):
     """Rebuild the hill from joint blocks. A block stands if its centre lies deep enough under
@@ -329,8 +343,8 @@ def stack(base, rock, fr, J, Ji, sizes, amp, fam):
                 down = 1e9
                 for a in range(3):
                     c = J[a, 0] * (e + we) + J[a, 1] * (nn + wn) + J[a, 2] * (z - 2500)
-                    bond = sizes[a] * u01(key, 24) if a else 0.0
-                    k, lo, hi = cell_of(c + bond, sizes[a], fam + a)
+                    size = sizes[a] * (0.6 + 0.9 * u01(key, 40)) if a else sizes[a]
+                    k, lo, hi = cell_of(c + (size * u01(key, 24) if a else 0.0), size, fam + a)
                     key = mix(mix(key, k), fam + a)
                     mid = 0.5 * (lo + hi)
                     if a == 0: m0 = mid
@@ -390,8 +404,8 @@ def chip(h, rock, fr, J, sizes, share, patch, fam):
                 down = 1e9
                 for a in range(3):
                     c = J[a, 0] * e + J[a, 1] * nn + J[a, 2] * (z - 2500)
-                    bond = sizes[a] * u01(key, 24) if a else 0.0
-                    k, lo, hi = cell_of(c + bond, sizes[a], fam + a)
+                    size = sizes[a] * (0.6 + 0.9 * u01(key, 40)) if a else sizes[a]
+                    k, lo, hi = cell_of(c + (size * u01(key, 24) if a else 0.0), size, fam + a)
                     key = mix(mix(key, k), fam + a)
                     r = J[a, 2]
                     down = min(down, -lo / r if r > 1e-6 else (hi / -r if r < -1e-6 else 1e9))
@@ -442,9 +456,11 @@ def generate(h, i, j, o):
     slope = np.hypot(*slopes(broad, fr23))
     # Bedrock: steep, or fairly steep and rough. Smooth hillsides keep their soil.
     rough = np.sqrt(gaussian_filter((h - gaussian_filter(h, 5))**2, 12)) / np.hypot(1, slope)
-    rock = np.maximum(oj.smooth((slope - 1.4) / 0.3), oj.smooth((slope - 0.95) / 0.3) * oj.smooth((rough - 0.5) / 0.25))
-    if o.rock_field:
-        rock *= oj.smooth(exposed(o.rock_field, i, j, len(h)) / 0.3)
+    walls, crags = oj.smooth((slope - 1.4) / 0.3), oj.smooth((slope - 0.95) / 0.3) * oj.smooth((rough - 0.5) / 0.25)
+    if o.rock_field:  # measured bare rock settles the cases slope cannot: smooth slabs yes, rough soil no
+        bare = exposed(o.rock_field, i, j, len(h))
+        crags = np.maximum(crags * oj.smooth(bare / 0.25), oj.smooth((slope - 0.75) / 0.25) * oj.smooth((bare - 0.35) / 0.25))
+    rock = np.maximum(walls, crags)
     rock = np.clip(gaussian_filter(rock, 2), 0, 1).astype(np.float32)
     # A quiet face in the survey stays a slab.
     calm = 1 - oj.smooth((gaussian_filter(rough, 8) - o.calm) / 0.4)
@@ -467,19 +483,25 @@ def generate(h, i, j, o):
     s = s + oj.expand(oj.expand(g - s22)).astype(np.float32)
     say("carve")
     for k, (size, amount) in enumerate(o.ledges):
-        s = ledges(s, r24 * sound, fr, BLOCK[2], size, amount, 700 + 20 * k)
+        s = ledges(s, r24 * sound, fr, BLOCK[0], size, amount, 700 + 20 * k)
     for k, (size, amp, part) in enumerate(o.blocks):
         b = gaussian_filter(s, 0.12 * size / 0.55)
         v = stack(b, r24, fr, BLOCK, Ji, size * np.array(o.shape), amp, 500 + 100 * k)
         w = part * r24 * (sound if size > 30 else broken)
         s = s + w * (v - s)
         say(f"blocks {size} m")
+    # Slabs come off in sheets: thin beds broken along the joints, on sound faces too.
+    for k, (size, thick, part) in enumerate(o.sheets):
+        b = gaussian_filter(s, 1.5)
+        v = stack(b, r24, fr, BLOCK, Ji, size * np.array([o.shape[0], o.shape[1], thick / size]), 0.5, 800 + 100 * k)
+        s = s + part * r24 * (v - s)
+        say(f"sheets {size} m")
     for k, (size, share) in enumerate(o.chips):
         s = s + r24 * broken * (chip(s, r24, fr, BLOCK, size * np.array(o.shape), share, 9 * size, 900 + 100 * k) - s)
         say(f"chips {size} m")
     l24 = np.repeat(np.repeat(lead, 2, 0), 2, 1)
     for k, (space, width, depth) in enumerate(o.cracks):
-        s -= (depth * r24 * broken * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 300 + 40 * k)).astype(np.float32)
+        s -= (depth * r24 * broken * cleft_field(h24, fr, l24, np.array([space, 1.7 * space]), width, 2.4 * space, 300 + 70 * k)).astype(np.float32)
     # Lone horns fall: nothing stands far above the rock 8 m around it.
     s -= r24 * np.maximum(s - grey_opening(s, 15) - 7, 0)
     dist, _ = metric(fr)
@@ -493,15 +515,17 @@ def generate(h, i, j, o):
 
 def options(p):
     p.add_argument("--window", nargs="+", default=["olympus", "twin", "lone"], choices=WINDOWS)
-    p.add_argument("--rock-field", type=Path, help="geology R18.pages: no cliffs where it measured no bare rock")
+    p.add_argument("--rock-field", type=Path, help="geology R18.pages: where bare rock was measured")
     p.add_argument("--cleft", type=float, default=46, help="mean cleft spacing, m")
+    p.add_argument("--course", type=float, default=120, help="mean distance of the cross ledges that end clefts, m")
     p.add_argument("--cleft-width", type=float, default=9)
     p.add_argument("--notch", type=float, default=34)
     p.add_argument("--incise", type=float, default=0.25)
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--lift", type=float, default=60)
-    p.add_argument("--shape", type=float, nargs=3, default=[1.0, 0.8, 1.0], help="block edge ratios: along clefts, beds, ledges")
+    p.add_argument("--shape", type=float, nargs=3, default=[2.0, 1.0, 0.5], help="block edges over the size: between ledges, clefts, beds")
     p.add_argument("--blocks", type=json.loads, default=[[48, 0.25, 0.45], [20, 0.25, 0.85], [8, 0.35, 0.9]], help="size m, unevenness, share of the relief")
+    p.add_argument("--sheets", type=json.loads, default=[[22, 2.6, 0.8]], help="size m, thickness m, share of the relief")
     p.add_argument("--ledges", type=json.loads, default=[], help="mean spacing m, strength, such as [[55, 0.7], [18, 0.6]]")
     p.add_argument("--chips", type=json.loads, default=[[4.5, 0.45], [2, 0.4]], help="size m, share fallen")
     p.add_argument("--calm", type=float, default=0.8, help="survey roughness, m, under which a face is a slab")
