@@ -6,11 +6,15 @@
 //!
 //! Spec and contract: `layers/terrain-micro/README.md`.
 
+pub mod block_shape;
 pub mod ground;
 pub mod pass;
 pub mod recipe;
 pub mod tables;
+pub mod talus;
+pub mod talus_pass;
 
 pub use pass::{FrameOpts, MATERIAL, MicroFrame, PASS_NAME, Region, SURFACE, TerrainMicro};
 pub use recipe::GroundRecipe;
 pub use tables::Tables;
+pub use talus_pass::{TALUS_PASS, TALUS_SUN, TalusFrameInput, TalusGpu};
