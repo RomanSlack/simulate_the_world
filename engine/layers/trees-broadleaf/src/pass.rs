@@ -26,7 +26,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 use crate::crown::{Leaf, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
-use crate::place::{Tree, clone_keep, clone_rank, place};
+use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
 use crate::species::{LeafShape, QUAKING_ASPEN, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
@@ -798,7 +798,9 @@ impl TreesBroadleaf {
                 if u >= keep {
                     continue;
                 }
-                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / keep)).min(1.0).max(0.05);
+                // Stems grow in as they are reached; well inside CLONE_THIN_M all have their full width.
+                let near = (CLONE_THIN_M / rel.length().max(1.0)) as f32;
+                let wide = keep.powf(-0.5) * (6.0 * (1.0 - u / near)).clamp(0.05, 1.0);
                 rot = rot.map(|v| v * wide);
             }
             let centre = rel + DVec3::Z * 0.5 * h;
@@ -831,7 +833,9 @@ impl TreesBroadleaf {
                 };
                 let first = 2 * arch as usize * LEAF_LEVELS;
                 if visible {
-                    leafy[first + level(LEAVES_PER_PX2 * (px * px) as f32)].push(inst);
+                    // An aspen counts leaves by its crown's pixels, as in leaves.slang.
+                    let share = if a.species == QUAKING_ASPEN { (5.0 * a.crown_r.x * a.crown_r.z / (a.height_m * a.height_m)).min(1.0) } else { 1.0 };
+                    leafy[first + level(LEAVES_PER_PX2 * share * (px * px) as f32)].push(inst);
                 }
                 if in_shadow(ecef, r) {
                     let blade = SPECIES[a.species as usize].blade_m;
