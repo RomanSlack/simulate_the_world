@@ -80,6 +80,7 @@ struct ShrubFrame
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
+[[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: a at least 1 where a near tree is drawn
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
 #define WIND_GRID F.shelter
@@ -542,7 +543,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     // The resolve mixes this pass in by (1 - r), and not at all where the grass canopy (a) holds the
     // ground within 15 m: nothing to find there.
     float4 gb = grass_surface.Load(int3(px, 0));
-    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0)
+    // Nor does it read this pass where a near tree is drawn and no blade covers it.
+    bool tree = gb.r < 0.5 && trees_surface.Load(int3(px, 0)).a >= 1.0;
+    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0 && !tree)
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
@@ -773,7 +776,8 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     // Patch-scale cast shadows: the ground lies in shadow where the point a shadow
                     // length toward the sun (h cot(sun elevation over the slope)) is canopy; so
                     // every thicket has its dark band downslope of the sun, and height reads at range.
-                    if (occ_mean < 0.999 && cs < 0.995 && cos_s > 0.02)
+                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot); // 1: only explicit crowns are drawn
+                    if (occ_mean < 0.999 && cs < 0.995 && cos_s > 0.02 && wc < 1.0)
                     {
                         float L_sh = min(hshadow * sqrt(max(1.0 - cos_s * cos_s, 0.0)) / max(cos_s, 0.1), 60.0);
                         if (L_sh > 0.5 * foot)
@@ -794,7 +798,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float3 can_dir = dir_on ? F.sun_w.rgb * vis * (seen_dir * COS_REF_SUN / max(ref_dir, 1e-3)) : direct;
                     float can_sky = dir_on ? (seen.kc_sky * (1.0 - at_ref.gv)) / max(at_ref.kc_sky * (1.0 - seen.gv), 1e-5) : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
-                    float wc = smoothstep(F.crown.z, F.crown.w, rc / foot);
                     if (dir_on && !sagey && wc < 1.0)
                     {
                         // height past the crowns: mounds with a lit and a shaded side
@@ -852,7 +855,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float3 X = p + (v - shear * dot(v, n)) * hv.t;
                             float hh = max(dot(X - p, n), 0.0);
                             float lit = 0.0;
-                            if (ndl > 0.04)
+                            if (ndl > 0.04 && vis > 0.0)
                             {
                                 Hit hs = crowns_along(lp.p, lp.sub, p, X + dsun * (hh / ndl), dsun, shear, n, rc, cum, hbar, hh, hmax, pa, foot, sagey);
                                 lit = hs.hit > 0.5 ? exp(-0.65 * max(-hh / ndl - hs.t - 0.12, 0.0)) : 1.0;
@@ -885,7 +888,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         else
                         {
                             // ground: is the sun ray blocked by a crown?
-                            Hit hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
+                            Hit hs;
+                            hs.hit = 0.0;
+                            if (vis > 0.0 || sagey) // sagebrush takes its cover from this shadow
+                                hs = crowns_along(lp.p, lp.sub, p, p, dsun, shear, n, rc, cum, hbar, 0.0, hmax, pa, foot, sagey);
                             float lit = 1.0 - 0.92 * hs.hit;
                             // under the crowns: less sky, and the green light that came through the leaves
                             Le = a_gap * (direct * lit + sky_k * sky_n * (1.0 - 0.55 * c_in * occ)) + a_can * F.sun_w.rgb * vis * (0.12 * hs.hit);
