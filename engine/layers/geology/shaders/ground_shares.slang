@@ -28,7 +28,7 @@ float ground_sig(float x) { return 1.0 / (1.0 + exp(-x)); }
 float4 ground_shares(float4 t, float fray, float rock, float sharp)
 {
     float depth = 2.0 * t.x * t.x;
-    float x = log2(max(depth, 0.06) / 0.30) + 1.5 * fray - 0.8 * rock; // 0 at 30 cm of soil; what is not rock holds some
+    float x = log2(max(depth, 0.06) / 0.30) + 2.5 * fray - 0.8 * rock; // 0 at 30 cm of soil; what is not rock holds some
     float moist = 1.1 * (t.y - 0.22) - 1.5 * (t.w - 0.62) + 0.22 * fray;
     float gravel = ground_sig(sharp * (2.6 * (-3.0 - x) + 3.6 * (t.z - 0.45) - 2.0 * moist));
     float brush = ground_sig(sharp * (1.7 * (x - 0.6) + 7.0 * moist));

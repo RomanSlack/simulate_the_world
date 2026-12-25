@@ -170,7 +170,7 @@ const COLOUR: [[f32; 3]; 4] = [[0.150, 0.125, 0.092], [0.090, 0.096, 0.042], [0.
 /// Twin of `ground_shares` for a texel t (0 to 1) without rock around.
 fn shares(t: [f32; 4], fray: f32, sharp: f32) -> [f32; 4] {
     let sig = |x: f32| 1.0 / (1.0 + (-x * sharp).exp());
-    let x = ((2.0 * t[0] * t[0]).max(0.06) / 0.30).log2() + 1.5 * fray;
+    let x = ((2.0 * t[0] * t[0]).max(0.06) / 0.30).log2() + 2.5 * fray;
     let moist = 1.1 * (t[1] - 0.22) - 1.5 * (t[3] - 0.62) + 0.22 * fray;
     let gravel = sig(2.6 * (-3.0 - x) + 3.6 * (t[2] - 0.45) - 2.0 * moist);
     let brush = sig(1.7 * (x - 0.6) + 7.0 * moist);
@@ -361,7 +361,7 @@ mod tests {
             let h = k.wrapping_mul(0x9e37_79b9).rotate_left(13).wrapping_mul(0x85eb_ca6b);
             let t = [(h & 255) as u8, 20 + (h >> 8 & 63) as u8, (h >> 14 & 63) as u8, 90 + (h >> 20 & 127) as u8];
             let near = cell_mean(t);
-            let far = shares(t.map(|v| v as f32 / 255.0), 0.0, 1.0 / (1.0f32 + 1.0 * 1.316).sqrt());
+            let far = shares(t.map(|v| v as f32 / 255.0), 0.0, 1.0 / (1.0f32 + 2.3 * 1.316).sqrt());
             for c in 0..3 {
                 sum[0][c] += near[c];
                 sum[1][c] += (0..4).map(|s| far[s] * COLOUR[s][c]).sum::<f32>();

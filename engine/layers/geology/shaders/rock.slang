@@ -656,6 +656,19 @@ float ground_noise(uint3 key, uint sh)
     return lerp(lerp(a.x, a.y, t.x), lerp(b.x, b.y, t.x), t.y) / 8388607.5 - 1.0;
 }
 
+// Where the soil field thins the ground, rock comes through, and where it is deep, soil laps over the
+// rock: degrees added to the margin of the outcrop edge. The mean is a little under 0, because far
+// more soil than rock lies near the threshold and even noise would bare more than it buries.
+float soil_margin(uint3 key, float fp)
+{
+    if (F.soil_o.w == 0)
+        return 0.0;
+    float v = 0.0;
+    [unroll] for (uint k = 0u; k < 5u; k++)
+        v += saturate(19.1 / float(1u << k) / fp - 1.0) * ground_noise(key, 13u - k);
+    return -F.cam_frac.z * (7.0 * v + 1.5);
+}
+
 // Shares of the ground at a pixel (ground_shares.slang). rock: the bilinear rock share around it.
 void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
 {
@@ -681,7 +694,7 @@ void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
                     fray += keep * ground_noise(key, 13u - k);
                 kept += keep * keep;
             }
-            float sharp = 1.0 / sqrt(1.0 + max(1.31 - kept, 0.0)); // what the lost octaves blur
+            float sharp = 1.0 / sqrt(1.0 + 2.3 * max(1.31 - kept, 0.0)); // what the lost octaves blur
             float4 s = ground_shares(t, fray, rock, sharp);
             float4 m = soil_mean.SampleLevel(soil_sampler, u / float2(2048.0, 4096.0), 0.0);
             tone = float4(clamp(ground_colour(ground_shares(t, fray, 0.0, sharp)) * 4.0 / max(m.rgb, 0.02), 0.3, 2.5) * 0.4, 0.5 + 0.5 * (s.w - m.w));
@@ -763,6 +776,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
             float v = c.f > 0.0 ? 34.0 * (c.f - 0.5) : -18.0;
+            v += c.f > 0.0 ? soil_margin(key, fp) : 0.0;
             own = lerp(outcrop_cover(v + 36.0 * wall, p, nu, fp, key), far, saturate(l - 1.0));
         }
         else if (c.mask != NO_SLOT && l < 5.0)
@@ -770,7 +784,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
             int2 ci = int2(key.yz >> sh);
-            own = l < 2.0 ? outcrop_cover(mask_margin(c.mask, key.x, ci, pos) + 24.0 * wall, p, nu, fp, key) : 0.0;
+            own = l < 2.0 ? outcrop_cover(mask_margin(c.mask, key.x, ci, pos) + soil_margin(key, fp) + 24.0 * wall, p, nu, fp, key) : 0.0;
             if (l > 1.0) own = mask_cover(c.mask, pos, l, own);
             own = max(own, wall * saturate(l - 1.0));
         }
