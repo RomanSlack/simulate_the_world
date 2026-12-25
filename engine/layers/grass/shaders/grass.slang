@@ -203,6 +203,9 @@ static const float3 SHRUB_REFL = float3(0.105, 0.092, 0.058);
 static const float WMIN_PX = 0.75;
 static const float WMIN_TIP_PX = 0.75;
 
+// Pixels per radian of a 40 degree lens at 2160 lines: blade budgets by distance hold up to here.
+static const float LENS_REF = 3000.0;
+
 // Under snow (ADR 0038) the explicit stems fade out from SNOW_R0_M to SNOW_R1_M: the far
 // field is snow-ice's MODIS-fitted cover, whose mean already holds what pokes through, and
 // with no canopy beyond (it is buried) the 60 to 90 m hash fade drew a hard line.
@@ -495,7 +498,10 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 // 0.6 px from 20 m out: sub-pixel blades toggling on and off was the flicker.
                 float dist = max(length(dl), 0.05);
                 float ppm = fr.anchor_rel.w / dist; // px per metre
-                uint bucket = dist < 6.0 ? 0u : (dist < 20.0 ? 1u : (dist < 60.0 ? 2u : 3u));
+                // Budgets follow what the lens resolves: under a long lens a tuft at 40 m is as
+                // large as one at 12 m. No change up to 40 degrees at 2160 lines.
+                float lod_d = dist / max(1.0, fr.anchor_rel.w / LENS_REF);
+                uint bucket = lod_d < 6.0 ? 0u : (lod_d < 20.0 ? 1u : (lod_d < 60.0 ? 2u : 3u));
                 uint nl = S.count.x;
                 uint nc = S.count.y;
                 float fl = float(nl) * saturate(S.shape.z * ppm / WMIN_PX);
@@ -504,8 +510,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 if (fr.debug.y < .5)
                 {
                     // Reach the next draw budget before switching topology.
-                    if (bucket == 0u) capf = lerp(capf,64.,smoothstep(3.,6.,dist));
-                    if (bucket == 1u) capf = lerp(capf,16.,smoothstep(12.,20.,dist));
+                    if (bucket == 0u) capf = lerp(capf,64.,smoothstep(3.,6.,lod_d));
+                    if (bucket == 1u) capf = lerp(capf,16.,smoothstep(12.,20.,lod_d));
                 }
                 if (fr.debug.y > 0.5)
                 {
@@ -871,8 +877,14 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     o.misc = float4(stalk ? .35 + .65 * t : .80 * t, stalk ? .25 : .22, sgn * wd / w, 1.0);
     o.aa = c.pos.w * min(1.0, real / w * (stalk ? 1.0 : lerp(1.0, .55, t))) * (stalk ? .85 : .80);
     o.load = 0.0;
-    o.leaf = float4(0.0);
-    o.ext = float4(0.0);
+    o.leaf = float4(t, hashf(k.w), 0.0, 0.0);
+    // Wider than a pixel or two the wisp is no longer one mark: the fragment shader draws its
+    // blades (wisp_cover). z: 8 leaf fan, 9 stalk bundle; w: how far it is resolved.
+    float wide = smoothstep(1.5, 4.0, real / fp);
+    o.ext = float4(.5 * wd * sgn, .5 * real, stalk ? 9.0 : 8.0, wide);
+    if (wide > 0.0) // the quad keeps its full width so the blades can spread toward the top
+        o.pos = mul(fr.view_proj, float4(pc + across * (.5 * (max(real, 1.15 * fp) + fp) * sgn), 1.0));
+    if (wide > 0.0) o.ext.x = .5 * (max(real, 1.15 * fp) + fp) * sgn;
     o.hab = len * t;
     return o;
 }
@@ -1541,6 +1553,32 @@ float stalk_cover(BladeOut i, float f)
     return max(stem, lerp(cover, mean, smoothstep(.12, .45, f2 / pitch)));
 }
 
+// Blades of a resolved wisp: (coverage, tone). Each runs straight from the foot to its own height
+// and spread; stalks end in a slim head. Constant trip count, no early exit.
+float2 wisp_cover(BladeOut i, float f, float ft)
+{
+    bool stalk = i.ext.z > 8.5;
+    float x = i.ext.x / max(i.ext.y, 1e-4);
+    float t = i.leaf.x;
+    float clear = 1.0, tone = 0.0, sum = 1e-4;
+    [loop] for (uint j = 0u; j < 12u; ++j)
+    {
+        uint4 h = hash4(asuint(i.leaf.y), j, 0x77a1u, 0x3c5eu);
+        float top = stalk ? .55 + .45 * hashf(h.x) : .30 + .70 * hashf(h.x);
+        float foot = (hashf(h.y) * 2.0 - 1.0) * .45;
+        float tip = (hashf(h.z) * 2.0 - 1.0) * .95;
+        float u = t / top;
+        float half_w = stalk ? (u > .80 ? .0022 : .0010) : .0030 * (1.0 - .85 * u * u);
+        float bow = foot + (tip - foot) * (stalk ? u : u * u);
+        float on = (stalk && j > 4u) ? 0.0 : saturate((top - t) / ft + .5);
+        float c = strip_cover((x - bow) * i.ext.y, half_w, f) * on;
+        clear *= 1.0 - c;
+        tone += c * (.62 + .76 * hashf(h.w));
+        sum += c;
+    }
+    return float2(1.0 - clear, tone / sum);
+}
+
 // Snow on a blade or stem, and the direct sun's share of the finished shade.
 float blade_finish(BladeOut i, float hf, inout float3 lit, float3 dp)
 {
@@ -1586,10 +1624,20 @@ BladeTargets straw(BladeOut i)
     float phase = i.leaf.x * (4.0 + i.leaf.y * 2.0) + i.leaf.y;
     float phase_px = fwidth(phase);
     bool stalk = i.leaf.z > .5;
+    bool wisp = i.ext.z > 7.5;
+    float strand_tone = 1.0;
     float alpha;
     if (i.aa > 1.5) alpha = 1.0;
     else if (stalk) alpha = saturate(i.aa) * stalk_cover(i, max(fwidth(i.ext.x), 1e-6));
     else alpha = saturate((1.0 - abs(i.misc.z)) / max(width, 1e-5) + 0.5) * saturate(i.aa);
+    if (wisp && i.ext.w > 0.0)
+    {
+        float2 c = wisp_cover(i, max(fwidth(i.ext.x), 1e-6), max(fwidth(i.leaf.x), 1e-4));
+        // aa without the wisp's own mean cover: the tuft's fade alone
+        float fade = saturate(i.aa / (i.ext.z > 8.5 ? .85 : .80 * lerp(1.0, .55, i.leaf.x)));
+        alpha = lerp(alpha, fade * c.x, i.ext.w);
+        strand_tone = lerp(1.0, c.y, i.ext.w);
+    }
     if (alpha < (stalk ? .08 : 1.0 / 255.0))
         discard;
     // The terrain depth test clips the buried geometry. A second
@@ -1598,13 +1646,15 @@ BladeTargets straw(BladeOut i)
     float hf = i.misc.x;
     float3 refl = i.refl;
     if (fr.snow.x > 0.0) refl = snow_on(i, refl);
+    refl *= strand_tone;
     float3 dp;
     float3 lit;
     float3 axis = normalize(i.t);
     float3 n = normalize(i.n);
     bool round = i.misc.w > .5;
-    float resolved = 1. - smoothstep(.28, 1.25, width);
+    float resolved = wisp ? 0.0 : 1. - smoothstep(.28, 1.25, width);
     float3 base = refl;
+    if (!wisp)
     {
         // Blade-local coordinates move with bending straw. Narrow
         // longitudinal ribs and irregular nodes fade with resolution.
