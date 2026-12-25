@@ -153,7 +153,7 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 
 ### 2026-12-24, grown steppe shrubs (swarm lane sage, ADR 0126 proposed)
 
-- `src/grow.rs` grows 19 individuals of five species (big sagebrush, rubber rabbitbrush, bitterbrush, snowberry, serviceberry) at start-up: counts and memory in the log line at start. `src/steppe.rs` draws them from arm's length to 300 m (`shrubs.steppe`, `shrubs.steppe_sun`) on the lattice of `shrubs.surface`. `shrubs.near` keeps oak, maple and mahogany.
+- `src/grow.rs` grows 19 individuals of five species (big sagebrush, rubber rabbitbrush, bitterbrush, snowberry, serviceberry) at start-up: counts and memory in the log line at start. `src/steppe.rs` draws them from arm's length to 300 m (`shrubs.steppe`, `shrubs.steppe_sun`, and `shrubs.steppe_sun_fine` for the fine sun map near the camera, ADR 0135) on the lattice of `shrubs.surface`. `shrubs.near` keeps oak, maple and mahogany.
 - A drawn leaf that stands for n leaves shows their mean light plus 1/sqrt(n) of one leaf's own deviation. Without this, crowns past 30 m are pale confetti.
 - Hue: clean measured leaves alone make a mint crown (green/red 1.06; whole crowns in Rush Valley measure 0.83). Dead leaves held where no sky reaches bring the rendered crown near the hue of `SAGE_HUE` (r/g 0.97 to 1.01). Recolouring the leaf gave the same mean and was dropped: the leaf is measured. `DEAD_IN` (share of dead leaves per species) is UNVERIFIED.
 - **Check the cloud first.** The owner pose at 2012-06-25 21:00 UTC is in a cloud's shadow with `--clouds`. The plants looked dark and blue there, and self shadow was blamed until `--sun-vis-debug cloud` showed no sun at all. `tools/steppe_look.sh` therefore renders without clouds by default.
