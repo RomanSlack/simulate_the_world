@@ -14,4 +14,4 @@ for p in ${4:-owner valley-trees vv014 olympus-air}; do
   done
 done
 wait
-python3 bench/swarm_diff.py "$OUT"
+python3 "$(dirname "$0")/swarm_diff.py" "$OUT"

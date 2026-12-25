@@ -5,6 +5,7 @@ P=40.701214,-111.858794
 pose() {
   case $1 in
     owner) echo "--stand $P,156,2 --utc 2012-06-25T21:00";;
+    season) echo "--stand $P,156,2 --utc 2012-06-30T23:58 --clock-rate 120";; # crosses into July data while warming up
     owner-ground) echo "--stand $P,156,-35 --utc 2012-06-25T21:00";;
     valley-trees) echo "--stand $P,200,1 --fov 15 --utc 2012-06-25T21:00";;
     pan-*) echo "--stand $P,${1#pan-},1 --utc 2012-06-26T01:30";; # low sun, any heading
