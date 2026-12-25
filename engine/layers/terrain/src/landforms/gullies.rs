@@ -1,4 +1,4 @@
-//! Gullies and ravines, wavelengths 38 m to 2.4 m (stream 1 x 256). Law, sources and numbers:
+//! Gullies and ravines, wavelengths 38 m to 5 m (stream 1 x 256). Law, sources and numbers:
 //! docs/research/landforms/gullies.md.
 #![allow(dead_code)]
 #[path = "site.rs"]
@@ -8,7 +8,7 @@ use site::*;
 const STREAM: u32 = 256;
 /// First level: its cells are about 64 m wide, its gullies `WAVE` of that apart.
 const TOP: u32 = 17;
-const OCTAVES: u32 = 5;
+const OCTAVES: u32 = 4;
 /// Gully spacing as a share of the cell.
 const WAVE: f32 = 0.6;
 /// Reach of a cell's stamp, in widths. The jitter is +-0.25, so 3 x 3 cells hold every stamp.
@@ -52,9 +52,9 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
             let d = [d[0] + (unit(r[0]) - 0.5) * 0.5 * size, d[1] + (unit(r[1]) - 0.5) * 0.5 * size];
             let t = 1.0 - (d[0] * d[0] + d[1] * d[1]) / (REACH * REACH * size * size);
             if t <= 0.0 { continue; }
-            // The fall half way to the stamp's middle, so that its gullies bend with the hill.
+            // The fall a quarter of the way to the stamp's middle (half way made more folds), so that its gullies bend with the hill.
             let (u, v) = (d[0] * down[0] + d[1] * down[1], d[1] * down[0] - d[0] * down[1]);
-            let (gu, gv) = (0.5 * (s.curv[0] * u + s.twist * v), 0.5 * (s.curv[1] * v + s.twist * u));
+            let (gu, gv) = (0.25 * (s.curv[0] * u + s.twist * v), 0.25 * (s.curv[1] * v + s.twist * u));
             let m = [g[0] - gu * down[0] + gv * down[1], g[1] - gu * down[1] - gv * down[0]];
             let across = (d[1] * m[0] - d[0] * m[1]) / m[0].hypot(m[1]).max(0.1);
             // Spacing differs from stamp to stamp, or the hill looks combed.
@@ -73,7 +73,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
         let agree = smooth(0.0, 0.4, m / w);
         let slope = g[0].hypot(g[1]).max(0.1);
         // In a sharp hollow the fall turns within one gully: a rib there would dam it.
-        let room = 1.0 - smooth(0.6, 1.8, s.curv[1].abs() * wave / slope);
+        let room = 1.0 - smooth(0.5, 1.5, s.curv[1].hypot(s.twist) * wave / slope);
         let own = 0.5 + a; // no two gullies are cut alike
         let amp = DEPTH * wave * GAIN.powi(k as i32) * strength * agree * room * own * open;
         let u = 1.0 / (1.0 - SHARP * c * c);
@@ -82,8 +82,8 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
         // The walls just cut turn the fall for the next, smaller gullies: that is the junction angle.
         let dg = -amp * q * e * u * std::f32::consts::TAU * f;
         g = [g[0] - dg * g[1] / slope, g[1] + dg * g[0] / slope];
-        // Smaller gullies cut the walls, not the crest and not the bed.
-        open *= 1.0 - 0.7 * c * c * c * c * agree;
+        // Smaller gullies cut the walls, not the crest and not the bed, and no wall that is not there.
+        open *= (1.0 - 0.7 * c * c * c * c) * agree * own.min(1.0);
     }
     h
 }
