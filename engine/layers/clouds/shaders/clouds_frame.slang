@@ -30,7 +30,7 @@ struct CloudFrame
     float4 region;
     float4 thick;            // clouds-0012: x = 1 for thick-cloud lighting (diffusion term, surface search); y: render pixel of each 2 x 2 block marched this frame, 0..3 (ADR 0098); z: base vprob; w: diffusion k
     float4 orbit;            // clouds-0021: x = footprint (m) of full independent-column compositing (0 = off); y = 1: slab multiple scattering at every footprint (without thick); zw: screen uv of a raster pixel's ray in this (unjittered) camera minus its own uv (TAA jitter)
-    float4 cost;             // x: 1 = steps inside a proven clear ball take no density sample; y: transmittance below which a lit sample keeps the last sun path; z: optical depth per step below which steps inside a cloud are doubled
+    float4 cost;             // x: 1 = steps inside a proven clear ball take no density sample; yzw: 0
 };
 
 static const float CL_PI = 3.14159265358979;

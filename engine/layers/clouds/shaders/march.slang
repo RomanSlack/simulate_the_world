@@ -252,7 +252,7 @@ float local_slab_path(float tc, float sigma, float full, float face)
 }
 
 float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
-                float slab_w, float slab_tc, float face, float open, inout float sun_od, bool keep_od)
+                float slab_w, float slab_tc, float face, float open)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = uint(cf.light.x);
@@ -280,8 +280,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     // Retain the two coarse sun taps. Fade each additional octave
     // before its stride exceeds 4 km instead of switching all extra
     // taps on together at a 1 km footprint.
-    if (keep_od) tau = sun_od;
-    for (uint k = start; !keep_od && k < nl && (k < 2u || ds < 4000.0); k++)
+    for (uint k = start; k < nl && (k < 2u || ds < 4000.0); k++)
     {
         float span = rain && k == start ? 210.0 : ds;
         float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * span), max(fp, cf.light2.x * ds));
@@ -294,7 +293,6 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         dist += span;
         ds *= 2.0;
     }
-    sun_od = tau;
     // clouds-0021: a coarse sample composited as its cloudy fraction p is lit through the cloud's
     // own optical depth toward the sun, the diluted one divided by p (tsc = 1 / p; 1 elsewhere).
     tau *= tsc;
@@ -492,12 +490,9 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float lo = 0.0, hi = 0.0, tt = 0.0, ls = 0.0, l2 = 0.0;
     float t = ta, t1 = ta, dt = 0.0, fp = 0.0, sig = 0.0, icef = 0.0, hn = 0.0, sig_next = 0.0;
     float3 p = float3(0.0, 0.0, 0.0);
-    // Sun optical depth of the last lit sample (< 0: none).
-    float sun_od = -1.0;
     // Up to t_clear the density is certain to be 0 while the ray stays in the layers `in_clear`.
     float t_clear = -1.0;
     uint in_clear = 0u;
-    uint stride = 1u;
     uint guard = 0u;
     while (i < n && guard < 16u * n + 16u)
     {
@@ -510,9 +505,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             // The jitter shifts the whole grid, boundaries included: the skin of a cloud ends at the
             // next boundary, and fixed ones drew lines of equal distance on lit flanks.
             float t0 = tmap(saturate((float(i) - 1.0 + j) / steps), ta, len, k, ek);
-            // A thin cloud needs no finer steps than its optical depth asks for.
-            stride = prev_sig > 0.0 && prev_sig * dt < cf.cost.z * float(stride) ? 2u : 1u;
-            t1 = tmap(saturate((float(i + stride) - 1.0 + j) / steps), ta, len, k, ek);
+            t1 = tmap(saturate((float(i) + j) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
                 t = 0.5 * (t0 + t1);
@@ -575,7 +568,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             if (!do_sample)
             {
                 // empty step (t1 <= t0): nothing integrated, prev_sig and t_prev unchanged
-                i += stride;
+                i++;
                 if (s.T < stop_t) break;
             }
             else
@@ -669,7 +662,6 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             float skin = smoothstep(0.0, 4.0, log2(max(fp, 16.0) / 16.0));
             ws = max(wi, top * skin);
         }
-        bool keep_od = sun_od >= 0.0 && s.T < cf.cost.y;
         if (do_light && wi <= 0.0)
         {
             float tcn = 0.0;
@@ -678,7 +670,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 float full = col_full_sigma(c, lh, fp, tcn);
                 tcn = local_slab_path(tcn, lsig, full, face);
             }
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, lop, sun_od, keep_od);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, lop);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -708,7 +700,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, lop, sun_od, keep_od);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, lop);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;
@@ -754,7 +746,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             prev_sig = sig_next;
             t_prev = max(t, tt);
             state = 0u;
-            i += stride;
+            i++;
             if (s.T < stop_t) break;
             if (run && s.T * (1.0 - rp * (1.0 - rT)) < stop_t) break;
         }

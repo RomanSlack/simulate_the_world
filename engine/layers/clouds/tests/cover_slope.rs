@@ -49,5 +49,5 @@ fn ridge_slope_bound() {
     }
     let slope = worst / stw_clouds::orography::STEP_M;
     println!("ridge map: steepest slope {slope:.3e} km per m");
-    assert!(slope <= 1.5e-3, "{slope:.3e}");
+    assert!(slope <= 1.3e-4, "{slope:.3e}");
 }

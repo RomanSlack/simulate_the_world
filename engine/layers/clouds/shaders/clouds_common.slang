@@ -264,11 +264,11 @@ float cl_octave_raw(uint b, float3 d)
 // the layers it was in (0: not known). The excess changes by at most CL_COV_SLOPE[k] a metre
 // for octave k: amplitude x the steepest texel step of the noise volume (noise.rs, tested).
 static float cl_clear_m;
-// false: evaluate everything (the march with STW_CLOUDS_SETTINGS=clear=0, for before and after).
-static bool cl_skip = true;
+// Use the bounds below (set by the march from CloudSettings::clear_skip).
+static bool cl_skip = false;
 static const float4 CL_COV_SLOPE = float4(4.7e-4, 5.4e-4, 6.6e-4, 8.0e-4);
 // Steepest slope of the ridge map (km of height per m; orography.rs, tested).
-static const float CL_RIDGE_SLOPE = 1.5e-3;
+static const float CL_RIDGE_SLOPE = 1.3e-4;
 static const float CL_N_MAX = 1.208; // noise.rs N_MAX = 128 / 106, rounded up
 float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
 {
