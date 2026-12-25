@@ -53,7 +53,7 @@ Bare ground within 56 m, on by default in the surface resolve (`STW_SOIL=0` turn
 - **Parameters** `$STW_DATA/derived/soils/aoi-v1.bin` (or `$STW_SOIL_MAP`): 577 map units at 30 m. Rebuild with `tools/soil_sda.py`, `tools/osd_colours.py`, `tools/soil_map.py`.
 - **Tools** `tools/soil_lab.sh OUT` renders the relief alone on a level plane in seconds and prints its mean against flat ground (label its pictures "soil lab", they are not the engine). `tools/soil_views.sh OUT afternoon|low` takes the live engine's views.
 
-### The ground's history (ADR 0182, Proposed, `STW_GROUND_HISTORY=1`)
+### The ground's history (ADR 0182, Proposed, off: lost in the live engine, `STW_GROUND_HISTORY=1`)
 
 - **What it does.** Per 2 m cell, 20 integer steps on 31 mm texels move water, fine soil, pebbles and litter over the terrain's slope, round the tufts of `grass.emergent` and the cobbles. The result replaces the noise patches that told the generator where to put stones, straw, crust and damp; it is not a layer on top.
 - **Where.** `shaders/include/ground_history.slang` (start, one step), `soil.slang` `hist_*` (passes), `src/history.rs` (CPU twin of the steps, with the tests), `src/soil.rs` `queue_history` (which cells, at most 48 a frame).

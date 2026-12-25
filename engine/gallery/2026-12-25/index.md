@@ -42,3 +42,4 @@
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
 - `ground-cover-b2-01-lab-valley-knee-before.jpg`, `-after.jpg`: **soil lab, not the live engine** (level plane, no plants drawn, made-up tufts, one fallback loam; RTX PRO 4500). Ground placed by noise patches (ADR 0128) against ground placed by a short history of moving water, soil, pebbles and litter (ADR 0182).
+- `ground-cover-b2-02-engine-sage-down-*.jpg`, `-owner-ground-*.jpg`: live engine, one binary (RTX PRO 4500), before = swarm/soil (ADR 0128), after = with the ground history (ADR 0182). Blind: after wins sage-down modestly, loses owner-ground and walk clearly. Not adopted.

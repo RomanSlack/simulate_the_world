@@ -35,10 +35,11 @@ By arithmetic 75 MB more video memory for the field and 35 MB for the running ce
 
 A blind reviewer prefers the noise patches, the mean colour moves by more than 3 % (`history::tests::the_mean_colour_stays`), or a border between cells shows.
 
-## Known and not known (2026-12-25, 01:15)
+## Known and not known (2026-12-25, 01:35)
 
-- Seen only in the soil lab: a level plane, no plants drawn, made-up tufts, the fallback loam. Blind review there preferred the history 3 of 3. No picture from the engine, no timing, no slope and no real tuft grid has been looked at.
+- Soil lab (level plane, no plants drawn, made-up tufts, fallback loam): blind review preferred the history 3 of 3. **Live engine: it lost.** One modest win (1.2 m, 45 degrees down), two clear losses (owner-ground, walk): the shade at the tuft feet goes and the ground turns into one grey-mauve sheet. No slope and no dry-grass pose has been looked at. It must not be merged as the default.
+- Likely cause, not tested: point 5 of the decision. With the history on the soil gives the litter share 0, so the resolve drops the shaded, littered floor the grass draws. Next try: keep that floor and its shade, let the history only say where litter is thick, within about a tuft width of the stems.
 - The mean reflectance moved by -2.7 % to +5.8 % over four lab views (green), so the goal of 3 % is not met in two of them.
-- `history::tests` are written but had not run when this was committed.
+- `history::tests` are written but have never run: no build slot. Border agreement, determinism and the 3 % mean are therefore unproven.
 - "The same bits everywhere" holds for the steps. The start does not have it yet: stem bases and shelter come from float distances in the tuft grid's own moving frame, so neighbours started from different anchors can differ by 1 in 255 at a border (reviewer 3). Tuft roots in integer region units would cure it.
 - Before it may become the default (reviewer 3): share the terrain normals between neighbouring cells (768 a frame now while cells load) and measure the CPU time; clear the cells when snow depth or season changes; drop the turning of the terrain normal in `soil.slang` and `soil_shade.slang` as the swarm tip did; land `swarm/soil` first, which this branch contains.
