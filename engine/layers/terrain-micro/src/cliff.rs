@@ -293,7 +293,7 @@ impl Cliffs {
 
     /// Raise of the terrain at a block (m): negative where the ground is no wall.
     fn rise(wall: f64, jump: f64) -> f64 {
-        let full = (0.85 + jump).clamp(-0.3, RISE_MAX);
+        let full = (1.2 + jump).clamp(-0.3, RISE_MAX);
         full * wall - 1.6 * (1.0 - wall)
     }
 
@@ -371,7 +371,6 @@ impl Cliffs {
         if l >= 3 {
             let q = mid + bend(mid);
             let mut here = p.at(q);
-            let plane = here.s;
             // over a crest or beside a rib the ground is farther than its slope says
             here.s += 2.5 * p.at(q - here.n * here.s).s.max(0.0);
             let ext = half.dot(here.n.abs());
@@ -390,16 +389,18 @@ impl Cliffs {
             }
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
-            let whole = l == 3 && calm && half.max_element() < 1.5 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
-            // a block sits in the rock, and the ground does not fall away under any corner of it (over
-            // a gully, a crest or an edge), or it is a box stuck on the wall or a plank in the air
-            let rooted = here.s < 0.5 * ext + 0.25
-                && (0..8).all(|k| {
-                    let side = |b: i32| if k & b != 0 { 0.8 } else { -0.8 };
-                    let off = half * DVec3::new(side(1), side(2), side(4));
-                    let corner = p.at(q + off);
-                    corner.s - off.dot(here.n) - plane < 0.7 && corner.wall > 0.3
-                });
+            let whole = l == 3 && calm && half.max_element() < 2.2 && ext < 1.4 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
+            // a long block lies on rock along its whole length, or it is a plank in the air
+            let k = if half.x > half.y.max(half.z) { 0 } else if half.y > half.z { 1 } else { 2 };
+            let rooted = half[k] < 1.2 || [-0.85, 0.85].iter().all(|t| {
+                let mut e = DVec3::ZERO;
+                e[k] = t * half[k];
+                let end = p.at(q + e);
+                end.s < 0.6 * (ext - half[k] * here.n[k].abs()) + 0.3 && end.wall > 0.35
+            });
+            // and does not stick up over a crest
+            let top = p.at(q + p.up * 0.8 * half.dot(p.up.abs()));
+            let rooted = rooted && top.s < 0.6 * ext + 1.2;
             if l == 4 && !rooted {
                 return;
             }
@@ -411,7 +412,7 @@ impl Cliffs {
                 // the corner between their joints
                 let (on, w, of) = c.face;
                 let mut at = (on - q).dot(w).min(rise - here.s + 0.7) - if own[0] < 0.30 { 0.45 * own[1] } else { 0.03 * own[1] };
-                if l == 4 && own[0] > 0.86 && half.max_element() < 0.9 && here.s + 0.2 * ext < rise {
+                if l == 4 && own[0] > 0.86 && here.s + 0.2 * ext < rise {
                     at = 1e3;
                 }
                 // what is left of it, along the face's normal
