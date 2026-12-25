@@ -30,6 +30,10 @@
 - `boulders-01-summit-talus.jpg`: live engine, loose rock as geometry (ADR 0112) near the Olympus summit at eye level, June 25 18 UTC. Before: blocks off (`STW_TALUS=0`). After: on.
 - `boulders-02-gully-floor.jpg`: live engine, the floor of an Olympus gully, same time, blocks off and on.
 - `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
+- `autumn-01-valley-floor.jpg`: live engine, valley floor at 40.7012, -111.8588, heading 156, 20 October and 25 September 2026, 23 UTC. Before: swarm base. After: swarm/autumn, driven only by the world date (cottonwoods, dried forbs, straw, measured first snow of 20 October with `--snow`).
+- `autumn-02-big-cottonwood.jpg`: live engine, 250 m above 40.6420, -111.6050 looking 170, 20 October 2026, 23 UTC.
+- `autumn-03-grandeur-peak.jpg`: live engine, 220 m above 40.7235, -111.7010 looking 250, 19 UTC, with a public-domain USDA Forest Service photo of the same ridge (11 October 2019, other viewpoint, evaluation only).
+- `autumn-04-front.jpg`: live engine, the mountain front from the valley floor, heading 95, 14 degrees tall, 20 October 2026, 23 UTC.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
@@ -42,14 +46,15 @@
 - `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
 - `motion-01-cloud-shadow-dissolve.jpg`: live engine, flight towards Olympus, six consecutive frames before and after. Before, a new cloud shadow map is swapped in at frame 4 and the shade under the summit jumps; after, it dissolves.
 - `scout-antialias-01-order-and-rest.jpg`: live engine, owner meadow, same pose, crop enlarged 2x. Top: grass in append order (left) and far to near (right). Bottom: TAA clip before (left) and keeping thin blades at rest (right).
-- `water-snow-04-creek-stones.jpg`: live engine, L40S, June 25 17 UTC. Three creeks (poses creek, trib and drop of bench/water_set.sh). Before: no stones in the channel. After: generated stones follow the camera, seated in the water, with wakes.
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `water-snow-05-creek-glints.jpg`: live engine, L40S, June 25 17 UTC, poses creek, trib and drop of bench/water_set.sh. Before: handover 2 (trib: an intermediate step). After: foam gathers at the stones, sun glints break into sparkles, crisp bank line.
 - `weather-01-canyon-mist.jpg`: live engine, Olympus canyons, June 26 01:00 UTC. Before without weather, after with mist (first version).
 - `weather-02-rain-shafts.jpg`: live engine, storm afternoon over the valley. Before is the same storm sky without local rain, one build earlier.
 - `weather-03-valley-fog.jpg`: live engine, October valley fog and haze at 15:00 UTC. No before image.
 - `weather-04-canyon-mist-final.jpg`: live engine, the kept mist, which settles to a level in the canyons.
+- `conifer-near-01-stand.jpg`: live engine, inside a dense stand at 40.6319, -111.7228, heading 300, June 26 00:45 UTC. Before: needle cards. After: grown boughs, twigs and single needles (ADR 0106, Proposed). The green ground is not part of this change.
+- `conifer-near-02-bark.jpg`: same place and time, heading 342, 40 degree lens: a Douglas fir trunk at 3 to 4 m, branches at arm's length.
+- `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
+- `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
@@ -74,15 +79,21 @@
 - `orbit-01-colorado.jpg`: Colorado from 1,000, 300 and 60 km, straight down, before and after the v6 land data (terrain-0038). The flat blue square was a page with no data. Live engine, RTX 4090, clouds off.
 - `orbit-02-uintas.jpg`: the Uinta Mountains from 1,000, 300 and 60 km, before and after. The eastern half had 3 km heights and 6 km colour. Live engine, RTX 4090, clouds off.
 - `orbit-03-disc-and-land.jpg`: the clear Earth from 9,988 km (daylight exposure, open-water colour, sun glint) and Utah from 574 km, before and after. Live engine, RTX 4090, clouds off.
-- `conifer-near-03-slope.jpg`: same stand from 60 m up, heading 180, June 25 20:00 UTC, trees at 80 to 500 m, across the handover to the far spires.
-- `conifer-near-05-furrows.jpg`: the same trunk, Douglas fir bark before and after longer, darker furrows and fainter scales.
 - `conifer-b-02-sub-pixel-crowns.jpg`: live engine, L40S. Owner telephoto (top) and vv001 (bottom): crowns under a pixel count by the share they cover, gather in 120 m draws and use measured needles. Left top is the same shading with crowns from 0.7 px. The black marks on the far ridge are a fault of the merged swarm branch, there without the forest too.
 - `valley-floor-06-seated-vv009.jpg`: live engine, vv009 floor. Sagebrush up to 1 m instead of 1.25 m, seated in the grass, in loose patches of one age, with more straw between.
 - `valley-floor-07-seated-vv001.jpg`: the same for vv001.
-- `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
-- `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `plant-shadows-01-near.jpg`: live engine, plant shadows before (25 cm sun map) and after (2.7 cm map near the camera, edges as soft as the real sun makes them, every near shrub casts). Tree shade and sagebrush at 3 pm in June, oak leaves in low sun. RTX 4090 pod.
+- `valley-trees-07-bark.jpg`: live engine, L40S, a Fremont cottonwood at 2.5 m and 12 m, before and after furrowed bark, lumps and root ribs.
+# 2026-12-25
+
+- `grass-09-lowsun.jpg`: live engine, owner-lowsun pose. Swarm head 40c8a450, then grass drawn far to near with the straw-only pixel shader.
+- `grass-10-snow.jpg`: live engine, fresh-snow scene, both panels shown 1.4 times brighter. Before and after the snow behind a thin blade is taken from the ground beside it.
 - `view-ridge-01-no-squares.jpg`: rock no longer ends on the borders of 38 m cells (noisy vote of four cells, soil and brush in the pockets). Live engine, RTX 4090.
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `conifer-near-06-duff.jpg`: live engine, inside the stand at 40.6319, -111.7228, heading 180, June 26 00:45 UTC. Before: the shrub field's green print under the trees. After: scout-understory's litter (needle duff, twigs, logs, stump) on by default, over that field.
+- `conifer-near-07-bark.jpg`: live engine, same place, heading 300, crop: a Douglas fir at about 4 m, bark and limbs before and after.
+- `conifer-near-08-forest-floor.jpg`: live engine, three places near 40.6315, -111.7230, June 25 20:00 UTC. Before: the swarm branch at e72d1570. After: litter on by default, new bark, fuller crowns.
+- `conifer-near-09-crowns.jpg`: live engine, a slope at 100 to 300 m, fov 24. Before: crowns in flat tiers with the stem showing. After: the same amount of foliage spread over the height.

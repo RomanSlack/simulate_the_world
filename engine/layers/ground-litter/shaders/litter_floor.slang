@@ -151,9 +151,9 @@ struct LitterAcc
 // Lays one element layer on top: drawn share a, dark share round it `occ` (which contains a).
 void lf_lay(inout LitterAcc s, float a, float occ, float m, float mo, float3 rho, float3 mean, float2 tilt, float keep)
 {
-    static const float SHADE = 0.70;
+    static const float SHADE = 0.65;
+    float gap = lerp(max(mo - m, 0.0), max(occ - a, 0.0), keep); // from the drawn share, before it fades
     a = lerp(m, a, keep);
-    float gap = lerp(max(mo - m, 0.0), max(occ - a, 0.0), keep);
     s.v = s.v * (1.0 - a - SHADE * gap) + lerp(mean, rho, keep) * a;
     s.mv = s.mv * (1.0 - m - SHADE * max(mo - m, 0.0)) + mean * m;
     s.c = lerp(s.c, 1.0, a);
@@ -253,13 +253,13 @@ LitterOut litter_floor(LitterIn i)
         float there = step(lf_byte(h.x, 3u), 0.6);
         float drawn = lf_band(e.y, W * (1.0 - 0.5 * e.x / L), i.foot) * lf_band(e.x, L, i.foot) * there;
         float dark = lf_band(e.y + 0.35 * W, 1.35 * W, i.foot) * lf_band(e.x, 1.1 * L, i.foot) * there;
-        float m = 0.6 * 4.0 * 0.34 * 0.16;
+        float m = 0.6 * 0.2148; // mean area in the cell, and the shadow's share of it, both sampled
         a = lerp(m, drawn, keep);
-        float gap = lerp(0.35 * m, max(dark - drawn, 0.0), keep);
+        float gap = lerp(0.54 * m, max(dark - drawn, 0.0), keep);
         float age = lf_byte(h.y, 1u);
         float3 rho = mat * (0.22 + 1.56 * age) * lerp(float3(1.12, 0.98, 0.84), float3(0.88, 1.02, 1.16), lf_byte(h.y, 2u));
         s.v = s.v * (1.0 - a - 0.5 * gap) + lerp(mat, rho, keep) * B * a;
-        s.mv = s.mv * (1.0 - m - 0.5 * 0.35 * m) + mat * base * m;
+        s.mv = s.mv * (1.0 - m - 0.5 * 0.54 * m) + mat * base * m;
         s.tilt = lerp(s.tilt, (float2(lf_byte(h.z, 0u), lf_byte(h.z, 1u)) - 0.5) * 0.7, a * keep);
     }
 
