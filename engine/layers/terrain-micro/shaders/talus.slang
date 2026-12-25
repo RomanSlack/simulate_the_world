@@ -53,8 +53,7 @@ TalusBlock block_at(uint page, uint k)
     PackedBlock r = blocks[(page & 32767u) * PAGE + k];
     TalusBlock b;
     b.p = float3(two(r.w[0]), two(r.w[1]).x) * (float(1u << ((page >> 26u) & 15u)) / 128.0);
-    // 16-bit floats, unpacked by hand: naga rejects the 16-bit integers slangc makes of f16tof32
-    b.half = asfloat((uint3(r.w[1] >> 16u, r.w[2] & 0xffffu, r.w[2] >> 16u) << 13u) + (112u << 23u));
+    b.half = float3(f16tof32(r.w[1] >> 16u), f16tof32(r.w[2] & 0xffffu), f16tof32(r.w[2] >> 16u));
     b.q = normalize(float4(two(r.w[3]), two(r.w[4])));
     b.kind = r.w[5];
     return b;
