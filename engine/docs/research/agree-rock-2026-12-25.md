@@ -8,7 +8,7 @@ resolve's pocket line. Not from pictures. Sun and sky weights are clear-sky esti
 - `layers/geology/tools/agree_rock.py`: a face drawn at one footprint against the mean of its own 1 cm form.
 - `layers/geology/tools/cover_share.py` (audit-terrain): drawn share of rock against the masks.
 - `layers/geology/tools/agree_ground.py`: cell colour with rock against the measured albedo, by field level.
-- Test: `layers/geology/tests/agree.rs`.
+- Test: `layers/geology/tests/agree.rs`. On the shader before these fixes it fails 31 of 60 cases, now none (limit 5 %, 9 % lit from behind).
 
 ## Forms
 
@@ -28,15 +28,16 @@ resolve's pocket line. Not from pictures. Sun and sky weights are clear-sky esti
 
 | | 5 m | 300 m | 3 km | 17 km |
 |---|---|---|---|---|
-| Mean reflectance over the measured one, before | 1.33 | 1.20 | 1.14 | 1.03 |
+| Mean reflectance over the measured one, before | 1.31-1.37 | 1.19-1.26 | 1.13-1.17 | 1.03-1.09 |
 | after | 0.98-1.02 | 1.00-1.05 | 0.99-1.01 | 0.99-1.00 |
-| Light drawn / near truth, sun in front, before | 1 | 0.94-0.95 | 0.93-0.98 | 0.89-0.92 |
+| Light drawn / near truth, sun in front, before | 1 | 0.94-0.96 | 0.93-1.00 | 0.89-0.94 |
 | after the brightness fix alone | 1 | 1.04-1.08 | 1.07-1.14 | 1.09-1.15 |
 | after | 1 | 0.99-1.03 | 0.97-1.03 | 0.95-1.01 |
+| Light, sun behind, before | 1 | 0.80-0.93 | 0.74-0.99 | 0.62-0.92 |
 | Light, sun behind, after the brightness fix alone | 1 | 0.88-1.06 | 0.86-1.16 | 0.77-1.15 |
 | after | 1 | 0.98-1.04 | 0.98-1.05 | 0.92-1.01 |
 | Spread between pixels, sun in front: near truth | 0.45-0.62 | 0.36-0.46 | 0.23-0.31 | 0.14-0.18 |
-| drawn, before | | 0.33-0.47 | 0.15-0.28 | 0.08-0.16 |
+| drawn, before | | 0.33-0.49 | 0.15-0.25 | 0.08-0.15 |
 | drawn, after | | 0.37-0.50 | 0.18-0.28 | 0.11-0.18 |
 
 1. Joints and steps were assumed to cost 7 % a level and 30 % in all; they cost about 1.4 % a level. Fix:
@@ -54,7 +55,7 @@ this number. The pop at 38 m a pixel (0.03) and the unfaded edge noise are fixed
 ## Ground colour against the measured albedo (v21q on v5-june)
 
 Levels agree: whole 2.4 km cells with f > 0.03 read at 76 and 153 m stay within 1.1 % of the 38 m reading.
-Coarser levels: see the end of the tool's output.
+Further out they darken slowly: 1.7 % at 306 m, 3 % at 1.2 km a cell, steps of under 1 % each.
 
 | Not a rock stand (class 0) | cells | drawn over measured r, g, b |
 |---|---|---|
