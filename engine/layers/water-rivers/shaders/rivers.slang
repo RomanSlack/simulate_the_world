@@ -294,12 +294,15 @@ float ww_soft_th(float p, int table)
     return lerp(WW_TH_BODY[i], WW_TH_BODY[i + 1], f);
 }
 
-// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
-// water-lakes uses.
+// Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit). The fit
+// is Schlick's grazing term: the 2% that water reflects straight down (R0) is added here.
+// Twin of the one in src/pass.rs tests.
 float mean_fresnel(float cos_v, float sigma2)
 {
+    const float R0 = 0.0204;
     float s = sqrt(sigma2);
-    return pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    float grazing = pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    return R0 + (1.0 - R0) * grazing;
 }
 
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:

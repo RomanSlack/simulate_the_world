@@ -844,6 +844,41 @@ pub fn probe(
 mod tests {
     use super::*;
 
+    /// Twin of `mean_fresnel` in shaders/rivers.slang.
+    fn mean_fresnel(cos_v: f64, sigma2: f64) -> f64 {
+        let s = sigma2.sqrt();
+        let grazing = (1.0 - cos_v).powf(5.0 * (-2.69 * s).exp()) / (1.0 + 22.7 * s.powf(1.5));
+        0.0204 + (1.0 - 0.0204) * grazing
+    }
+
+    /// Against exact Fresnel averaged over the visible facets. Without R0 the water reflected
+    /// nothing of the sky when looked at from above.
+    #[test]
+    fn mean_fresnel_matches_the_facet_average() {
+        let exact = |c: f64| {
+            let n = f64::from(N_WATER);
+            let g = (n * n - 1.0 + c * c).sqrt();
+            0.5 * ((g - c) / (g + c)).powi(2) * (1.0 + ((c * (g + c) - 1.0) / (c * (g - c) + 1.0)).powi(2))
+        };
+        for sigma2 in [0.001f64, 0.005, 0.02] {
+            for deg in [0.0f64, 20.0, 40.0, 60.0, 70.0] {
+                let (sv, cv) = deg.to_radians().sin_cos();
+                let (mut sum, mut weight) = (0.0, 0.0);
+                for i in -40..=40 {
+                    for j in -40..=40 {
+                        let (x, y) = (f64::from(i) * 0.1, f64::from(j) * 0.1);
+                        let (zx, zy) = (x * (0.5 * sigma2).sqrt(), y * (0.5 * sigma2).sqrt());
+                        let seen = (cv - zx * sv).max(0.0) * (-0.5 * (x * x + y * y)).exp();
+                        sum += seen * exact((cv - zx * sv).max(0.0) / (1.0 + zx * zx + zy * zy).sqrt());
+                        weight += seen;
+                    }
+                }
+                let (got, want) = (mean_fresnel(cv, sigma2), sum / weight);
+                assert!((got - want).abs() < 0.0025 + 0.1 * want, "sigma2 {sigma2}, {deg} deg: {got} against {want}");
+            }
+        }
+    }
+
     #[test]
     fn transport_integrates_speed_and_preserves_bed_across_wrap() {
         let segment = |start: f32, length: f32, speed: f32| {

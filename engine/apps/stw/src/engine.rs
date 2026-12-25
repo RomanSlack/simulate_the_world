@@ -725,6 +725,8 @@ pub struct Engine {
     pub materials: Option<stw_materials::Materials>,
     /// geology-0001 rock placement when `--rock`.
     pub geology: Option<stw_geology::Geology>,
+    /// Loose rock as geometry (ADR 0112) with `--rock`; `STW_TALUS=0` for A/B.
+    pub talus: Option<stw_terrain_micro::TalusGpu>,
     /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
     /// fraction for counting (`--rock-coverage`).
     pub rock_debug: u32,
@@ -795,6 +797,24 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
         cell: [0; 3],
         in_cell: DVec3::ZERO,
     }
+}
+
+/// The rock field at a point (finest cube units), for the conifers' tree map (ADR 0090).
+fn rock_at(f: &stw_geology::RockField, face: u32, i: u32, j: u32) -> Option<stw_trees_conifer_stand::map::RockAt> {
+    let level = (12..=18usize).rev().find(|&l| f.word(l, face, i >> (32 - l), j >> (32 - l)).is_some())?;
+    let sh = 32 - level;
+    let c = stw_geology::decode(f.word(level, face, i >> sh, j >> sh)?);
+    // 4-bit margin of the 2.4 m sub-cell, 2 degrees a step (geology MASK_WORDS)
+    let margin = c.mask.and_then(|m| {
+        let l = f.levels[level].as_ref()?;
+        let slot = l.slots[(((j >> sh) / 64 - l.pj0) * l.npi + ((i >> sh) / 64 - l.pi0)) as usize];
+        let base = f.mask_base[slot as usize];
+        let (x, y) = ((i >> (sh - 4)) & 15, (j >> (sh - 4)) & 15);
+        let k = y * 16 + x;
+        let word = f.masks.get(base as usize + m as usize * stw_geology::MASK_WORDS + (k >> 3) as usize).filter(|_| base != u32::MAX)?;
+        Some((((word >> ((k & 7) * 4)) & 15) as f32 - 7.5) * 2.0)
+    });
+    Some(stw_trees_conifer_stand::map::RockAt { f: c.f, on_rock: c.stand_on_rock, cover: f.cover(level, face, i >> sh, j >> sh), margin })
 }
 
 fn forest_calibration(store: Option<&AlbedoStore>) -> (Vec<stw_trees_conifer_stand::JuneCommunity>, f32) {
@@ -880,6 +900,19 @@ impl Engine {
         };
         let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
             river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
+        // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
+        let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
+        let talus = match &rock_field {
+            Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
+                let (t, f) = (terrain.clone(), f.clone());
+                Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
+                    Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
+            }
+            _ => None,
+        };
+        for p in [stw_terrain_micro::TALUS_PASS, stw_terrain_micro::talus_pass::TALUS_SUN_PASS] {
+            if talus.is_some() { graph.set_timing_group(p, "talus"); }
+        }
         graph.add_pass(Box::new(TerrainBridge));
         let wetland = wet_field.clone().map(|(f, plane)| stw_wetland::Wetland::new(gpu, &mut graph, w, h, f, plane, stw_terrain::gpu::DEPTH));
 
@@ -914,20 +947,20 @@ impl Engine {
         let near_conifers = match (&forest_field, d.trees) {
             (Some(field), true) => {
                 let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
-                let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
                 let th = terrain.clone();
                 let ta = terrain.clone();
                 let reference = AlbedoStore::dir_for_day(173).map(|(path, _, _)| path);
                 let pages = placement_pages(ta.albedo.as_ref(), reference.as_deref())?;
                 let (cover, cover_day) = forest_calibration(pages.as_ref().or(ta.albedo.as_ref()));
+                // The rock field's word at a tree (ADR 0090): the finest cell that has one.
+                let rock_field = if d.rock { stw_geology::RockField::open(&stw_geology::RockField::default_dir()).ok() } else { None };
                 Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
                     field: field.clone(),
                     forms: stw_trees_conifer_stand::pass::forms_table(&near, &cover, cover_day, true),
                     octaves,
                     crown_seed,
-                    topo,
-                    edge,
-                    height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
+                    height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
+                    rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
                         (land > 0.0).then_some(rgb)
@@ -1084,9 +1117,9 @@ impl Engine {
         });
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let mut runoff_field = None;
-        let geology = if d.rock {
+        let geology = if let Some(field) = rock_field {
             let dir = stw_geology::RockField::default_dir();
-            match stw_geology::RockField::open(&dir) {
+            match field {
                 Ok(field) => {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
@@ -1123,7 +1156,7 @@ impl Engine {
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
-                s.handover = Some(hand_slot.clone());
+                s.placement = near_conifers.clone();
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             if shrubs.is_some() {
@@ -1172,7 +1205,7 @@ impl Engine {
                 crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
             _ => Vec::new(),
         };
-        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
+        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_deref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(r), Some(b)) = (&rivers, &blocks) {
             r.set_obstacles(gpu, b.obstacles());
@@ -1331,6 +1364,7 @@ impl Engine {
             scene_start,
             materials,
             geology,
+            talus,
             rock_debug: 0,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
                 std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
@@ -1393,7 +1427,7 @@ impl Engine {
     /// horizon. Cached.
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
         if let Some((u, s, e, f, t, _)) = self.sun_cache
-            && (u - up).length() < 1e-3
+            && (u - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
             && (s - sun).length() < 1e-4
             && t == toa
         {
@@ -1723,6 +1757,17 @@ impl Engine {
         if let Some(blocks) = &self.blocks {
             blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
+        if let Some(t) = &self.talus {
+            t.set_frame(gpu, &stw_terrain_micro::TalusFrameInput {
+                camera: cam.pos,
+                view_proj: vp,
+                px_angle: near_view.px_angle,
+                height_m: cs.d_raw_m.max(0.0),
+                sun_dir: look.sun,
+                sun_intensity: look.sun_intensity,
+                sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
+            });
+        }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
             gpu,
@@ -1793,7 +1838,7 @@ impl Engine {
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
-            sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
+            sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32],
             camera: v4(cam.pos),
             // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
             substrate: (cam.pos - if self.substrate < 0.0 {
@@ -1814,7 +1859,11 @@ impl Engine {
             } else {
                 [0.0; 4]
             },
-            block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
+            block_sun: match (&self.blocks, &self.talus) {
+                (Some(b), _) => b.projection(cam.pos, sun).to_cols_array_2d(),
+                (_, Some(t)) => t.sun_projection(cam.pos, sun, cs.d_raw_m.max(0.0)).as_mat4().to_cols_array_2d(),
+                _ => [[0.0; 4]; 4],
+            },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
