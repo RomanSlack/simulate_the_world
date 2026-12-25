@@ -62,7 +62,7 @@ at 25 deg B/G 0.89 and 0.86; Big Cottonwood at 25 deg 0.96 and 0.90.
 **R1. Slope variance was lost with distance. Fixed.** The waves were booked at 0.25 of amplitude
 squared, but the noise gradient has 0.78 (measured, both axes); the lift by agitation and the
 foam's lumps were not booked, and a half faded wave gave back `keep` instead of `keep^2`. A distant
-rapid was 4 to 6 times too smooth, its sun glint up to 3.65 times too bright. Test:
+rapid was 2 to 6 times too smooth, its sun glint up to 3.65 times too bright. Test:
 `slope_variance_survives_the_footprint`.
 **R2. The bed jumped by up to 29 %** where the drawn stones faded out (footprint 14 to 42 mm).
 **Fixed:** unseen stones now keep their mean light. No test.

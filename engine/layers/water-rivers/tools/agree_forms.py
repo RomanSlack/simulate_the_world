@@ -6,11 +6,13 @@ inlets. Prints one row per footprint: means over the reach, as the screen averag
 
   python3 agree_forms.py            the shader as it is
   python3 agree_forms.py --old      before the agree-water fixes
+  python3 agree_forms.py --weight   as it is, plus the visible-area weight lakes.slang has (trial)
 """
 import sys
 import numpy as np
 
 OLD = "--old" in sys.argv
+WEIGHT = "--weight" in sys.argv  # trial, not in the shader: resolved slopes weighted by visible area
 N = 60000
 TAU = 2 * np.pi
 sat = lambda x: np.clip(x, 0.0, 1.0)
@@ -222,6 +224,8 @@ def render(r, foot, vdir, ldir, seed=1, parts=False):
     tr = np.exp(-k3[:, None] * path)
     up = (rrs * ed)[:, None] * (1 - tr)
     foam = np.array([0.40, 0.43, 0.43])[:, None] * (0.5 + 0.5 * fw) / np.pi * (esun * cl + esky)[:, None]
+    vis = np.maximum(m.T @ vdir, 0) / (inv * (vdir[2] + vdir[0] * r["S"])) if WEIGHT else 1.0
+    l_sky = l_sky * vis
     water = glint * esun[:, None] + f * l_sky + (1 - f) * up
     ground = np.array([0.20, 0.17, 0.12]) * ed / np.pi
     bt = (1 - f) * tr[1] * 0.6
