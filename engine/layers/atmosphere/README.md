@@ -266,5 +266,5 @@ the ground. Mountains: a shadow-top map swept on the CPU (`TerrainShade`).
 How strong shafts are, computed: [air-rays.md](../../docs/research/air/air-rays.md).
 A shadow 1 km wide and 10 km away darkens the sky by 1% side on, by over
 20% at 8 degrees from a low sun, and more haze does not make it plainer.
-Only light scattered once is removed: under a closed deck the rest is still
-as blue as under a clear sky. Switch: `STW_AIR_SHADOW=0`.
+Only light scattered once is removed; the rest stays as blue as under a clear
+sky, so the shade of clouds fades out from 40 to 60% cover over the camera. Switch: `STW_AIR_SHADOW=0`.

@@ -15,7 +15,7 @@
 1. **Subtract a deficit.** Haze = clear-air haze minus the single scattering of the shaded air. Multiple scattering stays: it comes from the whole sky and ground. No shadow gives exactly the old picture.
 2. **Pass `atmosphere.air_shadow`** (compute, 160 x 90 columns, 20 slices to 50 km, the first 20 distances of the existing froxels). The step between two froxel slices already is the light scattered there, so the pass integrates no atmosphere again: per slice one froxel read and four reads of each shadow map. Output `atmosphere.air_deficit` in two blocks like `ap_inscatter`, the aerosol block without its phase, which is applied per pixel.
 3. **Clouds:** `clouds.sun_transmittance` with the same placement the ground uses, so a shaft meets its shadow on the ground. The shade fades out between cloud base and top.
-4. **Mountains:** a shadow-top map, 512 x 512 texels of 200 m, turned to the sun. Per point on the ground: up to which height the air is dark, and how far away the crest is (that sets the width of the edge, 0.53 degrees of sun). One pass per row on the CPU, again when the sun has moved 0.05 degrees. Horizon pages cannot do this: they hold the horizon at the surface, not for air above it.
+4. **Mountains:** a shadow-top map, 512 x 512 texels of 200 m, turned to the sun. Per point on the ground: up to which height the air is dark, and how far away the crest is (that sets the width of the edge, 0.53 degrees of sun). Heights come from the 38 m data, the highest of four per texel: a 150 m mean cut the crest in front of the sun down and left a bright wedge on it. One pass per row on the CPU, again when the sun has moved 0.05 degrees. Horizon pages cannot do this: they hold the horizon at the surface, not for air above it.
 5. **No cost when absent:** without clouds, and with the sun above 40 degrees, nothing is recorded and the composite skips its reads (`SkyFrame.cam.w = 0`).
 6. **Switch:** `STW_AIR_SHADOW=0`, for comparison only.
 
@@ -34,6 +34,9 @@
 - Clouds shade the haze only under broken cloud: the effect fades out from 40 to 60% cover over the camera. Under a closed deck the light left is that of a clear blue sky, and the storm view came out darker and bluer than without it (air-sum, 2026-12-25). Replacing that light by the deck's (58c7c32e) was tried and was not enough.
 - Whoever changes what `ap_inscatter` holds (four bands) must follow in one line of `air_shadow.slang`.
 - `ap_froxel` stays unshaded; a caller that uses it alone (weather's fog march) subtracts `air_deficit_scaled` itself.
+- Known fault: a small bright wedge is left on the crest right in front of the sun (sunrise view, x 910 to 980, y 570 to 595). Suspects, not tested: 200 m texels, the edge width right at the crest, slices 3 km thick at 20 km.
+- The automatic exposure answers the darker haze (1.1 to 1.4 times brighter in the first pairs). Compare pictures only at a fixed exposure (`--exif N,T,ISO`).
+- The first frame reads 1.05 million heights on the frame thread (not timed; the app logs the ms).
 - Not covered: shade of the haze seen from above 10 to 15 km, water reflections of the sky, the timed storm deck (it publishes no shadow map).
 
 ## How we would know we were wrong
