@@ -97,6 +97,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(40, 0)]] Texture2D<float4> season_ground;  // season.ground (ADR 0130): the ground now over its summer albedo (0: no season pass)
 [[vk::binding(26, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
@@ -607,6 +608,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             c = lerp(c, lit * (dot(c, y) / max(dot(lit, y), 1e-6)), .69 * bank_face);
         }
     }
+    // Autumn on terrain's summer albedo (ADR 0130); blades cure in their own layer.
+    float3 season = season_ground.Load(int3(px, 0)).rgb;
+    if (season.g > 0.0)
+        c *= lerp(season, float3(1.0, 1.0, 1.0), saturate(gb.r));
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
     // own micro-relief (shaded in snow_ice.cover), so materials' soil albedo ratio and normal
     // and the rock material never apply to it; only light.sun_vis and sky_vis do (f_snow).

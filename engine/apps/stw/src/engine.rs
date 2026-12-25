@@ -743,6 +743,7 @@ pub struct Engine {
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
     pub shrubs: Option<stw_shrubs::Shrubs>,
+    season: Option<stw_ecology::season::Season>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -1066,10 +1067,20 @@ impl Engine {
         } else {
             None
         };
+        // Autumn of plants and ground (proposed ADR 0130): read by shrubs, the stand and the resolve.
+        let season_field = if d.shrubs || forest_field.is_some() {
+            forest_field.clone().or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new).ok())
+        } else {
+            None
+        };
+        let season = season_field.as_ref().map(|field| {
+            graph.set_timing_group(stw_ecology::season::PASS_NAME, "ecology.season");
+            stw_ecology::season::Season::new(gpu, &mut graph, w, h, field)
+        });
         // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
         // `shrubs.surface` over the rest before the stand's.
         let shrubs = if d.shrubs {
-            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
+            let field = season_field.clone().ok_or("no community field");
             match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
                 (Ok(field), Ok(cover)) => {
                     let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members));
@@ -1098,7 +1109,7 @@ impl Engine {
             None
         };
         let runoff_map = crate::runoff::Runoff::texture(gpu);
-        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some(), season.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         // ADR 0049. Both passes sample the same dry scene. The lake
@@ -1296,6 +1307,7 @@ impl Engine {
             rivers,
             forest,
             shrubs,
+            season,
             star_profile,
             utc,
             world_t: crate::clock::to_seconds(utc),
@@ -1849,6 +1861,17 @@ impl Engine {
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        if let Some(s) = &self.season {
+            s.set_frame(gpu, &stw_ecology::season::SeasonFrameInput {
+                camera_ecef: cam.pos,
+                inv_view_proj: vp.inverse().as_mat4(),
+                px_angle: cam.fov_y / self.height as f64,
+                sun_dir: sun,
+                sun_w: sw,
+                sky_w: light.sky,
+                doy: day_of_year(self.utc.0, self.utc.1, self.utc.2),
+            });
+        }
         if let Some(s) = &mut self.forest {
             let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
             let flow = east * f64::from(tree_wind[0]) + up.cross(east) * f64::from(tree_wind[1]);
@@ -1867,7 +1890,10 @@ impl Engine {
                     plant_snow: (event.is_some() || load_spec.is_some()).then_some(plant_snow),
                     wind_response: flow.as_vec3().to_array(),
                     crown_gust,
-                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    leaf_off: {
+                        let day = day_of_year(self.utc.0, self.utc.1, self.utc.2);
+                        stw_trees_broadleaf::pass::leaf_off(day) && !stw_ecology::phenology::AUTUMN.contains(&day)
+                    },
                 },
             );
         }

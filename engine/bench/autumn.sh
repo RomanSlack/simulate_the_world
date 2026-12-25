@@ -1,0 +1,32 @@
+#!/bin/bash
+# The same places through autumn (proposed ADR 0130): one row per place, one column per date.
+# Pod: STW_REMOTE_WT=/root/wt tools/remote bench/autumn.sh OUT_DIR "DATE ..." "PLACE ..." [stw flags]
+# Shared GPU lock, no timing claims. Writes OUT_DIR/<place>-<date>.jpg.
+set -uo pipefail
+OUT=$(realpath -m "$1"); DATES=$2; PLACES=$3; shift 3; mkdir -p "$OUT"
+[ -n "${BIN:-}" ] || BIN=$CARGO_TARGET_DIR/release/stw
+place() {
+  case $1 in
+    valley)   echo "--stand 40.701214,-111.858794,156,2" ;;                 # owner pose
+    trees)    echo "--stand 40.701214,-111.858794,200,1 --fov 15" ;;        # cottonwoods along the water
+    foothill) echo "--stand 40.701214,-111.858794,95,4 --fov 14" ;;         # oak and maple on the front
+    grandeur) echo "--stand 40.7250,-111.6920,252,-4 --eye 60 --fov 38" ;;  # Commons photo, 2019-10-11
+    olympus)  echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45" ;;
+    aspen)    echo "--stand 40.6420,-111.6050,170,-14 --eye 250 --fov 45" ;; # Big Cottonwood
+    high)     echo "--stand 40.6600,-111.8300,110,-28 --eye 9000 --fov 45" ;;
+    sat)      echo "--stand 40.6400,-111.7000,0,-89 --eye 60000 --fov 40" ;;
+  esac
+}
+one() {
+  local n=$1-$2 d=$OUT/raw/$1-$2 p=$1 t=$2; shift 2; mkdir -p "$d"
+  [[ $t == *T* ]] || t=${t}T19:00
+  tools/gpu-lock --shared timeout 200 "$BIN" --headless --no-hud --shots 0 --shots-dir "$d" --warm "${WARM:-120}" --size "${SIZE:-1600x900}" \
+    $(place "$p") --utc "$t" --trees --grass --shrubs --rock --forest --materials analytic "$@" > "$d/log.txt" 2>&1 \
+    || { echo "FAIL $n: $(tail -2 "$d/log.txt" | tr '\n' ' ' | cut -c1-300)"; return; }
+  python3 -c "from PIL import Image; Image.open('$d/shot-00000.ppm').save('$OUT/$n.jpg', quality=92)" && rm -f "$d/"*.ppm && echo "ok $n"
+}
+for p in $PLACES; do for t in $DATES; do
+  while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+  one "$p" "$t" "$@" &
+done; done
+wait

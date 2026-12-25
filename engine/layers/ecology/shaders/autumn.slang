@@ -1,0 +1,102 @@
+// Autumn of the Wasatch's plants (proposed ADR 0130): the one shared phenology function. GPU twin
+// of layers/ecology/src/phenology.rs. Pure arithmetic: no bindings, no noise, no loops.
+//
+// Fitted to HLS v2.0 at 30 m (2019 to 2024, 20 Jul to 25 Nov, 9,000 maple, 9,000 aspen, 5,500 oak
+// pixels; tools/autumn_phenology.py, tools/autumn_curves.py, data/autumn_curves.csv). A place has a
+// turn day by species, elevation and aspect; a plant turns up to 12 days either side of it. Colours
+// are canopy means seen from above, so a stand of these plants averages to what the satellite saw.
+#ifndef STW_AUTUMN
+#define STW_AUTUMN
+
+static const uint AUT_NONE = 0u;     // evergreen, bare or water: no autumn
+static const uint AUT_ASPEN = 1u;
+static const uint AUT_MAPLE = 2u;    // bigtooth maple
+static const uint AUT_OAK = 3u;      // Gambel oak
+static const uint AUT_RIPARIAN = 4u; // mountain streams: birch, alder, willow, dogwood
+static const uint AUT_VALLEY = 5u;   // valley streams: cottonwood, box elder
+static const uint AUT_HERB = 6u;     // grass, forbs and low shrubs: cured, not shed
+static const uint AUT_KINDS = 7u;
+static const float AUT_SPREAD = 12.0; // days a plant may turn before or after its place
+
+// Day of year at 2,100 m on level ground, days per km of elevation, days per unit of the normal's
+// south and east parts.
+static const float4 AUT_DAY[7] = {
+    float4(0.0, 0.0, 0.0, 0.0), float4(268.8, 2.4, 1.1, -1.7), float4(268.7, -8.7, 3.8, -3.7), float4(272.2, -7.8, 0.8, -1.7),
+    float4(270.4, -5.5, 2.0, -4.0), float4(273.9, -12.9, 9.4, -0.9), float4(273.3, -9.8, 2.2, -1.4) };
+// Canopy from above, linear Rec.709: summer; turned (two ends of the hue range); bare with its litter.
+static const float3 AUT_GREEN[7] = {
+    float3(1.0, 1.0, 1.0), float3(0.0424, 0.0433, 0.0218), float3(0.0417, 0.0440, 0.0236), float3(0.0571, 0.0554, 0.0302),
+    float3(0.0384, 0.0403, 0.0197), float3(0.0509, 0.0505, 0.0303), float3(0.0773, 0.0653, 0.0384) };
+static const float3 AUT_HUE0[7] = {
+    float3(1.0, 1.0, 1.0), float3(0.0840, 0.0415, 0.0110), float3(0.0780, 0.0220, 0.0090), float3(0.1150, 0.0550, 0.0240),
+    float3(0.0620, 0.0330, 0.0080), float3(0.0500, 0.0370, 0.0060), float3(0.1013, 0.0690, 0.0338) };
+static const float3 AUT_HUE1[7] = {
+    float3(1.0, 1.0, 1.0), float3(0.0735, 0.0520, 0.0130), float3(0.0590, 0.0550, 0.0102), float3(0.0870, 0.0770, 0.0316),
+    float3(0.0510, 0.0428, 0.0080), float3(0.0470, 0.0430, 0.0060), float3(0.1013, 0.0690, 0.0338) };
+static const float3 AUT_BARE[7] = {
+    float3(1.0, 1.0, 1.0), float3(0.0933, 0.0629, 0.0394), float3(0.0614, 0.0416, 0.0261), float3(0.1327, 0.0883, 0.0555),
+    float3(0.0588, 0.0408, 0.0240), float3(0.0690, 0.0530, 0.0340), float3(0.1164, 0.0793, 0.0506) };
+// Days after its own turn a plant starts and ends dropping its leaves.
+static const float2 AUT_FALL[7] = {
+    float2(1e6, 2e6), float2(0.0, 42.0), float2(0.0, 34.0), float2(8.0, 42.0), float2(0.0, 34.0), float2(2.0, 26.0), float2(4.0, 42.0) };
+// One leaf: reflectance and transmittance at full colour, at the two ends of the hue range. Aspen
+// is measured (docs/research/measured-optics.md); the red and russet leaves are estimates.
+static const float3 AUT_LEAF0[7] = {
+    float3(0.30, 0.20, 0.10), float3(0.44, 0.190, 0.020), float3(0.30, 0.045, 0.028), float3(0.25, 0.095, 0.040),
+    float3(0.34, 0.150, 0.025), float3(0.42, 0.260, 0.020), float3(0.295, 0.201, 0.100) };
+static const float3 AUT_LEAF1[7] = {
+    float3(0.30, 0.20, 0.10), float3(0.51, 0.327, 0.013), float3(0.40, 0.230, 0.030), float3(0.28, 0.190, 0.070),
+    float3(0.45, 0.320, 0.030), float3(0.46, 0.350, 0.025), float3(0.295, 0.201, 0.100) };
+
+struct AutumnPlant
+{
+    float turned; // 0 green, 1 full colour
+    float keep;   // share of the leaves on the plant
+    float3 canopy; // canopy colour from above over its summer colour
+};
+
+// Day of year the plants of `kind` turn at a place. `south` and `east`: parts of the slope's unit normal.
+float autumn_turn_day(uint kind, float elevation_m, float south, float east)
+{
+    float4 c = AUT_DAY[kind];
+    return c.x + c.y * (clamp(elevation_m, 1200.0, 3300.0) * 0.001 - 2.1) + c.z * clamp(south, -0.6, 0.6) + c.w * clamp(east, -0.6, 0.6);
+}
+
+// 0 the red end, 1 the yellow end, from a uniform number. Most aspen clones are yellow.
+float autumn_hue(uint kind, float u) { return kind == AUT_ASPEN ? 1.0 - smoothstep(0.78, 0.98, u) : u; }
+
+// One plant `days` after its own turn day; `u` in 0..1 picks its hue.
+AutumnPlant autumn_plant(uint kind, float days, float u)
+{
+    AutumnPlant a;
+    a.turned = kind == AUT_NONE ? 0.0 : smoothstep(-8.0, 8.0, days);
+    a.keep = 1.0 - smoothstep(AUT_FALL[kind].x, AUT_FALL[kind].y, days);
+    float3 leaf = lerp(AUT_GREEN[kind], lerp(AUT_HUE0[kind], AUT_HUE1[kind], autumn_hue(kind, u)), a.turned);
+    a.canopy = lerp(AUT_BARE[kind], leaf, a.keep) / AUT_GREEN[kind];
+    return a;
+}
+
+// Mean of the plants whose turn days spread `spread` days around `days`; `w` 0..1 is how much of
+// the hue range they cover around `u` (1: all of it).
+AutumnPlant autumn_mean(uint kind, float days, float spread, float u, float w)
+{
+    AutumnPlant a = autumn_plant(kind, days - 0.8 * spread, lerp(u, 0.3, w));
+    AutumnPlant b = autumn_plant(kind, days - 0.4 * spread, lerp(u, 0.9, w));
+    AutumnPlant c = autumn_plant(kind, days, lerp(u, 0.5, w));
+    AutumnPlant d = autumn_plant(kind, days + 0.4 * spread, lerp(u, 0.1, w));
+    AutumnPlant e = autumn_plant(kind, days + 0.8 * spread, lerp(u, 0.7, w));
+    a.turned = 0.2 * (a.turned + b.turned + c.turned + d.turned + e.turned);
+    a.keep = 0.2 * (a.keep + b.keep + c.keep + d.keep + e.keep);
+    a.canopy = 0.2 * (a.canopy + b.canopy + c.canopy + d.canopy + e.canopy);
+    return a;
+}
+
+// season.ground alpha: kind and days since the turn in one half float (0: no autumn here).
+float autumn_pack(uint kind, float days) { return kind == AUT_NONE ? 0.0 : float(kind) * 128.0 + clamp(days, -63.0, 63.0) + 64.0; }
+uint autumn_unpack(float a, out float days)
+{
+    uint k = min(uint(max(a, 0.0) / 128.0), AUT_KINDS - 1u);
+    days = a - float(k) * 128.0 - 64.0;
+    return k;
+}
+#endif

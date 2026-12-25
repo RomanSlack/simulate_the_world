@@ -1945,10 +1945,12 @@ name = "stw-ecology"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam",
  "pollster",
  "serde_json",
  "stw-planet-shape",
  "stw-procgen-core",
+ "stw-render-core",
  "wgpu",
 ]
 

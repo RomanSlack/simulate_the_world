@@ -90,6 +90,8 @@ bool hand_has_cell(int3 c)
     return false;
 }
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
+[[vk::binding(10, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): broadleaf canopy over its summer colour, leaves kept
+[[vk::binding(11, 0)]] Texture2D<float4> season_ground; // season.ground: the ground over its summer albedo
 [[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
@@ -765,6 +767,22 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // cover as bare stems at bark reflectance (not scaled by the June pins),
                     // opaque. The solved ground stays.
                     float dec = lerp(dec0, dec1, t1);
+                    // Autumn (ADR 0130): the deciduous share turns, thins to the leaf-off cover and
+                    // drops its leaves on the solved ground.
+                    float4 season = season_canopy.Load(int3(px, 0));
+                    float3 season_g = season_ground.Load(int3(px, 0)).rgb;
+                    if (F.refl.y < 0.5 && any(abs(float4(season_g, 1.0) * season - 1.0) > 0.004))
+                    {
+                        c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER) * (1.0 - season.a);
+                        c_s = surface_cover(c_in, dot(n, up));
+                        fr = stand_fractions(c_s, form, v, l, n, up);
+                        rho_c *= lerp(float3(1.0, 1.0, 1.0), season.rgb, dec);
+                        tau_c *= lerp(float3(1.0, 1.0, 1.0), season.rgb * season.a, dec);
+                        rg *= season_g;
+                        tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                        tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
+                        lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    }
                     if (F.refl.y > 0.5 && dec > 0.0)
                     {
                         c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER);

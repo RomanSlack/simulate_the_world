@@ -21,6 +21,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
+#include "autumn.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014;
@@ -62,6 +63,8 @@ struct ShrubFrame
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_shrubs;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
+[[vk::binding(9, 0)]] Texture2D<float4> season_canopy; // season.canopy (ADR 0130): canopy over its summer colour, leaves kept
+[[vk::binding(10, 0)]] Texture2D<float4> season_ground; // season.ground: ground over its summer albedo; plant group and days since its turn
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
 #define WIND_GRID F.shelter
@@ -208,7 +211,21 @@ struct Hit
     float t;
     float3 nrm;  // outward normal at the hit
     float tint;
+    float3 season; // autumn colour of this crown over its patch mean
 };
+
+// The pixel's plant group, its patch's days since the turn and mean canopy ratio (season.*).
+static uint g_kind = 0u;
+static float g_days = 0.0;
+static float3 g_season = float3(1.0, 1.0, 1.0);
+
+float3 crown_season(uint h)
+{
+    if (g_kind == AUT_NONE)
+        return float3(1.0, 1.0, 1.0);
+    float days = g_days + (float(h & 1023u) / 1023.0 - 0.5) * 9.0;
+    return autumn_plant(g_kind, days, float((h >> 10u) & 1023u) / 1023.0).canopy / max(g_season, float3(0.05, 0.05, 0.05));
+}
 
 struct Patch
 {
@@ -235,6 +252,7 @@ Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, floa
     h.t = -1e9;
     h.nrm = n;
     h.tint = 1.0;
+    h.season = float3(1.0, 1.0, 1.0);
     // search centre: where the ray is at the crowns' centre height
     float dn = dot(d, n);
     // Inverse shear of the camera or sun ray. The affine transform
@@ -290,6 +308,7 @@ Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, floa
             h.t = t;
             h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
             h.tint = 0.85 + 0.3 * float(hs.y >> 8u) * (1.0 / 16777216.0);
+            h.season = crown_season(hs.z);
         }
     }
     return h;
@@ -542,6 +561,15 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         a_can[ch] = clamp((aa - (1.0 - s) * k_ref * gap) / max(s, 1e-3), F.limits.z * A_c[ch], F.limits.w * A_c[ch]);
                     }
 
+                    // Autumn (ADR 0130), after the summer solve: the patch's mean here, each crown's
+                    // own days and hue in crowns_along.
+                    float4 season = season_canopy.Load(int3(px, 0));
+                    float4 season_g = season_ground.Load(int3(px, 0));
+                    a_can *= season.rgb;
+                    a_gap *= season_g.rgb;
+                    g_kind = autumn_unpack(season_g.a, g_days);
+                    g_season = season.rgb;
+
                     // Statistics. The canopy's directional term (shrubs-0002 r3): the crowns'
                     // mean shading over the disc the camera sees, relative to the albedo's
                     // reference geometry (nadir view, June noon sun), where rule 4 pins the cell
@@ -605,7 +633,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             // statistics' canopy term (same normalisation, so no step at the handoff)
                             float2 shp = crown_shade(hv.nrm, n, l, c_in);
                             float2 sh = shp / m_cur;
-                            Le = a_can * hv.tint * (dir_on ? F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y)
+                            Le = a_can * hv.season * hv.tint * (dir_on ? F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y)
                                                            : direct * sh.x + sky_k * sky_n * sh.y);
                             if (load > .0)
                             {
