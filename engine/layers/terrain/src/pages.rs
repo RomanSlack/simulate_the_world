@@ -92,17 +92,20 @@ impl PageStore {
     /// `$STW_DATA/derived/terrain/v4`: the 1 m lidar of the Valley View viewshed (29 tiles,
     /// terrain-0018), else `v2` (two lidar tiles, terrain-0004) on machines without v4, with
     /// a notice. Both carry page borders across cube-face edges (`tools/reborder_pages.py`).
+    /// `rock1` wins when it has been built: v4 with rebuilt cliffs (`tools/wasatch_rock.py`).
     /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds.
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES") {
             return PathBuf::from(d);
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        let v4 = data.join("derived/terrain/v4");
-        if v4.join("index.json").exists() {
-            return v4;
+        for set in ["rock1", "v4"] {
+            let dir = data.join("derived/terrain").join(set);
+            if dir.join("index.json").exists() {
+                return dir;
+            }
         }
-        eprintln!("stw-terrain: {} missing, using pages v2 (lidar only at Twin Peaks)", v4.display());
+        eprintln!("stw-terrain: no rock1 or v4 pages in {}, using pages v2 (lidar only at Twin Peaks)", data.display());
         data.join("derived/terrain/v2")
     }
 
