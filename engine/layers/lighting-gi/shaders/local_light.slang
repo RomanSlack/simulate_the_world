@@ -257,7 +257,11 @@ float4 fs_apply_half(VsOut i) : SV_Target0
     if (depth <= 0.0 || lu.sky.w < 0.5)
         return float4(1.0, 1.0, 1.0, 1.0);
     float2 sp = share_plant.Load(int3(px, 0));
-    float own = half_key(length(position(px, depth)), sp.y > 0.5);
+    float d = length(position(px, depth));
+    // Faded out here and at every neighbour near enough in depth to count.
+    if (reach_px(0.97 * d) <= 3.0)
+        return float4(1.0, 1.0, 1.0, 1.0);
+    float own = half_key(d, sp.y > 0.5);
     if (own == HALF_KEY_NONE)
         return float4(1.0, 1.0, 1.0, 1.0);
     int2 lim = int2((lu.size.xy + 1u) / 2u) - 1;
