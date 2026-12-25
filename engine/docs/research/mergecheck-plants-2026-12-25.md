@@ -6,7 +6,7 @@ Scope: `trees-conifer` (with `stand`), `trees-broadleaf`, `shrubs`, `grass`, `fl
 ## Result
 
 - **Landed merges: no lost plant text found.** 180 merges, `13189f18..6d547165`.
-- **Waiting foliage train F9: one loss.** Three files of audit-continuity (67a85173) are gone in `217f56070` (00:37), `d9c05282a`, `872f65832` and `02f81ca40`:
+- **Foliage train F9: one loss, repaired since** (dd0daa641 in the train, 7069f21e1 in T9; identical to 6d5471657 on the tip). Three files of audit-continuity (67a85173) are gone in `217f56070` (00:37), `d9c05282a`, `872f65832` and `02f81ca40`:
 
 | File | Lines | Deleted in |
 |---|---|---|
@@ -60,6 +60,31 @@ Newer on the swarm branch (terrain train T8, tip 521029e00), all automatic: 5210
 - Inside the lanes: plant-shadows 7e14536d9, de3ad3870, fed44060f, a97b8d21c, 3b49e1038 (the loss), 0c9b04fdb, 3913a276e, 718ea963f, 373129004; autumn 5f6802ce5, 9561b13a0, 0e00dc748, 5353ac374, 31a776ac6; aspen a7aa6195f, 9d9d53ac0. a97b8d21c drops audit-continuity's `canopy_plants` from `app.slang`; the train has it at both uses, plant-shadows and plant-shadows-b2 still lack it.
 - Lead 4's bundles (bundle-plants, bundle-green, bundle-green-2): a021c38b4, 874fc1082, a9af3d1bc, 2560e98e5 right. Automatic: 91fd7df1d, 3f8c16988, 0b12f7c36, 314cc718b, a55718235, be0a1a196, 339e4d261, 92a5787c8, c17c07c3b, e9d87719b, 788068eb8, 0e24b5903, eec20a080, f3015e926, aa692049e.
 
-## Still ahead
+## Round 2 (01:10 to 01:25): names and lines, all areas
 
-- Bundles without gi's `tuft_h` and `tuft_near` in `grass.slang` (bundle-green-2, bundle-plants) need them in `blade_fs()` when they meet the swarm branch, as d9c05282a has them. No conflict will show this.
+Question: did a function, constant, binding, test, flag or graph pass vanish in a merge although the deleting lane never owned it (as `canopy_plants` did)?
+
+**Result: none found on the swarm branch up to `dce250f47` (S8), except the three files above, which are back.** Read and compared with git only; nothing built, tested or rendered.
+
+| Check | Extent | Found |
+|---|---|---|
+| Names (`fn`, `const`, `struct`, `#[test]`, `STW_*`, flags, bindings, resource strings) that a parent has and the result lacks | 277 merges and all plain commits, `d5687d569..217f56070` | 119 names gone; each traced to its owner's commit or a titled withdrawal; foreign ones only in the three files |
+| The same against the later tips 4361d187b, 5d9e9faa3, dce250f47 | their new merges | `expose_pixel` (b78f200d2), `CAMERA_SATURATION` (4fbfa6c0f), `SUN_FADE_DEG` (4bdd221de), `set_clean_summer_sky` (2de936dd4), all by their owners |
+| Definitions that lost their last use | 272 unused names, 466 merge parents | none lost in a merge |
+| Code lines dropped by a merge resolution and absent on the tip | 1,041 lines to 217f56070, then S8's own merges | read in part: code lines only, at most 26 per merge (S8: 40), without comments and without `rivers.slang`. The doubtful ones, about 20, compared with the tip: newer forms, or withdrawn by title |
+| Plain commits removing another line's text | 138 pairs of commits; the ten doubtful ones read | replacements by title |
+| Simulated merge of every branch newer than 23:30 into 5d9e9faa3 | 593 branches | tip names a branch would remove: traced by sample (33 cases) to a commit of the lane |
+
+Checked by reading in S8 because two lanes changed the same place: `terrain_shade.slang` moved to `one_light.slang` (no line lost), camera passes (`direct` and glare both kept), read lists and bindings of shrubs and stand (agree), `plant_sky` under blades (kept).
+
+Waiting trains, each merged on trial into dce250f47: F12 b3ce2b37b, T11 9593b6c34, S9 fe1f8cb4d. No code conflict, no file or name lost (F12 renames the string "test_field.spv"). In all three, `tuft_h` and `tuft_near` are set in both blade paths, the three files are there, aspen groves are off by default.
+
+### Not losses, but worth knowing
+
+- **Work that was taken out does not return by merging its branch again.** For agree-rock (5224e7812) this hits 12 branches: agree-talus, mh-3-boulders, reviewer-5-bundles and the nine mx-next ones. Merged into the tip each silently loses 248 or 249 lines (`rockface.slang` 10 or 11, `agree_ground.py` 92, `agree_rock.py` 146). If it is wanted, first `git revert --no-edit 5224e7812`. Found earlier by mergecheck-ground for the lanes themselves.
+- **Correction to round 1's method:** a removal with a clear title can still be wrong. e49343a00 took `over_shrubs` out of `app.slang` on purpose, and with it all tree shadow on far brush (vv014, olympus-air; seen by looker 3, not by this check). The cure is swarm/fix-treeshade; the old lines should not come back.
+- terrain-b's test `far_view_is_the_mean_of_the_near_view` is not on the tip because its rock surface is not (3e671cc24 and train T6 say so). It comes with terrain-b or joint-union.
+
+### Limits
+
+Two sides that fit textually but not in meaning are not shown by any of these checks. Names compare whole-tree: a name lost in one file and still present in another is not listed. Lines dropped by an automatic merge, without a resolution, were only covered through names.
