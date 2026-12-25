@@ -686,18 +686,23 @@ void ground_main(uint2 px, uint3 key, float3 n, float3 up, float fp, float rock)
             float lod = clamp(log2(max(fp / 9.5, 1.0)), 0.0, 6.0);
             float4 t = soil_window.SampleLevel(soil_sampler, u / 2048.0, lod);
             // the same field at cells of 19 m down to 7 cm, each gone before its cells are a pixel
-            float fray = 0.0, kept = 0.0;
+            float fray = 0.0, kept = 0.0, tuft = 0.0;
             [unroll] for (uint k = 0u; k < 9u; k++)
             {
                 float keep = saturate(19.1 / float(1u << k) / fp - 1.0) * (0.55 - 0.045 * float(k));
                 if (keep > 0.0)
-                    fray += keep * ground_noise(key, 13u - k);
+                {
+                    float v = keep * ground_noise(key, 13u - k);
+                    fray += v;
+                    tuft += k >= 2u ? v : 0.0; // bushes and tussocks: 5 m and less
+                }
                 kept += keep * keep;
             }
             float sharp = 1.0 / sqrt(1.0 + 2.3 * max(1.31 - kept, 0.0)); // what the lost octaves blur
             float4 s = ground_shares(t, fray, rock, sharp);
             float4 m = soil_mean.SampleLevel(soil_sampler, u / float2(2048.0, 4096.0), 0.0);
             tone = float4(clamp(ground_colour(ground_shares(t, fray, 0.0, sharp)) * 4.0 / max(m.rgb, 0.02), 0.3, 2.5) * 0.4, 0.5 + 0.5 * (s.w - m.w));
+            tone.rgb *= clamp(1.0 + 0.8 * tuft, 0.35, 1.65); // light tussocks, dark bushes, mean 1
             tone = lerp(float4(0.4, 0.4, 0.4, 0.5), tone, w);
             shares = s * w;
         }

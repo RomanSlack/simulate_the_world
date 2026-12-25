@@ -8,7 +8,7 @@
 
 // twin: src/soil.rs shares(), COLOUR
 static const float3 GROUND_GRAVEL = float3(0.150, 0.125, 0.092); // quartzite rubble and thin mineral soil
-static const float3 GROUND_GRASS = float3(0.090, 0.096, 0.042);  // bunchgrass in June, between green and cured
+static const float3 GROUND_GRASS = float3(0.112, 0.116, 0.042);  // bunchgrass in June, between green and cured
 static const float3 GROUND_SHRUB = float3(0.070, 0.068, 0.036);  // low sagebrush, snowberry, ninebark
 static const float3 GROUND_BRUSH = float3(0.036, 0.046, 0.019);  // oak and maple
 
