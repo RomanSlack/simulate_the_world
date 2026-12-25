@@ -17,7 +17,6 @@ type Form = (&'static str, fn(&Site, [u32; 4]) -> f32, fn(&Site) -> f32);
 const FORMS: &[Form] = &[("ledges", ledges::raw, ledges::weight)];
 
 const SEED: [u32; 4] = [0x5EED, 54, 2026, 7];
-
 const GROUNDS: [Ground; 10] = [Ground::Quartzite, Ground::Granite, Ground::Limestone, Ground::Shale, Ground::Till,
     Ground::Colluvium, Ground::Alluvium, Ground::LakeBeds, Ground::Playa, Ground::Sand];
 
@@ -204,18 +203,21 @@ fn form(g: &Gpu, f: &Form) -> bool {
     let home: Vec<Site> = (0u32..).map(place).filter(|s| f.2(s) > 0.9 && f.1(s, SEED) != 0.0 && s.face_fade() == 1.0).take(PAGES as usize).collect();
     let cells: Vec<Site> = home.iter().flat_map(|s| (0..16).map(|k| s.moved((k % 4) << 14, (k / 4) << 14))).map(|s| Site { curv: [0.0; 2], twist: 0.0, ..s }).collect();
     let (input, means, out) = (g.buffer(&words(&cells)), g.buffer(&vec![0; cells.len() * 64]), g.buffer(&vec![0; (PAGES * 68 * 68) as usize]));
-    let a = g.run(&module, "page_mean", &[(0, &input), (2, &means)], [16, PAGES, 1], 12);
-    let b = g.run(&module, "page_main", &[(0, &input), (1, &out), (2, &means)], [17, 17, PAGES], 12);
+    // Fastest of the runs: the machines are shared, and a busy one only ever makes them slower.
+    let best = |v: Vec<f64>| v.into_iter().fold(f64::MAX, f64::min) / 1000.0;
+    let mut gpu = vec![];
+    for n in [1, 8, PAGES] {
+        let a = g.run(&module, "page_mean", &[(0, &input), (2, &means)], [16, n, 1], 40);
+        let b = g.run(&module, "page_main", &[(0, &input), (1, &out), (2, &means)], [17, 17, n], 40);
+        gpu.push((n, (best(a) + best(b)) / f64::from(n)));
+    }
     let got = g.read(&out);
-    let t = Instant::now();
     let cpu: Vec<f32> = cells.chunks(16).flat_map(|c| page(f, c)).collect();
-    let one = t.elapsed().as_secs_f64() * 1e6 / f64::from(PAGES);
+    let one = best((0..32).map(|k| { let t = Instant::now(); std::hint::black_box(page(f, &cells[k * 16..][..16])); t.elapsed().as_secs_f64() * 1e9 }).collect());
     println!("  pages: {}", spread(cpu.iter().zip(&got).map(|(a, &b)| (a - f32::from_bits(b)).abs()).collect()));
-    let mid = |v: &[f64]| { let mut v = v[2..].to_vec(); v.sort_by(f64::total_cmp); v[v.len() / 2] / 1000.0 / f64::from(PAGES) };
     let calls = 68.0 * 68.0 * 4.0 + 16.0 * 64.0;
-    let gpu = mid(&a) + mid(&b);
-    println!("  a page of 68 x 68 cells is {calls} calls: CPU one thread {one:.0} us ({:.0} ns a call), GPU {gpu:.2} us ({:.2} ns a call), of it the means {:.2} us",
-        one * 1000.0 / calls, gpu * 1000.0 / calls, mid(&a));
+    println!("  a page of 68 x 68 cells is {calls} calls: CPU one thread {one:.0} us ({:.0} ns a call)", one * 1000.0 / calls);
+    for (n, us) in gpu { println!("    GPU, {n} pages at once: {us:.2} us a page ({:.2} ns a call), {:.0} times faster", us * 1000.0 / calls, one / us); }
     dh.iter().filter(|&&d| !(d < 0.001)).count() * 1000 < dh.len()
 }
 

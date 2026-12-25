@@ -10,7 +10,7 @@ static const float SEAM = 0.03;
 static const float BEDS[5] = { 36.0, 16.0, 6.0, 2.2, 0.8 };
 static const float MOVES[5] = { 1.8, 1.8, 0.65, 0.5, 0.4 };
 static const uint BENDS[5] = { 17, 18, 20, 21, 23 };
-static const float BEND = 0.30, PROUD = 0.08, RISER = 0.22, TREAD = 0.58, STEEPEST = 5.7, BRICK = 0.8;
+static const float BEND = 0.30, PROUD = 0.08, RISER = 0.22, TREAD = 0.58, STEEPEST = 5.0, BRICK = 0.8;
 // PAGE of the Rust
 static const float CELL = 1.2, HALF_HELD = 80.0;
 
@@ -75,7 +75,7 @@ float2 set(float2 now, Site s, uint4 seed, float2 p, float3 n, float2 along, flo
         float x = (c - brick.lo) / (brick.hi - brick.lo);
         uint4 edge = x < 0.5 ? brick.own : brick.next;
         float side = 0.5 - abs(x - 0.5);
-        float near = ramp(0.30, 0.0, side);
+        float near = ramp(0.38, 0.0, side);
         float strong = min(live * lerp(ramp(0.0, 0.6, unit(brick.own.y)), 0.5 * unit(edge.z), near), 1.0);
         float move = strong * max(1.0 - TREAD / slope, 0.0);
         float gain = dot(s.grad, g) / (rate * rate);
