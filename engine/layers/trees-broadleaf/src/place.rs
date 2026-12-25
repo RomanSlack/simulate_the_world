@@ -174,7 +174,7 @@ pub fn genet_share(tree_cell_area_m2: f64) -> f64 {
 }
 
 /// Genets near a finest-lattice point: is (i, j) inside one? Integer test on the lattice
-/// (`unit_m`: one lattice step in metres, fixed per placement run).
+/// (`unit_m`: one lattice step in metres, fixed per [`METRIC_LEVEL`] cell).
 pub fn in_genet(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool {
     in_disc(pls, face, i, j, unit_m, (GENET_LEVEL, GENET_STREAM, GENET_P, GENET_R_M))
 }
@@ -239,28 +239,47 @@ impl<F: Fn(f64, f64) -> f64 + Sync> Ground for F {
 /// Key, lattice position, species, understorey height range, appearance seed.
 type Picked = (ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4]);
 
+/// Densities and lengths are taken at the centre of this level's cell (about 2 km) that holds
+/// the tree: a function of the address, never of the camera's anchor (rule 3).
+const METRIC_LEVEL: u8 = 12;
+
+/// The draw table and one finest-lattice step (m, side of the square of the same area, so a
+/// disc on the lattice covers the ground it should) in a [`METRIC_LEVEL`] cell.
+fn metric(face: u8, i: u32, j: u32) -> (Vec<Option<Draw>>, f64) {
+    let sh = TREE_LEVEL - METRIC_LEVEL;
+    let mid = 1u32 << (sh - 1);
+    let (dx, dy, angle) = cell_metrics(CellKey::new(face, TREE_LEVEL, i << sh | mid, j << sh | mid));
+    let area = dx * dy * angle.sin();
+    (draws(area), area.sqrt() / 1024.0)
+}
+
 /// Trees within `radius_m` of (lat, lon), in key order. Stays on the centre's cube face
 /// (the Valley View is far from a face edge; cross-face enumeration is open).
 pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &dyn Ground) -> Vec<Tree> {
     let n0 = normal_from_geodetic(lat_deg.to_radians(), lon_deg.to_radians());
     let (c21, _) = normal_to_key(n0, 21);
-    let (dx, dy, _) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
-    let table = draws(dx * dy);
+    let (dx, dy, angle) = cell_metrics(CellKey::new(c21.face, 22, c21.i << 1, c21.j << 1));
     let eco = layer_id("ecology").unwrap();
     let spec = PlacementSpec { layer: eco, level: TREE_LEVEL, log2_count: TREE_LOG2, stream: TREE_STREAM };
     let pls = LayerSeed::placement(WORLD_SEED, eco, PLACEMENT_VERSION);
     let look_seed = LayerSeed::new(WORLD_SEED, crate::LAYER_ID, crate::GENERATOR_VERSION, 5);
     let face = c21.face as u32;
-    let r21 = (radius_m / (2.0 * dx)).ceil() as i64 + 3;
-    // No community survives above this threshold: reject most candidates before the
-    // community lookup (the result is the same).
-    let t_max = table.iter().flatten().map(|d| d.t24 + d.open.map_or(0, |o| o.1[0])).max().unwrap_or(0);
-    // One finest-lattice step (level 32) in metres here.
-    let unit_m = dx / 1024.0;
-    let p0 = WGS84.surface_from_normal(n0);
+    // The lattice axes are not square to each other: the block reaches the disc's edge in both.
+    let r21 = (radius_m / (2.0 * dx.min(dy) * angle.sin())).ceil() as i64 + 3;
     let n_cells = 1i64 << 21;
+    let p0 = WGS84.surface_from_normal(n0);
     let side = (2 * r21 + 1) as usize;
     let (i0, j0) = (c21.i as i64 - r21, c21.j as i64 - r21);
+    let m_of = |c: i64| c.clamp(0, n_cells - 1) >> (21 - METRIC_LEVEL);
+    let (mi0, mj0) = (m_of(i0), m_of(j0));
+    let m_cols = m_of(i0 + side as i64) - mi0 + 1;
+    let metrics: Vec<_> = (mj0..=m_of(j0 + side as i64))
+        .flat_map(|mj| (mi0..mi0 + m_cols).map(move |mi| metric(c21.face, mi as u32, mj as u32)))
+        .collect();
+    let table = &metrics[0].0; // which communities draw trees is the same in every cell
+    // No community survives above this threshold: reject most candidates before the
+    // community lookup (the result is the same).
+    let t_max = metrics.iter().flat_map(|m| m.0.iter().flatten()).map(|d| d.t24 + d.open.map_or(0, |o| o.1[0])).max().unwrap_or(0);
     let broadleaf = |w: u32| {
         let st = stw_ecology::CommunityState::from_word(w);
         st.ids.iter().any(|&id| id != NO_DATA && id != WATER && table.get(id as usize).is_some_and(|d| d.is_some()))
@@ -290,6 +309,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                     continue;
                 }
                 let (i, j) = ((i0 + x as i64) as u32, (j0 + y as i64) as u32);
+                let (table, unit_m) = &metrics[((m_of(j as i64) - mj0) * m_cols + m_of(i as i64) - mi0) as usize];
                 for (ci, cj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let cell = stw_procgen_core::CellKey { face: face as u8, level: TREE_LEVEL, i: i << 1 | ci, j: j << 1 | cj };
                     for c in candidates(&pls, &spec, cell) {
@@ -326,7 +346,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         }
                         let Some(Some(d)) = table.get(id as usize) else { continue };
                         let (tree, under) = match d.open {
-                            Some((_, u)) if d.aspen || in_grove(&pls, face as u8, c.i, c.j, unit_m) => (d.t24, u[0]),
+                            Some((_, u)) if d.aspen || in_grove(&pls, face as u8, c.i, c.j, *unit_m) => (d.t24, u[0]),
                             Some((t, u)) => (t, u[1]),
                             None => (d.t24, 0),
                         };
@@ -348,7 +368,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             row.push((c.key, c.i, c.j, list[k].0, Some(list[k].2), look));
                             continue;
                         }
-                        if d.clonal && !in_genet(&pls, face as u8, c.i, c.j, unit_m) {
+                        if d.clonal && !in_genet(&pls, face as u8, c.i, c.j, *unit_m) {
                             continue;
                         }
                         let total = d.cum.last().unwrap().1;

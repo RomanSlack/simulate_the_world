@@ -48,13 +48,13 @@ pub fn willows(lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &(dyn Fn(f64, 
     let radius_m = radius_m.min(REACH_M);
     let n0 = normal_from_geodetic(lat_deg.to_radians(), lon_deg.to_radians());
     let (c, _) = normal_to_key(n0, TREE_LEVEL);
-    let (dx, dy, _) = cell_metrics(CellKey::new(c.face, TREE_LEVEL, c.i, c.j));
+    let (dx, dy, angle) = cell_metrics(CellKey::new(c.face, TREE_LEVEL, c.i, c.j));
     let p0 = WGS84.surface_from_normal(n0);
     let eco = layer_id("ecology").unwrap();
     let spec = PlacementSpec { layer: eco, level: TREE_LEVEL, log2_count: TREE_LOG2, stream: SHORE_STREAM };
     let pls = LayerSeed::placement(WORLD_SEED, eco, PLACEMENT_VERSION);
     let look_seed = LayerSeed::new(WORLD_SEED, crate::LAYER_ID, crate::GENERATOR_VERSION, 5);
-    let r = (radius_m / dx.min(dy)).ceil() as i64;
+    let r = (radius_m / (dx.min(dy) * angle.sin())).ceil() as i64;
     let n = 1i64 << TREE_LEVEL;
     let t24 = (DENSITY * (1u64 << 24) as f64) as u32;
     let deg = |v: DVec3| {
