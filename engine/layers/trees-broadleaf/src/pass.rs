@@ -871,6 +871,7 @@ impl TreesBroadleaf {
         let mut leafy: Vec<Vec<Inst>> = vec![Vec::new(); 2 * own * LEAF_LEVELS];
         let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
         let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
+        let reach = if f.sun_w == [0.0; 3] { -1.0 } else { 1024.0 };
         let in_shadow = |pos: DVec3, r: f64| {
             let uv = sun_clip * pos.extend(1.0);
             // The map is read at visible points only (app.slang direct_visibility): a caster
@@ -879,7 +880,7 @@ impl TreesBroadleaf {
             self.shared.shadow.is_some()
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
-                && shadow_in_view(&planes, pos, r, f.sun_dir, 1024.0)
+                && shadow_in_view(&planes, pos, r, f.sun_dir, reach)
         };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];

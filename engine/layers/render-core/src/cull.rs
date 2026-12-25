@@ -121,7 +121,8 @@ pub fn hzb_words(width: u32, height: u32) -> u64 {
 /// Can a caster shade anything in view? Its sphere (`pos`, `r`) moves down the sun ray for up to
 /// `reach` m; `sun` points to the sun. `planes` are the view's sides, unit normals inward, in the
 /// frame of `pos`. All sides must hold at the same distance down the ray: asked one by one, a
-/// tree beside the view passes one side where it stands and another 500 m further down.
+/// tree beside the view passes one side where it stands and another 500 m further down. A negative
+/// `reach` means no sunlight arrives (night without a Moon): nothing casts.
 /// `STW_SUN_CULL=0` keeps every caster (before and after pictures).
 pub fn shadow_in_view(planes: &[DVec4], pos: DVec3, r: f64, sun: DVec3, reach: f64) -> bool {
     static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("STW_SUN_CULL").as_deref() != Ok("0"));

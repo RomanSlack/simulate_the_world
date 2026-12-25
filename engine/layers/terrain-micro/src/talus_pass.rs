@@ -392,6 +392,7 @@ impl TalusGpu {
         // draws: one per page, the mesh by the size of the class's blocks at the tile's near edge
         let span = Self::span(f.height_m);
         let sun_clip = self.sun_projection(f.camera, f.sun_dir, f.height_m);
+        let reach = if f.sun_intensity == 0.0 { -1.0 } else { 2.0 * span }; // the map is 2 spans deep
         st.draws.clear();
         st.sun_draws.clear();
         let mut used = 0;
@@ -404,8 +405,8 @@ impl TalusGpu {
             let seen = near * f.px_angle * PX_GONE < 2.0 * size && planes.iter().all(|q| q.truncate().dot(rel) + q.w >= -p.radius);
             let uv = sun_clip * rel.extend(1.0);
             let shades = uv.x.abs().max(uv.y.abs()) < 1.0 + 2.0 * p.radius / span && size > 1.2 * span / SHADOW_N as f64
-                // 4 texels for the map's filter; the map is 2 spans deep
-                && shadow_in_view(&planes, rel, p.radius + 4.0 * span / SHADOW_N as f64, f.sun_dir, 2.0 * span);
+                // 4 texels for the map's filter
+                && shadow_in_view(&planes, rel, p.radius + 4.0 * span / SHADOW_N as f64, f.sun_dir, reach);
             if seen || shades {
                 st.offsets[p.slot as usize] = rel.as_vec3().extend(0.0).to_array();
                 used = used.max(p.slot as usize + 1);

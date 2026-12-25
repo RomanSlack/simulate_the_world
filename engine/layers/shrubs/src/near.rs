@@ -401,6 +401,7 @@ impl NearShrubs {
         let planes = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].map(|p| p / p.truncate().length());
         let mut levels: Vec<Vec<NearShrub>> = vec![Vec::new(); LEVELS];
         let mut casters: [Vec<NearShrub>; 2] = Default::default();
+        let reach = if f.sun_w == [0.0; 3] { -1.0 } else { 1024.0 };
         for (base, s, u) in &st.list {
             let mut s = *s;
             let rel = *base - f.camera_ecef;
@@ -410,7 +411,7 @@ impl NearShrubs {
             let r = h.max(2.0 * s.up_r[3] as f64);
             // Only crowns whose shadow can reach the view (the map is read at visible points);
             // 1.5 m for the wind and the map's filter.
-            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u && shadow_in_view(&planes, centre, r + 1.5, f.sun_dir, 1024.0) {
+            if f.sun_proj.is_some() && (rel.length() as f32) < CASTER_M[1] + (CASTER_M[0] - CASTER_M[1]) * u && shadow_in_view(&planes, centre, r + 1.5, f.sun_dir, reach) {
                 let sage = (s.tint[3] > 0.5) as usize;
                 casters[sage].push(NearShrub { pos_h: [rel.x as f32, rel.y as f32, rel.z as f32, s.pos_h[3]], drawn: CASTER_LEAVES[sage].min(s.full), ..s });
             }
