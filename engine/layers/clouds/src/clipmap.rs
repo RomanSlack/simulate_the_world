@@ -80,6 +80,9 @@ pub struct ClipSettings {
     /// Levels up to this one are always fine enough (v_0 2^fine_level, 50 m by default: the
     /// density's finest octave is 200 m).
     pub fine_level: u32,
+    /// Refresh only the slices that can hold cloud (`STW_CLIP_TRIM=0`: all 32). The others are
+    /// clear by the level's cloud range, and the march never reads them.
+    pub trim_refresh: bool,
 }
 
 impl Default for ClipSettings {
@@ -96,6 +99,7 @@ impl Default for ClipSettings {
             max_height_m: 3_000_000.0,
             max_coarsening: 2.0,
             fine_level: 1,
+            trim_refresh: std::env::var("STW_CLIP_TRIM").map_or(true, |v| v != "0"),
         }
     }
 }
@@ -264,6 +268,19 @@ fn floor_div(a: i64, b: i64) -> i64 {
 
 fn ceil_div(a: i64, b: i64) -> i64 {
     -((-a).div_euclid(b))
+}
+
+/// First group and count of the box's groups (from `og`) that reach into the level's cloud range:
+/// the complement of bake.slang's "wholly outside the range" test. Count 0 where it is clear.
+fn cloudy_groups(og: i64, g: &Geo) -> (i64, i64) {
+    let (zb, zt) = g.range;
+    if zb > zt {
+        return (og, 0);
+    }
+    let inside = |k: &i64| ((4 * k + 4) as f64) * g.dz >= zb - g.dz && (4 * k) as f64 * g.dz <= zt + g.dz;
+    let mut ks = (og..og + GROUPS).filter(inside);
+    let Some(first) = ks.next() else { return (og, 0) };
+    (first, ks.next_back().unwrap_or(first) - first + 1)
 }
 
 /// CPU state of the clipmap: frame anchor, level boxes, the bake schedule.
@@ -474,9 +491,10 @@ impl ClipPlanner {
             lv.refresh_acc -= rows as f64;
             let r0 = lv.refresh_row;
             let first = rows.min(N - r0);
-            push(&mut jobs, &mut budget, Job { level: l, x0: o[0] + r0, nx: first, y0: o[1], ny: N, g0: o[2], ng: GROUPS });
+            let (g0, ng) = if s.trim_refresh { cloudy_groups(o[2], &geos[l]) } else { (o[2], GROUPS) };
+            push(&mut jobs, &mut budget, Job { level: l, x0: o[0] + r0, nx: first, y0: o[1], ny: N, g0, ng });
             if rows > first {
-                push(&mut jobs, &mut budget, Job { level: l, x0: o[0], nx: rows - first, y0: o[1], ny: N, g0: o[2], ng: GROUPS });
+                push(&mut jobs, &mut budget, Job { level: l, x0: o[0], nx: rows - first, y0: o[1], ny: N, g0, ng });
             }
             lv.refresh_row = (r0 + rows) % N;
         }
@@ -766,6 +784,26 @@ mod tests {
             }
         }
         assert_eq!(count, expect);
+    }
+
+    #[test]
+    fn refresh_covers_every_slice_the_march_reads() {
+        let s = ClipSettings { trim_refresh: true, ..Default::default() };
+        for (lo, hi) in [(1500.0, 3000.0), (1500.0, 12_000.0), (700.0, 760.0), (9000.0, 11_000.0)] {
+            for h_cam in [1300.0, 2500.0, 10_000.0, 60_000.0] {
+                for l in 0..LEVELS {
+                    let g = ClipPlanner::geo(&s, l, (0.0, 0.0), h_cam, Some((lo, hi)), 0.0);
+                    let og = g.desired[2];
+                    let (g0, ng) = cloudy_groups(og, &g);
+                    // clip_fetch reads the slices around h for lo <= h <= hi, those of them in the box
+                    let first = (lo / g.dz - 0.5).floor() as i64;
+                    let last = (hi / g.dz - 0.5).floor() as i64 + 1;
+                    for k in (first..=last).filter(|k| (4 * og..4 * og + NZ).contains(k)) {
+                        assert!((4 * g0..4 * (g0 + ng)).contains(&k), "level {l}, cloud {lo} to {hi} m, camera {h_cam} m: slice {k} is never refreshed");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
