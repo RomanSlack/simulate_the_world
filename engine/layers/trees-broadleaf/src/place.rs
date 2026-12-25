@@ -396,12 +396,16 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             if !h.is_finite() {
                 return None; // water
             }
-            // Which of the two cottonwoods: by the tree's height above sea level.
-            let species = if species == FREMONT_COTTONWOOD || species == NARROWLEAF_COTTONWOOD {
-                let roll = (look[2] ^ look[0].rotate_left(9)).wrapping_mul(0x9e37_79b9) >> 8;
-                if roll % 1000 < narrowleaf_per_mille(h as i32) { NARROWLEAF_COTTONWOOD } else { FREMONT_COTTONWOOD }
-            } else {
-                species
+            // Height above sea level: the ground's is ellipsoidal, about 16 m lower here.
+            let sea_m = h as f32 + 16.0;
+            let roll = ((look[2] ^ look[0].rotate_left(9)).wrapping_mul(0x9e37_79b9) >> 8) % 1000;
+            let species = match species {
+                // Which of the two cottonwoods.
+                FREMONT_COTTONWOOD | NARROWLEAF_COTTONWOOD if roll < narrowleaf_per_mille(sea_m as i32) => NARROWLEAF_COTTONWOOD,
+                FREMONT_COTTONWOOD | NARROWLEAF_COTTONWOOD => FREMONT_COTTONWOOD,
+                // Peachleaf willow ends at 1,710 m in Utah (FEIS, salamy); thinning out over 120 m.
+                PEACHLEAF_WILLOW if sea_m > 1_590.0 + 0.12 * roll as f32 => COYOTE_WILLOW,
+                s => s,
             };
             let sp = &SPECIES[species as usize];
             let u = stw_procgen_core::rand01(look[1]);
