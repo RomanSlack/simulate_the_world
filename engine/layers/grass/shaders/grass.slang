@@ -1139,7 +1139,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (culm && partial <= 0.0) return o; // did not flower this year
     // Width of the head against its true size: a thinned stalk thins its head. A stem widened to
     // stand for others keeps a head of about its own width (widened alike, spikes became cattails).
-    float headScale = culm ? max(partial * min(1.,hs) * (S.count.w == 1u ? max(1.0, .36 * widen) : 1.0), 1e-3) : 1.0;
+    float headScale = culm ? max(partial * (S.count.w == 1u ? min(1.,hs) * max(1.0, .36 * widen) : 1.0), 1e-3) : 1.0;
     float dense = culm && S.count.w == 1u ? smoothstep(.0017, .0022, clamp(S.shape.z * 0.45, 0.0011, 0.0028)) : 0.0;
     float3 localRoot = to_local(c.pos.xyz - fr.anchor_rel.xyz);
     float2 wp = localRoot.xy; // anchor-local position (planet-fixed)
