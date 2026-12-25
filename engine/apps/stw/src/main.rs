@@ -218,17 +218,18 @@ fn repeated_flag(a: &[String]) -> Option<&str> {
 }
 
 /// The first flag nothing reads: a typo, or a flag of another branch. It would change nothing,
-/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of this
-/// file, the only one that reads the command line, so a new flag needs no second list.
+/// so an A/B with it compares two equal images. Known flags are the quoted `--name`s of the
+/// files that read the command line, so a new flag needs no second list.
 fn unknown_flag(a: &[String]) -> Option<&str> {
-    let known: Vec<&str> = include_str!("main.rs").split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
+    let read_in = concat!(include_str!("main.rs"), "\"", include_str!("engine.rs"));
+    let known: Vec<&str> = read_in.split('"').filter(|x| x.starts_with("--") && !x.contains(' ')).collect();
     a.iter().skip(1).map(String::as_str).find(|x| x.starts_with("--") && !known.contains(x))
 }
 
 /// A flag that only acts together with another one that is missing.
 fn idle_flag(a: &[String]) -> Option<(&'static str, &'static str)> {
     let has = |f: &str| a.iter().any(|x| x == f);
-    [("--at", "--date"), ("--look-wb", "--look")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
+    [("--at", "--date"), ("--look-wb", "--look"), ("--eye", "--stand")].into_iter().find(|&(f, needs)| has(f) && !has(needs))
 }
 
 /// The clock rate without `--clock-rate`: real time in a window, so the owner sees water and
@@ -949,14 +950,12 @@ impl Run {
             let pre = job.join().expect("season loader");
             if key == season_key(&self.args, self.clock.utc()) {
                 let t0 = Instant::now();
-                let overlay = self.engine.overlay_on.get();
                 // the old engine is dropped after the new one exists: peak memory is two engines
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
                         engine.set_utc(self.clock.utc()).ok();
-                        engine.weather = self.engine.weather;
+                        engine.carry_on(&mut self.engine);
                         self.engine = engine;
-                        self.engine.overlay_on.set(overlay);
                         self.surface = TerrainSurface(terrain);
                     }
                     // e.g. no snow field for the new date: keep drawing the old data
@@ -2017,7 +2016,7 @@ fn headless(args: Args) -> Result<(), String> {
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
             // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
-            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
+            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse::<u32>().expect("STW_DUMP_LIGHT frames")).min(run.args.warm);
             let mut sun_acc = vec![0f32; (w * h) as usize];
             let dump_every: Option<u32> = std::env::var("STW_DUMP_EVERY").ok().map(|v| v.parse().expect("STW_DUMP_EVERY frames"));
             for wi in 0..run.args.warm {
@@ -2275,6 +2274,7 @@ mod tests {
         assert_eq!(unknown_flag(&v(&["stw", "--grass", &typo])), Some(typo.as_str()));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--utc", "2012-06-25T21:00"])), Some(("--at", "--date")));
         assert_eq!(idle_flag(&v(&["stw", "--at", "golden", "--date", "2012-06-25"])), None);
+        assert_eq!(idle_flag(&v(&["stw", "--eye", "3"])), Some(("--eye", "--stand")));
     }
 
     #[test]

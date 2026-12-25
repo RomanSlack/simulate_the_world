@@ -81,7 +81,7 @@ impl AlbedoStore {
     /// `STW_ALBEDO_DIR` (an albedo set directory, e.g. terrain-0033's v5-june) overrides the
     /// choice for A/B runs.
     pub fn dir_for_day(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
-        if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from).filter(|p| p.join("index.json").exists()) {
+        if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from) {
             return Some((p, "STW_ALBEDO_DIR", 0));
         }
         SEASONS

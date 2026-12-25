@@ -57,7 +57,7 @@ fn undeclared_resources_are_reported() {
             let _ = (ctx.resources.buffer(A), ctx.resources.buffer(B), ctx.resources.buffer(B));
         }
     }
-    let gpu = GpuContext::new(&ContextDesc::software()).expect("software adapter (llvmpipe)");
+    let gpu = GpuContext::headless().unwrap();
     let mut g = FrameGraph::new(&gpu, 8);
     BusyPass::import_buffer(&mut g, &gpu, A, 64);
     BusyPass::import_buffer(&mut g, &gpu, B, 64);

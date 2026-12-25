@@ -1424,6 +1424,19 @@ impl Engine {
         self.taa_reset = true;
     }
 
+    /// Takes over what runs on from `old`, the engine this one replaces (season reload): the
+    /// clouds stay where they drifted and the exposure stays adapted.
+    pub fn carry_on(&mut self, old: &mut Engine) {
+        std::mem::swap(&mut self.exposure, &mut old.exposure);
+        self.weather = old.weather;
+        self.cloud_time_s = old.cloud_time_s;
+        self.grass_time_s = old.grass_time_s;
+        self.wind_epoch = old.wind_epoch;
+        self.debug_levels = old.debug_levels;
+        self.ref_spp = old.ref_spp;
+        self.overlay_on.set(old.overlay_on.get());
+    }
+
     /// Everything that carries over from earlier frames back to its state at startup, so each
     /// still of a list (`--shots A,B`) is the image it would be on its own.
     pub fn restart_scene(&mut self) {
