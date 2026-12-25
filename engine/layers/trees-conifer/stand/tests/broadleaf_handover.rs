@@ -1,7 +1,8 @@
 //! The drawn broadleaves against the forms that take over from them: the far shadow rings and the
 //! stand. The splat and leaf geometry are ports of trees-broadleaf's far_shadow.slang and
-//! leaves.slang (`splat_vs`, `leaves_vs`), with the constants read from its source. `--nocapture`
-//! prints the tables.
+//! leaves.slang (`splat_vs`, `leaves_vs`), with the constants read from its source. `--ignored
+//! --nocapture` prints the tables and runs the tests that wait for a fix. Whoever changes `splat_vs`
+//! changes `far_parts` here too.
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
@@ -145,11 +146,12 @@ fn far_shadow(c: &Crown, sun: Vec3, ring: usize, share: f32) -> Plane {
 fn far_parts(c: &Crown, sun: Vec3, ring: usize, share: f32, trunk_x: f32) -> Plane {
     let splats = numbers(FAR_RS, "const SPLATS")[ring];
     let half_m = numbers(FAR_RS, "const HALF_M")[ring];
-    let trunk = numbers(FAR_RS, "const TRUNK")[0];
+    let trunk = if FAR_RS.contains("const TRUNK") { numbers(FAR_RS, "const TRUNK")[0] } else { SPECIES[c.arch.species as usize].dbh_over_h };
+    let clump = if FAR_RS.contains(" / 0.7") { 0.7 } else { 1.0 };
     let floor = 0.7 * 2.0 * half_m / 2048.0;
     let a = &c.arch;
     let r = a.crown_r;
-    let mass = a.k_ext * 4.18879 * r.x * r.y * r.z * share / 0.7;
+    let mass = a.k_ext * 4.18879 * r.x * r.y * r.z * share / clump;
     let mut p = Plane::new(sun, 40.0, 0.25);
     let mut splat = |w: Vec3, sigma: f32, tau: f32| {
         let q = p.at(w);
@@ -197,6 +199,7 @@ fn mean(species: u8, f: impl Fn(&Crown) -> Plane + Sync) -> (f32, f32) {
 const DRAWN: [u8; 9] = [0, 1, 2, 3, 5, 6, 7, 8, 9];
 
 #[test]
+#[ignore = "prints a table"]
 fn shadow_of_one_tree() {
     for el in [25.0f32, 45.0, 65.0] {
         let s = sun(el);
@@ -221,6 +224,7 @@ fn stems(species: &[(u8, u32)], cover: f64) -> f64 {
 }
 
 #[test]
+#[ignore = "prints a table"]
 fn shadow_of_an_aspen_grove() {
     let s = sun(45.0);
     // The library's crowns are 12.5 m trees, the mean of the height range the inversion uses.
@@ -259,6 +263,7 @@ fn plan(c: &Crown) -> Plane {
 }
 
 #[test]
+#[ignore = "prints a table"]
 fn stand_where_the_drawn_trees_end() {
     let groves = stw_ecology::clones::groves_on();
     println!("groves {groves}");
@@ -292,6 +297,7 @@ fn stand_where_the_drawn_trees_end() {
 
 /// Area of a near leaf's cut outline (`leaves_near_fs`) over the kite it grows from.
 #[test]
+#[ignore = "prints a table"]
 fn blade_outline_against_the_kite() {
     const CUT_W: f32 = 1.34;
     for sp in &SPECIES {
@@ -315,9 +321,10 @@ fn blade_outline_against_the_kite() {
 /// Which part of the ring is wrong: every leaf at 5 cm against the map, the trunk term, and the
 /// factor on the leaves' optical depth that would give the true hidden area.
 #[test]
+#[ignore = "prints a table"]
 fn where_the_ring_error_comes_from() {
     let s = sun(45.0);
-    println!("{:24}{:>8}{:>8}{:>9}{:>9}{:>9} | factor {:>6}{:>7}", "hidden m2, sun 45", "true", "map", "in leaf", "in trunk", "dbh", "inner", "outer");
+    println!("{:24}{:>8}{:>8}{:>9}{:>9}{:>9} | factor {:>6}{:>7} | at the mean factor {:>6}{:>7}", "hidden m2, sun 45", "true", "map", "in leaf", "in trunk", "dbh", "inner", "outer", "inner", "outer");
     for sp in DRAWN {
         let d = &SPECIES[sp as usize];
         let truth = mean(sp, |c| {
@@ -330,7 +337,7 @@ fn where_the_ring_error_comes_from() {
             p
         }).0;
         let map = mean(sp, |c| near_shadow(c, s, true)).0;
-        let thin = d.dbh_over_h / numbers(FAR_RS, "const TRUNK")[0] / 3.0;
+        let thin = if FAR_RS.contains("const TRUNK") { d.dbh_over_h / numbers(FAR_RS, "const TRUNK")[0] / 3.0 } else { 1.0 / 3.0 };
         let ring = |r: usize, share: f32, trunk: f32| mean(sp, |c| far_parts(c, s, r, share, trunk)).0;
         let fit = [0, 1].map(|r| {
             let (mut lo, mut hi) = (0.0f32, 2.0f32);
@@ -340,7 +347,7 @@ fn where_the_ring_error_comes_from() {
             }
             lo
         });
-        println!("{:24}{:8.1}{:8.1}{:9.1}{:9.1}{:9.1} | {:13.2}{:7.2}", d.name, truth, map, ring(0, 1.0, 0.0), ring(0, 0.0, 1.0), ring(0, 0.0, thin), fit[0], fit[1]);
+        println!("{:24}{:8.1}{:8.1}{:9.1}{:9.1}{:9.1} | {:13.2}{:7.2} | {:25.1}{:7.1}", d.name, truth, map, ring(0, 1.0, 0.0), ring(0, 0.0, 1.0), ring(0, 0.0, thin), fit[0], fit[1], ring(0, 0.68, thin), ring(1, 0.50, thin));
     }
 }
 
