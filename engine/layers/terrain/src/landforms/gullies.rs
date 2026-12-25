@@ -1,6 +1,6 @@
-//! Gullies and ravines, wavelengths 38 m to 2.4 m (stream 1 x 256). Law, sources and numbers:
+//! Gullies and ravines, wavelengths 38 m to 5 m (stream 1 x 256). Law, sources and numbers:
 //! docs/research/landforms/gullies.md.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::type_complexity)]
+#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 #![allow(dead_code)]
 use super::site;
 use site::*;
@@ -8,7 +8,7 @@ use site::*;
 const STREAM: u32 = 256;
 /// First level: its cells are about 64 m wide, its gullies `WAVE` of that apart.
 const TOP: u32 = 17;
-const OCTAVES: u32 = 5;
+const OCTAVES: u32 = 4;
 /// Gully spacing as a share of the cell.
 const WAVE: f32 = 0.6;
 /// Reach of a cell's stamp, in widths. The jitter is +-0.25, so 3 x 3 cells hold every stamp.
@@ -16,23 +16,22 @@ const REACH: f32 = 1.25;
 /// Half the depth over the spacing on an average gullied hillside of 37 degrees.
 const DEPTH: f32 = 0.12;
 /// What is left of depth over spacing at half the spacing.
-const GAIN: f32 = 0.36;
+const GAIN: f32 = 0.33;
 /// How sharp crest and thalweg are: 0 a sine, 0.6 about a triangle.
 const SHARP: f32 = 0.6;
-/// Most that slope, water and curvature together can make of `DEPTH`.
-const CAP: f32 = 2.5;
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Gully slope against a 37 degree hillside with 200 m of slope above, fitted on 34,882 lidar cells of 32 m.
+/// How deep gullies are here, about 1 on a dissected 37 degree hillside. Lidar: gully slope (4 m lag) grows
+/// from 0.03 where the hill is a plane to 0.24 where it curves by 0.016 per m or more, and then no further;
+/// with the fourth root of the run of slope above; and little with the slope itself.
 fn strength(s: &Site) -> f32 {
-    let steep = ((s.slope() - 0.3) / 0.45).clamp(0.0, 1.6);
+    let bent = smooth(0.0, 0.022, s.curv[1].hypot(s.twist));
     let run = (s.area.max(0.0) / 32.0 / 200.0).clamp(0.1, 16.0).powf(0.25);
-    let cut = (0.3 + 75.0 * s.curv[1].abs()).min(2.2);
-    steep * run * cut
+    smooth(0.25, 0.5, s.slope()) * (0.5 + 0.7 * s.slope().min(1.5)) * run * bent
 }
 
 /// Height of the gullies before the mean is taken out, m.
@@ -41,7 +40,7 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     if strength <= 0.0 { return 0.0; }
     let down = s.down();
     let mut g = s.grad;
-    let (mut h, mut open, mut stand) = (0.0, 1.0, 0.0);
+    let (mut h, mut open) = (0.0, 1.0);
     for k in 0..OCTAVES {
         let level = TOP + k;
         let size = s.width(level);
@@ -53,9 +52,9 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
             let d = [d[0] + (unit(r[0]) - 0.5) * 0.5 * size, d[1] + (unit(r[1]) - 0.5) * 0.5 * size];
             let t = 1.0 - (d[0] * d[0] + d[1] * d[1]) / (REACH * REACH * size * size);
             if t <= 0.0 { continue; }
-            // The fall half way to the stamp's middle, so that its gullies bend with the hill.
+            // The fall a quarter of the way to the stamp's middle (half way made more folds), so that its gullies bend with the hill.
             let (u, v) = (d[0] * down[0] + d[1] * down[1], d[1] * down[0] - d[0] * down[1]);
-            let (gu, gv) = (0.5 * (s.curv[0] * u + s.twist * v), 0.5 * (s.curv[1] * v + s.twist * u));
+            let (gu, gv) = (0.25 * (s.curv[0] * u + s.twist * v), 0.25 * (s.curv[1] * v + s.twist * u));
             let m = [g[0] - gu * down[0] + gv * down[1], g[1] - gu * down[1] - gv * down[0]];
             let across = (d[1] * m[0] - d[0] * m[1]) / m[0].hypot(m[1]).max(0.1);
             // Spacing differs from stamp to stamp, or the hill looks combed.
@@ -74,29 +73,26 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
         let agree = smooth(0.0, 0.4, m / w);
         let slope = g[0].hypot(g[1]).max(0.1);
         // In a sharp hollow the fall turns within one gully: a rib there would dam it.
-        let room = 1.0 - smooth(0.6, 1.8, s.curv[1].abs() * wave / slope);
-        // Gullies come in stands: the first level says where, the finer ones only vary it.
-        if k == 0 {
-            stand = strength * 3.0 * smooth(0.45, 0.8, a + 6.0 * (s.curv[1].abs() - 0.008).min(0.03));
-            stand /= 1.0 + stand / CAP;
-        }
-        let own = if k == 0 { 1.0 } else { 0.4 + 1.2 * a };
-        let amp = DEPTH * wave * GAIN.powi(k as i32) * stand * agree * room * own * open;
+        let room = 1.0 - smooth(0.5, 1.5, s.curv[1].hypot(s.twist) * wave / slope);
+        let own = 0.5 + a; // no two gullies are cut alike
+        let amp = DEPTH * wave * GAIN.powi(k as i32) * strength * agree * room * own * open;
         let u = 1.0 / (1.0 - SHARP * c * c);
         let e = (u * (1.0 - SHARP)).sqrt();
         h += amp * c * e;
         // The walls just cut turn the fall for the next, smaller gullies: that is the junction angle.
         let dg = -amp * q * e * u * std::f32::consts::TAU * f;
         g = [g[0] - dg * g[1] / slope, g[1] + dg * g[0] / slope];
-        // Smaller gullies cut the walls, not the crest and not the bed.
-        open *= 1.0 - 0.7 * c * c * c * c * agree;
+        // Smaller gullies cut the walls, not the crest and not the bed, and no wall that is not there.
+        open *= (1.0 - 0.7 * c * c * c * c) * agree * own.min(1.0);
     }
     h
 }
 
 /// How much gullies belong here.
 pub fn weight(s: &Site) -> f32 {
-    smooth(0.3, 0.6, s.slope()) * (1.0 - 0.6 * smooth(1.1, 1.5, s.slope()))
+    // On bare quartzite relief follows the joints and not the water (measured by form-ribs).
+    let joints = if s.ground == Ground::Quartzite { 0.8 * s.rock.clamp(0.0, 1.0) } else { 0.0 };
+    smooth(0.3, 0.6, s.slope()) * (1.0 - 0.6 * smooth(1.1, 1.5, s.slope())) * (1.0 - joints)
 }
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {

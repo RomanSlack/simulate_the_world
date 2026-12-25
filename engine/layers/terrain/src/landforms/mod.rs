@@ -3,21 +3,34 @@
 //! They are blended here and written into ordinary height pages (levels 19 to 23), so the mesh, the
 //! normals, the sun march, the plants, the rocks, the camera and the water all read the same ground.
 
+pub mod benches;
+pub mod chutes;
 pub mod cirques;
+pub mod creep;
 pub mod crests;
+pub mod debrisflows;
+pub mod deltas;
+pub mod dunes;
 pub mod fans;
 pub mod fields;
+pub mod flatirons;
 pub mod gullies;
+pub mod karst;
+pub mod landslides;
 pub mod ledges;
 pub mod moraines;
+pub mod nivation;
 pub mod playa;
+pub mod ribs;
 pub mod rivers;
+pub mod rockglaciers;
 pub mod scree;
-#[allow(clippy::precedence)]
 pub mod site;
 pub mod slabs;
 pub mod taluscones;
 pub mod tors;
+pub mod washes;
+#[allow(clippy::precedence)]
 
 use site::{COARSE, Site};
 
@@ -39,23 +52,37 @@ pub struct Generator {
 
 /// Generators whose own lidar and contract tests pass.
 pub const ALL: &[Generator] = &[
+    Generator { name: "benches", raw: benches::raw, weight: benches::weight },
+    Generator { name: "chutes", raw: chutes::raw, weight: chutes::weight },
     Generator { name: "cirques", raw: cirques::raw, weight: cirques::weight },
+    Generator { name: "debrisflows", raw: debrisflows::raw, weight: debrisflows::weight },
     Generator { name: "fans", raw: fans::raw, weight: fans::weight },
+    Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
+    Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
     Generator { name: "moraines", raw: moraines::raw, weight: moraines::weight },
     Generator { name: "playa", raw: playa::raw, weight: playa::weight },
     Generator { name: "rivers", raw: rivers::raw, weight: rivers::weight },
+    Generator { name: "rockglaciers", raw: rockglaciers::raw, weight: rockglaciers::weight },
     Generator { name: "taluscones", raw: taluscones::raw, weight: taluscones::weight },
+    Generator { name: "tors", raw: tors::raw, weight: tors::weight },
+    Generator { name: "washes", raw: washes::raw, weight: washes::weight },
 ];
 
 /// Compiled, but a test of theirs still fails: only by name.
 pub const WAITING: &[Generator] = &[
+    Generator { name: "creep", raw: creep::raw, weight: creep::weight },
     Generator { name: "crests", raw: crests::raw, weight: crests::weight },
-    Generator { name: "gullies", raw: gullies::raw, weight: gullies::weight },
-    Generator { name: "ledges", raw: ledges::raw, weight: ledges::weight },
+    Generator { name: "deltas", raw: deltas::raw, weight: deltas::weight },
+    Generator { name: "dunes", raw: dunes::raw, weight: dunes::weight },
+    Generator { name: "flatirons", raw: flatirons::raw, weight: flatirons::weight },
+    Generator { name: "karst", raw: karst::raw, weight: karst::weight },
+    Generator { name: "landslides", raw: landslides::raw, weight: landslides::weight },
+    Generator { name: "nivation", raw: nivation::raw, weight: nivation::weight },
+    Generator { name: "ribs", raw: ribs::raw, weight: ribs::weight },
     Generator { name: "scree", raw: scree::raw, weight: scree::weight },
     Generator { name: "slabs", raw: slabs::raw, weight: slabs::weight },
-    Generator { name: "tors", raw: tors::raw, weight: tors::weight },
 ];
+
 
 
 /// Raw height of the blend and the share of the ground that has a landform, 0 to 1.

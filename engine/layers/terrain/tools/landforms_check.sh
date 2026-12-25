@@ -1,6 +1,6 @@
 #!/bin/bash
 # Compiles every generator of src/landforms together without cargo, runs clippy and their tests, and prints
-# microseconds per call of raw. On a pod:  tools/remote layers/terrain/tools/landforms_check.sh [test filter]
+# microseconds per call of raw. On a pod:  tools/remote layers/terrain/tools/landforms_check.sh [quick or a test filter]
 set -uo pipefail
 D=$PWD/layers/terrain/src/landforms T=/root/l6/port-soil
 mkdir -p "$T"
@@ -22,7 +22,7 @@ mkdir -p "$T"
       const G: [Ground; 10] = [Ground::Quartzite, Ground::Granite, Ground::Limestone, Ground::Shale, Ground::Till, Ground::Colluvium, Ground::Alluvium, Ground::LakeBeds, Ground::Playa, Ground::Sand];
       (0..n).map(|k| {
         let r = hash([4, 5, 6, 7], 0, 0, k, 0, 1); let q = hash([4, 5, 6, 7], 0, 0, k, 0, 2);
-        let (a, g) = (unit(r[0]) * 6.283, unit(r[1]) * 1.2);
+        let (a, g) = (unit(r[0]) * std::f32::consts::TAU, unit(r[1]) * 1.2);
         Site { curv: [(unit(r[2]) - 0.5) * 0.04, (unit(r[3]) - 0.5) * 0.04], elev: 1280.0 + 2200.0 * unit(q[0]), area: 200.0 * (unit(q[1]) * 9.0).exp(),
           above_channel: 60.0 * unit(q[2]), cliff_above: 100.0 * unit(q[3]), rock: unit(q[1] ^ q[2]), 
           ..Site::flat(f64::from(q[0] >> 12), f64::from(q[1] >> 12), [g * a.cos(), g * a.sin()], G[(q[3] % 10) as usize]) }
@@ -54,5 +54,5 @@ nice -n 15 clippy-driver --edition 2024 --crate-type lib --emit metadata --out-d
 nice -n 15 clippy-driver --edition 2024 --test --emit metadata --out-dir "$T" -D warnings "$T/all.rs" > "$T/clippy-test.txt" 2>&1; echo "clippy tests: exit $?"
 grep -hE '^(error|warning)|-->' "$T/clippy.txt" "$T/clippy-test.txt" | paste - - | sort | uniq -c | head -60
 nice -n 15 rustc --edition 2024 -O --test "$T/all.rs" -o "$T/all" 2>&1 | grep -E '^error|-->' -A3 | head -60
-"$T/all" --test-threads 4 "$@" 2>&1 | grep -vE '\.\.\. ok$' | cut -c1-220 | tail -80
+[ "${1:-}" = quick ] || "$T/all" --test-threads 2 "$@" 2>&1 | grep -vE "\.\.\. ok$" | cut -c1-220 | tail -80
 "$T/all" --test-threads 1 --nocapture cost_and_range 2>&1 | tail -30

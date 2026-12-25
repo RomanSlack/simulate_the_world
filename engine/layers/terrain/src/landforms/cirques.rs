@@ -8,7 +8,7 @@
 //!   to the next, so the fall is kept but is spent in risers.
 //!
 //! Hash stream 7 x 256.
-#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::type_complexity)]
+#![allow(clippy::approx_constant, clippy::manual_is_multiple_of, clippy::needless_range_loop, clippy::precedence, clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_cast)]
 use super::site;
 use site::{COARSE, Relief, Site, hash, unit, zero_mean};
 
@@ -98,6 +98,28 @@ fn humps(s: &Site, seed: [u32; 4], ice: [f32; 2], level: u32) -> [f32; 2] {
 /// also join into ridges, and 3.4 gives the grain of the lidar.
 const LONG: f32 = 3.4;
 
+/// Ribs and grooves along the ice, about -0.7 to 0.3: rounded backs 14 to 25 m and 7 to 10 m
+/// wide with sharp clefts, 40 to 60 m long. Every 32 m cell brings its own set, and the sets fade
+/// into each other. `bend` pushes them aside, in cells.
+fn ribs(s: &Site, seed: [u32; 4], ice: [f32; 2], bend: f32) -> f32 {
+    let l = Turned::new(s, 18);
+    let n = ice[0].hypot(ice[1]);
+    if n < 1e-3 { return 0.0; }
+    let (mut sum, mut w) = (0.0f32, 1e-20f32);
+    for y in -1..=1 { for x in -1..=1 {
+        let (r, d) = l.near(s, seed, 18, x, y, 3, 0.8);
+        let r2 = (d[0] * d[0] + d[1] * d[1]) / (l.reach * l.reach);
+        let q = (d[0] * ice[1] - d[1] * ice[0]) / (n * l.reach) + bend;
+        let e = (1.0 - r2 / 1.21).max(0.0);
+        let e = e * e * e;
+        let back = |x: f32| { let f = 2.0 * (x - x.floor()) - 1.0; 1.0 / 3.0 - f * f };
+        let (a, b) = (unit(r[2]), unit(r[3]));
+        sum += e * (0.7 * back(q * (1.3 + 0.9 * a) + 7.0 * b) + 0.3 * back(q * (3.1 + 1.4 * b) + 7.0 * a));
+        w += e;
+    } }
+    n * n * sum / w
+}
+
 /// Joint blocks of one level, m: facets that lean back from the uphill gradient `lean` and drop to
 /// the next one in a steep joint. `odd` is how far single blocks stand out, in cells.
 fn blocks(s: &Site, seed: [u32; 4], lean: [f32; 2], odd: f32, level: u32) -> f32 {
@@ -146,11 +168,14 @@ fn large(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> [f32; 3] {
     // No `s.rock` here: the map calls every cirque floor soil (0.00 to 0.02), the lidar shows rock.
     let fill = HUMP * (-0.6 + 0.6 * patches(s, seed, 17));
     if floor > 0.0 {
-        for level in 18..=20 {
+        let mut bend = 0.0;
+        for level in 18..=19 {
             let [a, b] = humps(s, seed, ice, level);
-            h += HUMP * [0.7, 0.75, 0.3][(level - 18) as usize] * lacks(wave(level)) * a;
-            if level < 20 { lee = lee.max(b); }
+            h += HUMP * [0.3, 0.75][(level - 18) as usize] * lacks(wave(level)) * a;
+            lee = lee.max(b);
+            bend = 0.15 * a;
         }
+        h += RIB * lacks(10.0) * ribs(s, seed, ice, bend);
     }
     let bare = ramp(fill, fill + 0.2 * HUMP, h) * floor;
     // Till and turf fill the low ground between them and leave a clear edge.
@@ -160,7 +185,9 @@ fn large(s: &Site, seed: [u32; 4], ice: [f32; 2]) -> [f32; 3] {
     [h * floor, bare.max(wall), lee * floor]
 }
 /// Height that goes with a 32 m cell, m. Fitted to the lidar.
-const HUMP: f32 = 5.6;
+const HUMP: f32 = 6.2;
+/// Height of the ribs, m. Fitted to the lidar.
+const RIB: f32 = 3.0;
 /// What the filled hollows add to the mean, m. Keeps the correction in `zero_mean` small.
 const HUMP_MEAN: f32 = 0.1;
 
@@ -455,7 +482,7 @@ mod tests {
         let (skew, grain) = lean(NORTH);
         let (back, _) = lean([0.0, -1.0]);
         println!("skew {skew:.2} and {back:.2}, across / along {grain:.2}");
-        assert!(skew < -0.2 && back > 0.2 && grain > 1.25);
+        assert!(skew < -0.2 && back > 0.2 && grain > 1.4);
     }
 
     /// Fields measured by form-place at known places (docs/research/landforms/fields.md).
