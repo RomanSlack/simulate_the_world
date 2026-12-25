@@ -27,6 +27,8 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// The normal terrain shaded `app.surface_ldr` with (terrain).
+pub const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
@@ -559,10 +561,10 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
-const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
-const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, TERRAIN_NORMAL];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, TERRAIN_NORMAL, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, TERRAIN_NORMAL, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, TERRAIN_NORMAL, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -593,6 +595,7 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
+                    tv(10, r.view(TERRAIN_NORMAL)),
                 ],
             }));
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

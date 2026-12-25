@@ -63,6 +63,9 @@ struct ShrubFrame
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
+[[vk::binding(9, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with, w 1
+
+#include "../../lighting-gi/shaders/one_light.slang"
 
 #define WIND_GRID F.shelter
 #include "../../weather/shaders/shelter.slang"
@@ -450,8 +453,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 float3 l = F.sun.xyz;
                 float sky_n = 0.6 + 0.4 * dot(n, up);
                 float ndl = max(dot(n, l), 0.0);
-                float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
-                float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
+                float4 tn = terrain_normal.Load(int3(px, 0));
+                bool stored = tn.w >= 0.5;
+                float3 den = terrain_shade(F.sun_w.rgb, F.sky_w.rgb, l, stored ? normalize(tn.xyz * 2.0 - 1.0) : n, up, stored);
                 float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
                 bool skip = false;
                 if (F.rock.x > 0.5)

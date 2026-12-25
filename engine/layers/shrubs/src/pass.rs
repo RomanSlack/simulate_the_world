@@ -26,6 +26,8 @@ pub const SHRUBS_SURFACE: ResourceId = ResourceId::Shared("shrubs.surface");
 pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// The normal terrain shaded `app.surface_ldr` with (terrain).
+pub const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as the stand and snow-ice.
@@ -233,8 +235,8 @@ struct ShrubsPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, TERRAIN_NORMAL];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, TERRAIN_NORMAL, GEOLOGY_ROCK];
 
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
@@ -259,6 +261,7 @@ impl Pass for ShrubsPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(9, r.view(TERRAIN_NORMAL)),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
