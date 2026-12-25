@@ -31,6 +31,11 @@ pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
     ((yoe + era * 400 + i64::from(m <= 2)) as i32, m, d)
 }
 
+/// Whether the calendar and the clock have this instant (February 31 would roll over).
+pub fn exists(u: Utc) -> bool {
+    (1..=12).contains(&u.1) && civil_from_days(days_from_civil(u.0, u.1, u.2)) == (u.0, u.1, u.2) && u.3 < 24 && u.4 < 60 && (0.0..60.0).contains(&u.5)
+}
+
 /// Seconds since 1970-01-01T00:00 UTC (no leap seconds, like `Tt::from_utc`'s input).
 pub fn to_seconds(u: Utc) -> f64 {
     days_from_civil(u.0, u.1, u.2) as f64 * 86_400.0 + u.3 as f64 * 3600.0 + u.4 as f64 * 60.0 + u.5
@@ -115,7 +120,8 @@ pub fn moment(name: &str, t: f64, lon_deg: f64, p: DVec3, up: DVec3) -> Option<f
     let off = lon_deg / 15.0 * 3600.0;
     let day0 = ((t + off) / 86_400.0).floor() * 86_400.0 - off;
     if let Some((h, m)) = name.split_once(':') {
-        return Some(day0 + h.parse::<f64>().ok()? * 3600.0 + m.parse::<f64>().ok()? * 60.0);
+        let (h, m) = (h.parse::<f64>().ok()?, m.parse::<f64>().ok()?);
+        return ((0.0..24.0).contains(&h) && (0.0..60.0).contains(&m)).then_some(day0 + h * 3600.0 + m * 60.0);
     }
     let el = |x: f64| sun_elevation(x, p, up);
     let extreme = |a: f64, b: f64, max: bool| {
@@ -211,6 +217,16 @@ mod tests {
         assert_eq!(from_seconds(to_seconds((2012, 6, 26, 3, 20, 0.0))), (2012, 6, 26, 3, 20, 0.0));
         assert_eq!(add_months((2026, 1, 31, 0, 0, 0.0), 1), (2026, 2, 28, 0, 0, 0.0));
         assert_eq!(add_months((2026, 1, 15, 0, 0, 0.0), -2), (2025, 11, 15, 0, 0, 0.0));
+    }
+
+    /// `--at 7:75` used to mean 8:15 and `--at 25:00` the next day.
+    #[test]
+    fn impossible_clock_times_are_no_moment() {
+        let at = |s: &str| moment(s, 0.0, 0.0, DVec3::X, DVec3::X);
+        assert_eq!(at("7:45"), Some(7.75 * 3600.0));
+        for bad in ["25:00", "7:75", "-1:30", "7:-5", "nan:00", "7:"] {
+            assert_eq!(at(bad), None, "{bad}");
+        }
     }
 
     #[test]

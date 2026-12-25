@@ -6,10 +6,14 @@
 //! bytes at output resolution, owned by this layer). The meter histogram reaches the
 //! CPU through a ring of mapped buffers without waiting; observer state is updated on
 //! the CPU from it (see [`CameraOptics::poll_histogram`]).
+//!
+//! On a frame with nothing to blur, `.observe` does the work of `.meter`, `.blur_h` and
+//! `.finish` too, and those record nothing (`STW_POST_DIRECT=0`: always the separate passes).
 
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use stw_render_core::taau::TaauOutput;
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, TransientDesc};
 
@@ -406,7 +410,12 @@ struct Shared {
     readback: Vec<(wgpu::Buffer, Arc<AtomicU8>, AtomicU64)>,
     /// Slot written by this frame's readback copy, mapped in `after_frame`.
     pending: Mutex<Option<usize>>,
-    pipelines: [wgpu::ComputePipeline; 4],
+    pipelines: [wgpu::ComputePipeline; 5],
+    /// This frame: `.observe` runs the `direct` entry point; it also meters (no Moon).
+    direct: AtomicBool,
+    direct_meters: AtomicBool,
+    /// Where the TAA leaves the resolved frame when it does not copy it back to `color.hdr`.
+    resolved: Mutex<Option<TaauOutput>>,
     depth: bool,
     width: u32,
     height: u32,
@@ -417,6 +426,8 @@ pub struct CameraOptics {
     /// Apparent unit direction and angular radius (radians) of the Moon when
     /// lighting the scene. Measure its visible flux in HDR after occlusion.
     pub moon: Option<([f64; 3], f64)>,
+    /// One pass instead of four when there is nothing to blur. Off only for comparisons.
+    pub direct: bool,
     shared: Arc<Shared>,
     frame: u64,
     focus_diopters: f64,
@@ -448,7 +459,7 @@ impl CameraOptics {
                 cache: None,
             })
         };
-        let pipelines = [pipe("meter"), pipe(if depth { "observe_focus" } else { "observe" }), pipe("blur_h"), pipe("finish")];
+        let pipelines = [pipe("meter"), pipe(if depth { "observe_focus" } else { "observe" }), pipe("blur_h"), pipe("finish"), pipe("direct")];
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera_optics.params"),
             size: std::mem::size_of::<OpticsParams>() as u64,
@@ -498,11 +509,28 @@ impl CameraOptics {
         };
         graph.declare_transient(LINEAR, tex.clone());
         graph.declare_transient(BLUR_TMP, tex);
-        let shared = Arc::new(Shared { uniforms, readback, pending: Mutex::new(None), pipelines, width, height, depth });
+        let shared = Arc::new(Shared {
+            uniforms,
+            readback,
+            pending: Mutex::new(None),
+            pipelines,
+            direct: AtomicBool::new(false),
+            direct_meters: AtomicBool::new(false),
+            resolved: Mutex::new(None),
+            width,
+            height,
+            depth,
+        });
         for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::BlurH, Stage::Finish] {
-            graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), bind: None }));
+            graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), generation: 0, binds: Vec::new() }));
         }
-        Self { shared, frame: 0, moon: None, focus_diopters: 0.0, near_m: 0.0 }
+        let direct = std::env::var("STW_POST_DIRECT").as_deref() != Ok("0");
+        Self { shared, frame: 0, moon: None, direct, focus_diopters: 0.0, near_m: 0.0 }
+    }
+
+    /// Reads the frame from the TAA's own result whenever that is not copied back to `color.hdr`.
+    pub fn read_resolved(&self, taa: TaauOutput) {
+        *self.shared.resolved.lock().unwrap() = Some(taa);
     }
 
     /// Track a focus target in inverse metres, independent of render rate.
@@ -528,6 +556,9 @@ impl CameraOptics {
         if let Some((dir, radius)) = self.moon {
             p.moon = v4(dir, radius);
         }
+        let direct = self.direct && p.misc[1] == 0 && p.focus[2] == 0.0;
+        self.shared.direct.store(direct, Ordering::Relaxed);
+        self.shared.direct_meters.store(direct && p.moon[3] <= 0.0, Ordering::Relaxed);
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&p));
     }
 
@@ -580,7 +611,9 @@ enum Stage {
 struct OpticsPass {
     stage: Stage,
     shared: Arc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    /// Bind groups of `generation`, by (pipeline, input: 0 `color.hdr`, 1 and 2 the TAA's views).
+    generation: u64,
+    binds: Vec<((usize, usize), wgpu::BindGroup)>,
 }
 
 impl Pass for OpticsPass {
@@ -589,8 +622,8 @@ impl Pass for OpticsPass {
             Stage::MeterClear => ("camera_optics.meter_clear", PassKind::Copy, &[], &[HIST]),
             Stage::Meter => ("camera_optics.meter", PassKind::Compute, &[COLOR_HDR, HIST], &[HIST]),
             Stage::MeterReadback => ("camera_optics.meter_readback", PassKind::Copy, &[HIST], &[]),
-            Stage::Observe if self.shared.depth => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST, VIS_DEPTH], &[LINEAR]),
-            Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST], &[LINEAR]),
+            Stage::Observe if self.shared.depth => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST, VIS_DEPTH], &[LINEAR, HIST, COLOR_DISPLAY]),
+            Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST], &[LINEAR, HIST, COLOR_DISPLAY]),
             Stage::BlurH => ("camera_optics.blur_h", PassKind::Compute, &[LINEAR], &[BLUR_TMP]),
             Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP, LINEAR], &[COLOR_DISPLAY]),
         };
@@ -618,15 +651,38 @@ impl Pass for OpticsPass {
             }
             _ => {}
         }
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        let direct = sh.direct.load(Ordering::Relaxed);
+        let pipe = match self.stage {
+            Stage::Meter if sh.direct_meters.load(Ordering::Relaxed) => return,
+            Stage::BlurH | Stage::Finish if direct => return,
+            Stage::Observe if direct => 4,
+            Stage::Meter => 0,
+            Stage::Observe => 1,
+            Stage::BlurH => 2,
+            _ => 3,
+        };
+        if self.generation != ctx.generation {
+            self.generation = ctx.generation;
+            self.binds.clear();
+        }
+        let resolved = sh.resolved.lock().unwrap();
+        let taa = resolved.as_ref().filter(|t| !t.copies_back() && matches!(self.stage, Stage::Meter | Stage::Observe));
+        let key = (pipe, taa.map_or(0, |t| 1 + t.newest()));
+        if !self.binds.iter().any(|b| b.0 == key) {
             let r = ctx.resources;
             let u = wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() };
             let tv = |binding, id| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(r.view(id)) };
-            let (pipe, mut entries) = match self.stage {
-                Stage::Meter => (0, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }]),
-                Stage::Observe => (1, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }, tv(3, LINEAR)]),
-                Stage::BlurH => (2, vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)]),
-                _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(8, LINEAR)]),
+            let hdr = || match taa {
+                Some(t) => wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&t.views()[t.newest()]) },
+                None => tv(1, COLOR_HDR),
+            };
+            let hist = || wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) };
+            let mut entries = match pipe {
+                0 => vec![u, hdr(), hist()],
+                1 => vec![u, hdr(), hist(), tv(3, LINEAR)],
+                2 => vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)],
+                4 => vec![u, hdr(), hist(), tv(6, COLOR_DISPLAY)],
+                _ => vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(8, LINEAR)],
             };
             let depth;
             if pipe == 1 && sh.depth {
@@ -638,19 +694,14 @@ impl Pass for OpticsPass {
                 layout: &sh.pipelines[pipe].get_bind_group_layout(0),
                 entries: &entries,
             });
-            self.bind = Some((ctx.generation, bg));
+            self.binds.push((key, bg));
         }
-        let pipe = match self.stage {
-            Stage::Meter => 0,
-            Stage::Observe => 1,
-            Stage::BlurH => 2,
-            _ => 3,
-        };
-        let (gx, gy) = if self.stage == Stage::Meter { (16, 16) } else { (8, 8) };
+        let bind = &self.binds.iter().find(|b| b.0 == key).unwrap().1;
+        let g = if matches!(pipe, 0 | 4) { 16 } else { 8 };
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipelines[pipe]);
-        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
-        c.dispatch_workgroups(sh.width.div_ceil(gx), sh.height.div_ceil(gy), 1);
+        c.set_bind_group(0, bind, &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(g), sh.height.div_ceil(g), 1);
     }
 }
 

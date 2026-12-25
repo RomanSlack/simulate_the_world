@@ -126,7 +126,7 @@ float foam_weight(float mean_a) { return saturate(0.30 + 0.68 * sqrt(mean_a)); }
 float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, float churn, float gate, float eddy18, float2 grain, float2 grain_keep, out float2 froth)
 {
     froth = 0.0;
-    float edge = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
+    float edge = 1.0 - 0.9 * smoothstep(0.45, 0.95, abs(s.across_m) / max(s.half_width, 0.1)); // slow, shallow banks stay quiet
     float far = bedform_foam_mean(b) * edge;
     float near = far;
     float keep = saturate((b.roller / max(foot, 1e-3) - 2.0) * 0.5);
