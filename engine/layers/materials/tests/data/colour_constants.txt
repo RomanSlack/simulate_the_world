@@ -116,8 +116,8 @@ trees-conifer/stand/src/lib.rs | const NEEDLE_R: | R | needle_spruce | known: le
 trees-conifer/stand/src/lib.rs | const NEEDLE_T: | T | needle_spruce | known: satellite bands
 trees-conifer/stand/src/lib.rs | const LEAF_R: | R | leaf_aspen | known: satellite bands
 trees-conifer/stand/src/lib.rs | const LEAF_T: | T | leaf_aspen | known: satellite bands
-trees-conifer/stand/src/lib.rs | "aspen-conifer" > leaf_r: | R | - | NO SOURCE, between needle and aspen
-trees-conifer/stand/src/lib.rs | "aspen-conifer" > leaf_t: | T | - | NO SOURCE, between needle and aspen
+trees-conifer/stand/src/lib.rs | "aspen-conifer" > leaf_r: | R | - | between needle and aspen, said in the code
+trees-conifer/stand/src/lib.rs | "aspen-conifer" > leaf_t: | T | - | between needle and aspen, said in the code
 trees-conifer/stand/src/lib.rs | OPEN_MATRIX_RGB: | C | - | June satellite median, in bands
 trees-conifer/stand/src/near.rs | "Douglas fir" > bark: | R | bark_fir |
 trees-conifer/stand/src/near.rs | "white fir" > bark: | R | bark_fir | known: smooth grey young bark, NO SOURCE; blue 2.3 times the measured
@@ -137,7 +137,7 @@ trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( > s( | R |
 trees-conifer/stand/src/shoots.rs | fn specs() > vec![ > s( > s( > s( > s( #3 | T | needle_spruce | known: a third of the measured red, estimate
 trees-conifer/stand/shaders/aspen_far.slang | float3 ASPEN_JUNE = | C | canopy_aspen |
 trees-conifer/stand/shaders/aspen_far.slang | float3 now = lerp( | R | - | NO SOURCE, bare aspen stand
-trees-conifer/stand/shaders/stand.slang | float3 LEAF_OFF_BARK = | R | - | NO SOURCE
+trees-conifer/stand/shaders/stand.slang | float3 LEAF_OFF_BARK = | R | - | estimate, said in the code
 trees-conifer/stand/shaders/shoots.slang | float3 white = | R | - | NO SOURCE, snow on boughs
 
 # shrubs
@@ -159,7 +159,7 @@ shrubs/shaders/near.slang | o.refl = (kind == 0u ? | R | twigs_dead |
 # flowers
 flowers/src/species.rs | const GREEN: | R | grass_fescue |
 flowers/src/species.rs | const SILVER: | R | - | between a green leaf and leaf_sagebrush
-flowers/src/species.rs | const STEM_G: | R | - | NO SOURCE
+flowers/src/species.rs | const STEM_G: | R | - | green stem, the code says within the measured leaves
 
 # rock, stones, soil
 geology/shaders/rockface.slang | p.pale = | R | rock_quartzite_grey |
@@ -167,8 +167,8 @@ geology/shaders/rockface.slang | p.body = | R | rock_quartzite_pink |
 geology/shaders/rockface.slang | p.iron = | R | - | between rock_quartzite_pink and rock_quartzite_red
 geology/shaders/rockface.slang | p.varnish = | R | desert_varnish |
 geology/shaders/rockface.slang | p.crust = | R | lichen_dark |
-geology/shaders/rockface.slang | lith == 5u > p.pale = | R | - | granite, fresh faces, NO SOURCE
-geology/shaders/rockface.slang | lith == 5u > p.body = | R | rock_granite | known: 1.5 times the median of ten granites, fresh quarry face, NO SOURCE
+geology/shaders/rockface.slang | lith == 5u > p.pale = | R | - | granite, the code names USGS splib07 granite
+geology/shaders/rockface.slang | lith == 5u > p.body = | R | rock_granite | known: the code names USGS splib07 granite; 1.5 times the median of ten ECOSTRESS granites
 geology/shaders/rockface.slang | lith == 4u > p.pale = | R | rock_shale_brown |
 geology/shaders/rockface.slang | lith == 4u > p.body = | R | rock_argillite_grey |
 geology/shaders/rockface.slang | lith == 4u > p.varnish = | R | desert_varnish |
@@ -203,4 +203,4 @@ snow-ice/src/lib.rs | ALBEDO_AGED: | R | snow_melting |
 water-lakes/shaders/lake_ice.slang | float3 albedo = | R | - | NO SOURCE, frosted ice
 water-lakes/src/pass.rs | "gsl") => | R | - | oolitic sand, marked UNVERIFIED in the code
 water-lakes/src/pass.rs | "utah") => | R | - | NO SOURCE, silt
-micro-plant/shaders/micro_plant.slang | float3 R = lerp( | R | - | NO SOURCE, blade cells
+micro-plant/shaders/micro_plant.slang | float3 R = lerp( | R | - | blade cells, set to the mean of the grass layer

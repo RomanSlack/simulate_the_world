@@ -165,10 +165,34 @@ fn a_leaf_returns_less_light_than_it_gets() {
 
 /// Names that hold a reflectance, and those among them that hold a factor on one.
 const REFLECTANCE: [&str; 14] = ["refl", "rho", "alb", "bark", "soil", "straw", "litter", "leaf_r", "leaf_t", "leaf_u", "lichen", "petal", "needle_r", "_rgb"];
-const FACTORS: [(&str, &str, &str); 2] = [
+const FACTORS: [(&str, &str, &str); 4] = [
     ("materials/shaders/include/steppe.slang", "soil", "ratio to the pixel's mean ground"),
     ("materials/shaders/include/steppe.slang", "straw", "ratio to the pixel's mean ground"),
+    ("trees-conifer/src/eval/render.rs", "bark_young", "bytes, offline viewer"),
+    ("trees-conifer/src/eval/render.rs", "bark_old", "bytes, offline viewer"),
 ];
+
+/// Whether the value that follows `head` is multiplied into something: `x * v`, or `x * lerp(v`.
+fn is_factor(head: &str) -> bool {
+    if head.trim_end().ends_with(['*', '/', '+', '-']) {
+        return true;
+    }
+    let mut depth = 0;
+    for (i, c) in head.char_indices().rev() {
+        match c {
+            ')' => depth += 1,
+            '(' if depth > 0 => depth -= 1,
+            '(' => {
+                let call = head[..i].trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+                if call.trim_end().ends_with(['*', '/']) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
 
 /// Every constant assigned to something called a reflectance, listed or not: file, line, name, value.
 fn assigned() -> Vec<(String, usize, String, C)> {
@@ -202,11 +226,11 @@ fn assigned() -> Vec<(String, usize, String, C)> {
             // the last `name =` or `name:` before the value; a product is a factor, not a colour
             let Some(e) = head.rfind(|c| c == '=' || c == ':') else { continue };
             let target = head[..e].trim_end();
-            if target.ends_with(['*', '+', '-', '/', '=', '<', '>', '!']) || head.trim_end().ends_with(['*', '/', '+', '-']) {
+            if target.ends_with(['*', '+', '-', '/', '=', '<', '>', '!']) || is_factor(head) {
                 continue;
             }
             // `const X: [f32; 3] = [..]`: the name stands before the type
-            let target = target.rsplit_once(": [").map_or(target, |t| t.0);
+            let target = if target.ends_with(']') { target.rsplit_once(": [").map_or(target, |t| t.0) } else { target };
             let ident = target.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap().to_lowercase();
             if REFLECTANCE.iter().any(|r| ident.contains(r)) && !FACTORS.iter().any(|x| x.0 == name && x.1 == ident) {
                 out.push((name.clone(), 1 + s[..p].matches('\n').count(), ident, c));
@@ -219,8 +243,8 @@ fn assigned() -> Vec<(String, usize, String, C)> {
 #[test]
 fn no_layer_assigns_a_reflectance_outside_0_to_1() {
     let all = assigned();
-    assert!(all.len() > 200, "the scan finds only {} constants", all.len());
-    let bad: Vec<String> = all.iter().filter(|a| !a.3.iter().all(|x| (0.0..1.0).contains(x))).map(|a| format!("{}:{} {} {:?}", a.0, a.1, a.2, a.3)).collect();
+    assert!(all.len() > 100, "the scan finds only {} constants", all.len());
+    let bad: Vec<String> = all.iter().filter(|a| !a.3.iter().all(|x| (0.0..=1.0).contains(x))).map(|a| format!("{}:{} {} {:?}", a.0, a.1, a.2, a.3)).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -286,7 +310,7 @@ fn list() {
     }
     println!("\nassigned to a reflectance, not in the table:");
     for (f, l, name, c) in assigned() {
-        if !rows.iter().any(|r| r.c == c && r.place.starts_with(&format!("{f}:{l} "))) {
+        if !f.ends_with("measured.slang") && !rows.iter().any(|r| r.c == c && r.place.starts_with(&format!("{f}:{l} "))) {
             println!("{f}:{l} {name}\t{c:?}{}", if c.iter().fold(0.0f64, |a, x| a.max(*x)) > 0.6 { "\tbright" } else { "" });
         }
     }

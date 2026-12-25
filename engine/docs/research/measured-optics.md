@@ -263,4 +263,6 @@ No measured spectrum found for Gambel oak (white oaks stand in), bigtooth maple 
 
 `layers/materials/tools/spectra_to_rgb.py` integrates each spectrum with the engine's own observer, matrix and TSIS-1 sun (read from `layers/celestial/src`), channel c = integral(r_c q E) / integral(r_c E), the definition `stw_ocean::bio::band_effective` uses. Checks: a flat spectrum keeps its value; all 24 ColorChecker chips agree within 0.0016 with the independent `colour-science` library. Changing the light from sunlight to blue skylight (wavelength^-3) or a low sun (wavelength^2) moves a needle's channels by at most 0.004, so one set of numbers serves all lights.
 
+Held by tests: `layers/materials/tests/colour_constants.rs` reads the layers' constants from the code (list with the measured material of each: `tests/data/colour_constants.txt`) and compares them with the ranges above. A new constant gets a row there, a deliberate departure the note `known:` with its reason. All of them with file, line and verdict: `cargo test -p stw-materials --test colour_constants list -- --ignored --nocapture`.
+
 Rebuild: `python layers/materials/tools/measured_optics.py --data DIR` (sources and folder layout in the script header; the entries are in `measured_optics_entries.py`).
