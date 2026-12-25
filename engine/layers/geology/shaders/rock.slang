@@ -654,10 +654,10 @@ float bed_noise(float3 p, float fp)
             OctaveSeed3 os; // its own constants: rock_main's layout has no quartzite seeds
             os.s = uint3(0x3d9f2c71u, 0xa5b85e39u, 0x71c94f0bu) + w * uint3(0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u);
             os.off = pcg3d(os.s);
-            s += k * gnoise3(q, w, os).x;
+            s += k * (w < 11u ? 1.0 : 0.3) * gnoise3(q, w, os).x; // 1 to 4 m clumps lead: broad octaves drew stripes
         }
     }
-    return s * 1.35;
+    return s * 1.6;
 }
 
 // Cover at footprint level l = log2(footprint / sub-cell) in [1, 4]: near is the outcrop cover
@@ -725,7 +725,7 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     // the ground between them is the slope's own cover (rest class 0), not more rock.
     float scrub = F.mat_on.w == 0u ? rib_scrub(x, up, key) : 0.0;
     if (scrub > 0.5) c.lith &= 127u;
-    float kept = 1.0 - 0.62 * scrub; // mean share of the rock that stays bare
+    float kept = 1.0 - 0.60 * scrub; // mean share of the rock that stays bare
     if (lok == LEVEL_FINE && F.dims.z == 0u)
     {
         // footprint in sub-cells (2.39 m: a level-18 cell of 38.2 m over 16)
@@ -738,10 +738,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         // 50 to 65 deg is bedrock, whatever the 2.4 m mask says of its map cell.
         float3 nu = n / max(length(n), 1e-6);
         float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
-        // Brush holds only in a wall's cracks: canyon cliffs below the line stay rock.
-        kept = lerp(kept, 0.8, wall * scrub);
+        // The steeper, the less soil: full scrub to 37 deg, only specks in the cracks from 57 deg.
+        float bare = 1.0 - smoothstep(0.55, 0.80, dot(nu, up));
+        kept = lerp(kept, 0.80, bare * scrub);
         float far = max(c.f, wall) * kept;
-        float shift = scrub > 0.0 ? scrub * (lerp(22.0, 6.0, wall) - 16.0 * bed_noise(p, fp)) : 0.0;
+        float shift = scrub > 0.0 ? scrub * (lerp(20.0, 5.0, bare) - 26.0 * bed_noise(p, fp)) : 0.0;
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
