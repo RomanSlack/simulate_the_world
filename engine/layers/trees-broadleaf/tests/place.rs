@@ -112,4 +112,26 @@ fn aspen_stems_do_not_depend_on_the_anchor() {
     assert!(x.len() > 1000);
     let (gone, new): (Vec<_>, Vec<_>) = (x.difference(&y).collect(), y.difference(&x).collect());
     assert!(gone.is_empty() && new.is_empty(), "{} leave, {} come: {:?} {:?}", gone.len(), new.len(), &gone[..gone.len().min(4)], &new[..new.len().min(4)]);
+
+/// The forest stand gives up its crowns near the camera in every community that
+/// `community_species` claims, over the whole mountain field. This layer places trees only
+/// where a level 21 field is loaded, so a claim it does not honour leaves a bald stream.
+#[test]
+fn canyon_streams_outside_the_valley_field_keep_their_crowns() {
+    use stw_ecology::CommunityField;
+    let dir = CommunityField::default_dir();
+    let (Ok(trees), Ok(forest)) = (CommunityField::load(&dir.join("valley")), CommunityField::load(&dir.join("wasatch"))) else {
+        eprintln!("skipped: no field at {}", dir.display());
+        return;
+    };
+    // Little Cottonwood Creek in its canyon
+    let (lat, lon) = (40.576_966_f64, -111.796_167_f64);
+    let n = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
+    let c = stw_planet_shape::cube::normal_to_key(n, 20).0;
+    let id = forest.stored_state(20, c.face as u32, c.i as u32, c.j as u32) & 1023;
+    let name = &stw_ecology::communities()[id as usize].name;
+    assert_eq!(name, "Rocky Mountain Montane Riparian Systems");
+    let claimed = stw_trees_broadleaf::species::community_species(name).is_some();
+    let placed = place(&trees, lat, lon, 150.0, &|_: f64, _: f64| 1500.0).len();
+    assert!(!claimed || placed > 0, "the stand gives up {name}, and no tree is placed");
 }
