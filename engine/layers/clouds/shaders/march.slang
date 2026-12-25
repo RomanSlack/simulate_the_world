@@ -835,7 +835,11 @@ void march_main(uint3 id: SV_DispatchThreadID)
     else
     {
         float dn = cf.cam.y;
-        nr = march_seg(r.dir, r.ta, min(r.tb, dn), cf.ctl.w, r.j, r.cos_s, r.e_sky_cam);
+        // In a fast descent the near part holds the whole layer. It keeps the far part's step
+        // density there: at its own few steps only extreme jitter values met a thin deck, which
+        // left a grid of dots where the cloud should be.
+        float n_near = max(cf.ctl.w, cf.ctl.z * saturate((dn - r.ta) / max(r.tb - r.ta, 1.0)));
+        nr = march_seg(r.dir, r.ta, min(r.tb, dn), n_near, r.j, r.cos_s, r.e_sky_cam);
         sparse = cf.light2.y > 1.5;
         // An empty interval when sparse (a branch that leaves fr unset broke naga's SPIR-V
         // front end: "expression already in scope").
