@@ -282,79 +282,76 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
     float3 side = normalize(cross(d, up));
     float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
     [loop]
-    for (uint k = 0u; k < steps; k++)
+    for (uint k = 0u; k < steps && h.hit < 0.5 && t < tmax; k++)
     {
-        if (h.hit < 0.5 && t < tmax)
+        int2 id = cam_cell + int2(c);
+        uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
+        uint4 node = node_at(int2(c), turned, shift, r);
+        // does the cell hold a plant? Integers only
+        bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);
+        float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
+        if (shrub)
+            tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
+        float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
+        float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
+        float room = 0.5 - rad / cell_m;
+        float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
+        float2 off = cu * cs - base; // units from the camera
+        float3 foot = l.ei * off.x + l.ej * off.y;
+        if (grows && abs(dot(foot - a, side)) < rad)
         {
-            int2 id = cam_cell + int2(c);
-            uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
-            uint4 node = node_at(int2(c), turned, shift, r);
-            // does the cell hold a plant? Integers only
-            bool grows = (r.x >> 24u) < (shrub ? node.x : node.y);
-            float tall = half01(r.x >> 8u), wide = half01(r.y >> 16u), tone = half01(r.z);
-            if (shrub)
-                tall = saturate(0.80 * tall + 0.55 * float(node.z) / 255.0 - 0.175);
-            float hm = shrub ? lerp(0.30, SHRUB_H, tall * tall) : lerp(0.24, TUFT_H, tall);
-            float rad = min(hm * (shrub ? lerp(0.40, 0.78, wide) : lerp(0.30, 0.52, wide)), 0.47 * cell_m);
-            float room = 0.5 - rad / cell_m;
-            float2 cu = c + 0.5 + (float2(half01(r.y), half01(r.z >> 16u)) * 2.0 - 1.0) * room;
-            float2 off = cu * cs - base; // units from the camera
-            float3 foot = l.ei * off.x + l.ej * off.y;
-            if (grows && abs(dot(foot - a, side)) < rad)
+            // one head for shadows and for crowns of about 8 pixels and less
+            uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
+            foot += up * (ground_up(foot) - dot(foot, up));
+            // a ray that passes over the plant needs no more work
+            float3 by = a + d * dot(foot + up * (0.5 * hm) - a, d);
+            if (dot(by - foot, up) - abs(dup) * hm > hm)
+                lobes = 0u;
+            // ragged outline of twigs, or of upright leaves: once for the plant
+            float f = fm * length(by);
+            float rag = lobes > 0u && f > 0.0 ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0;
+            // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
+            // both reach below the ground so they never float.
+            float turn = tone * 6.2832;
+            for (uint b = 0u; b < lobes; b++)
             {
-                // one head for shadows and for crowns of about 8 pixels and less
-                uint lobes = shrub && fm > 0.0 && fm * length(foot) < 0.09 + 0.06 * tone ? 4u : 1u;
-                foot += up * (ground_up(foot) - dot(foot, up));
-                // a ray that passes over the plant needs no more work
-                float3 by = a + d * dot(foot + up * (0.5 * hm) - a, d);
-                if (dot(by - foot, up) - abs(dup) * hm > hm)
-                    lobes = 0u;
-                // ragged outline of twigs, or of upright leaves: once for the plant
-                float f = fm * length(by);
-                float rag = lobes > 0u && f > 0.0 ? twig(shrub ? sprig(by, up) : upright(by, up), f) : 0.0;
-                // A sagebrush is a few leafy heads on a spreading base, a tussock one sheaf;
-                // both reach below the ground so they never float.
-                float turn = tone * 6.2832;
-                for (uint b = 0u; b < lobes; b++)
+                float v = frac(wide * 7.31 + float(b) * 0.618);
+                float an = turn + 2.0944 * float(b);
+                float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
+                float br = shrub ? rad * (b == 0u ? (lobes > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : rad;
+                float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
+                float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
+                float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
+                float s = br / bv;
+                float3 rs = rel + up * (dot(rel, up) * (s - 1.0));
+                float3 ds = d + up * (dup * (s - 1.0));
+                float aa = dot(ds, ds);
+                float tc = -dot(rs, ds) / aa;
+                float3 m = (rs + ds * tc) / br; // closest approach, unit crown
+                float m2 = dot(m, m);
+                float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
+                if (m2 < 1.0 && tc > 0.0 && th < h.t)
                 {
-                    float v = frac(wide * 7.31 + float(b) * 0.618);
-                    float an = turn + 2.0944 * float(b);
-                    float out_r = shrub ? (b == 0u ? 0.0 : 0.46 * rad) : 0.0;
-                    float br = shrub ? rad * (b == 0u ? (lobes > 1u ? 0.62 : 0.86) : lerp(0.40, 0.54, v)) : rad;
-                    float top = shrub ? hm * (b == 0u ? 1.0 : lerp(0.60, 0.95, v)) : hm;
-                    float bv = shrub ? 0.62 * top : 0.70 * top; // widest a third of the way up, seated in the ground
-                    float3 rel = a - (foot + (e0 * cos(an) + e1 * sin(an)) * out_r + up * (top - bv));
-                    float s = br / bv;
-                    float3 rs = rel + up * (dot(rel, up) * (s - 1.0));
-                    float3 ds = d + up * (dup * (s - 1.0));
-                    float aa = dot(ds, ds);
-                    float tc = -dot(rs, ds) / aa;
-                    float3 m = (rs + ds * tc) / br; // closest approach, unit crown
-                    float m2 = dot(m, m);
-                    float th = tc - sqrt(max(1.0 - m2, 0.0) / aa) * br;
-                    if (m2 < 1.0 && tc > 0.0 && th < h.t)
+                    float edge = 0.70 + (shrub ? 0.81 : 0.59) * rag;
+                    // the foot frays into the grass around it
+                    float low = dot(a + d * th - foot, up) / hm;
+                    bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * th, up), f);
+                    if (m2 < edge && !frayed)
                     {
-                        float edge = 0.70 + (shrub ? 0.81 : 0.59) * rag;
-                        // the foot frays into the grass around it
-                        float low = dot(a + d * th - foot, up) / hm;
-                        bool frayed = shrub && f > 0.0 && low < 0.26 && low < 0.12 + 0.34 * twig(upright(a + d * th, up), f);
-                        if (m2 < edge && !frayed)
-                        {
-                            float3 ps = (rs + ds * th) / br;
-                            h.hit = 1.0;
-                            h.t = th;
-                            h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
-                            h.rise = saturate(low);
-                            h.tone = tone;
-                        }
+                        float3 ps = (rs + ds * th) / br;
+                        h.hit = 1.0;
+                        h.t = th;
+                        h.nrm = normalize(ps + up * (dot(ps, up) * (s - 1.0)));
+                        h.rise = saturate(low);
+                        h.tone = tone;
                     }
                 }
             }
-            bool xs = tm.x < tm.y;
-            t = xs ? tm.x : tm.y;
-            c += xs ? float2(sgn.x, 0.0) : float2(0.0, sgn.y);
-            tm += xs ? float2(td.x, 0.0) : float2(0.0, td.y);
         }
+        bool xs = tm.x < tm.y;
+        t = xs ? tm.x : tm.y;
+        c += xs ? float2(sgn.x, 0.0) : float2(0.0, sgn.y);
+        tm += xs ? float2(td.x, 0.0) : float2(0.0, td.y);
     }
     if (h.hit < 0.5 && t < tmax)
         h.t = -max(t, 1e-3);
@@ -384,16 +381,13 @@ SteppeHit shrub_on(Lattice la, Lattice lb, float3 a, float3 v, float tmax, float
     h.hit = 0.0;
     h.t = 0.0;
     float from = 0.0;
-    for (uint i = 0u; i < 8u; i++)
+    for (uint i = 0u; i < 8u && (i == 0u || (h.hit < 0.5 && h.t < 0.0)); i++)
     {
-        if (i == 0u || (h.hit < 0.5 && h.t < 0.0))
-        {
-            from -= h.t;
-            float3 b = a + v * from;
-            float len = tmax - from;
-            h = march(la, b, v, len, up, false, true, fm, 10u, 30u);
-            h = nearest(h, march(lb, b, v, reach(h, len), up, true, true, fm, 12u, 36u));
-        }
+        from -= h.t;
+        float3 b = a + v * from;
+        float len = tmax - from;
+        h = march(la, b, v, len, up, false, true, fm, 10u, 30u);
+        h = nearest(h, march(lb, b, v, reach(h, len), up, true, true, fm, 12u, 36u));
     }
     h.t += h.t < 0.0 ? 0.0 : from;
     return h;
@@ -424,7 +418,7 @@ float2 rise_at(float3 v, float far)
     float from = 0.0, to = far;
     float t = 3.0, last = 3.0;
     float k = pow(max(far / 3.0, 1.0), 1.0 / 15.0);
-    for (uint i = 0u; i < 16u; i++)
+    for (uint i = 0u; i < 16u && to == far; i++)
     {
         float3 x = v * t;
         float3 fl = x - F.steppe_up.xyz * dot(x, F.steppe_up.xyz);
@@ -438,6 +432,8 @@ float2 rise_at(float3 v, float far)
     }
     return float2(from, to);
 }
+
+static const float PLANT_F = 0.65; // footprint (m) from which no plant is drawn one by one
 
 SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 {
@@ -480,7 +476,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
 
     // shrubs first: they hide the rest
     // steppe_sage: where the sagebrush drawn by `shrubs` ends
-    float ws = known * (1.0 - smooth01(0.28, 0.65, f)) * smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
+    float ws = known * (1.0 - smooth01(0.28, PLANT_F, f)) * smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
     fs *= smooth01(F.steppe_sage.x, F.steppe_sage.y, dist);
     float wt = known * (1.0 - smooth01(0.10, 0.22, f));
     SteppeHit hs;
