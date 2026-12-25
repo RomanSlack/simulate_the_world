@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn no_great_blocks_on_a_crest() {
         let ground: GroundFn = Arc::new(|face, i, j, _| (2800.0, finest_to_normal(face, i, j)));
-        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)));
+        let t = Talus::new(ground, Arc::new(|_, _, _| (1.0, 2)), None);
         let (small, big, _) = t.cover(1, at(0.0), at(0.0));
         let count = |c: u8| {
             let s = 32 - tile_level(c);

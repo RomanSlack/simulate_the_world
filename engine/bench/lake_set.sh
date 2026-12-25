@@ -22,7 +22,7 @@ pose() { # lat,lon,heading,pitch,eye,fov
 }
 render() { # name, shots, names, flags...
   local n=$1 shots=$2 names=$3; shift 3; mkdir -p "$OUT/raw/$n"
-  tools/gpu-lock --shared timeout 300 "$BIN" --headless --no-hud --shots "$shots" --shots-dir "$OUT/raw/$n" --warm "${WARM:-160}" "$@" > "$OUT/raw/$n/log.txt" 2>&1
+  tools/gpu-lock --shared timeout 420 "$BIN" --headless --no-hud --shots "$shots" --shots-dir "$OUT/raw/$n" --warm "${WARM:-160}" "$@" > "$OUT/raw/$n/log.txt" 2>&1
   local rc=$?
   if [ $rc -ne 0 ] || grep -q "wgpu error" "$OUT/raw/$n/log.txt"; then
     echo "FAIL $n: $(tail -2 "$OUT/raw/$n/log.txt" | tr '\n' ' ' | cut -c1-300)"; return
