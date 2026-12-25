@@ -16,7 +16,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
-    float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
+    float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: 1 = broadleaf species are bare
     float4 plant_snow;  // load, east/north wind in m/s, thaw
     float4 crown_gust[2];
 };
@@ -719,6 +719,13 @@ float2 bark_flake(float2 uv, int count, uint seed, float fp)
     return float2((gap - min(.65,width)) * (.105/width), tint * smoothstep(0.0, width, edge));
 }
 
+// Extinction per metre of crown between the bark and its light: none where the leaves are gone.
+// `shape` 4 is a needle spray, which stays on the tree all year.
+float bark_extinction(bool dead, uint shape, float leaf_off, float k)
+{
+    return dead || (leaf_off > 0.0 && shape != 4u) ? 0.0 : k;
+}
+
 [shader("fragment")]
 FsOut bark_fs(VOut i)
 {
@@ -795,7 +802,7 @@ FsOut bark_fs(VOut i)
     // Transform a unit light ray into the unstretched crown. Keep its
     // length so crown_path returns distance in the stretched volume.
     float3 sl = yaw(fr.sun.xyz, inv) * float3(i.rot.zz, 1.0);
-    float k = bare ? 0.0 : a.crown_c.w;
+    float k = bark_extinction(bare, uint(s.refl.w), fr.misc.w, a.crown_c.w);
     float tmean = exp(-k * crown_path(a, i.lp, sl));
     // The shadow atlas resolves gaps. Keep only the continuous attenuation
     // within the crown instead of thresholding independent cubes on the trunk.
