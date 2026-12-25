@@ -1,6 +1,7 @@
 //! `render.taau` (render-core-0012, ADR 0024): temporal anti-aliasing. Moved unchanged from
-//! apps/stw's `app.taa` (valley-view-0002); upscaling (`render_scale` < 1) and `vis.motion`
-//! are follow-ups.
+//! apps/stw's `app.taa` (valley-view-0002); upscaling (`render_scale` < 1) is a follow-up.
+//! Passes that draw moving things write [`MOTION`] (ADR 0100): the NDC offset from this frame to
+//! the last caused by the object's own motion, added to the camera's motion here.
 //!
 //! Every layer renders with the camera rotated by [`taa_jitter`] (sub-pixel, Halton 2,3, 8 per
 //! cycle). The pass reads the jittered colour and `vis.depth`, reprojects its history by camera
@@ -16,6 +17,29 @@ use crate::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
 /// Pass name (the `render.taau` slot of ARCHITECTURE section 6).
 pub const TAAU_PASS: &str = "render.taau";
+
+/// `vis.motion`: NDC offset (this frame to the last) of the drawn surface's own motion.
+/// Cleared to zero before the first pass that draws; written with `vis.depth`.
+pub const MOTION: ResourceId = ResourceId::Shared("vis.motion");
+pub const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+
+/// Creates and imports [`MOTION`] at render size.
+pub fn import_motion(graph: &mut crate::FrameGraph, gpu: &GpuContext, width: u32, height: u32) {
+    graph.import_texture(
+        MOTION,
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(MOTION.name()),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: MOTION_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }),
+    );
+}
 
 /// Per-frame parameters (std140, matches `TaaParams` in `shaders/taau.slang`).
 #[repr(C)]
@@ -124,7 +148,7 @@ impl Taau {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let reads: &'static [ResourceId] = Box::leak(Box::new([color, VIS_DEPTH]));
+        let reads: &'static [ResourceId] = Box::leak(Box::new([color, VIS_DEPTH, MOTION]));
         let writes: &'static [ResourceId] = Box::leak(Box::new([color]));
         Self { color, reads, writes, pipeline, params, sampler, history, views, cur: Cell::new(0), bind: None }
     }
@@ -150,6 +174,7 @@ impl Pass for Taau {
                         wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
                         wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.views[prev]) },
                         wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(MOTION)) },
                     ],
                 })
             };
