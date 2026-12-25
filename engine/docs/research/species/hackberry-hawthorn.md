@@ -121,7 +121,7 @@ The two are drawn as one plant: river hawthorn (the usual one in Utah: 167 speci
 
 | What a visitor sees | Real | |
 |---|---|---|
-| Canyon mouths and bench outcrops without any tree | low, wide, crooked grey trees of 3 to 6 m standing in the rock | hackberry missing |
+| Foothill rock without this tree (read from the code, no picture made) | low, wide, crooked grey trees of 3 to 6 m standing in the rock | hackberry missing |
 | Broadleaf trees turn around 25 September (day 268.5, clones up to 24 days either side) | hackberry still green in mid October, yellow in early November | five weeks |
 | Creeks with birch, box elder, cottonwood, chokecherry only | thorny thickets of 2 to 5 m, white in late May, red then black fruit | hawthorn missing |
 
