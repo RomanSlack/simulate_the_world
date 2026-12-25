@@ -31,6 +31,7 @@ pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 /// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
 /// albedo, b depth / 4 m, a interception share of the crowns.
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
@@ -597,10 +598,10 @@ struct StandPass {
     bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
-const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
-const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
-const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -630,6 +631,8 @@ impl Pass for StandPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.trees[k].as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
                 ],
             }));

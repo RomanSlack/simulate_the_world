@@ -104,6 +104,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(40, 0)]] Texture2D<float4> season_ground;  // season.ground (ADR 0130): the ground now over its summer albedo (0: no season pass)
 [[vk::binding(26, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
@@ -393,6 +394,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/ground-litter/shaders/fallen_leaves.slang"
 
 // grass.surface publishes the direct share of a shade as one luminance number. Shade is bluer than
 // sunlight, so recover the share per channel from the two sources' own colours.
@@ -680,6 +682,32 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 c_rock = lerp(c_rock, bed, exposed_bed);
             }
             c = lerp(c, lit * (dot(c, y) / max(dot(lit, y), 1e-6)), .69 * bank_face);
+        }
+    }
+    // Autumn on terrain's summer albedo (ADR 0130); blades cure in their own layer.
+    float4 season = season_ground.Load(int3(px, 0));
+    if (season.g > 0.0)
+        c *= lerp(season.rgb, float3(1.0, 1.0, 1.0), saturate(gb.r));
+    float leaf_days;
+    uint leaf_kind = autumn_unpack(season.a, leaf_days);
+    if (leaf_kind != AUT_NONE && footprint < 0.08)
+    {
+        float fallen = 1.0 - autumn_mean(leaf_kind, leaf_days, 4.0, 0.5, 1.0).keep;
+        // Drifted: thick under crowns, thin and patchy in the open.
+        int3 origin = int3(floor(rp.camera.xyz));
+        float3 q = rp.duff.xyz + p;
+        float drift = 0.5 + 0.5 * chip_plane(q * 2.0, origin * 2).w;
+        // A crown carries about three layers of leaves, so the ground is covered early in the fall.
+        float share = (1.0 - exp(-3.0 * fallen)) * (0.16 + 0.42 * drift * drift + 0.42 * saturate(litter)) * (1.0 - smoothstep(0.03, 0.08, footprint));
+        if (share > 0.004)
+        {
+            float3 up = normalize(p + rp.camera.xyz);
+            float3 ns = shading_normal(px, up);
+            float3 tilt;
+            float4 fl = fallen_leaves(q, origin, up, footprint, leaf_kind, share, tilt);
+            float3 nl = normalize(ns + tilt);
+            float3 lit = fl.rgb * (rp.sun_w.rgb * max(dot(nl, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nl, up)));
+            c = lerp(c, lit, fl.w * (1.0 - saturate(gb.r)));
         }
     }
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its

@@ -15,7 +15,7 @@ struct LeafSeason
     bool on;
 };
 
-LeafSeason season_leaf(uint species, uint seed, float u, float doy)
+LeafSeason season_leaf(uint species, uint seed, float u, float doy, float elevation_m)
 {
     LeafSeason o;
     o.fresh = float3(1.0, 1.0, 1.0);
@@ -26,13 +26,13 @@ LeafSeason season_leaf(uint species, uint seed, float u, float doy)
         return o;
     // Stems of one clone turn within a week or so of each other (spread: an estimate).
     float stem = float((seed >> 16u) * 40503u & 0xffffu) / 65535.0 - 0.5;
-    Season s = leaf_season(seed, doy + 12.0 * stem, species - SP_ASPEN);
+    Season s = leaf_season(seed, doy + 12.0 * stem, species - SP_ASPEN, elevation_m);
     // Leaves turn one by one, so a crown is mottled for a week.
     o.turned = smoothstep(0.0, 0.3, s.turned * 1.3 - u * 1.0);
     o.fresh = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
     o.refl = s.refl;
     o.trans = s.trans;
-    o.on = frac(u * 7.0 + 0.37) < s.keep;
+    o.on = frac(u * 7.0 + 0.37) < autumn_leaf_share(s.keep);
     return o;
 }
 
