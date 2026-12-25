@@ -52,8 +52,8 @@ def to_rgb(wl_nm, q):
 
 def to_bands(wl_nm, q, bands=((620, 670), (545, 565), (459, 479))):
     """Band-as-channel reading of the same spectrum (MODIS 1, 4, 3), for comparison only."""
-    g = np.arange(400, 701)
-    v = np.interp(g, wl_nm, q)
+    g, o = np.arange(400, 701), np.argsort(wl_nm)
+    v = np.interp(g, np.asarray(wl_nm)[o], np.asarray(q)[o])
     return np.array([v[(g >= a) & (g <= b)].mean() for a, b in bands])
 
 

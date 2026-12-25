@@ -1,7 +1,7 @@
 """python3 -m pytest layers/materials/tools/test_spectra_to_rgb.py (or run the file)."""
 import numpy as np
 
-from spectra_to_rgb import CMF, SUN, WL, XYZ_TO_709, to_lab, to_rgb
+from spectra_to_rgb import CMF, SUN, WL, XYZ_TO_709, to_bands, to_lab, to_rgb
 
 
 def test_flat_spectrum_keeps_its_value():
@@ -18,6 +18,7 @@ def test_linear_and_grid_independent():
     a, b = to_rgb(WL, q), to_rgb(WL[::5], q[::5])
     assert np.allclose(a, b, atol=1e-3) and np.allclose(to_rgb(WL, 2 * q), 2 * a)
     assert np.allclose(to_rgb(WL[::-1], q[::-1]), a)
+    assert np.allclose(to_bands(WL[::-1], q[::-1]), to_bands(WL, q))
 
 
 def test_order_and_hue():
