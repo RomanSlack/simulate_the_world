@@ -6,7 +6,7 @@
 set -uo pipefail
 OUT=$1; shift; mkdir -p "$OUT/log"
 JOBS_WANTED=${*:-owner vv014 lowsun shore air creek steppe vv009 blanche}
-BIN=$CARGO_TARGET_DIR/release/stw
+BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
 J=2012-06-25T21:00
 run() { # job, stand, poses, flags...

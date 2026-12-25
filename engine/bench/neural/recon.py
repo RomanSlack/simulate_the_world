@@ -2,6 +2,7 @@
 """Reconstruction network against render.taau, trained only on engine captures (ADR 0164).
 
   recon.py check DATA                      the torch copy of render.taau against the engine's own result
+  recon.py parity DATA CKPT                captures made with STW_NEURAL: the shader against the torch network
   recon.py tune  DATA OUT.jsonl            render.taau's own weights tuned on the training poses (the fair rival)
   recon.py train DATA OUT [--minutes 5] [--size s|m]   resumes from OUT/last.pt
   recon.py eval  DATA OUT/last.pt OUT_DIR [--all]      held-out poses: metrics.jsonl and stills
@@ -310,7 +311,26 @@ def check(a):
         o, g, _ = run_seq(s, lambda g, h, st: (taa(g, h), st))
         e, _, _ = engine_seq(s)
         d = (gam(o) - gam(e)).abs() * 255
-        print(s.name, "torch against engine, levels: mean %.3f p99 %.3f" % (d.mean(), d.flatten()[::37].quantile(0.99)), flush=True)
+        pre = s.pre + [s.meta["pre_ref"]]
+        print(s.name, "torch against engine, levels: mean %.3f p99 %.3f" % (d.mean(), d.flatten()[::37].quantile(0.99)), "exposure drift %.2e" % (max(pre) / min(pre) - 1), flush=True)
+
+
+@torch.no_grad()
+def parity(a):
+    """Captures made with STW_NEURAL=weights.bin hold the engine's network result in taa.f16."""
+    net = load_net(a.ckpt)
+    for s in load(a.data, False) + load(a.data, True):
+        if s.cut:  # only a cut starts both from the same (empty) state
+            o, _, _ = run_seq(s, lambda g, h, st: recon(net, g, h, st))
+            d = (gam(o) - gam(engine_seq(s)[0])).abs() * 255
+            print(s.name, "network, torch against engine, levels: mean %.3f p99 %.3f" % (d.mean(), d.flatten()[::37].quantile(0.99)), flush=True)
+
+
+def load_net(ckpt):
+    c = torch.load(ckpt, weights_only=True, map_location=DEV)
+    net = Net(c["size"]).to(DEV)
+    net.load_state_dict(c["net"])
+    return net
 
 
 REFKEY = lambda s: torch.from_numpy(np.array(s.ref)).to(DEV).permute(2, 0, 1)[None]
@@ -359,7 +379,7 @@ def train(a):
     pool = ThreadPoolExecutor(4)
 
     def pick():
-        steps = random.choice((1, 2, 3, 4, 6, 8))
+        steps = random.choice([k for k in (1, 2, 3, 4, 6, 8) if k < max(s.n for s in seqs)])
         items = []
         while len(items) < N:
             s = random.choice(seqs)
@@ -450,7 +470,7 @@ def evaluate(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     q = p.add_subparsers(dest="cmd", required=True)
-    for name, args in {"check": ["data"], "tune": ["data", "out"], "train": ["data", "out"], "eval": ["data", "ckpt", "out"]}.items():
+    for name, args in {"check": ["data"], "parity": ["data", "ckpt"], "tune": ["data", "out"], "train": ["data", "out"], "eval": ["data", "ckpt", "out"]}.items():
         c = q.add_parser(name)
         for x in args:
             c.add_argument(x)
@@ -466,4 +486,4 @@ if __name__ == "__main__":
     a = p.parse_args()
     if DEV == "cuda":  # hard cap of 4 GB: other lanes render on this GPU
         torch.cuda.set_per_process_memory_fraction(3.6 * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory)
-    {"check": check, "tune": tune, "train": train, "eval": evaluate}[a.cmd](a)
+    {"check": check, "parity": parity, "tune": tune, "train": train, "eval": evaluate}[a.cmd](a)

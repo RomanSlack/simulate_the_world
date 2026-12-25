@@ -70,7 +70,7 @@ pub fn capture(run: &mut Run, gpu: &GpuContext, target: &wgpu::Texture, dir: &st
     use stw_flight_camera::SurfaceQuery;
     let (w, h) = run.args.size;
     let only = std::env::var("STW_NEURAL_MOVES").ok();
-    let mut draw = |run: &mut Run| {
+    let draw = |run: &mut Run| {
         if run.frame(gpu, (target.create_view(&Default::default()), w, h)) { Ok(()) } else { Err(run.failed.clone().unwrap_or("neural capture: the run ended".into())) }
     };
     for pose in poses.split(';').filter(|p| !p.is_empty()) {
