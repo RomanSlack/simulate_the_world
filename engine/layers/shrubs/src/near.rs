@@ -6,6 +6,7 @@
 //! texture. A crown is drawn here while its hash is under the fade at its distance, by
 //! `shrubs.surface` otherwise.
 
+use rayon::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -172,7 +173,7 @@ impl Raster {
         let (hi, hj) = ((1.3 * half / di).ceil() as i64, (1.3 * half / dj).ceil() as i64);
         let (i0, j0) = ((ci - hi).max(0), (cj - hj).max(0));
         let (ni, nj) = ((ci + hi).min(last) - i0 + 1, (cj + hj).min(last) - j0 + 1);
-        let pos = (0..nj).flat_map(|j| (0..ni).map(move |i| (i, j))).map(|(i, j)| node(i0 + i, j0 + j)).collect();
+        let pos = (0..nj * ni).into_par_iter().map(|k| node(i0 + k % ni, j0 + k / ni)).collect();
         Raster { face: key.face, i0, j0, ni, nj, pos }
     }
 
@@ -204,27 +205,30 @@ impl NearPlacement {
         let var_all: f32 = oct.iter().map(|o| o.1 * o.1).sum();
         let cell = CROWN_CELL_M as f64;
         let up0 = up_of(centre);
-        let mut cells = std::collections::BTreeSet::new();
-        for p in &ras.pos {
-            let d = *p - centre;
-            if (d - up0 * d.dot(up0)).length_squared() > radius * radius {
-                continue;
-            }
-            let c = (*p / cell).floor();
-            for k in 0..27 {
-                cells.insert([c.x as i32 + k % 3 - 1, c.y as i32 + (k / 3) % 3 - 1, c.z as i32 + k / 9 - 1]);
-            }
-        }
+        let mut cells: Vec<[i32; 3]> = ras
+            .pos
+            .par_iter()
+            .filter(|p| {
+                let d = **p - centre;
+                (d - up0 * d.dot(up0)).length_squared() <= radius * radius
+            })
+            .flat_map_iter(|p| {
+                let c = (*p / cell).floor();
+                (0..27).map(move |k| [c.x as i32 + k % 3 - 1, c.y as i32 + (k / 3) % 3 - 1, c.z as i32 + k / 9 - 1])
+            })
+            .collect();
+        cells.par_sort_unstable();
+        cells.dedup();
         let u24 = |x: u32| (x >> 8) as f32 / 16_777_216.0;
-        let mut out = Vec::new();
-        for c in cells {
+        // in the order of the cells, whatever the thread count
+        let crown = |c: [i32; 3]| {
             let cu = c.map(|v| v as u32);
             let hs = pcg3d([cu[0] ^ seed[0], cu[1] ^ seed[1], cu[2] ^ seed[2]]);
             let h2 = pcg3d([hs[0] ^ seed[2], hs[1] ^ seed[0], hs[2] ^ seed[1]]);
             let q = DVec3::new(c[0] as f64 + u24(h2[0]) as f64, c[1] as f64 + u24(h2[1]) as f64, c[2] as f64 + u24(h2[2]) as f64) * cell;
-            let Some((g, n)) = ras.at(q) else { continue };
+            let (g, n) = ras.at(q)?;
             if (q - g).dot(n).abs() >= 0.5 * cell {
-                continue;
+                return None;
             }
             let (lat, lon, hh) = ecef_to_geodetic(g);
             let up = normal_from_geodetic(lat, lon);
@@ -232,13 +236,13 @@ impl NearPlacement {
             let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
             let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
             if id0 >= W_WATER {
-                continue;
+                return None;
             }
             let w0 = ((wd >> 20) & 255) as f32 / 255.0;
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
-            let Some(site) = Site::of([f0, f1], w0, cv, hh as f32) else { continue };
+            let site = Site::of([f0, f1], w0, cv, hh as f32)?;
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
             let e = DVec3::Z.cross(up).normalize();
@@ -249,7 +253,7 @@ impl NearPlacement {
                     ras.at(g + (e * a.cos() + no * a.sin()) * sp).map(|r| r.0)
                 })
                 .collect();
-            let Some(ring) = ring else { continue };
+            let ring = ring?;
             let mean = ring.iter().fold(DVec3::ZERO, |a, b| a + *b) / 8.0;
             let r2 = ring.iter().map(|p| (*p - g).length_squared()).sum::<f64>() / 8.0;
             let conc = n.dot(mean - g) * sp * sp / r2.max(1.0);
@@ -265,12 +269,12 @@ impl NearPlacement {
             let zt = if site.occ_mean < 0.999 { phi_inv(1.0 - site.occ_mean) - tshift } else { -10.0 };
             let pp = noise_cdf((z - zt) / EDGE_HALF_WIDTH);
             if u24(hs[0]) >= pp * site.keep {
-                continue;
+                return None;
             }
             let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
             let kind = if cr.sage { if hs[1] >> 30 == 0 { 2.0 } else { 1.0 } } else { 0.0 };
             let full = LEAVES as f32 * if cr.sage { (cr.r / 0.6).powi(2) } else { (cr.r / 1.6).powi(2) * 1.2 };
-            out.push((
+            Some((
                 base,
                 NearShrub {
                     pos_h: [0.0, 0.0, 0.0, cr.h],
@@ -283,9 +287,9 @@ impl NearPlacement {
                     slope: [e, no].map(|a| (-n.dot(a) / n.dot(up).max(0.3)) as f32),
                 },
                 near_u(h2),
-            ));
-        }
-        out
+            ))
+        };
+        cells.into_par_iter().filter_map(crown).collect()
     }
 }
 
@@ -395,9 +399,10 @@ impl NearShrubs {
         if (centre - st.centre).length() > 4.0 * REPLACE_M {
             // first frame or a cut: block
             st.pending = None;
+            let t = std::time::Instant::now();
             st.list = self.place.place(centre, r);
             st.centre = centre;
-            eprintln!("shrubs.near: {} crowns placed", st.list.len());
+            eprintln!("shrubs.near: {} crowns placed in {:.0} ms", st.list.len(), t.elapsed().as_secs_f64() * 1e3);
         } else if centre != st.centre && st.pending.is_none() {
             let (tx, rx) = std::sync::mpsc::channel();
             let p = self.place.clone();
