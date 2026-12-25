@@ -36,7 +36,7 @@ Lower bounds: covers under 3% are hardly ever written down. Two Wasatch visits h
 | Facing north (mean cosine of aspect) | 0.40; the other plots 0.12 ([rose-grape](rose-grape.md)) | measured |
 | Height layer, Utah | 13 records at 0.6 to 1.8 m, 9 under 0.6 m | measured |
 | Raspberry | 21 records, 14 visits in Utah: 2,390 / 2,944 / 3,149 m; cover median 5, max 20%; north 0.50; 8 records at 0.6 to 1.8 m, 13 lower. Wasatch: one visit, lodgepole, 2,944 m, 3% | measured |
-| Raspberry on broken rock | rooted between blocks in 4 of 12 autumn photos | looked at (iNaturalist, Utah, Colorado, Idaho); its share of a talus edge is **not found** |
+| Raspberry on broken rock | rock in the frame in 6 of 12 autumn photos, clearly rooted between blocks in 3 | looked at (iNaturalist, Utah, Colorado, Idaho); its share of a talus edge is **not found** |
 
 ## Thimbleberry
 
@@ -73,9 +73,10 @@ Lower bounds: covers under 3% are hardly ever written down. Two Wasatch visits h
 | Leaflets | 5 on first-year canes, 3 on flowering canes | measured, Minnesota |
 | Leaflet | 3.8 to 8.9 cm x 2.5 to 5.7 cm (Minnesota); 2.5 to 10 cm long ([Michigan](https://climbers.lsa.umich.edu/rubus-strigosus)) | measured |
 | Leaflet used | **6.4 x 4.1 cm** | middle of Minnesota's ranges |
-| Whole leaf | 10 x 11 cm | derived: end leaflet 6.4 cm on a 2 cm stalk, side leaflets 5.5 cm each way, 1.6 cm for the second pair |
+| Whole leaf | 10 x 11 cm | derived: end leaflet 6.4 cm, stalk 1.9 cm, side leaflets 55 degrees out, second pair 1.6 cm lower: 10.6 x 11 cm |
 | Leaves per cane | 14 (11 to 17) | **estimate** |
 | Leaf area index of a crown | 1.97 | derived: 20 x 14 x 4 leaflets x 0.00176 m2 (blade 67% of its box, estimate) |
+| Side shoots of flowering canes | to 20 cm | there are such shoots (Minnesota, Wikipedia); the length is an **estimate** |
 | Underside | silvery to white, densely hairy | measured (words), Minnesota, Colorado; .28 .31 .22 is an **estimate** near the measured aspen underside (.230 .260 .149) |
 | Flower | white, 0.8 to 1.3 cm: not visible from afar | measured, Minnesota |
 | Fruit | red, 0.8 to 1.3 cm, 3 to 8 in a cluster; 0.2% of a crown | size measured, Minnesota; share estimate |
@@ -86,6 +87,15 @@ Lower bounds: covers under 3% are hardly ever written down. Two Wasatch visits h
 | Leaf, reflectance / transmittance | .063 .097 .031 / .097 .127 .004 | stand-in: measured Nootka rose (same family), measured-optics.md |
 
 Not found: cane counts, leaf area index, any spectrum of a *Rubus*, talus cover. FEIS, Flora of North America, Jepson, Kew and the paper most likely to have counts (Oleskevich, Shamoun and Punja 1996, Can. J. Plant Sci. 76:187; also Whitney 1982, Can. J. Bot. 60:2697) refused automated reading.
+
+## What the form gives
+
+| Quantity | Thimbleberry | Raspberry |
+|---|---|---|
+| Mean crown area | 1.29 m2 | 0.73 m2 |
+| Ground hidden inside a crown, 1,000 plants from above | 0.614 | 0.514 |
+| Cells of 168 m2 with a clone | Douglas fir 3.0% (measured, 6 of 200 subplots), subalpine fir 0.7% (set to give the measured 0.06% cover), aspen 0, creek bank 40% (**estimate**) | talus edge 15%, creek bank 2% (**estimates**), forest 0 |
+| Clone radius | 1.8 to 3.6 m (gives 14.6 m2 of cover) | 1.0 to 2.6 m (**estimate**) |
 
 ## What the engine draws today
 
