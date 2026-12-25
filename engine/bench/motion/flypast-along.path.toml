@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "flypast-along"
+planet = "wgs84"
+description = "Sideways flight at 60 m/s, looking along the slope of Olympus: crowns stand far before the ground behind them"
+
+[[segment]]
+kind = "fly"
+name = "flypast-along"
+key = [
+  { t = 0.00, position = [40.6540000, -111.7885000, 2215.0000], heading_deg = 5.000, pitch_deg = -5.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 2.00, position = [40.6539060, -111.7870860, 2215.0000], heading_deg = 5.000, pitch_deg = -5.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+]

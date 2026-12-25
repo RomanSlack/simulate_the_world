@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "flypast"
+planet = "wgs84"
+description = "Straight sideways flight at 60 m/s past the west slope of Olympus, conifers at 290 to 1000 m"
+
+[[segment]]
+kind = "fly"
+name = "flypast"
+key = [
+  { t = 0.00, position = [40.6554620, -111.7870618, 2286.6500], heading_deg = 95.000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 2.00, position = [40.6565380, -111.7869382, 2286.6500], heading_deg = 95.000, pitch_deg = -8.000, roll_deg = 0.0, fov_y_deg = 40.0 },
+]

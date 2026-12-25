@@ -30,3 +30,9 @@ same camera held for 48 frames: `late` / its p99 (8 x 8 block means, luma levels
 Limits: grass and leaves in wind have no motion vectors, so their sway counts as shimmer; fast close leaves count as `geo`
 (real disocclusion). Headless placement waits for its worker, so late trees in a live flight do not show here. The pod is
 shared: no timing claims. `make_paths.py` and `probe.sh` rebuild the paths when the terrain pages change.
+
+## Far conifers in fast flight
+
+`flypast.sh OUT_DIR` flies sideways at 60 m/s (`flypast.path.toml`: facing the west slope of Olympus; `FLYPATH=bench/motion/flypast-along.path.toml`:
+along it, few conifers) with TAA and with a 16-sample truth, and marks the mapped trees in a mask run. `python3 bench/motion/flypast.py OUT_DIR` then gives error,
+sharpness and sideways offset for far conifers, near plants and ground apart. Results: layers/render-core/experiments.jsonl, 2026-12-25.
