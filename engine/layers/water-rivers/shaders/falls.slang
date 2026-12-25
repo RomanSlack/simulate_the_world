@@ -425,7 +425,8 @@ float4 fs_fall(FallOut i) : SV_Target0
         }
         local = lerp(local, sum * .2, spread);
     }
-    float vis = pf.sun.w > .5 ? lerp(exposed, local, contact) : 1.;
+    // Free of the cliff only the cloud and the terrain still shade it (sky_vis.y).
+    float vis = pf.sun.w > .5 ? lerp(exposed * sky_vis.Load(int3(px, 0)).y, local, contact) : 1.;
     if (i.spray != 0.0)
     {
         float r2 = dot(i.sheet, i.sheet);
