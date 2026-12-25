@@ -375,3 +375,13 @@ gave 372. Combining arrival blending and separate outgoing visibility
 gave five in 96, with local shadows enabled. See ADR 0059 and the
 ridge replay under layers/weather/front. This covers the first four
 seconds from a single observer. Reset and long flight tests remain.
+
+### 2026-12-25. Horizon data pages arrive in one write (swarm fast-upload)
+
+A full pool of 6,144 pages used to forget all of them. It now gives up the pages asked for longest
+ago, never one asked for in this frame (`src/horizon_pool.rs`). At most 48 pages go out per frame,
+in one write into a buffer of their own, with only the table entries that changed: 0.45 MB plus
+8 KB at most, before 0.97 MB in about 99 writes (calculated). `STW_HZ_POOL=0` keeps the old way.
+Horizons made from a refilled pool equal those from a fresh one bit for bit (RTX 3090,
+`tests/horizon_pool_gpu.rs`). A new table buffer holds zeros, which the shaders read as entries, so
+the first flush sends all of it (reviewer 3 found that; ff8748d38 alone lacks it).

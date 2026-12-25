@@ -439,3 +439,10 @@ indicative). On survey terrain alone a blind reviewer called that change a tie.
 
 Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
 cracks still land on steep soil, and there is no talus at the foot of the walls.
+
+### 2026-12-25, the page table is never sent whole (swarm fast-upload)
+
+`PageTable::remove` closes the gap it leaves instead of marking it. Marks piled up until 3/4 of the
+32,768 entries were used, about every 8,000 page changes, and then all of them went out as 2.1 MB
+of edits in one frame (calculated). `STW_PAGE_TABLE_GAPS=0` keeps the old way. All upload paths:
+[docs/research/uploads.md](../../docs/research/uploads.md).
