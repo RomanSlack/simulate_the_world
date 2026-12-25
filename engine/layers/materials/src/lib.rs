@@ -295,7 +295,7 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
         Ok(r) => {
             let (o, e, n) = r.plane_frame();
-            let face = state.keys[0].0 as u8;
+            let face = state.keys.first()?.0 as u8;
             for s in &r.segments {
                 let (a, b) = (glam::DVec2::new(s.a[0] as f64, s.a[1] as f64), glam::DVec2::new(s.a[2] as f64, s.a[3] as f64));
                 let k = ((b - a).length() / 25.0).ceil().max(1.0) as usize;
