@@ -27,8 +27,11 @@ static const float CL_NLON = 1440.0;
 static const float CL_NLAT = 721.0;
 
 // Trilinear sample of channel ch at y (periods, wraps), decoded to zero-mean noise.
+static uint cnt_f = 0u;
+static uint cnt_col = 0u;
 float cl_sample(uint ch, float3 y)
 {
+    cnt_f++;
     float4 t = cl_noise.SampleLevel(cl_noise_sampler, y, 0.0);
     float v = ch == 0u ? t.x : (ch == 1u ? t.y : (ch == 2u ? t.z : t.w));
     return (v * 255.0 - cl_pf(23u + ch)) / CL_Q_SCALE;
@@ -44,6 +47,7 @@ struct CloudCol
 // Snapshot column at the point at offset o from the anchor (bilinear on the 0.25 deg grid).
 CloudCol cl_column(float3 o)
 {
+    cnt_col++;
     float2 ll = cl_lat_lon(o);
     float lat = ll.x;
     float lon = ll.y;
@@ -240,11 +244,14 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     bool low = c.L[0].sigma_l > 0.0 && h > c.L[0].z0 && h < c.L[0].z1;
     bool mid = c.L[1].sigma_l > 0.0 && h > c.L[1].z0 && h < c.L[1].z1;
     bool high = c.L[2].sigma_l > 0.0 && h > c.L[2].z0 && h < c.L[2].z1;
+    cl_clear_m = 0.0;
     if (!(low || mid || high)) return 0.0;
     uint first = low ? 0u : (mid ? 1u : 2u);
     uint end = high ? 3u : (mid ? 2u : 1u);
     if (cl_pf(31u) != 0.0) return cl_upslope(c.L[0], o, h, fp, hn);
     float3 dcov_geom = cl_dcov(o);
+    // The storm front and the upslope model have no bound.
+    cl_clear_m = c.front > 0.0 ? 0.0 : 1e9;
     float sigma = 0.0;
     float ice_acc = 0.0;
     float best = 0.0;

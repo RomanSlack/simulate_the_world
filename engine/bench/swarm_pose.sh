@@ -4,6 +4,8 @@ P=40.701214,-111.858794
 pose() {
   case $1 in
     owner) echo "--stand $P,156,2 --utc 2012-06-25T21:00";;
+    owner-lowsun) echo "--stand $P,120,4 --utc 2012-06-26T01:45";;
+    snow) echo "--scene fresh-snow";;
     owner-ground) echo "--stand $P,156,-35 --utc 2012-06-25T21:00";;
     valley-trees) echo "--stand $P,200,1 --fov 15 --utc 2012-06-25T21:00";;
     olympus-air) echo "--stand 40.6560,-111.7900,95,-8 --eye 300 --fov 45 --utc 2012-06-26T00:30";;

@@ -2128,6 +2128,10 @@ fn headless(args: Args) -> Result<(), String> {
                     }
                 }
             }
+            if std::env::var("STW_DUMP_CLOUD_AUX").is_ok() {
+                let raw = dump_texture(&gpu, run.engine.graph.resources().texture(stw_clouds::pass::MARCH_AUX), 16, wgpu::TextureAspect::All);
+                std::fs::write(run.args.shots_dir.join("cloudaux.f32"), raw).unwrap();
+            }
             if dump_k > 0 {
                 let stem = run.args.shots_dir.join(format!("{name}shot-{f:05}"));
                 let res = run.engine.graph.resources();

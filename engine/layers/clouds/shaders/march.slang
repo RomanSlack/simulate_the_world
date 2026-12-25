@@ -30,6 +30,10 @@
 // clouds.sky: per direction, the sky as it is (clouds included) and the clear sky
 [[vk::binding(28, 0)]] RWStructuredBuffer<float4> sky_out;
 
+static uint cnt_sun = 0u;
+static uint cnt_lit = 0u;
+static uint cnt_deep = 0u;
+static uint cnt_it = 0u;
 struct Seg
 {
     float3 L;
@@ -90,12 +94,23 @@ bool col_clear(CloudCol c, float h)
     return !any;
 }
 
+// Bit l: layer l of the column spans h.
+uint col_layers(CloudCol c, float h)
+{
+    uint m = 0u;
+    [ForceUnroll]
+    for (uint l = 0u; l < 3u; l++)
+        m |= c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1 ? 1u << l : 0u;
+    return m;
+}
+
 // Extinction at camera offset p and footprint fp: baked where the clipmap holds p. Samples
 // the column says are clear air skip the clipmap (as cheap as the direct density there).
 float sample_sigma(CloudCol c, float3 p, float h, float fp, out float icef, out float hn)
 {
     icef = 0.0;
     hn = 0.0;
+    cl_clear_m = 0.0;
     if (col_clear(c, h)) return 0.0;
     bool ok;
     float s = clip_sigma(p, h, fp, ok);
@@ -240,7 +255,7 @@ float local_slab_path(float tc, float sigma, float full, float face)
 }
 
 float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
-                float slab_w, float slab_tc, float face)
+                float slab_w, float slab_tc, float face, inout float sun_od, bool keep_od)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = uint(cf.light.x);
@@ -268,10 +283,13 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
     // Retain the two coarse sun taps. Fade each additional octave
     // before its stride exceeds 4 km instead of switching all extra
     // taps on together at a 1 km footprint.
-    for (uint k = start; k < nl && (k < 2u || ds < 4000.0); k++)
+    if (keep_od) tau = sun_od;
+    for (uint k = start; !keep_od && k < nl && (k < 2u || ds < 4000.0); k++)
     {
         float span = rain && k == start ? 210.0 : ds;
+        uint f0 = cnt_f;
         float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * span), max(fp, cf.light2.x * ds));
+        cnt_sun += cnt_f - f0;
         // At a backlit boundary a long midpoint step can land completely
         // outside the cloud. Include the illuminated skin at the origin.
         if (k == 0u || (rain && k == start))
@@ -281,6 +299,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         dist += span;
         ds *= 2.0;
     }
+    sun_od = tau;
     // clouds-0021: a coarse sample composited as its cloudy fraction p is lit through the cloud's
     // own optical depth toward the sun, the diluted one divided by p (tsc = 1 / p; 1 elsewhere).
     tau *= tsc;
@@ -485,17 +504,26 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float lo = 0.0, hi = 0.0, tt = 0.0, ls = 0.0, l2 = 0.0;
     float t = ta, t1 = ta, dt = 0.0, fp = 0.0, sig = 0.0, icef = 0.0, hn = 0.0, sig_next = 0.0;
     float3 p = float3(0.0, 0.0, 0.0);
+    // Sun optical depth of the last lit sample (< 0: none).
+    float sun_od = -1.0;
+    // Up to t_clear the density is certain to be 0 while the ray stays in the layers `in_clear`.
+    float t_clear = -1.0;
+    uint in_clear = 0u;
+    uint stride = 1u;
     uint guard = 0u;
     while (i < n && guard < 16u * n + 16u)
     {
         guard++;
+        cnt_it++;
         // 1. where this iteration samples
         bool do_sample = false;
         float ts = 0.0;
         if (state == 0u)
         {
             float t0 = tmap(float(i) / steps, ta, len, k, ek);
-            t1 = tmap(min(1.0, float(i + 1u) / steps), ta, len, k, ek);
+            // A thin cloud needs no finer steps than its optical depth asks for.
+            stride = prev_sig > 0.0 && prev_sig * dt < cf.cost.z * float(stride) ? 2u : 1u;
+            t1 = tmap(min(1.0, float(i + stride) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
                 t = lerp(t0, t1, j);
@@ -510,6 +538,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                     c = cl_column(p);
                     lc_ok = false;
                     c_at = t;
+                    t_clear = -1.0;
                 }
                 fp = t * pa;
                 do_sample = true;
@@ -534,7 +563,17 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         {
             float tq = ts / CL_WGS84_A;
             hs = cl_quadric_h(hq.x + tq * (hq.y + tq * hq.z), hm.x + tq * (hm.y + tq * hm.z));
-            sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
+            if (!(ts < t_clear && (col_layers(c, hs) & ~in_clear) == 0u))
+            {
+                sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
+                t_clear = -1.0;
+                // Beyond a 125 m footprint the cold decks blend into the unbounded plain cover.
+                if (sg <= 0.0 && fp < 125.0 && cf.cost.x > 0.5)
+                {
+                    t_clear = min(ts + cl_clear_m, 125.0 / pa);
+                    in_clear = col_layers(c, hs);
+                }
+            }
         }
         // 3. what it means, and the lit sample if any
         bool do_light = false;
@@ -546,7 +585,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             if (!do_sample)
             {
                 // empty step (t1 <= t0): nothing integrated, prev_sig and t_prev unchanged
-                i++;
+                i += stride;
                 if (s.T < stop_t) break;
             }
             else
@@ -627,6 +666,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             lc_ok = true;
         }
         float wi = do_light ? ica_weight(fp) : 0.0;
+        if (do_light) { cnt_lit++; if (s.T < 0.1) cnt_deep++; }
         // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
         // coarse samples (with the thick-cloud term of the Valley View profile).
         float ws = cf.orbit.y > 0.5 && cf.thick.x < 0.5 ? 1.0 : wi;
@@ -638,6 +678,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             float skin = smoothstep(0.0, 4.0, log2(max(fp, 16.0) / 16.0));
             ws = max(wi, top * skin);
         }
+        bool keep_od = sun_od >= 0.0 && s.T < cf.cost.y;
         if (do_light && wi <= 0.0)
         {
             float tcn = 0.0;
@@ -646,7 +687,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 float full = col_full_sigma(c, lh, tcn);
                 tcn = local_slab_path(tcn, lsig, full, face);
             }
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face, sun_od, keep_od);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -676,7 +717,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face, sun_od, keep_od);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;
@@ -722,7 +763,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             prev_sig = sig_next;
             t_prev = max(t, tt);
             state = 0u;
-            i++;
+            i += stride;
             if (s.T < stop_t) break;
             if (run && s.T * (1.0 - rp * (1.0 - rT)) < stop_t) break;
         }
@@ -859,7 +900,7 @@ void march_main(uint3 id: SV_DispatchThreadID)
         m_far.Store(id.xy, skip ? float4(0.0, 0.0, 0.0, -1.0) : float4(fr.L * pe, fr.T));
         m_fdepth.Store(id.xy, skip ? CL_NONE : seg_depth(fr));
     }
-    m_aux.Store(id.xy, float4(0.0, seg_depth(nr), r.t_end, nr.steps + (sparse ? 0.0 : fr.steps)));
+    m_aux.Store(id.xy, float4(float(min(cnt_f - cnt_sun, 4095u) + 4096u * min(cnt_sun, 4095u)), float(min(cnt_col, 1023u) + 1024u * min(cnt_deep, 1023u)), r.t_end, float(min(cnt_it, 1023u) + 1024u * min(cnt_lit, 1023u))));
 }
 
 // Sparse far update: one thread per 2 x 2 block marches the far segment of the block's

@@ -247,11 +247,16 @@ float cl_octave_raw(uint b, float3 d)
 // ADR 0111: below `floor_` the caller sees no cloud whatever the exact value, so the finer
 // octaves are fetched only while they could still lift the sum above it (|decoded texel| is at
 // most CL_N_MAX). Same sum in the same order where the value matters.
+// Metres around the last density sample that are certain to be clear too, within the heights of
+// the layers it was in (0: not known). The excess changes by at most CL_COV_SLOPE[k] a metre
+// for octave k: amplitude x the steepest texel step of the noise volume (noise.rs, tested).
+static float cl_clear_m;
+static const float4 CL_COV_SLOPE = float4(5.6e-4, 6.8e-4, 8.1e-4, 9.8e-4);
 static const float CL_N_MAX = 1.208; // noise.rs N_MAX = 128 / 106, rounded up
 float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
 {
     if (fc <= 0.0) return -1e9;
-    if (fc >= 1.0) return 1e9;
+    if (fc >= 1.0) { cl_clear_m = 0.0; return 1e9; }
     uint base = CL_OCT + l * 4u * CL_OCT_WORDS;
     float thr = cl_inv_cdf(1.0 - fc) + off.y;
     float a2 = cl_pf(base + 2u * CL_OCT_WORDS + 13u) * CL_N_MAX;
@@ -259,12 +264,19 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off, float floor_)
     float a1 = cl_pf(base + CL_OCT_WORDS + 13u) * CL_N_MAX;
     float partial = cl_octave(base, dcov);
     float need = thr + floor_ - 1e-3;
-    if (partial + a1 + a2 + a3 < need) return -1e9;
+    float gap = need - (partial + a1 + a2 + a3);
+    float slope = CL_COV_SLOPE.x;
+    if (gap > 0.0) { cl_clear_m = min(cl_clear_m, gap / slope); return -1e9; }
     partial += cl_octave(base + CL_OCT_WORDS, dcov);
-    if (partial + a2 + a3 < need) return -1e9;
+    gap = need - (partial + a2 + a3);
+    slope += CL_COV_SLOPE.y;
+    if (gap > 0.0) { cl_clear_m = min(cl_clear_m, gap / slope); return -1e9; }
     partial += cl_octave(base + 2u * CL_OCT_WORDS, dcov);
-    if (partial + a3 < need) return -1e9;
+    gap = need - (partial + a3);
+    slope += CL_COV_SLOPE.z;
+    if (gap > 0.0) { cl_clear_m = min(cl_clear_m, gap / slope); return -1e9; }
     partial += cl_octave(base + 3u * CL_OCT_WORDS, dcov);
+    cl_clear_m = min(cl_clear_m, max(need - partial, 0.0) / (slope + CL_COV_SLOPE.w));
     return partial - thr;
 }
 
@@ -348,7 +360,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     }
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
-    if (prof <= 0.0) return 0.0;
+    if (prof <= 0.0) { cl_clear_m = 0.0; return 0.0; }
     // Mixed-phase decks retain the column water path and ice fraction.
     // Blend out before coverage octaves alias, including on the sun ray.
     // Losing billow detail must not turn mixed-phase decks into liquid cumulus.
@@ -372,6 +384,8 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         }
     }
     float strat = 0.0;
+    // The ice sheet leans kilometres with height, the plain stratiform cover has no bound.
+    if (l == 2u || (wcu < 1.0 && cold < 1.0)) cl_clear_m = 0.0;
     if (wcu < 1.0 && cold < 1.0)
     {
         float cov = cl_coverage(l, dcov_geom - shift, L.c0 * prof, L.cc * prof, L.off, fp);
@@ -383,7 +397,11 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         // at quarter and three-quarter height so each keeps its bandwidth.
         float3 adv = L.d + L.shear * (l == 0u ? 0.0 : 90.0 * (hn - 0.5));
         float3 slip = L.shear * (0.25 * cl_pf(15u));
+        // The field slides by 90 s of shear over the layer's depth.
+        float known = cl_clear_m;
+        cl_clear_m = 1e9;
         float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off, -0.75);
+        cl_clear_m = min(known, cl_clear_m / (1.0 + 90.0 * length(L.shear) / (L.z1 - L.z0)));
         // Erosion moves the edge by at most 0.58: no cloud below -0.75 (ADR 0111).
         if (ex <= -0.75) strat *= 1.0 - cold;
         else

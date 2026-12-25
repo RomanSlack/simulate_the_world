@@ -150,6 +150,13 @@ pub struct CloudSettings {
     /// not only on coarse samples. Only without `thick_light` (the Valley View profile keeps its
     /// photo-calibrated diffusion term).
     pub slab_near: bool,
+    /// Steps certain to be clear (the coverage excess and its steepest slope bound them) take no
+    /// density sample. Same picture.
+    pub clear_skip: bool,
+    /// Lit samples behind this transmittance keep the sun path of the last one before it.
+    pub keep_sun_t: f32,
+    /// Steps inside a cloud thinner than this optical depth per step are doubled.
+    pub thin_step: f32,
 }
 
 impl Default for CloudSettings {
@@ -173,6 +180,9 @@ impl Default for CloudSettings {
             diff_k: 0.1125,
             ica_fp_m: 1000.0,
             slab_near: true,
+            clear_skip: true,
+            keep_sun_t: 0.0,
+            thin_step: 0.0,
         }
     }
 }
@@ -251,6 +261,8 @@ pub struct CloudFrameGpu {
     pub thick: [f32; 4],
     /// clouds-0021: x = `ica_fp_m`, y = 1 for `slab_near`; zw unused.
     pub orbit: [f32; 4],
+    /// x: `clear_skip`, y: `keep_sun_t`, z: `thin_step`; w unused.
+    pub cost: [f32; 4],
 }
 
 /// Regional shell radii (clouds-0011): within `REGION_M[k]` of the camera a ray is clipped to
@@ -363,6 +375,9 @@ impl CloudSettings {
                 "diffk" => self.diff_k = f as f32,
                 "ica" => self.ica_fp_m = f as f32,
                 "slab_near" => self.slab_near = f != 0.0,
+                "clear" => self.clear_skip = f != 0.0,
+                "keep_sun" => self.keep_sun_t = f as f32,
+                "thin" => self.thin_step = f as f32,
                 x => panic!("STW_CLOUDS_SETTINGS: unknown key {x:?}"),
             }
         }
@@ -506,6 +521,7 @@ impl CloudState {
             region,
             thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
             orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, 0.0, 0.0],
+            cost: [if st.clear_skip { 1.0 } else { 0.0 }, st.keep_sun_t, st.thin_step, 0.0],
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
         self.frames += 1;
@@ -922,7 +938,7 @@ mod tests {
 
     #[test]
     fn uniform_layout_is_std140_sized() {
-        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 25 * 16);
+        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 26 * 16);
     }
 
     #[test]
