@@ -124,9 +124,9 @@ fn reach(b: &Block) -> f64 {
     1.45 * b.half.length()
 }
 /// Terrain level whose surface a class rests on: what it leaves out of the surface drawn close by
-/// (level 28 and finer) is small against the stone. The finest measured pages are level 24.
+/// (level 28 and finer) is small against the stone.
 fn rest_level(class: u8) -> u8 {
-    if class < 3 { 28 - class } else { (30 - class).clamp(24, 25) }
+    if class < 3 { 28 - class } else { (30 - class).clamp(22, 25) }
 }
 /// The address `by` finest units from `i`, held on its cube face.
 fn beside(i: u64, by: i64) -> u64 {
