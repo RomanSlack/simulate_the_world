@@ -5,6 +5,7 @@
 // broadleaf.slang does. No `continue` or `break` in loops (they hung the L40S).
 
 #include "../../../plant-motion/shaders/sway.slang"
+#include "crown_form.slang"
 
 struct Frame
 {
@@ -87,6 +88,26 @@ float3 sway_point(inout float3 pw, float3 foot, float tall, uint seed)
     pw += tree_sway_in(fr.wind_field, 0u, air.xy, p, tall, rnd, true);
     return was;
 }
+// Moves a point `p` (from the stem's foot, tree's yaw applied, m) of an archetype into the crown the
+// tree map gives this tree. `form`: x the crown's word (0: its species' round profile), y its
+// radius (m) as float bits, 0 to leave the archetype as it grew. w: 1 where the crown has leaves.
+float4 fit_crown(float3 p, uint2 form, uint iarch, float scale)
+{
+    if (form.y == 0u)
+        return float4(p, 1.0);
+    uint cr = form.x, kind = uint(archs[iarch].crown.w);
+    uint v = iarch % 11u; // shoots.rs PER_SPECIES
+    float Ha = archs[iarch].crown.x * scale, H = Ha / max(crown_top(cr), 1.0);
+    float r = length(p.xy), light = crown_light(cr, crown_sector(p.x, p.y));
+    float to = near_radius(cr, kind, v < 9u ? v / 3u : 3u, Ha, archs[iarch].crown.z * scale, H, asfloat(form.y), light, max(p.z, 0.0), r);
+    p.xy *= to / max(r, 1e-4);
+    float leaves = crown_leafy(cr, kind, H, light, p.z) ? 1.0 : 0.0;
+    if (p.z > H)
+        p = float3(0.0, 0.0, H); // the top broke off here
+    float az = float((cr >> 24u) & 7u) * 0.78539816;
+    p.xy += LEAN[(cr >> 27u) & 3u] * float2(cos(az), sin(az)) * max(p.z, 0.0);
+    return float4(p, leaves);
+}
 float vdc(uint i) { return float(reversebits(i)) * (1.0 / 4294967296.0); }
 
 float3 unoct(uint x, uint y)
@@ -127,7 +148,8 @@ float2 spray_size(float len, float fan, float area, float grow)
 VOut shoots_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
                [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch,
-               [[vk::location(4)]] uint4 chunk, [[vk::location(5)]] float4 lod)
+               [[vk::location(4)]] uint4 chunk, [[vk::location(5)]] float4 lod,
+               [[vk::location(10)]] uint2 form)
 {
     VOut o;
     Arch a = archs[iarch];
@@ -167,6 +189,19 @@ VOut shoots_vs(uint vid : SV_VulkanVertexID,
     float3 base = yaw(lp * scale, irot);
     // Shoots join end to end, so their length follows the tree's scale.
     float slen = len * scale;
+    float4 foot = fit_crown(base, form, iarch, scale), end = fit_crown(base + axis * slen, form, iarch, scale);
+    if (form.y != 0u)
+    {
+        float3 along = end.xyz - foot.xyz;
+        float full = float((form.x >> 21u) & 7u) / 7.0;
+        base = foot.xyz;
+        slen = length(along);
+        axis = slen > 1e-4 ? along / slen : axis;
+        up = normalize(up - axis * dot(up, axis) + 1e-4 * right);
+        right = cross(axis, up);
+        // Leaves where this crown has them; thin sick crowns have fewer (spires.slang, FOLIAGE_PER_M).
+        gone = gone || slen < 1e-4 || (leafy && (foot.w < 0.5 || (form.x != 0u && h01(id + 41u) > (0.15 + 0.95 * full) / 0.9)));
+    }
     float3 eye = caster ? fr.sun.xyz : -normalize(ipos.xyz + base + axis * 0.5 * slen);
     float dist = length(ipos.xyz + base);
     float px = dist * fr.sun.w;
@@ -497,11 +532,12 @@ struct WOut
 WOut wood_vs([[vk::location(0)]] float4 ipos, [[vk::location(1)]] float2 irot,
              [[vk::location(2)]] uint iseed, [[vk::location(3)]] uint iarch,
              [[vk::location(6)]] float3 pos, [[vk::location(7)]] float3 nrm,
-             [[vk::location(8)]] float2 uv, [[vk::location(9)]] uint meta)
+             [[vk::location(8)]] float2 uv, [[vk::location(9)]] uint meta,
+             [[vk::location(10)]] uint2 form)
 {
     WOut o;
     float scale = ipos.w;
-    float3 pw = yaw(pos * scale, irot) + ipos.xyz;
+    float3 pw = fit_crown(yaw(pos * scale, irot), form, iarch, scale).xyz + ipos.xyz;
     float3 was = sway_point(pw, ipos.xyz, archs[iarch].crown.x * scale, iseed);
     float3 e = ecef(pw);
     o.motion = object_motion(fr.view_proj, e, ecef(was));

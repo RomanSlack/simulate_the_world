@@ -214,6 +214,7 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
             yaw: (t.seed >> 8 & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
             seed: t.seed,
             fade_u: -1.0,
+            form: [0; 2],
         }));
         all
     });

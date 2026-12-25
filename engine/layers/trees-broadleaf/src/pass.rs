@@ -195,6 +195,8 @@ pub struct ExtTree {
     /// [`ExtraTrees::fade_m`]'s outer distance to 1 at its inner one (the stand draws the
     /// rest, ADR 0026 decision 3). Negative: always drawn.
     pub fade_u: f32,
+    /// Handed on to [`ExtInst::form`] untouched; zeros mean nothing to say.
+    pub form: [u32; 2],
 }
 
 /// An extra tree of the current frame, for the layer that draws its foliage itself.
@@ -211,6 +213,8 @@ pub struct ExtInst {
     pub visible: bool,
     /// Inside the sun map.
     pub casts: bool,
+    /// [`ExtTree::form`].
+    pub form: [u32; 2],
 }
 
 /// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
@@ -237,7 +241,7 @@ pub struct ExtraTrees {
 
 /// A placed tree for drawing: ENU base position, scale, yaw (cos, sin), seed, archetype,
 /// handover hash (negative: always drawn).
-type PlacedTree = ([f64; 3], f32, [f32; 2], u32, u32, f32);
+type PlacedTree = ([f64; 3], f32, [f32; 2], u32, u32, f32, [u32; 2]);
 
 /// A placed set around an anchor, in the anchor's ENU frame.
 struct Placed {
@@ -258,13 +262,13 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
         let scale = t.height_m / lib[arch as usize].height_m;
         let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
-        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0)
+        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0, [0; 2])
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
         let arch = ext_base.wrapping_add(t.archetype); // a wrapped index is one of our own crowns
         let scale = t.height_m / lib[arch as usize].height_m;
-        (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
+        (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u, t.form)
     });
     Placed { anchor, enu, trees: own.chain(extra).collect() }
 }
@@ -853,7 +857,7 @@ impl TreesBroadleaf {
         if let Some(far) = &mut st.far {
             if st.replaced {
                 let own = st.leaves.len();
-                let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
+                let trees: Vec<Inst> = p.trees.iter().filter(|t| (t.4 as usize) < own).map(|&(b, scale, rot, _, arch, fade_u, _)| Inst { pos: [b[0] as f32, b[1] as f32, b[2] as f32, scale], rot, seed: fade_u.to_bits(), arch }).collect();
                 far.set_trees(gpu, &trees);
                 st.replaced = false;
             }
@@ -879,7 +883,7 @@ impl TreesBroadleaf {
                 && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
                 && planes.iter().all(|pl| pl.truncate().dot(pos) + 1024.0 * (-pl.truncate().dot(f.sun_dir)).max(0.0) >= -r)
         };
-        for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
+        for &(pos, scale, rot, seed, arch, fade_u, form) in &p.trees {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
@@ -924,7 +928,7 @@ impl TreesBroadleaf {
             }
             if arch >= st.ext_base {
                 let rel = [rel.x as f32, rel.y as f32, rel.z as f32];
-                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r) });
+                st.extra.push(ExtInst { rel, scale, rot, seed, arch: arch - st.ext_base, visible, casts: in_shadow(ecef, r), form });
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
             if (arch as usize) < own && !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale)) {

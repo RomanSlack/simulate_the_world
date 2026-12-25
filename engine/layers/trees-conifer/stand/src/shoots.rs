@@ -21,6 +21,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 use stw_trees_broadleaf::grow::{Archetype, LODS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::pass::{ExtInst, SUN_DEPTH, SURFACE, SURFACE_FORMAT, TreeFrameInput, TreesBroadleaf};
 
+use crate::crowns::LEAN;
 use crate::near::{CONIFERS, ConiferSpecies, SNAG, SNAG_TOP, VARIANTS, crown_dims, crown_radius};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shoots.spv"));
@@ -654,6 +655,8 @@ struct InstU {
     chunk: [u32; 4],
     /// Needles per shoot, shoots drawn of the tree, shoots it has, least quad edge (m).
     lod: [f32; 4],
+    /// [`ExtInst::form`]: the crown's word and its radius (m) as float bits.
+    form: [u32; 2],
 }
 
 /// Quads per shoot of each draw (one is the twig): the shader draws a continuous number below.
@@ -724,7 +727,7 @@ pub struct Shoots {
 
 fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, sun: bool, wood: bool) -> wgpu::RenderPipeline {
     let mesh = wgpu::vertex_attr_array![6 => Float32x3, 7 => Float32x3, 8 => Float32x2, 9 => Uint32];
-    let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint32, 3 => Uint32, 4 => Uint32x4, 5 => Float32x4];
+    let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2, 2 => Uint32, 3 => Uint32, 4 => Uint32x4, 5 => Float32x4, 10 => Uint32x2];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(PASS_NAME),
         layout: None,
@@ -844,7 +847,7 @@ impl Shoots {
                 let h = lib[t.arch as usize].arch.height_m * t.scale;
                 let d = (Vec3::from_array(t.rel) + Vec3::Z * 0.5 * h).length().max(0.5 * h);
                 let tall = h / (d * f.px_angle as f32);
-                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
+                let inst = InstU { pos: [t.rel[0], t.rel[1], t.rel[2], t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4], form: t.form };
                 if t.visible {
                     wood[0][t.arch as usize * LODS + if tall > 420.0 { 0 } else if tall > 90.0 { 1 } else { 2 }].push(inst);
                 }
@@ -909,7 +912,7 @@ impl Shoots {
         let [x, y, z] = t.rel;
         let rel = Vec3::new(x, y, z);
         let h = a.arch.height_m * t.scale;
-        let inst = InstU { pos: [x, y, z, t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4] };
+        let inst = InstU { pos: [x, y, z, t.scale], rot: t.rot, seed: t.seed, arch: t.arch, chunk: [0; 4], lod: [0.0; 4], form: t.form };
         let first = self.first[t.arch as usize];
         let full = a.shoots.len() as f32;
         // Distance from the eye to the tree's axis segment.
@@ -933,7 +936,9 @@ impl Shoots {
                     let q = ch.centre * t.scale;
                     let p = Vec3::new(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + rel;
                     let r = ch.radius * t.scale + 0.15;
-                    if planes.iter().any(|(n, _)| n.dot(p) < -r) {
+                    // The shader may move the shoots out to the crown's edge and lean them.
+                    let moved = if t.form[1] == 0 { 0.0 } else { f32::from_bits(t.form[1]) + LEAN[3] * q.z.max(0.0) };
+                    if planes.iter().any(|(n, _)| n.dot(p) < -(r + moved)) {
                         continue;
                     }
                     // Needle width 1.2 pixels or its own.

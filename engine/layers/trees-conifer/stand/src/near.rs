@@ -249,7 +249,7 @@ pub const SNAG_TOP: [f32; 4] = [0.95, 0.74, 0.86, 0.6];
 pub const TIP_SLOPE: f32 = 0.4;
 
 /// Crown radius (m) at relative crown height `z` of a crown `r_max` wide and `len` long. Twin in
-/// shaders/spires.slang.
+/// shaders/crown_form.slang.
 pub fn crown_radius(sp: &ConiferSpecies, r_max: f32, len: f32, z: f32) -> f32 {
     (r_max * outline(sp, z)).min(TIP_SLOPE * (1.0 - z).max(0.0) * len)
 }
@@ -689,13 +689,19 @@ impl NearPlacement {
         let place: ExtraPlaceFn = Arc::new(move |lat, lon, r| {
             self.trees_around(lat, lon, r)
                 .into_iter()
-                .map(|(base, t)| ExtTree {
-                    base,
-                    archetype: crate::shoots::archetype_of(t.species as u32, t.variant as u32, t.height_m),
-                    height_m: t.height_m,
-                    yaw: (t.hash & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
-                    seed: t.hash,
-                    fade_u: (t.fade as f32 + 0.5) / 256.0,
+                .map(|(base, t)| {
+                    // The near tree takes the map's crown: a broken one grows whole and is cut.
+                    let shaped = self.shaped && (t.species as usize) < CONIFERS.len();
+                    let height_m = if shaped { t.height_m * t.crown.whole() } else { t.height_m };
+                    ExtTree {
+                        base,
+                        archetype: crate::shoots::archetype_of(t.species as u32, t.variant as u32, height_m),
+                        height_m,
+                        yaw: (t.hash & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
+                        seed: t.hash,
+                        fade_u: (t.fade as f32 + 0.5) / 256.0,
+                        form: [if shaped { t.crown.pack() } else { 0 }, t.radius_m.to_bits()],
+                    }
                 })
                 .collect()
         });
@@ -783,7 +789,7 @@ mod tests {
     /// The traced spires' tables are this file's (rule 4).
     #[test]
     fn spires_share_the_outline() {
-        let src = include_str!("../shaders/spires.slang");
+        let src = include_str!("../shaders/crown_form.slang");
         let table = |name: &str| -> Vec<f32> {
             let line = src.lines().find(|l| l.contains(&format!(" {name}["))).unwrap();
             let body = &line[line.find('{').unwrap()..line.find("};").unwrap()];

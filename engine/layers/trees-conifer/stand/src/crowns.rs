@@ -59,10 +59,14 @@ pub struct Crown {
     pub rock: bool,
 }
 
-/// Lean of the stem (m per m of height). Twin in shaders/spires.slang.
+/// Lean of the stem (m per m of height). Twin in shaders/crown_form.slang.
 pub const LEAN: [f32; 4] = [0.0, 0.04, 0.09, 0.16];
 
 impl Crown {
+    /// Height the crown grew to over the height it stands at (shaders/crown_form.slang, `crown_top`).
+    pub fn whole(&self) -> f32 {
+        if self.top == BROKEN { 1.0 / (1.0 - self.cut as f32 / 16.0) } else { 1.0 }
+    }
     pub fn pack(&self) -> u32 {
         let l = self.light.iter().enumerate().fold(0, |a, (k, v)| a | (*v as u32 & 3) << (2 * k));
         l | (self.top as u32) << 16 | (self.cut as u32) << 18 | (self.dense as u32) << 21 | (self.lean_to as u32) << 24 | (self.lean as u32) << 27 | (self.age as u32) << 29 | (self.rock as u32) << 31
@@ -289,5 +293,81 @@ mod tests {
         let share = |top: u8| t.iter().filter(|t| t.crown.top == top).count() as f32 / t.len() as f32;
         let s = [0, 1, 2, 3].map(share);
         assert!(s[0] > 0.5 && s[0] < 0.9 && s[1..].iter().all(|v| *v > 0.01), "{s:?}");
+    }
+
+    /// shaders/crown_form.slang is the crown of both forms. Its text is also C++, so it runs here:
+    /// it must read what [`Crown::pack`] wrote, have the area [`settle`] counts, and put the edge
+    /// of a near archetype on the edge of the traced crown.
+    #[test]
+    fn near_and_far_crowns_share_one_envelope() {
+        use std::process::Command;
+        if Command::new("c++").arg("--version").output().is_err() {
+            eprintln!("skipped: no c++ compiler");
+            return;
+        }
+        let crowns: Vec<Crown> = (0..400u32)
+            .map(|k| {
+                let h = pcg3d([k, 5, 9]);
+                Crown { light: std::array::from_fn(|i| (h[0] >> (2 * i) & 3) as u8), top: (k % 4) as u8, cut: if k % 4 >= 2 { (2 + h[1] % 6) as u8 } else { 0 }, dense: 5, lean_to: (h[2] & 7) as u8, lean: (h[2] >> 3 & 3) as u8, age: (h[2] >> 5 & 3) as u8, rock: h[2] >> 7 & 7 == 0 }
+            })
+            .collect();
+        let words: Vec<String> = crowns.iter().map(|c| format!("{}u", c.pack())).collect();
+        let code = format!(
+            "#include <cmath>\n#include <cstdio>\ntypedef unsigned uint;\n#define float double\n\
+             struct float3 {{ float v[3]; float3(float a, float b, float c) : v{{a, b, c}} {{}} float operator[](int i) const {{ return v[i]; }} }};\n\
+             struct float4 {{ float v[4]; float4(float a, float b, float c, float d) : v{{a, b, c, d}} {{}} float operator[](int i) const {{ return v[i]; }} }};\n\
+             using std::abs; using std::pow; using std::floor;\n\
+             static float min(float a, float b) {{ return a < b ? a : b; }}\nstatic float max(float a, float b) {{ return a > b ? a : b; }}\n\
+             static float clamp(float x, float a, float b) {{ return min(max(x, a), b); }}\n{}\n\
+             static const uint W[] = {{ {} }};\n\
+             int main() {{ for (uint n = 0; n < sizeof(W) / 4; n++) {{ uint cr = W[n], kind = n / 4 % 4; double area = 0, off = 0, back = 0; int seen = 0;\n\
+             for (int k = 0; k < 720; k++) {{ double az = (k + .5) * 3.14159265358979 / 360, light = crown_light(cr, crown_sector(cos(az), sin(az)));\n\
+             double H = 14, R = 1.9, foot = crown_foot(cr, kind, light, .013), P = crown_top(cr), a = OUTLINE[kind][0], b = OUTLINE[kind][1];\n\
+             double e = DARK + (1 - DARK) * light; area += e * e / 720;\n\
+             for (uint form = 0; form < 4; form++) for (int i = 1; i < 20; i++) {{ double Ha = H * max(P, 1.), Ra = 2.2, z = i / 20. * H;\n\
+             if (z < Ha * CROWN_BASE[kind][form] || !crown_leafy(cr, kind, H, light, z)) continue;\n\
+             double own = plain_width(kind, form, Ha, Ra, z), want = crown_width(cr, kind, H, R, light, foot, z), last = 0;\n\
+             if (own < .2 || want > 3.5 * own) continue; seen++;\n\
+             off = max(off, abs(near_radius(cr, kind, form, Ha, Ra, H, R, light, z, own) - want));\n\
+             off = max(off, abs(near_radius(0u, kind, form, Ha, Ra, Ha, R, light, z, own) - plain_width(kind, form, Ha, R, z)));\n\
+             for (int j = 1; j <= 20; j++) {{ double r = near_radius(cr, kind, form, Ha, Ra, H, R, light, z, own * j / 20); back = max(back, last - r); last = r; }} }} }}\n\
+             printf(\"%g %g %g %g %d\\n\", crown_top(cr), area, off, back, seen); }} }}\n",
+            include_str!("../shaders/crown_form.slang"),
+            words.join(", ")
+        );
+        let base = std::env::temp_dir().join("stw-crown-form");
+        let cpp = base.with_extension("cpp");
+        std::fs::write(&cpp, code).unwrap();
+        let built = Command::new("c++").arg("-O1").arg(&cpp).arg("-o").arg(&base).output().unwrap();
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let out = String::from_utf8(Command::new(&base).output().unwrap().stdout).unwrap();
+        assert_eq!(out.lines().count(), crowns.len());
+        let mut worst = [0.0f32; 3];
+        for (l, c) in out.lines().zip(&crowns) {
+            let v: Vec<f32> = l.split(' ').map(|x| x.parse().unwrap()).collect();
+            assert!((v[0].max(1.0) - c.whole()).abs() < 1e-4, "{l}: {c:?}");
+            assert!(v[4] > 0.0, "{l}: nothing compared for {c:?}");
+            worst = [worst[0].max((v[1] / reach2(&c.light) - 1.0).abs()), worst[1].max(v[2]), worst[2].max(v[3])];
+        }
+        eprintln!("crown area off by at most {:.1} %, near edge off by {:.4} m, folds {:.4} m", 100.0 * worst[0], worst[1], worst[2]);
+        assert!(worst[0] < 0.05 && worst[1] < 0.02 && worst[2] < 1e-4, "{worst:?}");
+    }
+
+    /// What the map's radius corrects in the near trees: an archetype scaled by height alone.
+    #[test]
+    fn archetypes_alone_miss_the_maps_width() {
+        use crate::near::crown_dims;
+        let lib = crate::shoots::library();
+        let (mut lo, mut hi) = (f32::MAX, 0.0f32);
+        for s in 0..CONIFERS.len() {
+            for (v, k) in (0..4).flat_map(|v| (0..=40).map(move |k| (v, k))) {
+                let h = if v == 3 { 1.8 + 0.12 * k as f32 } else { 5.0 + 0.55 * k as f32 };
+                let a = &lib[crate::shoots::archetype_of(s as u32, v, h) as usize].arch;
+                let near = a.crown_r.x * h / a.height_m / crown_dims(&CONIFERS[s], v, h).0;
+                (lo, hi) = (lo.min(near), hi.max(near));
+            }
+        }
+        eprintln!("near crown over the map's width, unfitted: {lo:.2} to {hi:.2}");
+        assert!(lo < 0.95 && hi > 1.1);
     }
 }

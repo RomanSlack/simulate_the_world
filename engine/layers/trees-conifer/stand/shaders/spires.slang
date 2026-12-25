@@ -7,11 +7,7 @@
 static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
 static const int MAP_BLOCK = 4;
 static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
-// near.rs `outline`: exponents of z and 1 - z, and 1 / the curve's maximum, by species (4 snag)
-static const float3 OUTLINE[5] = { float3(0.2405, 0.558, 1.6300), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.137, 0.745, 1.4635), float3(0.0, 0.7, 1.0) };
-static const float TIP_SLOPE = 0.4; // near.rs
-// near.rs ConiferSpecies::base, by species and variant
-static const float4 CROWN_BASE[5] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05) };
+#include "crown_form.slang"
 static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
 
 struct MapPoint
@@ -67,7 +63,6 @@ struct SpireHit
 };
 
 // The crown its neighbours left a tree (ADR 0178; CPU side: src/crowns.rs `Crown::pack`).
-static const float LEAN[4] = { 0.0, 0.04, 0.09, 0.16 }; // crowns.rs
 static const float FOLIAGE_PER_M = 2.4; // extinction inside a full bough
 
 uint crown_word(int2 c)
@@ -90,25 +85,15 @@ float hash01(uint h) { return float(h >> 8u) / 16777216.0; }
 float2 crown_density(uint cr, uint seed, uint kind, float H, float R, float2 q, float z, float res)
 {
     float r = length(q);
-    // direction in eighths of a turn from east (the diamond angle, exact at the eight)
-    float v = q.y / max(abs(q.x) + abs(q.y), 1e-4);
-    float d = 2.0 * (q.x >= 0.0 ? (q.y >= 0.0 ? v : 4.0 + v) : 2.0 - v);
-    uint i = uint(d) & 7u;
-    float f = frac(d);
-    f = f * f * (3.0 - 2.0 * f);
-    float light = lerp(float((cr >> (2u * i)) & 3u), float((cr >> (2u * ((i + 1u) & 7u))) & 3u), f) / 3.0;
+    float d = crown_sector(q.x, q.y);
+    float light = crown_light(cr, d);
     uint top = (cr >> 16u) & 3u;
-    float cut = float((cr >> 18u) & 7u) / 16.0, dense = float((cr >> 21u) & 7u) / 7.0;
-    float age = float((cr >> 29u) & 3u) / 3.0, rock = float(cr >> 31u);
-    float P = top == 2u ? 1.0 / (1.0 - cut) : (top == 3u ? 1.0 - cut : 1.0); // the live crown's own top
+    float dense = float((cr >> 21u) & 7u) / 7.0;
+    float age = float((cr >> 29u) & 3u) / 3.0;
     uint3 h0 = pcg3d(uint3(seed, uint(d * 1.25), 2u));
-    float cb = lerp(0.46, CROWN_BASE[kind][2], light) * (1.0 - rock) + 0.13 * (hash01(h0.y) - 0.4) * (1.0 - 0.6 * rock) - 0.04 * rock;
-    float zc = (z / H - cb) / (P - cb);
-    float2 o = OUTLINE[kind].xy;
-    o.y *= (top == 1u ? 0.62 : 1.0) * (1.12 - 0.3 * age);
-    float zz = clamp(zc, 0.02, 1.0), zm = o.x / (o.x + o.y);
-    float env = R * lerp(0.42, 1.0, light) * pow(zz / zm, o.x) * pow((1.0 - zz) / (1.0 - zm), o.y);
-    env = min(env, (top == 1u || rock > 0.5 ? 1.2 : TIP_SLOPE) * max(P * H - z, 0.0));
+    float cb = crown_foot(cr, kind, light, 0.13 * (hash01(h0.y) - 0.4));
+    float zc = (z / H - cb) / (crown_top(cr) - cb);
+    float env = crown_width(cr, kind, H, R, light, cb, z);
     // Boughs: whorls drooping outward, each split into eleven of uneven length, some missing.
     float gap = clamp(0.065 * H, 0.42, 1.15) * (1.0 + 0.35 * age);
     float ph = (z + 0.45 * r) / gap + 0.8 * hash01(h0.x);
