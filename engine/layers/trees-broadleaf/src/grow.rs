@@ -107,6 +107,21 @@ impl Rng {
 pub(crate) struct Branch {
     pub pts: Vec<Vec3>,
     pub radii: Vec<f32>,
+    /// Root ribs at the foot (0 none, 1 an old tree, below 0: a round stem without lumps) and where the lumps lie (rad).
+    pub ribs: f32,
+    pub phase: f32,
+}
+
+/// Radius factor of old wood at angle `a` around a stem, `z` m above the ground: a few lumps
+/// and flutes, and near the ground ribs that run out into the roots. `ribs` below 0: a round stem.
+fn swell(a: f32, z: f32, r: f32, ribs: f32, phase: f32) -> f32 {
+    if r < 0.12 || ribs < 0.0 {
+        return 1.0;
+    }
+    let lumps = 0.022 * (2.0 * a + 1.3 * z + phase).sin() + 0.022 * (3.0 * a - 0.9 * z + 2.1 * phase).sin() + 0.014 * (7.0 * a + 2.3 * z + 0.7 * phase).sin();
+    let foot = ribs * (-z.max(0.0) / 0.45).exp();
+    let rib = (0.5 + 0.5 * (5.0 * a + 0.8 * (2.0 * a + phase).sin() + phase).cos()).powi(2);
+    1.0 + lumps * ((r - 0.12) / 0.1).min(1.0) + foot * (0.55 * rib - 0.12)
 }
 
 fn perpendicular(d: Vec3) -> Vec3 {
@@ -121,7 +136,7 @@ pub(crate) fn tube(m: &mut Mesh, b: &Branch, min_r: f32, lod: usize) {
     }
     let r_max = b.radii[0];
     let sides = (match r_max {
-        r if r > 0.25 => 12,
+        r if r > 0.18 => 22,
         r if r > 0.08 => 7,
         r if r > 0.03 => 5,
         _ => 3,
@@ -144,7 +159,12 @@ pub(crate) fn tube(m: &mut Mesh, b: &Branch, min_r: f32, lod: usize) {
         for s in 0..=sides {
             let a = s as f32 / sides as f32 * std::f32::consts::TAU;
             let n = side * a.cos() + up * a.sin();
-            verts.push(Vertex { pos: (*p + n * r).to_array(), nrm: n.to_array(), uv: [s as f32 / sides as f32, along], meta: (r * 1000.0) as u32 });
+            let shape = |a: f32| swell(a, p.z, r, b.ribs, b.phase);
+            let q = *p + n * (r * shape(a));
+            // The normal leans away from where the stem swells.
+            let around = up * a.cos() - side * a.sin();
+            let n = (n - around * ((shape(a + 0.05) - shape(a - 0.05)) / 0.1)).normalize();
+            verts.push(Vertex { pos: q.to_array(), nrm: n.to_array(), uv: [s as f32 / sides as f32, along], meta: (r * 1000.0) as u32 });
         }
     }
     let ring = sides + 1;

@@ -50,8 +50,9 @@ pub const OCT_W: std::ops::RangeInclusive<u32> = 9..=14;
 /// Amplitude grows as wavelength^OCT_EXPONENT. Four 1 km NEON REDB canopy height tiles (1 m,
 /// 2026-07, canopy over 0.5 m) fit 0.35 when the noise carries the whole pattern (squared log
 /// error over 4 to 64 m bands 1.0, against 1.7 at 0 and 7.4 at -0.35). Here the terrain shift
-/// below adds coarse clumping of its own, so the noise is flat (ADR 0122, UNVERIFIED as a sum).
-pub const OCT_EXPONENT: f32 = 0.0;
+/// below adds coarse clumping of its own, so the noise is flatter (ADR 0122, UNVERIFIED as a sum;
+/// at 0 the clones broke into equal crumbs at 300 m).
+pub const OCT_EXPONENT: f32 = 0.2;
 /// RMS of procgen-core's gnoise3 (the stand's measured value).
 pub const GNOISE3_RMS: f32 = 0.3046;
 /// Patch edge half-width in units of the normalized noise.
@@ -279,6 +280,8 @@ pub struct Crown {
     pub r: f32,
     pub tint: [f32; 3],
     pub sage: bool,
+    /// The clone's uniform number that picks its species.
+    pub pick: f32,
 }
 
 impl Crown {
@@ -297,13 +300,13 @@ impl Crown {
         let lum = (0.80 + 0.40 * u24(cl[2])) * (0.86 + 0.28 * ((hs[1] >> 10) & 1023) as f32 / 1023.0);
         if site.sage {
             let h = SAGE_H_M * (0.55 + 0.9 * u24(hs[2]));
-            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true };
+            return Crown { h, r: h * (0.55 + 0.25 * vary), tint: [lum; 3], sage: true, pick: tone };
         }
         let uh = if ((h2[1] >> 3) & 255) < 170 { u24(cl[0]) } else { u24(hs[2]) };
         let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
         let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
         let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
-        Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false }
+        Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false, pick: tone }
     }
 }
 
