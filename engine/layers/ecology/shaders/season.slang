@@ -1,8 +1,8 @@
 // Leaf season of a mountain broadleaf clone (proposed ADR 0113). `traits` is the clone's
 // trait word (clones.rs): bits 0..8 phenology, 8..16 autumn hue. Days are day of year at
 // about 2,500 m in the Wasatch: leaf-out late May to mid June, colour from mid September,
-// leaf fall through mid October (USDA FEIS, Populus tremuloides; Meier, Saunders and Michler
-// 2015, "Phenological and physiological responses of aspen").
+// leaf fall through mid October. The days are estimates, not fitted to data; for a measured
+// record see Meier, Brown, Evelsizer and Vogelmann 2015 (doi 10.1016/j.ecolind.2014.05.033).
 struct Season
 {
     float keep;   // share of the leaves on the tree

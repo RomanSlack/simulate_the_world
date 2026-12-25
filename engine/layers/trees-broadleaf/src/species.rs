@@ -281,7 +281,7 @@ pub const SPECIES: [Species; 10] = [
         furrow: 0.6,
     },
     // Salix exigua: thickets of slender upright stems on stream margins, 1.5 to 4 m, linear
-    // grey-green leaves (USDA PLANTS fact sheet; Padgett et al. 1989). Leaf optics: estimate, not measured.
+    // grey-green leaves (USDA PLANTS fact sheet; Padgett et al. 1989).
     Species {
         name: "coyote willow",
         symbol: "SAEX",
