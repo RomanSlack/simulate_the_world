@@ -304,7 +304,7 @@ impl SurfaceResolve {
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 #[allow(clippy::too_many_arguments)]
 fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> &'static [ResourceId] {
-    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
+    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_lighting_gi::resources::LIGHT_BOUNCE, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
@@ -406,6 +406,7 @@ impl Pass for SurfaceResolve {
                         binding: 20,
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
+                    wgpu::BindGroupEntry { binding: 39, resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_BOUNCE)) },
                     wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)) },
                     wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(sg) },
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },

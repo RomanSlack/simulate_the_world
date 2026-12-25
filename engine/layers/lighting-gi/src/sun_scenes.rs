@@ -564,6 +564,7 @@ impl Rig {
                 height_above_ground: f.agl,
                 caster_count: f.candidates.len() as u32,
                 horizon_pages: f.horizon,
+                bounce: None,
                 cloud: f.cloud,
                 frame_index: f.frame,
                 debug: f.debug,

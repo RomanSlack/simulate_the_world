@@ -4,6 +4,7 @@
 
 pub mod alpine;
 mod blocks;
+pub mod bounce;
 mod duff;
 pub mod camera;
 pub mod clock;

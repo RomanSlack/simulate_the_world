@@ -105,6 +105,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(26, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(39, 0)]] Texture2D<float4> land_bounce;   // light.bounce (ADR 0171): light off the surrounding land over open sky, w 1 = on
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
@@ -365,13 +366,17 @@ float root_sky(float3 p, out float litter)
     return access;
 }
 
-float3 sky_term_factor(int2 px, float nu, float3 rho)
+float3 sky_term_factor(int2 px, float3 n, float3 up, float3 rho)
 {
+    float nu = dot(n, up);
     if (rp.micro.z < 0.5)
         return float3(1.0, 1.0, 1.0);
     float4 sv = sky_vis.Load(int3(px, 0));
     float v = sv.z;
     float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float4 land = land_bounce.Load(int3(px, 0));
+    if (land.w > 0.5) // relative to the slope_sky(n) the callers multiply by
+        return clamp(v / v0, 0.0, 1.25) + land.rgb * rp.sky_w.rgb / max(slope_sky(n, up), 0.15 * rp.sky_w.rgb + 1e-9);
     float3 b = float3(0.0, 0.0, 0.0);
     if (rp.micro.w > 0.5)
         b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
@@ -495,7 +500,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
             if (rp.sun.w > .5)
                 direct += mineral_sun(ns, normalize(-p), stone.w, stone.rgb);
-            float3 sky = slope_sky(ns, up) * root_access * sky_term_factor(px, dot(ns,up), stone.rgb);
+            float3 sky = slope_sky(ns, up) * root_access * sky_term_factor(px, ns, up, stone.rgb);
             float vis = rp.scale.w > .5 ? sunlight : 1.0;
             float3 lit = direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky;
             if (rp.runoff.w > 0.0)
@@ -828,10 +833,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // The horizon pass integrates sky over the depth face. Divide
         // by that face's open sky fraction at vertical terrain seams
         // before applying the result to the snow's gentle shading normal.
-        float skyCos = dot(ns, up);
-        if (snow_c.g > 0. && skyCos > .85 && dot(n, up) < .65)
-            skyCos = dot(n, up);
-        float3 skf = root_access * sky_term_factor(px, skyCos, c / max(den, 1e-6));
+        bool seam = snow_c.g > 0. && dot(ns, up) > .85 && dot(n, up) < .65;
+        float3 skf = root_access * sky_term_factor(px, seam ? n : ns, up, c / max(den, 1e-6));
         // The valley has no local stone grid. Keep both grain bands anchored
         // to integer ECEF metres and fade each before it becomes subpixel.
         if (gaps && footprint < .009 && gb.r < 1.0)
@@ -985,7 +988,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
         float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
-        float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 skf = root_access * sky_term_factor(px, n, up, c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
         f_snow = f;
     }
@@ -1043,7 +1046,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
-            float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            float3 skf = root_access * sky_term_factor(px, n0, up, c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;

@@ -69,6 +69,10 @@ struct SunUniform
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
     float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: and in footprints
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
+    float4 bounce_uv[2];  // landscape bounce (ADR 0171): finest-level cells from the clipmap centre = dot(p, xyz) + w
+    float4 bounce_off[7]; // xy: probe index of the centre per level
+    float4 bounce_sun;    // rgb: beam over open-sky irradiance, w: 1 on
+    float4 bounce_up;     // xyz: up at the camera
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SunUniform> su;
@@ -87,6 +91,8 @@ struct SunUniform
 [[vk::binding(12, 0)]] StructuredBuffer<uint> hp_pages;  // 68 x 68 u16 samples per slot
 [[vk::binding(13, 0)]] StructuredBuffer<float4> hp_dir;  // (offset, scale, interior max m, birth frame) per slot
 [[vk::binding(14, 0)]] StructuredBuffer<uint4> hp_table; // (key0, key1, slot, 0)
+
+[[vk::binding(15, 0)]] Texture2DArray<float4> bounce_probes; // 7 levels x (sun r, g, b, sky r, g, b): E(n) = x + dot(yzw, n)
 
 static const uint PASS_SUN = 2u;
 static const float PI = 3.14159265;
@@ -110,6 +116,7 @@ struct FsOut
     float sun_vis : SV_Target0;
     float resolved_scale : SV_Target1;
     float4 sky_vis : SV_Target2; // light.sky_vis (lighting-gi-0010: far-field sky from the horizons)
+    float4 bounce : SV_Target3;  // light.bounce (ADR 0171)
 };
 
 float disc_fraction(float y)
@@ -856,6 +863,63 @@ float3 vis_normal(uint2 px, float3 nd)
     return len > 0.0 ? nd / len : su.sun.xyz;
 }
 
+// ---- landscape bounce (ADR 0171) ---------------------------------------------------------
+
+float3 bounce_level(uint l, float2 c, float3 n, float beam)
+{
+    float3 uv = float3((c + 0.5) / 192.0, 0.0);
+    float4 e = float4(1.0, n);
+    float3 sun, sky;
+    [unroll] for (uint q = 0u; q < 3u; q++)
+    {
+        uv.z = float(l * 6u + q);
+        sun[q] = max(dot(bounce_probes.SampleLevel(cloud_sampler, uv, 0.0), e), 0.0);
+        uv.z += 3.0;
+        sky[q] = max(dot(bounce_probes.SampleLevel(cloud_sampler, uv, 0.0), e), 0.0);
+    }
+    return sun * su.bounce_sun.rgb * beam + sky;
+}
+
+// Light from the surrounding land on normal n at p, over the open sky's on level ground.
+float3 land_bounce(float3 p, float3 n)
+{
+    float2 q = float2(dot(p, su.bounce_uv[0].xyz) + su.bounce_uv[0].w, dot(p, su.bounce_uv[1].xyz) + su.bounce_uv[1].w);
+    uint l = 6u;
+    float2 c = q / 64.0 + su.bounce_off[6].xy;
+    float edge = 0.0;
+    [unroll] for (int k = 5; k >= 0; k--)
+    {
+        float2 ck = q / float(1u << uint(k)) + su.bounce_off[k].xy;
+        float m = min(min(ck.x, ck.y), 191.0 - max(ck.x, ck.y));
+        if (m > 1.0)
+        {
+            l = uint(k);
+            c = ck;
+            edge = saturate((m - 1.0) / 16.0);
+        }
+    }
+    if (l == 6u)
+        edge = 1.0;
+    // the sun that reaches the land around: the cloud map's mean over rings of 0.3 and 1.2 km
+    float beam = 1.0;
+    if (su.flags.z != 0u)
+    {
+        float3 e = normalize(cross(su.bounce_up.xyz, float3(0.0, 0.0, 1.0)) + float3(1e-4, 0.0, 0.0));
+        float3 f = cross(su.bounce_up.xyz, e);
+        beam = 0.0;
+        [unroll] for (uint i = 0u; i < 8u; i++)
+        {
+            float a = 0.7853982 * float(i);
+            float3 s = p + (e * cos(a) + f * sin(a)) * ((i & 1u) != 0u ? 300.0 : 1200.0);
+            beam += 0.125 * cloud_map.SampleLevel(cloud_sampler, float2(dot(s, su.cloud_u.xyz) + su.cloud_u.w, dot(s, su.cloud_v.xyz) + su.cloud_v.w), 0.0);
+        }
+    }
+    float3 b = bounce_level(l, c, n, beam);
+    if (edge < 1.0)
+        b = lerp(bounce_level(l + 1u, q / float(2u << l) + su.bounce_off[l + 1u].xy, n, beam), b, edge);
+    return b;
+}
+
 [shader("fragment")]
 FsOut fs_sun(VsOut i)
 {
@@ -874,6 +938,7 @@ FsOut fs_sun(VsOut i)
         o.sun_vis = 1.0;
         o.resolved_scale = 0.0;
         o.sky_vis = float4(0.5, 1.0, 1.0, 0.0);
+        o.bounce = float4(0.0, 0.0, 0.0, 0.0);
         return o;
     }
     float footprint = length(p) * su.view.x;
@@ -900,6 +965,10 @@ FsOut fs_sun(VsOut i)
     o.sky_vis = float4(0.5, 0.5, 1.0, 0.0);
     if (su.sky.x != 0u && ho.ok)
         o.sky_vis = float4(0.5, 0.5, saturate(ho.sky.x / 8.0), ho.sky.y > 1e-6 ? saturate(ho.sky.z / ho.sky.y) : 0.0);
+
+    o.bounce = float4(0.0, 0.0, 0.0, 0.0);
+    if (su.bounce_sun.w > 0.5)
+        o.bounce = float4(land_bounce(p, n_cam), 1.0);
 
     float vc = contact_vis(p, n, footprint, jitter, jitter2, rot);
 

@@ -817,6 +817,9 @@ impl Run {
         engine.near_terrain = args.near_shadows;
         engine.sky_vis = args.sky_vis;
         engine.sky_bounce = args.sky_bounce;
+        if let Some(b) = &mut engine.bounce {
+            b.wait = args.headless;
+        }
         engine.sky_vis_debug = args.sky_vis_debug;
         engine.sun_vis_debug = args.sun_vis_debug;
         engine.rock_debug = args.rock_debug;

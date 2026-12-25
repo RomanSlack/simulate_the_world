@@ -79,6 +79,7 @@ struct ShrubFrame
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_shrubs;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
+[[vk::binding(10, 0)]] Texture2D<float4> land_bounce;  // light.bounce (ADR 0171)
 [[vk::binding(9, 0)]] Texture2D<float4> grass_surface;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
 
@@ -93,6 +94,9 @@ float3 sky_factor(int2 px, float nu, float3 rho)
     if (F.sky_w.w < 0.5)
         return float3(1.0, 1.0, 1.0);
     float4 sv = sky_vis.Load(int3(px, 0));
+    float4 land = land_bounce.Load(int3(px, 0));
+    if (land.w > 0.5) // sky seen and light off the land, over the 0.6 + 0.4 nu the callers multiply by
+        return (sv.z + land.rgb) / (0.6 + 0.4 * nu);
     float v0 = max(0.5 * (1.0 + nu), 0.05);
     float3 b = float3(0.0, 0.0, 0.0);
     if (F.sky_w.w > 1.5)

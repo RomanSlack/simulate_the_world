@@ -16,6 +16,7 @@
 //! constant SH9 sky, no water reflection, horizon pages written by `horizon_gpu` callers.
 
 pub mod atomics;
+pub mod bounce;
 pub mod horizon;
 pub mod horizon_gpu;
 pub mod samples;
@@ -54,6 +55,9 @@ pub mod resources {
     pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
     /// `Rgba8Unorm`: xy bent normal (octahedral), z sky visibility, w specular cone (cos half angle).
     pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+    /// `Rgba16Float` (ADR 0171): rgb irradiance reflected by the surrounding land onto the pixel over
+    /// the open-sky irradiance; w 1 while probes exist (else use the estimate from `light.sky_vis`).
+    pub const LIGHT_BOUNCE: ResourceId = ResourceId::Transient("light.bounce");
     /// `R16Float`: metres; occluders larger than this are this layer's, smaller the material's.
     pub const LIGHT_RESOLVED_SCALE: ResourceId = ResourceId::Transient("light.resolved_scale");
     /// `Rgba16Float`: radiance reflected by water (water pixels only).
@@ -241,6 +245,7 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
     for (id, format) in [
         (LIGHT_SUN_VIS, wgpu::TextureFormat::R16Float),
         (LIGHT_SKY_VIS, wgpu::TextureFormat::Rgba8Unorm),
+        (LIGHT_BOUNCE, wgpu::TextureFormat::Rgba16Float),
         (LIGHT_RESOLVED_SCALE, wgpu::TextureFormat::R16Float),
         (LIGHT_REFLECTION, wgpu::TextureFormat::Rgba16Float),
     ] {
@@ -346,6 +351,31 @@ impl Lighting {
         let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
         s.height_pool = Some(pool);
         s.pool_gen += 1;
+    }
+
+    /// Uploads probes from [`bounce::Clip::solve`] (ADR 0171); [`sun::SunFrame::bounce`] places them.
+    pub fn set_bounce(&self, gpu: &GpuContext, probes: &[bounce::Probe]) {
+        let n = bounce::N;
+        let s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow();
+        let mut layer = vec![[0u16; 4]; n * n];
+        for l in 0..bounce::LEVELS {
+            for q in 0..6 {
+                for (t, p) in layer.iter_mut().zip(&probes[l * n * n..(l + 1) * n * n]) {
+                    *t = p[q].map(f16_bits);
+                }
+                gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &s.bounce,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: (l * 6 + q) as u32 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytemuck::cast_slice(&layer),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n as u32 * 8), rows_per_image: Some(n as u32) },
+                    wgpu::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+                );
+            }
+        }
     }
 
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).

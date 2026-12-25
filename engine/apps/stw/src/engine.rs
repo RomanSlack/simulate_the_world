@@ -709,6 +709,8 @@ pub struct Engine {
     /// terrain bounce for the occluded part (`--no-sky-bounce`), and its debug view.
     pub sky_vis: bool,
     pub sky_bounce: bool,
+    /// Landscape bounce probes (ADR 0171; `STW_LAND_BOUNCE=1`).
+    pub bounce: Option<crate::bounce::BounceFeed>,
     pub sky_vis_debug: bool,
     /// Show one `lighting.sun` term as grey instead of the shaded terrain
     /// (`--sun-vis-debug combined|contact|horizon`).
@@ -1177,6 +1179,8 @@ impl Engine {
             }
             None => None,
         };
+        let bounce = (std::env::var("STW_LAND_BOUNCE").as_deref() == Ok("1"))
+            .then(|| crate::bounce::BounceFeed::new(terrain.clone(), snow.as_ref().map(|s| Arc::new(s.field.clone()))));
         // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
         // before the resolve, which applies it through `materials_detail` in app.slang.
         let materials = d.materials.map(|mode| {
@@ -1426,6 +1430,7 @@ impl Engine {
             near_pool_set: false,
             sky_vis: false,
             sky_bounce: true,
+            bounce,
             sky_vis_debug: false,
             sun_vis_debug: None,
             clouds,
@@ -1871,6 +1876,10 @@ impl Engine {
             });
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
+        let bounce = self.bounce.as_mut().and_then(|b| {
+            let ratio = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32 / light.sky[c].max(1e-9));
+            b.update(gpu, &self.lighting, cam.pos, cs.d_raw_m.max(0.0), kb.key.dir, ratio)
+        });
         self.lighting.write_sun(
             gpu,
             &SunFrame {
@@ -1895,6 +1904,7 @@ impl Engine {
                     let plane = cam.pos + up * (depth / weight.max(1e-6) - h);
                     Some(project_cloud_map(map, up, sun, plane))
                 }),
+                bounce,
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },

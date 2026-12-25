@@ -26,6 +26,7 @@ pub const SHRUBS_SURFACE: ResourceId = ResourceId::Shared("shrubs.surface");
 pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+pub const LIGHT_BOUNCE: ResourceId = ResourceId::Transient("light.bounce");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const MAX_OCT: usize = 8;
@@ -242,16 +243,16 @@ struct ShrubsPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, GRASS_SURFACE];
-const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GRASS_SURFACE];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, LIGHT_BOUNCE, GEOLOGY_ROCK, GRASS_SURFACE];
+const READS_GRASS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, LIGHT_BOUNCE, GRASS_SURFACE];
 
 impl Pass for ShrubsPass {
     fn desc(&self) -> PassDesc {
         let reads = match (self.shared.rock.is_some(), self.shared.grass) {
             (true, true) => READS,
-            (true, false) => &READS[..5],
+            (true, false) => &READS[..6],
             (false, true) => READS_GRASS,
-            (false, false) => &READS[..4],
+            (false, false) => &READS[..5],
         };
         PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads, writes: &[SHRUBS_SURFACE], max_dispatches: 1 }
     }
@@ -272,6 +273,7 @@ impl Pass for ShrubsPass {
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(SHRUBS_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
+                    tv(10, r.view(LIGHT_BOUNCE)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.grass { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
