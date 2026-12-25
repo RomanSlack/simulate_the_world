@@ -307,6 +307,31 @@ mod tests {
         assert_eq!(ratio(&z), None);
     }
 
+    /// The cloud light after a 120 frame still when each copy takes `delay` frames to arrive.
+    /// Every frame marches other directions, so every copy holds another ratio.
+    fn light_after(fixed: bool, delay: u64) -> [f32; 3] {
+        let (mut ring, mut light) = (Vec::<u64>::new(), None);
+        for now in 1..=120 {
+            let (due, rest): (Vec<u64>, Vec<u64>) = ring.iter().partition(|&&f| readback::due(fixed, f, now, now >= f + delay));
+            ring = rest;
+            if let Some(f) = due.into_iter().max() {
+                light = Some(smooth(light, [1.4 + 0.05 * (f as f32 * 2.4).sin(); 3], 0.01 * EVERY as f64));
+            }
+            if (now % EVERY == 1 || light.is_none()) && ring.len() < 3 {
+                ring.push(now);
+            }
+        }
+        light.unwrap()
+    }
+
+    #[test]
+    fn a_still_has_one_light_whenever_the_copies_arrive() {
+        assert_eq!(light_after(true, 1), light_after(true, 2));
+        assert_eq!(light_after(true, 1), light_after(true, 3));
+        // Without the rule the first arrival decides (the fault this holds).
+        assert!((light_after(false, 1)[0] - light_after(false, 2)[0]).abs() > 1e-4 || (light_after(false, 1)[0] - light_after(false, 3)[0]).abs() > 1e-4);
+    }
+
     #[test]
     fn smoothing_converges() {
         let mut r = smooth(None, [1.0; 3], 0.04);
