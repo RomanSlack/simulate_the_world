@@ -813,6 +813,7 @@ struct Shared {
     width: u32,
     height: u32,
     micro: bool,
+    reads: &'static [ResourceId],
     mode: Mode,
     cfg: PvtConfig,
 }
@@ -856,8 +857,17 @@ fn tex(gpu: &GpuContext, label: &str, w: u32, h: u32, usage: wgpu::TextureUsages
 impl Materials {
     /// Imports `materials.albedo` and `materials.normal` (and the atlas in PVT mode) and
     /// registers the passes. `micro`: `terrain_micro.surface` and `.material` exist in
-    /// the graph and are read (detail is then evaluated on the grains).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig) -> Self {
+    /// the graph and are read (detail is then evaluated on the grains). `hiders`: which of
+    /// [`TREES_SURFACE`] and [`GRASS_SURFACE`] are in the graph (the pixels they cover are skipped).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig, hiders: &[ResourceId]) -> Self {
+        let mut reads = vec![VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
+        if micro {
+            reads.extend([ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")]);
+        }
+        reads.extend((mode == Mode::Pvt).then_some(ATLAS));
+        reads.extend(hiders);
+        let reads = &*reads.leak(); // once per engine
         let material = Material::talus_regolith();
         let dev = &gpu.device;
         let module = gpu.shader_module("materials", SPIRV);
@@ -917,6 +927,7 @@ impl Materials {
             width,
             height,
             micro,
+            reads,
             mode,
             cfg,
         });
@@ -1174,10 +1185,8 @@ const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 /// Terrain's own shade, and the same with the grass canopy blended over it.
 const TERRAIN_COLOR: ResourceId = ResourceId::Shared("terrain.color");
 const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
-const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR];
-const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
-const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ATLAS];
-const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, TERRAIN_COLOR, SURFACE_LDR, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
+pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
+pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 
 struct DetailPass {
     shared: Rc<Shared>,
@@ -1186,13 +1195,7 @@ struct DetailPass {
 
 impl Pass for DetailPass {
     fn desc(&self) -> PassDesc {
-        let reads = match (self.shared.micro, self.shared.mode) {
-            (false, Mode::Analytic) => READS_PLAIN,
-            (true, Mode::Analytic) => READS_MICRO,
-            (false, Mode::Pvt) => READS_PLAIN_PVT,
-            (true, Mode::Pvt) => READS_MICRO_PVT,
-        };
-        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
+        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads: self.shared.reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -1224,6 +1227,8 @@ impl Pass for DetailPass {
                 tv(18, &sh.density_view),
                 tv(19, r.view(TERRAIN_COLOR)),
                 tv(20, r.view(SURFACE_LDR)),
+                tv(21, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.stand_in }), // zeros: no trees
+                tv(22, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.stand_in }),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);
