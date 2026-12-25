@@ -448,8 +448,8 @@ def forms(a, ws, threads):
                     form=x, mean=how, weight=float(wt.mean()), m=measure(co, h0 + dh, GATE_LEVELS, STEP), coarse=base,
                     rms=float(dh.std()), nan=int(np.isnan(dh).sum()), cell_mean=float(np.abs(blocks(dh, CELL // STEP)).max())))
         if not a.blend:
+            fl = fields(co, w, "best")
             for k, x in enumerate(a.names):
-                fl = fields(co, w, "best")
                 raw, wt = lay([k], w, fl, work)
                 if wt.mean() > .2:
                     row(x, (raw * wt)[..., 0], wt[..., 0], a.mean, fl)
