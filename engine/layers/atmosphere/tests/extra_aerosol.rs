@@ -1,5 +1,7 @@
-//! The aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
+//! Th        assert!(e.iter().all(|e| e.abs() < 0.08), "{sza} {aod} {e:?}");
+ aerosol of the day (smoke, dust) folded into the clear air: ADR 0302 and 0304.
 
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance, sun_irradiance_mono_at};
 use stw_atmosphere::params::{SCATTERING_BAND_NONE, column_nodes};
 use stw_atmosphere::{AtmosphereGpu, AtmosphereParams, ExtraAerosol, smoke};
@@ -68,7 +70,7 @@ fn light(p: &AtmosphereParams, sza: f64) -> Light {
     let mut m = Model::new(p);
     m.albedo = [0.18; 3];
     let trans = build_transmittance_lut(p, 256, 64, 200);
-    let (ms, ms_a) = build_multiscatter_lut(p, &trans, 32, 32, 8, 40);
+    let (ms, ms_a) = build_multiscatter_lut(p, &trans, 32, 32, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: ms_a };
     let (s, c) = sza.to_radians().sin_cos();
     let sun = [s, 0.0, c];

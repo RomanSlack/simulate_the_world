@@ -274,6 +274,14 @@ of 132, column unchanged. `tests/distance.rs` checks ground, height, contrast at
 - The LUT recompute goes from 2 to 4 dispatches and 24 times the multiple-scattering samples. It runs only when the atmosphere's parameters change. Not timed yet.
 - In the app (A/B builds that differ only in this layer): the 10 review views change by 1 to 2 codes on average. At sun -6.3 deg the sky opposite the sun is 2.1 times brighter in the picture; there the old LUT read 0.34 cd/m2 at 15 deg up, the new one 0.83, the reference 1.01. Auto exposure stayed at EV 1.9 in both.
 
+### 2026-12-25, air-smoke, wildfire smoke by date (ADR 0304 Proposed)
+
+- **Slot** `AtmosphereParams::extra` (`ExtraAerosol`, shared with dust, ADR 0302): one more aerosol, folded on the CPU into one effective aerosol by `aerosol()`. `mie_*` fields are the clear air alone; read sums through `aerosol()`. No shader sample added; none, or an optical depth of 0, gives the clear air's bits.
+- **Smoke** (`src/smoke.rs`): AERONET NEON_ONAQ 2015 to 2025, optics, phase function and days. Table: `docs/research/air/air-smoke.md`. `--smoke auto|A` in the app.
+- **Checked**: libRadtran with these optics gives Salt Lake City's measured beam and sky light (SOLRAD) within the spread of the hours; the engine's CPU tables give libRadtran's beam within 1.4% and its sky light within the limits of `tests/extra_aerosol.rs`.
+- **Error found**: with the 10 degree forward cut, sky light under smoke of 0.95 was 17 to 34% low. `HAZE_PEAK_DEG` = 35, by the extra aerosol's share of the scattering. Clear air keeps 10.
+- **Open**: smoke aloft over clean air, plume edges, smoke seen from orbit. Each step of 0.002 in optical depth rebuilds the lookup tables: rare at normal speed, every frame while descending through 200 to 20 km on a smoky date. Not timed.
+
 ### 2026-12-25, ADR 0305 (Proposed), shaded air
 
 The haze was lit as if no cloud and no mountain stood in the way. Pass
