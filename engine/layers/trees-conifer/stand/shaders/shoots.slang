@@ -566,9 +566,9 @@ Bark bark_at(float2 uv, float r, float r0, float height, uint species, uint seed
     {
         // Bare wood: grain checks running along the stem, twisting a little.
         float x = uv.x + 0.05 * uv.y;
-        int n = max(int(girth / 0.05), 5);
+        int n = 2 * max(int(girth / 0.10), 3); // even: half of it also closes round the stem
         float w = vnoise(float2(x * n, uv.y * 0.8), n, seed) + 0.35 * vnoise(float2(x * n * 3, uv.y * 2.3), n * 3, seed + 2u);
-        float open = smoothstep(-0.1, 0.7, vnoise(float2(x * n * 0.5, uv.y * 0.6), max(n / 2, 1), seed + 9u) + 0.2);
+        float open = smoothstep(-0.1, 0.7, vnoise(float2(x * n * 0.5, uv.y * 0.6), n / 2, seed + 9u) + 0.2);
         float gap = smoothstep(0.0, 0.10, abs(w));
         int nf = n * 11;
         float fib = vnoise(float2(x * nf, uv.y * 4.0), nf, seed + 4u);

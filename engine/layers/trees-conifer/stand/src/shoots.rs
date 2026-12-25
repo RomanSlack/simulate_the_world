@@ -109,10 +109,10 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { sag: 0.55, lift: 0.55, spacing: 0.060, hang: 0.35, live_m: 1.25 },
-        1 => Habit { sag: 0.25, lift: 0.35, spacing: 0.066, hang: 0.0, live_m: 1.2 },
-        2 => Habit { sag: 0.45, lift: 0.30, spacing: 0.050, hang: 0.05, live_m: 1.0 },
-        3 => Habit { sag: 0.35, lift: 0.75, spacing: 0.050, hang: 0.55, live_m: 1.1 },
+        0 => Habit { sag: 0.65, lift: 0.65, spacing: 0.052, hang: 0.35, live_m: 2.0 },
+        1 => Habit { sag: 0.35, lift: 0.40, spacing: 0.056, hang: 0.0, live_m: 1.9 },
+        2 => Habit { sag: 0.60, lift: 0.40, spacing: 0.043, hang: 0.05, live_m: 1.7 },
+        3 => Habit { sag: 0.55, lift: 0.95, spacing: 0.043, hang: 0.60, live_m: 1.8 },
         _ => Habit { sag: 0.4, lift: 0.2, spacing: 0.12, hang: 0.2, live_m: 0.0 },
     }
 }
@@ -268,7 +268,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         side = -side;
         let inner = x < live_from;
         x += hb.spacing * rng.range(0.75, 1.25) * if dead { 1.8 } else { 1.0 };
-        if (dead && rng.f() < 0.45) || (inner && !dead && rng.f() < 0.55) {
+        if (dead && rng.f() < 0.45) || (inner && !dead && rng.f() < 0.25) {
             continue;
         }
         let l = (0.62 * (len - x)).min(reach) * rng.range(0.6, 1.12) * if inner || dead { 0.7 } else { 1.0 };
@@ -279,7 +279,7 @@ fn bough(segs: &mut Vec<Seg>, bark: &mut Vec<Bark>, hb: &Habit, start: Vec3, az:
         let dir = (d * ang.cos() + across * ang.sin() - Vec3::Z * hang * 0.6).normalize();
         let bend = d * 1.1 - Vec3::Z * (hang.max(0.0) * 2.2) + Vec3::Z * 0.25;
         let tw = twig(q, dir, l, bend, rng);
-        let bare = dead || (inner && rng.f() < 0.75);
+        let bare = dead || (inner && rng.f() < 0.35);
         let kind = |_: f32| if bare { Kind::Dead } else { Kind::Live };
         let r2 = 0.0011 + 0.0045 * l;
         cut(segs, &tw, 0.0, [r2, 0.0009], Vec3::Z, kind, 0.058);
@@ -358,11 +358,11 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
             }
             let between = k >= n;
             let az = if between { rng.range(0.0, TAU) } else { az0 + k as f32 * TAU / n as f32 + rng.range(-0.3, 0.3) };
-            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + rng.range(-0.02, 0.02) };
+            let zb = if between { z + gap * rng.range(0.25, 0.75) } else { z + gap * rng.range(-0.16, 0.16) };
             if zb > h - 0.12 {
                 continue;
             }
-            let a = ang + rng.range(-0.14, 0.14);
+            let a = ang + rng.range(-0.24, 0.22);
             let r_stem = stem_r(zb);
             let len = (radius_at((zb - base) / (h - base)) * year * rng.range(0.78, 1.08) * if between { 0.6 } else { 1.0 } / a.cos().max(0.5) - r_stem).max(0.10);
             let r0 = (0.0035 + 0.0075 * len).min(0.55 * r_stem);
@@ -666,10 +666,10 @@ fn specs() -> Vec<SpecU> {
         cone: v(cone, round),
     };
     vec![
-        s([0.056, 0.081, 0.035], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.150, 0.122, 0.098], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
+        s([0.058, 0.080, 0.031], [0.066, 0.092, 0.060], [0.012, 0.030, 0.005], 0.025, 0.0014, 1500.0, 1.05, 0.10, [0.150, 0.122, 0.098], [0.17, 0.115, 0.065], [0.20, 0.115, 0.06], 0.0),
         s([0.066, 0.090, 0.055], [0.080, 0.106, 0.080], [0.012, 0.028, 0.008], 0.046, 0.0022, 850.0, 1.10, 0.55, [0.150, 0.138, 0.120], [0.16, 0.14, 0.08], [0.16, 0.17, 0.09], 0.0),
-        s([0.053, 0.077, 0.038], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
-        s([0.060, 0.082, 0.046], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
+        s([0.054, 0.075, 0.034], [0.064, 0.090, 0.064], [0.010, 0.025, 0.006], 0.025, 0.0016, 1900.0, 0.95, 0.75, [0.172, 0.165, 0.150], [0.17, 0.135, 0.095], [0.060, 0.045, 0.075], 0.0),
+        s([0.060, 0.080, 0.037], [0.052, 0.074, 0.050], [0.007, 0.016, 0.004], 0.022, 0.0013, 2000.0, 0.80, 0.25, [0.128, 0.100, 0.081], [0.23, 0.14, 0.07], [0.30, 0.19, 0.09], 1.0),
         s([0.05, 0.08, 0.03], [0.05, 0.08, 0.03], [0.0, 0.0, 0.0], 0.02, 0.0013, 1000.0, 0.9, 0.2, [0.235, 0.22, 0.20], [0.24, 0.22, 0.20], [0.2, 0.15, 0.1], 0.0),
     ]
 }

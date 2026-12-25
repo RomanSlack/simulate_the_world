@@ -419,7 +419,7 @@ impl Grass {
             norm: tex(gpu, "grass.norm", NORM, NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
-            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() != Ok("0"),
+            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
             legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
