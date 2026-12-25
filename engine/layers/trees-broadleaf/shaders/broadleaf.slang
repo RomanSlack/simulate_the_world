@@ -81,8 +81,7 @@ float retention(float3 radial)
     return fr.plant_snow.x * (1.0 - wind) * (1.0 - melt);
 }
 
-[shader("vertex")]
-VOut tree_vs(VIn i)
+VOut tree_vertex(VIn i)
 {
     VOut o;
     float2 rot = i.iarch == 0xffffffffu ? float2(1.0, 0.0) : i.irot;
@@ -189,6 +188,13 @@ VOut tree_vs(VIn i)
                                    : float3(rot, 1.0 / max(1.0, spread));
     return o;
 }
+
+[shader("vertex")]
+VOut tree_vs(VIn i) { return tree_vertex(i); }
+
+// Wood in the sun map: opaque, so the position alone.
+[shader("vertex")]
+float4 tree_sun_vs(VIn i) : SV_Position { return tree_vertex(i).pos; }
 
 uint hash(uint x)
 {

@@ -116,10 +116,7 @@ float2 leaf_lod(float rank, float k, float full)
     return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
 }
 
-[shader("vertex")]
-VOut leaves_vs(uint vid : SV_VulkanVertexID,
-               [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
-               [[vk::location(6)]] uint iseed, [[vk::location(7)]] uint iarch)
+VOut leaf_vertex(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
 {
     VOut o;
     LeafArch a = archs[iarch];
@@ -270,6 +267,23 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
         o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
     return o;
+}
+
+[shader("vertex")]
+VOut leaves_vs(uint vid : SV_VulkanVertexID,
+               [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
+               [[vk::location(6)]] uint iseed, [[vk::location(7)]] uint iarch)
+{
+    return leaf_vertex(vid, ipos, irot, iseed, iarch);
+}
+
+// The sun map needs the position alone: the compiler drops light, colour and last frame's motion.
+[shader("vertex")]
+float4 leaves_sun_vs(uint vid : SV_VulkanVertexID,
+                     [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
+                     [[vk::location(6)]] uint iseed, [[vk::location(7)]] uint iarch) : SV_Position
+{
+    return leaf_vertex(vid, ipos, irot, iseed, iarch).pos;
 }
 
 float3 ground_bounce(float3 n)
