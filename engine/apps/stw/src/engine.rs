@@ -852,6 +852,8 @@ pub struct Engine {
     pub taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
+    /// Frames after such a reset in which the meter snaps to each measurement.
+    meter_snap: u64,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
@@ -1583,6 +1585,7 @@ impl Engine {
             taa_prev: None,
             taa_reset: true,
             meter_after: None,
+            meter_snap: 8,
             ref_spp: 0,
             last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
@@ -1723,6 +1726,9 @@ impl Engine {
     /// still of a list (`--shots A,B`) is the image it would be on its own.
     pub fn restart_scene(&mut self) {
         self.reset_light_history();
+        // A still snaps until its terrain has loaded: pages arrive by wall time, and a last snap
+        // to the unfinished picture of frame 8 still showed 5% in the exposure at frame 120.
+        self.meter_snap = 60;
         self.exposure.eye_active = false;
         self.sun_cache = None;
         self.albedo_cache = None;
@@ -1783,7 +1789,7 @@ impl Engine {
         // settle after a jump between daylight and starlight.
         if let Some(first) = self.meter_after && hist.is_some() {
             self.exposure.eye_reset = true;
-            if self.frame >= first + 8 {
+            if self.frame >= first + self.meter_snap {
                 self.meter_after = None;
             }
         }
