@@ -26,7 +26,9 @@ fn main() {
         let f = |k: &str| ray[k].as_f64();
         let (aod, sun, zen, raz) = (f("aod").unwrap(), f("sun").unwrap(), f("zen").unwrap(), f("raz").unwrap());
         let i = built.iter().position(|b| b.0 == aod).unwrap_or_else(|| {
-            let mut p = AtmosphereParams::natural_present_slc_clean_summer();
+            // the reference (sky_mc.py) has OPAC's own haze profile, not the stirred layer of ADR 0301
+            let scattering_band = AtmosphereParams::natural_present_slc_clean_summer().scattering_band;
+            let mut p = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(stw_atmosphere::params::CLEAN_SUMMER_AOD550) };
             let k = (aod / stw_atmosphere::params::CLEAN_SUMMER_AOD550 as f64) as f32;
             p.mie_scattering = p.mie_scattering.map(|x| x * k);
             p.mie_extinction = p.mie_extinction.map(|x| x * k);
