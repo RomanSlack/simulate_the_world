@@ -219,6 +219,33 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
 | `optics.look_cost_ms`: extra GPU time of `--look cinematic` in `camera_optics.finish`, 1080p | Dive frames 3400-3800, `tools/co14_time.sh` | < 0.1 ms on the 4070 SUPER | **+0.007 ms** p50 on the L40S with the highlight shoulder (0.0218 to 0.0290 ms; +0.005 before it); 4070 SUPER not measured |
 | `pass.camera_optics` GPU ms p99 (sum of passes) | `dive-orbit-to-grass`, `stress-1000mph-100m` | <= 0.4 ms | paths not built. Demo frame, 1080p: camera **0.12 / 0.31 ms** p50 / p99; eye with Sun glare **0.11 / 0.29**; eye at night with 15-px acuity blur **0.19 / 0.35** (see Log for conditions) |
 
+### Contract tests
+
+`src/contract_tests.rs` compiles `optics.slang`'s own text as C++ (`render-core/tests/support/slang_cpu.*`) and runs meter, observe, blur and finish on the CPU, so no GPU is needed. render-core's `tests/taau_contract.rs` does the same for ADR 0024 and lists its promises itself.
+
+| Promise | Test |
+|---|---|
+| 0013.1 `pre_exposure` = 0.0625 x 683 / L_adapt; noon Sun fits f16, 1e-4 of the level resolved to 1% | `pre_exposure_puts_the_adaptation_level_at_a_sixteenth` |
+| 0013.1 every writer multiplies by it | none here: each writer's own layer |
+| 0013.2 the score reads the camera's `color.display`, never the eye's | none: a rule for bench, not code |
+| 0013.3 golden frames name their observer state | **not built**: no file under `bench/` has an `observer` field, so there is nothing to test |
+| 0013.3 no observer state from wall clock | `noise_is_replayable_and_unbiased`, `eye_state_does_not_depend_on_the_frame_rate` |
+| 0013.4 rods are `SCOTOPIC_FROM_REC709 . rgb` | `rods_come_from_rgb` |
+| 0013.5 `color.hdr` alpha is reserved | `hdr_alpha_does_not_reach_the_picture`; TAA carries it: `alpha_is_resolved_too` |
+| 0013.6 switch-on at 0.1 log10 rod error | `photometry::tests::airglow_rod_channel`; the night golden path does not exist |
+| Meter rule N^2 / t = L S / K, no jump | `exposure_follows_the_light_by_the_meter_rule`; easing over time: apps/stw `exposure_eases_to_the_light_and_never_jumps` |
+| Shader histogram = Rust bins | `shader_histogram_is_the_meter_s` |
+| Order of brightness, monotonic channels | `tone_curve_keeps_the_order_of_brightness`; open: `shadow_chroma_does_not_step` |
+| Hue, no neon, no early clipping | `strong_colours_keep_their_hue` (a pin of today's values), `no_channel_clips_before_the_stated_level` |
+| 0023 gains make the light on a level card neutral, green 1 | `grey_card_in_full_sun_is_grey_and_at_the_metered_level`, `gains_neutralise_any_light` |
+| 0023 same light, same gains, whatever the picture shows | `gains_come_from_the_light_alone`, apps/stw `white_balance_ignores_the_picture` |
+| 0023 low sun keeps cool shade, not navy | `partial_white_balance_ends_navy_shade`; open: `low_sun_white_balance_does_not_make_shade_navy` |
+| 0023.3 light checks read `color.hdr` or `--wb d65` | none: a rule for people |
+| 0048 0.5% camera wing, normalised, taken from the disc | `camera_disc_glare_adds_no_energy` |
+| 0048 occlusion, dimming and the 1 cd/m^2 threshold; out of metering | `disc_glare_follows_the_visible_light` |
+| 0048 eye: 0.141 over the hemisphere, 14% from the core | `eye_disc_glare_integral_is_the_stated_share` |
+| 0048 second halo behind terrain | none here: atmosphere's composite |
+
 ## Reference material for evaluation
 
 - Lagarde and de Rousiers 2014, "Moving Frostbite to Physically Based Rendering", SIGGRAPH course notes v3.2, section 5.1 (exposure).

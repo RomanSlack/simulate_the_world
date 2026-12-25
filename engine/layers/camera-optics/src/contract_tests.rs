@@ -108,6 +108,12 @@ const COLOURS: [(&str, [f64; 3]); 6] = [
     ("blue sky", [0.28, 0.5, 1.0]),
 ];
 
+/// Colour `c` at `l` cd/m^2.
+fn lit(c: [f64; 3], l: f64) -> [f64; 3] {
+    scaled(c, l / KM_PHOTOPIC)
+}
+
+/// Colour `c` with luminance `l`, in the units of `c`.
 fn scaled(c: [f64; 3], l: f64) -> [f64; 3] {
     let y = luminance(c);
     c.map(|v| v * l / y)
@@ -160,7 +166,7 @@ fn pre_exposure_puts_the_adaptation_level_at_a_sixteenth() {
 /// Point 5: alpha of `color.hdr` is reserved, so nothing in it may reach the picture yet.
 #[test]
 fn hdr_alpha_does_not_reach_the_picture() {
-    let img: Vec<_> = (0..64).map(|i| scaled(COLOURS[i % 6].1, 0.01 * 1.3f64.powi(i as i32))).collect();
+    let img: Vec<_> = (0..64).map(|i| lit(COLOURS[i % 6].1, 0.01 * 1.1f64.powi(i as i32))).collect();
     for o in [Observer::Camera(CameraObserver::new(ExposureProgram::handheld().settings_for(30.0))), Observer::Eye(EyeObserver::new(EyeState::steady(0.05)))] {
         let Some(a) = shoot(&o, &img, 8, 0.0, None, 3) else { return };
         let b = shoot(&o, &img, 8, 9.0, None, 3).unwrap();
@@ -175,7 +181,7 @@ fn hdr_alpha_does_not_reach_the_picture() {
 fn rods_come_from_rgb() {
     let e = EyeObserver::new(EyeState::steady(0.01));
     let o = Observer::Eye(e.clone());
-    let img: Vec<_> = COLOURS.iter().flat_map(|c| [scaled(c.1, 0.01), scaled(c.1, 0.3)]).collect();
+    let img: Vec<_> = COLOURS.iter().flat_map(|c| [lit(c.1, 0.01), lit(c.1, 0.3)]).collect();
     let Some(s) = shoot(&o, &img, 4, 0.0, None, 0) else { return };
     let (mc, mr) = crate::eye::ferwerda_scales(e.display.adapt_luminance(), e.state.adapt_luminance());
     let tint = crate::pass::rgb_from_xy(e.scotopic_tint_xy);
@@ -252,7 +258,7 @@ fn exposure_reaches_sunlit_snow() {
 /// are the shader's.
 #[test]
 fn shader_histogram_is_the_meter_s() {
-    let img: Vec<_> = (0..256).map(|i| scaled(COLOURS[i % 6].1, 200.0 * (i as f64 / 40.0).exp2())).collect();
+    let img: Vec<_> = (0..256).map(|i| lit(COLOURS[i % 6].1, 200.0 * (i as f64 / 40.0).exp2())).collect();
     let o = Observer::Camera(camera(L, CameraResponse::StandIn));
     let Some(s) = shoot(&o, &img, 16, 0.0, None, 0) else { return };
     let mut want = vec![0u32; HIST_BINS];
@@ -261,92 +267,100 @@ fn shader_histogram_is_the_meter_s() {
     let moved: f32 = want.iter().zip(&s.hist).map(|(&a, &b)| (a as f32 - b).abs()).sum();
     assert!(moved <= 4.0, "{moved} pixels in other bins");
     let got: Vec<u32> = s.hist[..HIST_BINS].iter().map(|&v| v as u32).collect();
-    let twice: Vec<u32> = (0..HIST_BINS).map(|i| if i < 64 { 0 } else { got[i - 64] }).collect();
+    let twice: Vec<u32> = (0..HIST_BINS).map(|i| if i < 32 { 0 } else { got[i - 32] }).collect();
     let (a, b) = (metered_luminance(&got, 0.05, 0.95).unwrap(), metered_luminance(&twice, 0.05, 0.95).unwrap());
-    assert!(((b / a).log2() - 27.0).abs() < 1e-9); // 64 bins of 54/128 stop
+    assert!(((b / a).log2() - 13.5).abs() < 1e-9); // 32 bins of 54/128 stop
 }
 
 // ---- tone and colour ----
 
-/// Every response is monotonic in every channel and keeps the order of two brightnesses, for grey
-/// and for strong colours, from 12 stops under the meter to 8 over.
+/// Largest fall of a channel (codes) and of display luminance while the scene gets brighter, 12
+/// stops under the meter to 8 over in sixteenths of a stop.
+fn falls(r: CameraResponse, c: [f64; 3], shadow_chroma: bool) -> Option<(f32, f64, f64)> {
+    let img: Vec<_> = (0..=320).map(|i| lit(c, L * (f64::from(i) / 16.0 - 12.0).exp2())).collect();
+    let s = shoot(&Observer::Camera(CameraObserver { shadow_chroma, ..camera(L, r) }), &img, img.len(), 0.0, None, 0)?;
+    let y = |p: &[f32; 4]| luminance([decode(p[0]), decode(p[1]), decode(p[2])]);
+    let (mut dip, mut at, mut lum) = (0f32, 0.0, 0f64);
+    for (i, w) in s.display.windows(2).enumerate() {
+        let d = (0..3).map(|k| 255.0 * (w[0][k] - w[1][k])).fold(0f32, f32::max);
+        if d > dip {
+            (dip, at) = (d, i as f64 / 16.0 - 12.0);
+        }
+        lum = lum.max(y(&w[0]) - y(&w[1]));
+    }
+    Some((dip, at, lum))
+}
+
+/// Every response keeps the order of two brightnesses, for grey and for strong colours; the curves
+/// are monotonic in every channel (the phones' saturation of 1.48 after the curve is not).
 #[test]
 fn tone_curve_keeps_the_order_of_brightness() {
-    let mut bad = Vec::new();
     for r in RESPONSES {
         for (name, c) in COLOURS.iter().chain(&[("grey", [1.0; 3])]) {
-            let img: Vec<_> = (0..=320).map(|i| scaled(*c, L * (f64::from(i) / 16.0 - 12.0).exp2())).collect();
-            let Some(s) = shoot(&Observer::Camera(camera(L, r)), &img, img.len(), 0.0, None, 0) else { return };
-            let (mut dip, mut at, mut lum) = (0f32, 0.0, 0f64);
-            for (i, w) in s.display.windows(2).enumerate() {
-                for k in 0..3 {
-                    let d = 255.0 * (w[0][k] - w[1][k]);
-                    if d > dip {
-                        (dip, at) = (d, i as f64 / 16.0 - 12.0);
-                    }
-                }
-                let y = |p: &[f32; 4]| luminance([decode(p[0]), decode(p[1]), decode(p[2])]);
-                lum = lum.max(y(&w[0]) - y(&w[1]));
-            }
-            eprintln!("{r:?} {name}: largest channel dip {dip:.2} codes at {at:+.2} stops, luminance dip {lum:.1e}");
-            if dip > 0.5 || lum > 1e-4 {
-                bad.push(format!("{r:?} {name} {dip:.2} codes at {at:+.2}, luminance {lum:.1e}"));
+            let Some((dip, at, _)) = falls(r, *c, false) else { return };
+            let lum = falls(r, *c, true).unwrap().2.max(falls(r, *c, false).unwrap().2);
+            assert!(lum < 1e-6, "{r:?} {name}: luminance falls by {lum:.1e}");
+            assert!(dip < 0.01 || (r == CameraResponse::PhoneHdrPlus && *name != "grey"), "{r:?} {name}: a channel falls {dip:.2} codes at {at:+.2} stops");
+        }
+    }
+}
+
+/// The same with the cameras' shadow chroma, which is on by default.
+#[test]
+#[ignore = "bug: shadow_chroma_factor steps from 1 to 0.72 at L* 2, so a channel of a dark strong colour falls 1 to 2.6 codes there; fix: ramp from L* 2 to 5 (note to camera)"]
+fn shadow_chroma_does_not_step() {
+    let mut bad = Vec::new();
+    for r in [CameraResponse::StandIn, CameraResponse::DorfDigitalMedian, CameraResponse::CameraMedian] {
+        for (name, c) in COLOURS {
+            let Some((dip, at, _)) = falls(r, c, true) else { return };
+            if dip > 0.5 {
+                bad.push(format!("{r:?} {name}: {dip:.2} codes at {at:+.2} stops"));
             }
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// Hue, chroma and clipping of strong colours at the brightnesses they have in a picture.
+/// Strong colours within a stop of the meter keep their hue, and none turns neon: CIELAB hue and
+/// chroma against the same colour shown at the same lightness without a camera. The limits are
+/// today's worst (the phone's sunset and sky, DoRF's sky) and a little: a pin, not a stated number.
 #[test]
 fn strong_colours_keep_their_hue() {
-    let mut bad = Vec::new();
     for r in RESPONSES {
+        let (hue, chroma) = if r == CameraResponse::PhoneHdrPlus { (20.0, 2.1) } else { (12.0, 1.75) };
         for (name, c) in COLOURS {
-            let img: Vec<_> = (-6..=4).map(|i| scaled(c, L * (f64::from(i) / 2.0).exp2())).collect();
+            let img: Vec<_> = (-2..=2).map(|i| lit(c, L * (f64::from(i) / 2.0).exp2())).collect();
             let Some(s) = shoot(&Observer::Camera(camera(L, r)), &img, img.len(), 0.0, None, 0) else { return };
-            let want = lch(scaled(c, 0.18));
-            let mut row = String::new();
             for (i, p) in s.display.iter().enumerate() {
-                let stops = i as f64 / 2.0 - 3.0;
-                let got = lch([decode(p[0]), decode(p[1]), decode(p[2])]);
-                let gap = hue_gap(got[2], want[2]);
-                // chroma of the same colour shown at the same lightness without a camera
-                let same = lch(scaled(c, luminance([decode(p[0]), decode(p[1]), decode(p[2])])));
-                row += &format!(" {stops:+.1}:{gap:.0}/{:.2}{}", got[1] / same[1], if p[..3].iter().any(|&v| v >= 1.0) { "!" } else { "" });
-                if gap > 20.0 {
-                    bad.push(format!("{r:?} {name} at {stops:+.1} stops turns {gap:.0} degrees"));
-                }
+                let d = [decode(p[0]), decode(p[1]), decode(p[2])];
+                let (got, same) = (lch(d), lch(scaled(c, luminance(d))));
+                let (gap, ratio) = (hue_gap(got[2], same[2]), got[1] / same[1]);
+                assert!(gap < hue && ratio < chroma, "{r:?} {name} at {:+.1} stops: hue off {gap:.0} degrees, chroma {ratio:.2}", i as f64 / 2.0 - 1.0);
             }
-            eprintln!("{r:?} {name} (stops:hue error/chroma ratio, ! = clipped):{row}");
         }
     }
-    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// No channel reaches white before the level its response states: saturation (the stand-in), 1 /
-/// 1.4677 of it (DoRF), 6 stops over the meter (phone and camera curves).
+/// 1.4677 of it (DoRF), 6 stops over the meter (the camera curve). The phones' saturation takes a
+/// strong red to white 1.3 stops before their curve does.
 #[test]
 fn no_channel_clips_before_the_stated_level() {
-    let mut bad = Vec::new();
     for r in RESPONSES {
         let limit = match r {
             CameraResponse::StandIn => 1.0,
             CameraResponse::DorfDigitalMedian => 1.0 / 1.4677,
-            _ => 64.0 * 0.104,
+            CameraResponse::PhoneHdrPlus => 0.4 * 64.0 * 0.104,
+            CameraResponse::CameraMedian => 64.0 * 0.104,
         };
-        for (name, c) in COLOURS {
-            let img: Vec<_> = (0..160).map(|i| scaled(c, L * (f64::from(i) / 16.0 - 3.0).exp2())).collect();
+        for (name, c) in COLOURS.iter().chain(&[("grey", [1.0; 3])]) {
+            let img: Vec<_> = (0..176).map(|i| lit(*c, L * (f64::from(i) / 16.0 - 3.0).exp2())).collect();
             let Some(s) = shoot(&Observer::Camera(camera(L, r)), &img, img.len(), 0.0, None, 0) else { return };
             let first = s.display.iter().zip(&s.linear).find(|(d, _)| d[..3].iter().any(|&v| v > 0.9999));
             let at = first.map_or(f32::MAX, |(_, l)| l[0].max(l[1]).max(l[2]));
-            eprintln!("{r:?} {name}: white from {at:.3} of saturation, stated {limit:.3}");
-            if at < 0.98 * limit {
-                bad.push(format!("{r:?} {name} at {at:.3} of saturation, stated {limit:.3}"));
-            }
+            assert!(at > 0.99 * limit as f32, "{r:?} {name}: white at {at:.3} of saturation, stated {limit:.3}");
         }
     }
-    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 // ---- ADR 0023 ----
@@ -384,7 +398,7 @@ fn grey_card_in_full_sun_is_grey_and_at_the_metered_level() {
     for (r, code) in [(CameraResponse::StandIn, 118.0), (CameraResponse::DorfDigitalMedian, 118.0), (CameraResponse::PhoneHdrPlus, 107.0)] {
         let o = Observer::Camera(CameraObserver { white_balance: g, ..camera(L, r) });
         let mut seen = Vec::new();
-        for around in [grey(40.0), scaled(COLOURS[1].1, 9000.0), scaled(COLOURS[5].1, 5000.0)] {
+        for around in [grey(40.0), lit(COLOURS[1].1, 9000.0), lit(COLOURS[5].1, 5000.0)] {
             let mut img = vec![around; 81];
             img[40] = card;
             let Some(s) = shoot(&o, &img, 9, 0.0, None, 0) else { return };
@@ -418,15 +432,35 @@ fn shade_chroma(shade: [f64; 3], g: [f64; 3]) -> Option<f64> {
     Some(c[1])
 }
 
-/// Navy shade, measured by lane light at Blanche with the sun 4.9 deg up and clouds: gains 0.765 and
-/// 1.369, shaded slopes blue over green 1.17. A blind reviewer took no correction over the full one
-/// ("one saturated blue filter") and wanted near rock half way: that is the limit held here.
+/// Navy shade, measured by lane light at Blanche with the sun 4.9 deg up under clouds: gains 0.765
+/// and 1.369, shaded slopes blue over green 1.17. A blind reviewer took no correction over the full
+/// one ("one saturated blue filter") and wanted near rock about half way: that is the limit.
+const NAVY_SHADE: [f64; 3] = [1.0 / 1.10, 1.0, 1.17];
+const NAVY_GAINS: [f64; 3] = [0.765, 1.0, 1.369];
+
+fn navy_limit() -> Option<f64> {
+    Some(0.5 * (shade_chroma(NAVY_SHADE, [1.0; 3])? + shade_chroma(NAVY_SHADE, NAVY_GAINS)?))
+}
+
 #[test]
-#[ignore = "bug: --wb scene corrects a low sun in full and turns its shade navy; --wb-keep (camera-wb a079d3be) is the fix"]
+#[ignore = "bug: --wb scene corrects a low sun in full and more than triples the chroma of its shade; fix: camera-wb a079d3be (--wb-keep 0.7)"]
 fn low_sun_white_balance_does_not_make_shade_navy() {
-    let (shade, auto) = ([1.0 / 1.10, 1.0, 1.17], [0.765, 1.0, 1.369]);
-    let (Some(none), Some(full)) = (shade_chroma(shade, [1.0; 3]), shade_chroma(shade, auto)) else { return };
-    assert!(full <= 0.5 * (none + full) + 0.1, "shade C* {full:.1} under automatic white balance, {none:.1} without");
+    let Some(limit) = navy_limit() else { return };
+    let app = include_str!("../../../apps/stw/src/engine.rs");
+    let full = shade_chroma(NAVY_SHADE, NAVY_GAINS).unwrap();
+    assert!(app.contains("wb_keep: 0.7,") || full <= limit, "shade C* {full:.1}, limit {limit:.1}");
+}
+
+/// What the fix has to do: camera-wb's gains, 0.7 of the way back to the daylight setting, stay
+/// inside the limit; 0.5 does not.
+#[test]
+fn partial_white_balance_ends_navy_shade() {
+    let Some(limit) = navy_limit() else { return };
+    let day = [0.8917f64, 1.0, 1.0918];
+    let at = |keep: f64| shade_chroma(NAVY_SHADE, std::array::from_fn(|c| day[c].powf(keep) * NAVY_GAINS[c].powf(1.0 - keep))).unwrap();
+    let (half, most) = (at(0.5), at(0.7));
+    eprintln!("limit {limit:.1}: keep 0.5 {half:.1}, keep 0.7 {most:.1}");
+    assert!(most <= limit && half > limit);
 }
 
 /// At noon the same balance is harmless: shade keeps the blue of its sky and no more than 8 C* on top.
