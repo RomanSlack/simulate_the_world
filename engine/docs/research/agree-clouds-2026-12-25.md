@@ -1,6 +1,6 @@
 # Do the forms of one cloud agree?
 
-agree-clouds, 2026-12-25. Rule 4 for clouds. Tool: `layers/clouds/examples/agree.rs` (CPU twin of the march, the light in it and the shadow map, on the crate's own `density_at`). Version 2, 00:52: density, slab light, brightness by distance, step length and shadows.
+agree-clouds, 2026-12-25. Rule 4 for clouds. Tool: `layers/clouds/examples/agree.rs` (CPU twin of the march, the light in it and the shadow map, on the crate's own `density_at`). Version 3, 01:15: density, slab light, brightness by distance, step length, shadows, and the density after the repairs. Tables 1 to 5 were measured before the repairs.
 
 "q2" is swarm/clouds as merged in origin/swarm/train-clouds (f2446f23). "base" is the swarm branch at e72d1570.
 
@@ -134,6 +134,31 @@ Share of sunlight that reaches the ground (1.4 km), beam through the near form i
 | 10 deg | 0.492 | 0.506 | 0.529 | 0.115 | 0.98 / 0.95 / 0.39 |
 
 Up to 188 m the map agrees within 4 points. The wide map from high cameras takes 1.8 to 1.9 times too much light at 20 degrees and up. This is the CPU form of the map: how the GPU places and moves it is measured by air-cloudshadow (d1051d89).
+
+## Table 6: after the repairs on swarm/agree-clouds (on swarm/clouds 1786cc1e)
+
+1,600 columns. Same tool, so compare with Table 1.
+
+| Cloud | Quantity | 12 m | 94 m | 250 m | 330 m | 500 m | 750 m | 1 km | 3 km |
+|---|---|---|---|---|---|---|---|---|---|
+| Cumulus 0.35 | mean optical depth | 16.0 | 16.1 | 16.2 | 15.9 | 15.3 | 15.4 | 15.4 | 16.3 |
+| | light lost, as marched | 0.281 | 0.282 | 0.298 | 0.392 | 0.322 | 0.326 | 0.328 | 0.346 |
+| Cumulus 0.15 | mean optical depth | 5.7 | 5.8 | 5.7 | 5.8 | 6.1 | 5.9 | 5.8 | 6.0 |
+| | light lost, as marched | 0.111 | 0.112 | 0.121 | 0.188 | 0.148 | 0.146 | 0.144 | 0.149 |
+| Stratocumulus 0.7, sea | light lost, as marched | 0.696 | 0.696 | 0.697 | 0.726 | 0.673 | 0.671 | 0.670 | 0.697 |
+| Cold deck 0.7 | light lost, as marched | 0.795 | 0.789 | 0.732 | 0.757 | 0.708 | 0.711 | 0.714 | 0.713 |
+| Cirrus 0.35 (repair of the clouds lane) | mean optical depth | 0.056 | 0.058 | 0.056 | 0.056 | 0.059 | 0.059 | 0.058 | 0.058 |
+| Cirrostratus 0.95 | light lost, as marched | 0.600 | 0.602 | 0.659 | 0.712 | 0.729 | 0.747 | 0.749 | 0.805 |
+
+- Cumulus: the optical depth stays within 5 % at every footprint (before: 3.5 times thinner). Three changes: the far form takes the mean depth of the near domes (`cumulus_tau`), the skin of a dome widens to both sides with the footprint, and the split into cloud and gap is complete at 500 m instead of 1,000 m.
+- Left: a band around 330 m per pixel (about 190 km away) where 0.39 of the light is taken instead of 0.28 to 0.32: near and far density are added there, and the far share still fills the gaps.
+- Left: cirrostratus 0.95 closes with distance (0.60 to 0.73 to 0.81), the cold deck opens (0.80 to 0.71).
+
+Shadow map with the footprint held at 187.5 m (cumulus 0.35; light through, near form / map / map with 750 m footprint): 65 degrees 0.725 / 0.718 / 0.413; 45 degrees 0.705 / 0.693 / 0.384; 20 degrees 0.633 / 0.608 / 0.238; 10 degrees 0.487 / 0.454 / 0.077.
+
+Price of the denser far cumulus: it no longer has the water path of ERA5 over land but that of the domes up close (cover 0.35, 2.5 km deep: 3.3 times more). Which of the two is right is a question for satellite pictures (NOTE to orbit).
+
+Not checked: the brightness of the repaired clouds, the engine picture, the GPU time.
 
 ## How the twin was checked
 
