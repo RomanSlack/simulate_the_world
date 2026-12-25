@@ -675,19 +675,38 @@ impl Depth {
 
 /// Shapes per species.
 pub const VARIANTS: u32 = 5;
+/// Further shapes of the species grown from the light (`light.rs`): the first [`LIT`] ones.
+pub const MORE: u32 = 2;
+const LIT: u32 = 4;
+/// Crowns of this layer.
+pub const CROWNS: u32 = SPECIES.len() as u32 * VARIANTS + LIT * MORE;
 
-/// All crowns, species-major: index = species * VARIANTS + variant.
+/// Cottonwoods, box elder and peachleaf willow grow from the light (ADR 0179).
+/// STW_LIGHT_TREES=0 brings back the crowns of ADR 0094.
+fn lit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("STW_LIGHT_TREES").as_deref() != Ok("0"))
+}
+
+/// Library index of a tree with this look.
+pub fn crown_index(species: u8, look: u32) -> u32 {
+    let s = species as u32;
+    let k = look % if lit() && s < LIT { VARIANTS + MORE } else { VARIANTS };
+    if k < VARIANTS { s * VARIANTS + k } else { SPECIES.len() as u32 * VARIANTS + s * MORE + k - VARIANTS }
+}
+
+/// All crowns: species * VARIANTS + variant, then MORE of each species grown from the light.
 pub fn library() -> Vec<Crown> {
     use rayon::prelude::*;
-    // STW_LIGHT_TREES=1: cottonwoods, box elder and peachleaf willow grown from the light.
-    let lit = std::env::var("STW_LIGHT_TREES").as_deref() == Ok("1");
-    (0..SPECIES.len() as u32 * VARIANTS)
+    let own = SPECIES.len() as u32 * VARIANTS;
+    (0..CROWNS)
         .into_par_iter()
         .map(|i| {
-            let sp = &SPECIES[(i / VARIANTS) as usize];
-            let (species, variant, h) = ((i / VARIANTS) as u8, i % VARIANTS, 0.5 * (sp.height_m.0 + sp.height_m.1));
-            let lit = if lit { crate::light::crown(species, variant, h) } else { None };
-            lit.unwrap_or_else(|| grow_crown(species, variant, h))
+            let (species, variant) = if i < own { (i / VARIANTS, i % VARIANTS) } else { ((i - own) / MORE, VARIANTS + (i - own) % MORE) };
+            let sp = &SPECIES[species as usize];
+            let h = 0.5 * (sp.height_m.0 + sp.height_m.1);
+            let crown = if lit() { crate::light::crown(species as u8, variant, h) } else { None };
+            crown.unwrap_or_else(|| grow_crown(species as u8, variant, h))
         })
         .collect()
 }

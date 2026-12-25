@@ -69,6 +69,8 @@ struct Tree {
     limbs: usize,
     /// Parts of a cluster in the middle orders.
     parts: usize,
+    /// The trunk divides low: limbs leave it within this height above the fork (m).
+    crotch: f32,
 }
 
 /// Splits `idx` into at most `k` groups of near points (k-means, seeded far apart).
@@ -142,7 +144,7 @@ impl Tree {
     fn split(&mut self, idx: &[usize], lv: usize) -> Vec<Vec<usize>> {
         let k = if lv == 0 { self.limbs } else if lv == 4 { idx.len() } else { self.parts };
         let parts = cluster(&self.points, idx, k, &mut self.rng);
-        let pull = [0.95, 0.90, 0.84, 0.82, 1.0][lv];
+        let pull = [0.91, 0.88, 0.84, 0.82, 1.0][lv];
         let flat = [1.0, 1.0, self.flat + 0.15, self.flat, 1.0][lv];
         for g in &parts {
             let m = mean(&self.points, g);
@@ -183,7 +185,10 @@ impl Tree {
                 let v = centre - n;
                 let l = v.length().max(1e-3);
                 let along = v.dot(self.tangent(br, i)) / l;
-                let cost = l * (1.8 * (need - v.z / l).max(0.0) + 1.0 + 1.76 * (0.6 - along).max(0.0) + 0.35 * (along - 0.9).max(0.0) + 0.22 * used[i] + 0.1 * (used[i - 1] + used[i + 1]));
+                // Limbs never share a node of the trunk.
+                let crowd = if lv < 2 { 3.0 } else { 1.0 };
+                let high = if lv == 0 { (n.z - self.fork - self.crotch).max(0.0) * 2.0 } else { 0.0 };
+                let cost = high + l * (1.8 * (need - v.z / l).max(0.0) + 1.0 + 1.76 * (0.6 - along).max(0.0) + 0.35 * (along - 0.9).max(0.0) + crowd * (0.22 * used[i] + 0.1 * (used[i - 1] + used[i + 1])));
                 if cost < best.0 {
                     best = (cost, i);
                 }
@@ -240,7 +245,9 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
     let lean = Vec2::from_angle(rng.range(0.0, tau)) * rng.range(0.0, 0.05) * h;
     let c = lean.extend(base + rz);
     let radii = Vec3::new(rxy, rxy, rz);
-    let bulges: Vec<(Vec3, f32)> = (0..14).map(|_| (rng.unit(), rng.range(-0.22, 0.24))).collect();
+    let bulges: Vec<(Vec3, f32)> = (0..12).map(|_| (rng.unit(), rng.range(-0.32, 0.28))).collect();
+    // Shade or an old break thins one side.
+    let (weak, loss) = (Vec2::from_angle(rng.range(0.0, tau)), rng.range(0.1, 0.7));
     let mut points = Vec::with_capacity(f.branchlets);
     while points.len() < f.branchlets {
         let d = rng.unit();
@@ -250,7 +257,13 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
         let depth = 0.62 * rng.f().powf(1.4);
         let p = c + d * radii * (r * (1.0 - depth) * out);
         // The underside is in shade.
-        if d.z < -0.25 && rng.f() < 0.5 || p.z < 0.09 * h {
+        let thin = loss * d.truncate().dot(weak).max(0.0).powi(2);
+        if d.z < -0.25 && rng.f() < 0.5 || rng.f() < thin || p.z < 0.09 * h {
+            continue;
+        }
+        // No skirt around the trunk: the lowest foliage hangs at the ends of the limbs.
+        let q = (p - c) / radii;
+        if q.z < -0.3 && q.truncate().length() < 0.55 && rng.f() < 0.92 {
             continue;
         }
         points.push(p);
@@ -260,16 +273,19 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
     let many = sp.stems.0 + rng.u32() % (sp.stems.1 - sp.stems.0 + 1) > 1;
     let fork = if many { rng.range(0.02, 0.06) } else { sp.fork * rng.range(0.8, 1.3) } * h;
     let limbs = (f.limbs.0 + rng.u32() % (f.limbs.1 - f.limbs.0 + 1)) as usize;
-    let lead = rng.range(0.3, 0.9);
-    let mut t = Tree { nodes: vec![Node { p: Vec3::NEG_Z * 0.3, parent: usize::MAX, order: 0 }], points, rng, h, fork, flat: f.flat, limbs, parts: if f.branchlets > 4000 { 5 } else { 4 } };
+    // Old valley cottonwoods and box elders mostly divide low into several big stems; the rest
+    // keep one trunk up through the crown.
+    let divides = many || species != NARROWLEAF_COTTONWOOD && rng.f() < 0.65;
+    let (lead, crotch) = if divides { (rng.range(-0.9, -0.3), 0.10 * h) } else { (rng.range(0.3, 0.9), h) };
+    let mut t = Tree { nodes: vec![Node { p: Vec3::NEG_Z * 0.3, parent: usize::MAX, order: 0 }], points, rng, h, fork, flat: f.flat, limbs, parts: if f.branchlets > 4000 { 5 } else { 4 }, crotch };
     let all: Vec<usize> = (0..f.branchlets).collect();
     let parts = t.split(&all, 0);
     let top = |g: &Vec<usize>| { let m = mean(&t.points, g) - c; m.z - lead * m.truncate().length() };
     let leader = parts.iter().max_by(|a, b| top(a).total_cmp(&top(b))).unwrap();
     let high = |i: usize| { let q = t.points[i] - c; q.z - 0.3 * q.truncate().length() };
     let tip = t.points[leader.iter().copied().max_by(|&a, &b| high(a).total_cmp(&high(b))).unwrap()];
-    let up = (Vec3::Z + t.rng.unit() * 0.14).normalize();
-    let trunk = t.branch(0, up, tip, 0.03 * h, 0.014, 0);
+    let up = (Vec3::Z + t.rng.unit() * if divides { 0.26 } else { 0.14 }).normalize();
+    let trunk = t.branch(0, up, tip, 0.03 * h, if divides { 0.022 } else { 0.014 }, 0);
     t.colonise(parts, &trunk, 0);
     let Tree { mut nodes, mut rng, .. } = t;
     let n = nodes.len();
@@ -336,14 +352,23 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
             rad.push((radius[s] * 1.7).min(radius[below] * 0.85).max(radius[s]));
         }
         let mut i = s;
+        let mut way = 0.0;
         let mut wood = rad.last().copied().unwrap_or(0.0);
         loop {
             let p = nodes[i].p;
             let foot = if s == 0 { 0.75 * (-p.z.max(0.0) / (0.03 * h)).exp() } else { 0.0 };
             // Wood narrows by at most a seventh of its length, so a fork has no shoulder.
             wood = radius[i].max(wood - 0.14 * pts.last().map_or(0.0, |q: &Vec3| q.distance(p)));
+            // Where it comes out of the wood below, a branch swells.
+            way += pts.last().map_or(0.0, |q: &Vec3| q.distance(p));
+            let collar = if s > 0 {
+                let below = radius[nodes[s].parent];
+                (0.55 * (-(way - below).max(0.0) / (2.2 * radius[s])).exp()).min((0.95 * below / wood - 1.0).max(0.0))
+            } else {
+                0.0
+            };
             pts.push(p);
-            rad.push(wood * (1.0 + foot));
+            rad.push(wood * (1.0 + foot + collar));
             starts.extend(children[i].iter().skip(1));
             let Some(&k) = children[i].first() else { break };
             i = k;
@@ -396,7 +421,15 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
     let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
     let count = sp.crown_lai * std::f32::consts::PI * rxy * rxy / one / f.leaflets as f32;
     let mut shoots = Vec::new();
+    // Boughs differ: some are dense, some thin, a few dead.
+    let mut bough = vec![1.0f32; n];
     for i in 1..n {
+        let q = nodes[i].parent;
+        bough[i] = if nodes[i].order == 4 && nodes[q].order < 4 {
+            if rng.f() < 0.05 { 0.0 } else { 0.25 + 1.5 * rng.f() }
+        } else {
+            bough[q]
+        };
         let along = (nodes[i].p - nodes[nodes[i].parent].p).normalize_or(Vec3::Z);
         let q = (nodes[i].p - c) / radii;
         let lit = ((q.length() - 0.3) / 0.55).clamp(0.0, 1.0) * (0.75 + 0.25 * q.z.clamp(-1.0, 1.0));
@@ -404,7 +437,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
             let end = kids[i] == 0;
             let d = (along * if end { 1.1 } else { 0.6 } + rng.unit() * 0.9 + Vec3::Z * 0.12).normalize();
             let pieces = 1 + rng.u32() % 3;
-            let vigour = (0.12 + lit) * rng.range(0.5, 1.4) * (0.6 + 0.2 * pieces as f32);
+            let vigour = bough[i] * (0.12 + lit) * rng.range(0.5, 1.4) * (0.6 + 0.2 * pieces as f32);
             shoots.push((nodes[i].p, d, pieces, vigour));
         }
     }
@@ -442,7 +475,7 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Option<Grown> {
             let stalk = (side * 0.8 + d * if j == 0 { 0.9 } else { 0.4 } - Vec3::Z * hang).normalize();
             let face = Vec3::Z * 0.75 + out * 0.45 + rng.unit() * 0.75;
             let blade = |raw: &mut Vec<Raw>, foot: Vec3, dir: Vec3, rng: &mut Rng| {
-                let size = rng.range(0.7, 1.25);
+                let size = rng.range(0.5, 1.4);
                 let nrm = (face - dir * face.dot(dir)).normalize_or(Vec3::Z);
                 // The shader draws the petiole from the foot, then the blade.
                 raw.push((foot + dir * ((0.4 + sp.leaf.petiole()) * size * sp.blade_m), dir, nrm, size));

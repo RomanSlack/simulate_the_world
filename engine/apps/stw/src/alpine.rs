@@ -166,8 +166,8 @@ pub fn add_islands(x: &mut stw_trees_broadleaf::pass::ExtraTrees, terrain: Arc<T
     let index = |name: &str| CONIFERS.iter().position(|c| c.name == name).expect("alpine conifer") as u32;
     let (fir, spruce) = (index("subalpine fir"), index("Engelmann spruce"));
     // a crown of the pass itself: its library lies before the extra archetypes
-    use stw_trees_broadleaf::{crown::VARIANTS as OWN_VARIANTS, species::{COYOTE_WILLOW, SPECIES}};
-    let willow = (COYOTE_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(SPECIES.len() as u32 * OWN_VARIANTS);
+    use stw_trees_broadleaf::{crown::{CROWNS, VARIANTS as OWN_VARIANTS}, species::COYOTE_WILLOW};
+    let willow = (COYOTE_WILLOW as u32 * OWN_VARIANTS).wrapping_sub(CROWNS);
     let inner = x.place.clone();
     x.place = Arc::new(move |lat, lon, r| {
         let mut all = inner(lat, lon, r);

@@ -27,6 +27,7 @@ for n in $NAMES; do
     front) one $n --stand 40.695330,-111.858450,8,14 --utc $DAY "$@" & ;;
     side) one $n --stand 40.695543,-111.857900,275,12 --utc $DAY "$@" & ;;
     backlit) one $n --stand 40.695578,-111.858071,262,12 --utc 2012-06-26T01:50 "$@" & ;;
+    bare) one $n --stand 40.695543,-111.857900,275,12 --utc 2012-12-01T20:00 "$@" & ;;
     foot) one $n --stand 40.695543,-111.857900,260,-14 --utc $DAY "$@" & ;;
     bark) one $n --stand 40.695538,-111.858055,282,2 --utc $DAY "$@" & ;;
     bark5) one $n --stand 40.695534,-111.857982,262,4 --utc $DAY "$@" & ;;

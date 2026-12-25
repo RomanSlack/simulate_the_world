@@ -12,7 +12,7 @@ fn to_segment(p: Vec3, a: Vec3, b: Vec3) -> f32 {
 #[test]
 fn every_leaf_hangs_on_a_twig_and_every_twig_on_wood() {
     for species in 0..4u8 {
-        for variant in 0..5 {
+        for variant in 0..7 {
             let sp = &SPECIES[species as usize];
             let g = grow(species, variant, 0.5 * (sp.height_m.0 + sp.height_m.1)).unwrap();
             // Twigs (shoots and leaf stalks) in a grid: a leaf's foot is in reach of one.
@@ -54,7 +54,7 @@ fn every_leaf_hangs_on_a_twig_and_every_twig_on_wood() {
 #[test]
 fn no_branch_order_is_missing() {
     for species in 0..4u8 {
-        for variant in 0..5 {
+        for variant in 0..7 {
             let sp = &SPECIES[species as usize];
             let g = grow(species, variant, 0.5 * (sp.height_m.0 + sp.height_m.1)).unwrap();
             let count = |o: u8| g.orders.iter().filter(|&&x| x == o).count();

@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, taau::{MOTION, MOTION_FORMAT}, vis::VIS_DEPTH};
 
-use crate::crown::{Leaf, VARIANTS, library};
+use crate::crown::{Leaf, crown_index, library};
 use crate::far_shadow::FarShadow;
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{CLONE_THIN_M, Tree, clone_keep, clone_rank, place};
@@ -255,7 +255,7 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
     let et = enu.transpose();
     let own = trees.iter().map(|t| {
         let p = et * (t.base - anchor);
-        let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
+        let arch = crown_index(t.species, t.look[0]);
         let scale = t.height_m / lib[arch as usize].height_m;
         let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
         (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0)
