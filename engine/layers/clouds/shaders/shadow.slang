@@ -15,7 +15,7 @@ struct ShadowFrame
     float4 dv;    // xyz: step between texel rows; w: h_cam
     float4 s;     // xyz: unit direction to the sun; w: most march steps per layer
     float4 up;    // xyz: up at the camera; w: 0
-    float4 zr;    // x: shell bottom, y: shell top (m above the ellipsoid); z: 0; w: longest march step (m)
+    float4 zr;    // x: shell bottom, y: shell top (m above the ellipsoid); z: strength; w: longest march step (m)
     uint4 rows;   // x: first row, y: row count, z: march grid size, w: output scale
 };
 
@@ -211,5 +211,5 @@ float fs_resolve(VsOut i) : SV_Target
     // Fade the last 12 km into the atmosphere outside the finite map.
     uint2 d = min(px, uint2(n - 1u, n - 1u) - px);
     float w = smoothstep(0.0, 0.125 * float(n), float(min(d.x, d.y)));
-    return lerp(1.0, tr, w);
+    return lerp(1.0, tr, w * sf.zr.z);
 }
