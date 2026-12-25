@@ -41,6 +41,7 @@ struct MatFrame
     float4 steppe_up;       // xyz: up at the camera, w: distance where the steppe starts (m)
     float4 steppe_sun;      // xyz: direction to the sun, w: distance where it is complete
         float4 steppe_cover;    // xy: camera in land-cover texels, zw: 1 / size (0: no map)
+    float4 steppe_sage;     // xy: distances over which sagebrush fades in (m)
 };
 
 struct Oct
@@ -69,9 +70,10 @@ struct Oct
 [[vk::binding(12, 0)]] StructuredBuffer<float4> probe_in;    // xyz: offset from the camera lattice point (m), w: footprint (m)
 [[vk::binding(13, 0)]] RWStructuredBuffer<float4> probe_out; // 2 per point: (ratio rgb, roughness), (slope xyz per m, sigma^2)
 [[vk::binding(14, 0)]] Texture2D<float4> terrain_normal;   // terrain.normal: 0.5 + 0.5 x the normal terrain shaded with (ECEF), w 1
-[[vk::binding(15, 0)]] Texture2D<float4> land_cover;       // ecology landcover.rs: shrubs, moisture, salt, brush
+[[vk::binding(15, 0)]] Texture2D<float4> land_cover;       // ecology landcover.rs: shrubs, moisture, salt, steppe share
 [[vk::binding(16, 0)]] SamplerState land_sampler;
-[[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 256 x 256
+[[vk::binding(17, 0)]] Texture2DArray<float> ground;          // heights around the camera (m), wrapped 512 x 512
+[[vk::binding(18, 0)]] Texture2D<uint2> density;             // plants per cell / 256 on the 8.8 m nodes: shrubs, tussocks
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 
@@ -356,7 +358,13 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     float comp = 1.0 / (1.0 - 0.5 * min(m.sigma2, 0.8));
     float3 ratio = clamp(m.ratio * comp, 0.25, 2.0);
     // Gentle ground carries standing plants; `w` over 1 tells the resolve by how much.
-    float stand = F.steppe_ij.w == 0u ? 0.0 : (1.0 - smooth01(0.010, 0.030, 1.0 - dot(n, F.steppe_up.xyz))) * smooth01(F.steppe_up.w, F.steppe_sun.w, length(p));
+    // The slope is the smooth ground's: a pixel's own relief switched the plants off row by row.
+    float stand = F.steppe_ij.w == 0u ? 0.0 : smooth01(F.steppe_up.w, F.steppe_sun.w, length(p)) * cover_at(lattice_uv(p), 0.0).w;
+    if (stand > 0.0)
+    {
+        float3 slope = ground_known(lattice_uv(p)) > 0.5 ? ground_normal(p, 4.0) : n;
+        stand *= 1.0 - smooth01(0.010, 0.030, 1.0 - dot(slope, F.steppe_up.xyz));
+    }
     if (stand > 0.0)
     {
         SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
