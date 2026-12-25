@@ -28,7 +28,7 @@ struct SnowFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position
     float4 camera;          // xyz: camera ECEF (f32, lat/lon only); w: radians per pixel
-    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part
+    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part; w: 1 skips work that cannot show (STW_SNOW_LEAN)
     float4 cam_frac;        // xyz: fractional units of the camera; w: detail on (1)
     float4 sun;             // xyz: unit direction to the sun
     float4 sun_w;           // rgb: terrain's direct weight S
@@ -84,63 +84,89 @@ struct SnowFrame
 // tuft a mound round its base and, per storm wind, a tail downwind that rises to its peak at a
 // third of its length and tapers (the fence-drift profile shape), widening downwind. Summed
 // (drifts merge) and soft-capped.
-float3 drift_profile(float2 x)
+void drift_tuft(float2 x, float4 tuft, inout float sum, inout float2 cover)
 {
-    float cell = F.egrid.y;
-    float N = F.egrid.z;
-    int2 c0 = int2(floor(x / cell + 0.5 * N));
-    float sum = 0.0;
-    float2 cover = 0.0;
-    uint n = uint(F.drift.z);
-    for (uint i = 0u; i < n; i++)
+    float h_e = tuft.z, rb = tuft.w;
+    float2 d = x - tuft.xy;
+    float sm = 0.5 * rb + 0.05;
+    float mound = exp(-dot(d, d) / (2.0 * sm * sm));
+    sum += F.e_basis_n.w * h_e * mound;
+    // Filter the narrower, porous tuft footprint onto the drift grid.
+    // Store obstruction and its height moment so sun direction stays live.
+    float density = mound * mound * h_e / (h_e + sm);
+    cover += density * float2(1.0, h_e);
+    float L = min(F.egrid.w * h_e, F.e_anchor.w);
+    for (uint m = 0u; m < 2u; m++)
     {
-        int2 c = c0 + drift_offs[i];
-        if (all(c >= 0) && all(c < int(N)))
+        float share = m == 0u ? F.wind.z : F.wind.w;
+        float2 w = m == 0u ? F.wind.xy : F.wind2.xy;
+        float along = dot(d, w), across = dot(d, float2(-w.y, w.x));
+        if (share > 0.0 && along > 0.0 && along < L)
         {
-            uint key = emergent[uint(c.y) * uint(N) + uint(c.x)];
-            if (key != 0u)
-            {
-                float h_e = float(key >> 22u) * 0.002;
-                float rb = float((key >> 16u) & 63u) * 0.01;
-                float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * cell;
-                float2 d = x - tc;
-                float sm = 0.5 * rb + 0.05;
-                float mound = exp(-dot(d, d) / (2.0 * sm * sm));
-                sum += F.e_basis_n.w * h_e * mound;
-                // Filter the narrower, porous tuft footprint onto the drift grid.
-                // Store obstruction and its height moment so sun direction stays live.
-                float density = mound * mound * h_e / (h_e + sm);
-                cover += density * float2(1.0, h_e);
-                float L = min(F.egrid.w * h_e, F.e_anchor.w);
-                for (uint m = 0u; m < 2u; m++)
-                {
-                    float share = m == 0u ? F.wind.z : F.wind.w;
-                    float2 w = m == 0u ? F.wind.xy : F.wind2.xy;
-                    float along = dot(d, w), across = dot(d, float2(-w.y, w.x));
-                    if (share > 0.0 && along > 0.0 && along < L)
-                    {
-                        float t = along / L;
-                        float sw = 0.5 * rb + 0.05 * along;
-                        sum += F.e_basis_e.w * h_e * share * 6.75 * t * (1.0 - t) * (1.0 - t) * exp(-across * across / (2.0 * sw * sw));
-                    }
-                }
-            }
+            float t = along / L;
+            float sw = 0.5 * rb + 0.05 * along;
+            sum += F.e_basis_e.w * h_e * share * 6.75 * t * (1.0 - t) * (1.0 - t) * exp(-across * across / (2.0 * sw * sw));
         }
     }
-    return float3(0.3 * (1.0 - exp(-sum / 0.3)), cover);
 }
+
+// The tuft of the emergent cell c: its foot (anchor-local m), height and radius (m); height 0 = none.
+float4 drift_cell(int2 c)
+{
+    float N = F.egrid.z;
+    uint key = all(c >= 0) && all(c < int(N)) ? emergent[uint(c.y) * uint(N) + uint(c.x)] : 0u;
+    float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * F.egrid.y;
+    return float4(tc, float(key >> 22u) * 0.002, float((key >> 16u) & 63u) * 0.01);
+}
+
+// Tufts that can reach one 8 x 8 group: most emergent cells are empty, so the group looks
+// them up once (drift_offsets widened by the group, src/pass.rs) and its texels share the list.
+static const uint GROUP_OFFSETS = 640u;
+groupshared float4 group_tufts[GROUP_OFFSETS];
+groupshared uint group_count;
 
 // Bakes the drift height map once per grass anchor (src/pass.rs): DRIFT_N^2 cells of
 // DRIFT_CELL_M centred on the anchor.
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void drift_bake_cs(uint3 id : SV_DispatchThreadID)
+void drift_bake_cs(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
 {
     uint dn = uint(F.drift.x);
+    uint n = uint(F.drift.z);
+    bool shared_list = F.cam_units.w != 0;
+    if (lane == 0u)
+        group_count = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    if (shared_list)
+    {
+        float2 x0 = (float2(group.xy * 8u) + 0.5 - 0.5 * float(dn)) * F.drift.y;
+        int2 first = int2(floor(x0 / F.egrid.y + 0.5 * F.egrid.z));
+        for (uint i = lane; i < min(n, GROUP_OFFSETS); i += 64u)
+        {
+            float4 tuft = drift_cell(first + drift_offs[i]);
+            if (tuft.z > 0.0)
+            {
+                uint at;
+                InterlockedAdd(group_count, 1u, at);
+                group_tufts[at] = tuft;
+            }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= uint2(dn, dn)))
         return;
     float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
-    drift_out.Store(id.xy, float4(drift_profile(x), 0.0));
+    int2 c0 = int2(floor(x / F.egrid.y + 0.5 * F.egrid.z));
+    float sum = 0.0;
+    float2 cover = 0.0;
+    uint most = shared_list ? group_count : n;
+    for (uint i = 0u; i < most; i++)
+    {
+        float4 tuft = shared_list ? group_tufts[i] : drift_cell(c0 + drift_offs[i]);
+        if (tuft.z > 0.0)
+            drift_tuft(x, tuft, sum, cover);
+    }
+    drift_out.Store(id.xy, float4(0.3 * (1.0 - exp(-sum / 0.3)), cover, 0.0));
 }
 
 #include "bed.slang"
@@ -183,7 +209,10 @@ float poisson_inv(float lam, float u)
         return max(round(lam + sqrt(lam) * (u < .5 ? -z : z)), 0.0);
     }
     float p = exp(-lam), c = p, k = 0.0;
-    for (uint i = 1u; i < 32u; i++)
+    // Most cells hold no facet. No 24-bit draw goes past 6 deviations and 8 more facets
+    // (measured: 12 M draws, lam 1e-6 to 12, the same count as the full loop).
+    uint most = F.cam_units.w == 0 ? 32u : (u <= p ? 1u : min(uint(lam + 6.0 * sqrt(lam)) + 9u, 32u));
+    for (uint i = 1u; i < most; i++)
     {
         float more = c < u ? 1.0 : 0.0;
         p *= lam / float(i);
@@ -199,6 +228,40 @@ float glint_ratio(int3 lp, uint lvl, int3 hb, float pdir)
     float lam = max(FACETS * edge * edge * pdir, 1e-9);
     uint3 h = pcg3d(uint3(lp >> int(lvl)) ^ pcg3d(uint3(hb) + uint3(lvl * 0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u)));
     return poisson_inv(lam, (float(h.x >> 8u) + .5) / 16777216.0) / lam;
+}
+
+// Snow surface micro-relief (snow-ice-0002): drift undulations, wind ripples and
+// sastrugi as a height field h = sum a(lambda) gnoise3, wavelengths RELIEF_W (0.25 to
+// 16 m), a = RELIEF_A lambda^RELIEF_H m; the shading normal tilts by its tangential
+// gradient. Octaves fade out from 4 to 2 footprints per wavelength (ADR 0010), so the
+// relief never aliases; the lattice is offset from the cover noise's (decorrelated).
+float3 snow_relief(LatticePoint3 lp, float foot, float3 n, float3 up, inout float pockets)
+{
+    if (F.cam_frac.w <= 0.5 || F.relief.x <= 0.0)
+        return n;
+    LatticePoint3 lr = lp;
+    lr.p += int3(F.relief_off.xyz);
+    float3 grad = float3(0.0, 0.0, 0.0);
+    uint no = uint(F.misc.w);
+    for (uint o = 0u; o < no; o++)
+    {
+        uint w = F.oct[o].w;
+        float lambda = exp2(float(w) - 8.0);
+        float m = saturate((lambda / foot - 2.0) * 0.5);
+        if (w <= uint(F.relief.z) && m > 0.0)
+        {
+            OctaveSeed3 os;
+            os.s = F.oct[o].xyz;
+            os.off = F.off[o].xyz;
+            float4 g = gnoise3(lr, w, os);
+            if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
+            // gnoise3 includes the reciprocal octave size. Its gradient
+            // is per lattice unit, and the lattice has 256 units per metre.
+            grad += (F.relief.x * pow(lambda, F.relief.y) * m * 256.0) * g.yzw;
+        }
+    }
+    grad -= dot(grad, up) * up;
+    return normalize(n - grad);
 }
 
 [numthreads(8, 8, 1)]
@@ -321,38 +384,11 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     lp.p = F.cam_units.xyz + int3(ui);
     lp.sub = u - ui;
 
-    // Snow surface micro-relief (snow-ice-0002): drift undulations, wind ripples and
-    // sastrugi as a height field h = sum a(lambda) gnoise3, wavelengths RELIEF_W (0.25 to
-    // 16 m), a = RELIEF_A lambda^RELIEF_H m; the shading normal tilts by its tangential
-    // gradient. Octaves fade out from 4 to 2 footprints per wavelength (ADR 0010), so the
-    // relief never aliases; the lattice is offset from the cover noise's (decorrelated).
+    // Without a storm only the shading of the snow reads the relief, and it waits for the cover.
+    bool early = F.domain.w > 0.0 || F.cam_units.w == 0;
     float3 n_snow = n;
-    if (F.cam_frac.w > 0.5 && F.relief.x > 0.0)
-    {
-        LatticePoint3 lr = lp;
-        lr.p += int3(F.relief_off.xyz);
-        float3 grad = float3(0.0, 0.0, 0.0);
-        uint no = uint(F.misc.w);
-        for (uint o = 0u; o < no; o++)
-        {
-            uint w = F.oct[o].w;
-            float lambda = exp2(float(w) - 8.0);
-            float m = saturate((lambda / foot - 2.0) * 0.5);
-            if (w <= uint(F.relief.z) && m > 0.0)
-            {
-                OctaveSeed3 os;
-                os.s = F.oct[o].xyz;
-                os.off = F.off[o].xyz;
-                float4 g = gnoise3(lr, w, os);
-                if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
-                // gnoise3 includes the reciprocal octave size. Its gradient
-                // is per lattice unit, and the lattice has 256 units per metre.
-                grad += (F.relief.x * pow(lambda, F.relief.y) * m * 256.0) * g.yzw;
-            }
-        }
-        grad -= dot(grad, up) * up;
-        n_snow = normalize(n - grad);
-    }
+    if (early)
+        n_snow = snow_relief(lp, foot, n, up, pockets);
     float eventWet = 0.0;
     float caught = 0.0;
     if (F.domain.w > 0.0)
@@ -382,6 +418,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     }
 
     float skyAccess = 1.0, sunAccess = 1.0;
+    float3 tilt = 0.0;
     // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
     // height map, central differences one cell apart, faded with distance like the drawn tufts.
     if (F.egrid.x > 0.5 && f_ground > 0.0)
@@ -398,7 +435,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             float gn = (drift_map.SampleLevel(lin, uv + du.yx, 0.0).r - drift_map.SampleLevel(lin, uv - du.yx, 0.0).r) / (2.0 * dc);
             float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
             g3 -= dot(g3, up) * up;
-            n_snow = normalize(n_snow - g3*smoothstep(4.,6.,dist));
+            tilt = g3*smoothstep(4.,6.,dist);
             // Short contact shadow only. Longer shadows belong to lighting.
             float contact = fade * (1.0 - smoothstep(10., 18., dist));
             if (contact > 0.0)
@@ -472,6 +509,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             s = lerp(f_eff, fine, keep);
         }
     }
+    if (!early && s > 0.0)
+        n_snow = snow_relief(lp, foot, n, up, pockets);
+    if (any(tilt != 0.0))
+        n_snow = normalize(n_snow - tilt);
     float s_ground = s;
     s *= vis;
 
@@ -541,7 +582,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     L *= lerp(float3(.90,.93,.98),float3(1.07,1.05,1.02),loose);
     L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
     float3 lit = alb * L;
-    if (nlSun > 0.0 && s > 0.0)
+    float sunSeen = saturate(sun_vis.Load(int3(px, 0)));
+    if (nlSun > 0.0 && s > 0.0 && (sunSeen > 0.0 || F.cam_units.w == 0))
     {
         float nh = saturate(dot(n_snow, halfDir));
         float a2 = FACET_ALPHA * FACET_ALPHA;
@@ -557,7 +599,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         int3 hb = int3(floor(halfDir / SUN_BIN));
         float pdir = D * nh * SUN_BIN * SUN_BIN;
         float k = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), level - float(l0));
-        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * saturate(sun_vis.Load(int3(px, 0))));
+        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * sunSeen);
     }
     out_snow.Store(id.xy, float4(s * lit, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
