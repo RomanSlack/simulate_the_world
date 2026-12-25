@@ -6,9 +6,9 @@
 
 ## What the eye should see
 
-Mule's ears: patches of tall, shining, dark green leaves that stand almost upright and close the ground at knee height. Each stem carries large leaves right up to the flowers and one to four heads. The rays point up and out, so a head is a cup open to the sky, not a flat disc turned to the viewer. In bloom from early May at 1,500 m to late June at 2,700 m, brown and crisp in July. No arrow-shaped leaf bases and no grey: that is balsamroot, which flowers about four weeks earlier on drier ground.
+Mule's ears: patches of tall, shining, dark green leaves that stand almost upright and close the ground at knee height. Each stem carries large leaves right up to the flowers and one to four heads. The rays point up and out, so a head is a cup open to the sky, not a flat disc turned to the viewer. In full bloom from mid May to early June at 1,500 m and about 40 days later at 2,700 m; brown and crisp in July on the foothills. No arrow-shaped leaf bases and no grey: that is balsamroot, which flowers about four weeks earlier on drier ground.
 
-Common sunflower: a rough, branched annual, knee to head high, on bare and disturbed ground of the valley floor and the lowest foothills. Many heads of 6 to 10 cm with a dark brown disc on long bare stalks, heart-shaped dull leaves below. In bloom from August to October, when everything round it is straw. The engine does not draw it.
+Common sunflower: a rough, branched annual, knee to head high. The first world has no roads or fields (ADR 0004), so it belongs only in small patches on ground that nature laid bare: creek bars, fresh burns, animal diggings, on the valley floor and the lowest foothills. Many heads of 6 to 10 cm with a dark brown disc on long bare stalks, heart-shaped dull leaves below. In bloom from August to October, when everything round it is straw. The engine does not draw it.
 
 ## Mule's ears
 
@@ -30,7 +30,7 @@ Common sunflower: a rough, branched annual, knee to head high, on bare and distu
 | Lift of the rays above flat | 20 to 55 degrees | estimate | photos [4] |
 | Involucre | 15 to 30 mm | measured | [3] |
 | Leaf surface | glossy, thin coat of resin | measured | [3], [2] |
-| Plants per m^2 | not found; 5 in a patch, which hides about half the ground | estimate | photos show closed patches |
+| Plants per m^2 | not found; 5 in a patch, which hides 30 % of the ground from straight above (near 100 % seen from the side) | estimate; cover derived in the form test | photos show closed patches |
 | Cover share, forest plots in our own data | 3.5 % (BpS 10120), 0.3 % (BpS 10110) | measured | `layers/ecology/data/composition.csv` |
 | Stands | dense, nearly pure, most of all on heavy clay | measured | [1] |
 | Elevation | 1,360 to 3,300 m; up to 2,740 m | measured | [1]; [2] |
@@ -54,10 +54,12 @@ Common sunflower: a rough, branched annual, knee to head high, on bare and distu
 | Rays | 15 to 21; another source 20 to 40, crop included | measured | [6]; [8] |
 | Bare stalk under a head | 5 to 35 cm | measured | [6] |
 | Disc over head width | 0.30 | estimate | photos [4] |
-| Plants per m^2 | not found for Utah; 1.0 in a patch | estimate | |
+| Plants per m^2 | not found for Utah; 1.0 in a patch, 11 % cover; patches on 4 % of suitable steppe ground times weight 0.3 | estimate | small on purpose, see Limits |
 | Cover share, sagebrush plots in our own data | 1 % (BpS 10810) | measured | `composition.csv` |
 | Wasatch flowering records | 1,278 to 2,343 m, middle 95 % 1,282 to 1,904 m | measured | [4] |
 | Ground | disturbed and low ground, old fields, roadsides, railroad edges, prairie | measured | [7] |
+| Its natural places here | creek bars, burns in their first two summers, animal diggings | estimate | from "disturbed" in [7]; lead 4, ADR 0004 |
+| Open heads face | east; they stop following the sun when they open | measured | [9]; our spread of 40 degrees to each side is an estimate |
 | Emergence | late April to early June, northern Great Plains | measured | [8] |
 | Leaf days at 1,500 m: first, full, half dry, gone | 130, 190, 285, 330 | estimate, first from the row above | |
 | Dead stalks in winter | stand, bare, with dark heads | estimate | |
@@ -89,3 +91,35 @@ No measured spectrum of either plant was found. Medians of linear pixel ratios i
 | Sunflower disc | dark brown | 0.050 / 0.026 / 0.014, estimate |
 
 Withered leaf: `litter_broadleaf`, 0.227 / 0.157 / 0.096, measured on other species.
+
+## Limits
+
+- **Sunflower records come mostly from where people are.** Most present records lie along roads, paths and field edges of the valley (two of our 20 photos show paving or a path right beside the plant). They support the dates, sizes and colours, not how common the plant was before roads. Its share here is a guess, kept small.
+- People photograph first flowers more than last ones, and many years are mixed, which widens the spread.
+- Sunflowers in the records may include garden escapes, which are larger.
+
+## What the engine draws today
+
+Mule's ears, worst first: (1) it blooms 17 days too late (middle 161 against 144); (2) leaves lie as flat as balsamroot's (32 to 72 degrees, same code) where real ones stand at 55 to 80; (3) stems carry two small leaves (28 % of a basal leaf) instead of four to seven large ones; (4) heads are flat discs leaning to the south-east instead of cups open to the sky, and always one per stem; (5) 1.4 plants per m^2 in a drift leaves separate tufts, real patches close; (6) it is absent below 1,500 m, records begin at 1,291 m. Its leaf and ray colours, ray count and head width were already right within the sources.
+
+## Wiring
+
+1. `src/species.rs`: replace the WYAM row with the const. This alone fixes (1), (5) and (6). It draws 3.6 times as many plants in a drift with 3 stems instead of 5: measure the cost, fall back to `density: 2.5`.
+2. `src/mesh.rs`, `composite`, for WYAM: basal leaves from `leaves(MulesEar, ..)` (rise 0.96 to 1.40, droop 0.1 to 0.7); stem leaves are the entries with `main == false`; heads from `heads(MulesEar, ..)`, with `face` as the direction. `fn head` needs the ray lift as an argument: `lift = self.r.range(-0.12, 0.22)` becomes `Head::lift`.
+3. Mesh variants: build variant `c` from an address whose `class(..) == c`, choose it by `CLASS_PERCENT`, and use `0.91 + 0.20 * r(g[0])` for the scale in `place.rs`, as for balsamroot.
+4. Gloss: mule's ears leaves have a resin coat; lower roughness than the other forbs, about 0.35 (estimate).
+5. HEAN3 needs a 13th slot: the bloom window holds 12 species (three RGBA8 layers, `assert!(SPECIES.len() <= 12)`), so a fourth layer or a species to drop. It also needs branches: `composite` starts every stem at the root. Use `axis`, `heads`, `leaves` of the form, disc 0.30.
+6. HEAN3 placement: best is to weight it by ground laid bare (stand age of two years or less in ecology, creek bars), not by the steppe weight in the entry, which is the fallback. Do not place it along anything made by people.
+7. Leaves outside bloom: `leaves_on` and `leaf_colour`. Far tint: `cover` and `mean_reflectance`.
+
+## Sources
+
+1. [FEIS, *Wyethia amplexicaulis*](https://research.fs.usda.gov/feis/species-reviews/wyeamp)
+2. [Utah State University Extension, mulesear](https://extension.usu.edu/rangeplants/forbs-herbaceous/mulesear)
+3. [Wikipedia, *Wyethia amplexicaulis*](https://en.wikipedia.org/wiki/Wyethia_amplexicaulis), which reports the floras we could not open
+4. [iNaturalist](https://www.inaturalist.org) flowering records and 20 photos per species through its public API, elevations from [Open-Meteo](https://open-meteo.com/en/docs/elevation-api), read 2026-12-25. Photos evaluated only, none kept in git
+5. [Lady Bird Johnson Wildflower Center, WYAM](https://www.wildflower.org/plants/result.php?id_plant=WYAM)
+6. [UCLA, Santa Monica Mountains flora, *Helianthus annuus*](https://www.smmflowers.org/bloom/ANF-descriptions/Helianthus_annuus_UCLA_SantaMonicas.pdf)
+7. [Texas A&M, common sunflower](https://rangeplants.tamu.edu/plant/common-sunflower-annual-sunflower/)
+8. [Cornell weed profiles, common sunflower](https://cals.cornell.edu/weed-science/weed-profiles/common-sunflower)
+9. [UC Davis, Sunflowers move by the clock](https://www.ucdavis.edu/news/sunflowers-move-clock)
