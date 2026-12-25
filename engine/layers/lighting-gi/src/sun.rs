@@ -256,6 +256,17 @@ pub struct CloudMapping {
     pub half_m: f64,
 }
 
+impl CloudMapping {
+    /// Rows of the lookup in sun_vis.slang: map coordinate = dot(p, xyz) + w for `p` relative to
+    /// `camera`.
+    pub fn rows(&self, camera: DVec3) -> [[f32; 4]; 2] {
+        [self.axis_u, self.axis_v].map(|axis| {
+            let a = axis / (2.0 * self.half_m);
+            [a.x, a.y, a.z, 0.5 + (camera - self.centre).dot(a)].map(|x| x as f32)
+        })
+    }
+}
+
 /// Per-pixel term written instead of the combined visibility (gallery and tests).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SunDebugTerm {
@@ -1401,13 +1412,7 @@ impl SunShared {
         for (i, v) in table.iter().enumerate() {
             disc[i / 4][i % 4] = *v;
         }
-        let (cloud_u, cloud_v) = f.cloud.map_or(([0.0; 4], [0.0; 4]), |c| {
-            let o = f.camera - c.centre;
-            let s = 1.0 / (2.0 * c.half_m);
-            let au = c.axis_u * s;
-            let av = c.axis_v * s;
-            ([au.x as f32, au.y as f32, au.z as f32, (0.5 + o.dot(au)) as f32], [av.x as f32, av.y as f32, av.z as f32, (0.5 + o.dot(av)) as f32])
-        });
+        let [cloud_u, cloud_v] = f.cloud.map_or([[0.0; 4]; 2], |c| c.rows(f.camera));
         let (mode, _) = match self.mode {
             LightingMode::Live => (0u32, 1u32),
             LightingMode::HistoryFree { spp } => (1, spp),
