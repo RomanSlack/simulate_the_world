@@ -6,7 +6,7 @@ export CARGO_BUILD_JOBS=4 STW_SKIP_GPU=1
 touch layers/lighting-gi/build.rs layers/lighting-gi/shaders/*.slang layers/lighting-gi/src/*.rs apps/stw/shaders/*.slang apps/stw/src/*.rs layers/trees-broadleaf/src/pass.rs
 echo "slot at $(date +%T)"
 if [ "${TEST:-1}" = 1 ]; then
-  cargo test --release -p stw-lighting-gi --lib long_shadow -- --nocapture 2>&1 | grep -vE "^ +Compiling" | tail -60
+  cargo test --release -p stw-lighting-gi --lib -- --nocapture 2>&1 | grep -vE "^ +Compiling" | tail -60
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "tests failed at $(date +%T)"; [ "${KEEP_GOING:-0}" = 1 ] || exit 1; }
 fi
 cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A12 | tail -60

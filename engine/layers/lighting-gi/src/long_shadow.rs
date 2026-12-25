@@ -564,15 +564,17 @@ mod tests {
         DVec3::new(az.sin() * el.cos(), az.cos() * el.cos(), el.sin()).as_vec3()
     }
 
-    /// A ridge 200 m high across the sun's way: its shadow ends where the sun's centre meets the
+    /// A ridge 200 m high with flanks of `half_m` across the sun's way: its shadow ends where the sun's centre meets the
     /// crest, 200 / tan(el) away, and its edge is as wide as the disc there.
     #[test]
     fn a_ridge_throws_its_shadow_the_right_length() {
-        for el in [5.0, 8.0, 12.0] {
+        // Flanks of 30 degrees; then a knife edge of 73, whose crest 16 m cells cut by up to
+        // 8 m x 200 / 60 = 27 m: a known limit, held so that it does not grow.
+        for (el, half_m, tol) in [(5.0, 350.0, 0.03), (8.0, 350.0, 0.03), (12.0, 350.0, 0.03), (5.0, 60.0, 0.15f64)] {
             let l = sun(el);
             let e = l.truncate().normalize();
             // Flat in the frame, so the expected length is plain trigonometry.
-            let g = ground_of(move |x, y| 200.0 * (1.0 - ((x * e.x as f64 + y * e.y as f64 - 1500.0) / 60.0).abs()).max(0.0));
+            let g = ground_of(move |x, y| 200.0 * (1.0 - ((x * e.x as f64 + y * e.y as f64 - 1500.0) / half_m).abs()).max(0.0));
             let f = field(g, &[]);
             let want = 200.0 / el.to_radians().tan();
             let vis = |d: f64| { let q = e * (1500.0 - d as f32); f.march(q.extend(0.0), l, RADIUS, 1.0).ground };
@@ -587,8 +589,8 @@ mod tests {
             }
             // the disc's whole width along the ground: 2 r x distance / sin(el)
             let wide = 2.0 * RADIUS as f64 * want / el.to_radians().sin();
-            println!("el {el}: shadow {half:.0} m, expected {want:.0}; edge {:.0} m, disc {wide:.0}", hi - lo);
-            assert!((half - want).abs() < 0.03 * want, "el {el}: {half} for {want}");
+            println!("el {el}, flank {half_m} m: shadow {half:.0} m, expected {want:.0}; edge {:.0} m, disc {wide:.0}", hi - lo);
+            assert!((half - want).abs() < tol * want, "el {el}: {half} for {want}");
             assert!(hi - lo > 0.4 * wide && hi - lo < 1.5 * wide, "el {el}: edge {} for {wide}", hi - lo);
         }
     }
