@@ -925,7 +925,10 @@ FsOut fs_sun(VsOut i)
     if (dot(n, l) < 0.0)
         n = -n;
     // Sun and sky terms from the horizons (sky: lighting-gi-0010, the side facing the camera).
-    float3 n_sky = n_cam;
+    // Not the quad normal: on a skyline its quad reaches into the sky and leaves no normal at all.
+    float3 n_sky = near_normal(int2(px), p, depth, n_cam);
+    if (!(dot(n_sky, n_sky) > 0.5)) // one row of land with sky above and below
+        n_sky = -normalize(p);
     HorizonOut ho = horizon_terms(p, n_sky, footprint, jitter, true, 4u);
     o.sky_vis = float4(0.5, 0.5, 1.0, 0.0);
     if (su.sky.x != 0u && ho.ok)
