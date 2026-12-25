@@ -54,7 +54,7 @@ fn once(p: &AtmosphereParams, height_m: f64, view: [f64; 3], sun: [f64; 3], reac
             above[j][1][c] = above[j + 1][1][c] + b[c] * 50.;
         }
     }
-    let steps = 150;
+    let steps = 300;
     let ds = reach_m / steps as f64;
     for i in 0..steps {
         let s = (i as f64 + 0.5) * ds;

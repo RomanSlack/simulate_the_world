@@ -17,7 +17,7 @@
 3. **Clouds:** `clouds.sun_transmittance` with the same placement the ground uses, so a shaft meets its shadow on the ground. The shade fades out between cloud base and top.
 4. **Mountains:** a shadow-top map, 512 x 512 texels of 200 m, turned to the sun. Per point on the ground: up to which height the air is dark, and how far away the crest is (that sets the width of the edge, 0.53 degrees of sun). One pass per row on the CPU, again when the sun has moved 0.05 degrees. Horizon pages cannot do this: they hold the horizon at the surface, not for air above it.
 5. **No cost when absent:** without clouds, and with the sun above 40 degrees, nothing is recorded and the composite skips its reads (`SkyFrame.cam.w = 0`).
-6. **Switch:** `STW_AIR_SHADOW=0`, for comparison only.
+6. **Switch:** `STW_AIR_SHADOW=1` turns it on (see Consequences).
 
 ## Alternatives considered
 
@@ -31,6 +31,7 @@
 
 ## Consequences
 
+- Off unless `STW_AIR_SHADOW=1` (air-sum, 2026-12-25): in the blanche view the shaded slopes went from 5.4 to 9.8 blue over red (linear) and the exposure rose by 56%. Nobody has checked that colour against a photo.
 - Clouds shade the haze only under broken cloud: the effect fades out from 40 to 60% cover over the camera. Under a closed deck the light left is that of a clear blue sky, and the storm view came out darker and bluer than without it (air-sum, 2026-12-25). Replacing that light by the deck's (58c7c32e) was tried and was not enough.
 - Whoever changes what `ap_inscatter` holds (four bands) must follow in one line of `air_shadow.slang`.
 - `ap_froxel` stays unshaded; a caller that uses it alone (weather's fog march) subtracts `air_deficit_scaled` itself.

@@ -292,7 +292,7 @@ How strong shafts are, computed: [air-rays.md](../../docs/research/air/air-rays.
 A shadow 1 km wide and 10 km away darkens the sky by 1% side on, by over
 20% at 8 degrees from a low sun, and more haze does not make it plainer.
 Only light scattered once is removed: under a closed deck the rest is still
-as blue as under a clear sky. Switch: `STW_AIR_SHADOW=0`.
+as blue as under a clear sky. On with `STW_AIR_SHADOW=1` only.
 
 ### 2026-12-25, air-dust: dust days and seed fluff (ADR 0302 proposed)
 

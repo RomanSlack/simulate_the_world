@@ -2009,10 +2009,10 @@ impl Engine {
             let plane = cam.pos + up * (0.5 * (base + top) - h);
             Some((project_cloud_map(map, up, sun, plane), [base, top, open]))
         });
-        // ADR 0305: what shades the haze (`STW_AIR_SHADOW=0`: nothing).
+        // ADR 0305: what shades the haze. Only with `STW_AIR_SHADOW=1` until its colour is checked: shaded slopes at a low sun turn navy.
         {
             let mut air = sky_pass::AirShade::default();
-            if std::env::var("STW_AIR_SHADOW").as_deref() != Ok("0") {
+            if std::env::var("STW_AIR_SHADOW").as_deref() == Ok("1") {
                 // A column without cloud (base and top 0) costs nothing. The light left in the shade is
                 // that of a clear blue sky, wrong under a closed deck: fades out from 40 to 60% cover.
                 air.cloud = cloud_shade.map(|(m, [base, top, open])| (m, base, top, ((open - 0.4) / 0.2).clamp(0.0, 1.0))).filter(|&(_, base, top, strength)| top > base && strength > 0.0).map(|(m, base, top, strength)| {
