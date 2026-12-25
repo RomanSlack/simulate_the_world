@@ -49,7 +49,8 @@ pub fn phase_gloss(x: f32) -> f32 {
 /// One resolved leaf. `n` is the side facing the eye; `a` the wax roughness (GGX alpha).
 pub fn leaf(n: C, l: C, v: C, r: C, t: C, a: f32) -> C {
     let (nl, nv) = (dot(n, l), dot(n, v).max(1e-3));
-    let body = nl.abs() * (1.04 - schlick(nl.abs()));
+    // what the wax lets through: 1 less the lobe's own albedo, so a white leaf keeps 0.87 to 1.01
+    let body = nl.abs() * (1.0 - 0.5 * (1.0 - a) * (schlick(nl.abs()) - 0.04));
     let mut o = if nl > 0.0 { r } else { t }.map(|c| c * body);
     if nl > 0.0 {
         let hv = (0.5 + 0.5 * dot(l, v)).max(1e-6).sqrt();
@@ -95,12 +96,12 @@ pub fn clump(w: C, p: f32) -> C {
 
 /// First order of a clump toward the eye: the factor on the element's own [`phase`], the
 /// clump's hot spot included. At x = 1 nothing the eye sees lies in the clump's own shade.
-/// The mean over all directions is [`clump`] and up to 3% more (sunlight lands on the outer
-/// needles, which lose less), none of it left at w = 1.
+/// The mean over all directions is [`clump`] and up to 8% more for dark needles (sunlight
+/// lands on the outer ones, which lose less), under 0.1% more at w = 1.
 pub fn clump_one(w: C, p: f32, x: f32) -> C {
     let d = (2.0 - 2.0 * x).max(0.0).sqrt();
     let b = p * (0.171 / (0.16 + d) - 0.07);
-    map2(clump(w, p), w, |k, w| k + b - 0.065 * p * w)
+    map2(clump(w, p), w, |k, w| k + b - 0.08 * p * w)
 }
 
 /// Sunlight on a resolved needle that has already met its own shoot, per unit normal sun

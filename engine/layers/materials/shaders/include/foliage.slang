@@ -51,7 +51,8 @@ float fol_phase_gloss(float x)
 float3 fol_leaf(float3 n, float3 l, float3 v, float3 r, float3 t, float a)
 {
     float nl = dot(n, l), nv = max(dot(n, v), 1e-3);
-    float3 body = (nl > 0.0 ? r : t) * (abs(nl) * (1.04 - fol_schlick(abs(nl))));
+    // what the wax lets through: 1 less the lobe's own albedo
+    float3 body = (nl > 0.0 ? r : t) * (abs(nl) * (1.0 - 0.5 * (1.0 - a) * (fol_schlick(abs(nl)) - 0.04)));
     float hv = sqrt(max(0.5 + 0.5 * dot(l, v), 1e-6));
     float s = max(nl, 0.0);
     float nh = min((s + nv) / (2.0 * hv), 1.0);
@@ -96,7 +97,7 @@ float3 fol_clump(float3 w, float p)
 float3 fol_clump_one(float3 w, float p, float x)
 {
     float d = sqrt(max(2.0 - 2.0 * x, 0.0));
-    return fol_clump(w, p) + p * (0.171 / (0.16 + d) - 0.07 - 0.065 * w);
+    return fol_clump(w, p) + p * (0.171 / (0.16 + d) - 0.07 - 0.08 * w);
 }
 
 // Sunlight on a resolved needle that already met its own shoot, per unit normal irradiance

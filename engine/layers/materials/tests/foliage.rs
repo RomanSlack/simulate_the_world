@@ -39,7 +39,7 @@ fn phase_and_clump_keep_energy() {
             let ww = std::array::from_fn(|i| R[i] + T[i]);
             let shoot = sphere(|v| 4.0 * f::phase(R, T, dot(l, v))[c] * f::clump_one(ww, p, dot(l, v))[c]);
             let want = w * f::clump(ww, p)[c];
-            assert!((shoot / want - 1.0).abs() < 0.06 && shoot < 1.005, "p {p}: shoot {shoot} {want}");
+            assert!((shoot / want - 1.0).abs() < 0.09 && shoot < 1.005, "p {p}: shoot {shoot} {want}");
         }
     }
     let gloss = sphere(|v| 4.0 * f::phase_gloss(dot(l, v)));
@@ -71,7 +71,7 @@ fn leaf_keeps_energy() {
             let up = sphere(|v| if v[2] > 0.0 { 4.0 * v[2] * f::leaf(n, l, v, [0.5; 3], [0.46; 3], a)[0] } else { 0.0 });
             let through = sphere(|v| if v[2] > 0.0 { 4.0 * v[2] * f::leaf(n, back, v, [0.5; 3], [0.46; 3], a)[0] } else { 0.0 });
             let share = (up + through) / cos;
-            assert!(share < 1.02 && share > 0.55, "cos {cos} a {a}: {share}");
+            assert!(share < 1.01 && share > 0.85, "cos {cos} a {a}: {share}");
         }
     }
 }
