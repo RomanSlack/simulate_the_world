@@ -13,7 +13,7 @@
 
 use rayon::prelude::*;
 use std::f64::consts::PI;
-use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_SIZE, MULTISCATTER_STEPS, TRANSMITTANCE_SIZE, TRANSMITTANCE_STEPS};
 use stw_atmosphere::model::{Luts, Model, aerial_perspective, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance};
 use stw_atmosphere::phase_table::OPAC_CONTINENTAL_CLEAN;
 use stw_atmosphere::{AtmosphereParams, sun_irradiance_at};
@@ -56,7 +56,7 @@ fn main() {
     let mut m = Model::new(&p);
     m.albedo = [albedo; 3];
     let trans = build_transmittance_lut(&p, TRANSMITTANCE_SIZE[0] as usize, TRANSMITTANCE_SIZE[1] as usize, TRANSMITTANCE_STEPS as usize);
-    let (ms, msa) = build_multiscatter_lut(&p, &trans, MULTISCATTER_SIZE[0] as usize, MULTISCATTER_SIZE[1] as usize, 8, MULTISCATTER_STEPS as usize);
+    let (ms, msa) = build_multiscatter_lut(&p, &trans, MULTISCATTER_SIZE[0] as usize, MULTISCATTER_SIZE[1] as usize, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: msa };
     let pos = [0.0, 0.0, m.bottom + 2.0];
     let sky = |d: [f64; 3]| -> [f64; 3] {

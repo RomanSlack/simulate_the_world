@@ -2,6 +2,7 @@
 //! country (hour-1000). CPU only, about a second.
 
 use stw_atmosphere::AtmosphereParams;
+use stw_atmosphere::lut_pass::{MULTISCATTER_DIRS, MULTISCATTER_STEPS};
 use stw_atmosphere::model::{Luts, Model, Rgb, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance};
 use stw_atmosphere::params::SCATTERING_BAND_NONE;
 use stw_atmosphere::phase_table::OPAC_CONTINENTAL_CLEAN;
@@ -33,7 +34,7 @@ fn ratios(p: AtmosphereParams) -> Vec<[f64; 2]> {
     let mut m = Model::new(&p);
     m.albedo = [0.2; 3];
     let trans = build_transmittance_lut(&p, 256, 64, 100);
-    let (ms, msa) = build_multiscatter_lut(&p, &trans, 32, 32, 8, 20);
+    let (ms, msa) = build_multiscatter_lut(&p, &trans, 32, 32, MULTISCATTER_DIRS as usize, MULTISCATTER_STEPS as usize);
     let luts = Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: msa };
     let el = 36f64.to_radians();
     let ring = |az: f64| [el.cos() * az.to_radians().sin(), el.cos() * az.to_radians().cos(), el.sin()];
