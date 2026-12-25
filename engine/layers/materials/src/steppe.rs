@@ -1,6 +1,4 @@
-//! How many plants stan    let [shrub, tuft, size] = [shrub, tuft, size].map(|d| (d * 255.0 + 0.5) as u8);
-    let half = |d: f32| (d.clamp(0.0, 1.0) * 15.0 + 0.5) as u8;
-    [shrub, tuft, size, half(damp) << 4 | half(lc[2])] where on the valley floor (ADR 0103): the CPU side of
+//! How many plants stand where on the valley floor (ADR 0103): the CPU side of
 //! `shaders/include/steppe.slang`. The densities become bytes here, so which cell holds a plant is
 //! an integer comparison on the GPU. The formulas repeat `stands`, `pan_share`, `shrub_share` and
 //! `tuft_share` of the shader, which uses them for the mean of plants too small to draw.
@@ -63,7 +61,7 @@ pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 4] {
     let damp = (lc[1] + 0.22 * field(i, j, 16, 0x3301) + 0.28 * field(i, j, 18, 0x3302)).clamp(0.0, 1.0);
     let [shrub, tuft, size] = [shrub, tuft, size].map(|d| (d * 255.0 + 0.5) as u8);
     let half = |d: f32| (d * 15.0 + 0.5) as u8;
-    [shrub, tuft, size, half(damp) << 4 | half(lc[2].clamp(0.0, 1.0))]
+    [shrub, tuft, size, (half(damp) << 4) | half(lc[2].clamp(0.0, 1.0))]
 }
 
 #[cfg(test)]
