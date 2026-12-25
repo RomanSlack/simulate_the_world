@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use stw_flight_camera::interactive::{FrameInput, InteractiveCamera};
+use stw_flight_camera::speed::SpeedModel;
 use stw_flight_camera::{CameraState, DT, PathFile, PlanetShape, SurfaceQuery, Wgs84, evaluate_path_with};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -628,6 +629,8 @@ impl Controller {
                     Some(p) => p,
                     None => {
                         self.turned = [0.0; 3];
+                        // a jump: the near plane follows the distance here at once
+                        cam.speed = SpeedModel::new(cam.speed.k());
                         let s = step_once(cam, &mut self.body, &h, self.walk, fly, turn, surface);
                         (s.clone(), s)
                     }
