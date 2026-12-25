@@ -359,10 +359,6 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 
 Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark and leaf season: `shaders/aspen.slang`; clones and season: `layers/ecology` (`clones.rs`, `clones.slang`, `season.slang`). Review views on the pod: `tools/aspen_set.sh OUT "inside edge top far" "jun sep jan"`, one engine start per date.
 
-- Cost is the open problem: 6 to 12 ms for the tree draw plus 3 to 6 ms for the tree sun map in and above groves (L40S, shared runs, indicative), about 0.1 ms before. Not timed on the reference machine.
-- A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
-- Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
-- Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
 
 ### 2026-12-24: shade with the sun's real size (ADR 0135, swarm plant-shadows)
 
@@ -372,3 +368,11 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - Cost (RTX 4090, shared, indicative): `sun_near` 0.20 ms beside a grown tree, `shrubs.near_sun_fine` 0.10 (sage) to 0.58 ms (inside oak), resolve +0.05 to 0.09 ms.
 - Open: the shade is too blue and too dark on soil (ambient light, lane gi).
 - 2026-12-24 lake shores (view-lake). `shore.rs`: willow belts within 14 m and 2.2 m above subalpine lakes, broken into thickets, absent on steep or bare rock. New species `DRUMMOND_WILLOW` (Salix drummondiana), leaf optics estimated. Open: the shrubs read as separate balls; a thicket needs joined crowns and visible stems at the foot. [Before and after](../../gallery/2026-12-25/view-lake-03-willows.jpg).
+### 2026-12-25, col-trees, measured numbers for eight broadleaf trees
+
+The species agents' tables ([docs/research/species/](../../docs/research/species/)) replaced judged values in `species.rs`; `forms_match` holds the entries to `src/forms/*.rs`, whose own tests run with the crate.
+
+- **Which cottonwood grows** now follows height above sea level (`place::narrowleaf_per_mille`, 302 local records, crossing near 1,430 m, a soft band from 1,250 to 2,050 m). The valley floor stays mostly Fremont, the canyons are narrowleaf.
+- Fremont cottonwood 14 to 20.5 m with a broader, smaller blade; narrowleaf cottonwood 14 to 22.5 m (was 10 to 17); box elder 5.5 to 14.5 m with leaflets twice as wide; bigtooth maple 4.5 to 10.5 m, leaves without the gloss the shader adds itself; water birch in clumps of 12 to 22 stems, 0.9 as wide as tall; peachleaf willow's blades hang 10 to 25 degrees from straight down; chokecherry colours and blade.
+- Not taken: narrowleaf's measured blade (0.080 m; the tree keeps 0.095, 1.8 times the leaf memory instead of 2.8) and willow's (0.09; keeps 0.105). Both are cost, not doubt about the value.
+- Open: thickets, sprout groups, leaning trunks and young cottonwoods (`forms/*.rs` have them as pure functions, nothing calls them yet). Aspen's leaf reflectance still holds 0.02 of gloss that the shader adds again (told to lane aspen).

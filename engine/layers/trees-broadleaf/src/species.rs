@@ -139,7 +139,7 @@ pub const SPECIES: [Species; 11] = [
     Species {
         name: "Fremont cottonwood",
         symbol: "POFR2",
-        height_m: (15.0, 25.0),
+        height_m: (14.0, 20.5),
         crown_w_over_h: 0.88,
         crown_base: 0.17,
         crown_top_exp: 3.0,
@@ -154,15 +154,15 @@ pub const SPECIES: [Species; 11] = [
         droop: 0.025,
         // Old open-grown trees: FIA Utah (forest plots) median 0.017, 90th percentile 0.037
         // (n = 153); the lone tree of our reference photo has about 0.05.
-        dbh_over_h: 0.055,
+        dbh_over_h: 0.056,
         crown_lai: 4.0,
         leaf: LeafShape::Deltoid,
         leaf_len: 0.16,
         leaf_refl: [0.067, 0.101, 0.033],
         leaf_trans: [0.072, 0.098, 0.008],
         leaf_under: [0.160, 0.195, 0.140],
-        blade_m: 0.085,
-        blade_w: 0.9,
+        blade_m: 0.07,
+        blade_w: 1.15,
         blade_at: 0.3,
         bark: [0.125, 0.104, 0.082],
         furrow: 1.0,
@@ -173,10 +173,10 @@ pub const SPECIES: [Species; 11] = [
     Species {
         name: "narrowleaf cottonwood",
         symbol: "POAN3",
-        height_m: (10.0, 17.0),
+        height_m: (14.0, 22.5),
         crown_w_over_h: 0.55,
         // FIA Utah medians (n = 146): crown ratio 65%, diameter 0.022 of height.
-        crown_base: 0.38,
+        crown_base: 0.33,
         crown_top_exp: 2.0,
         fork: 0.35,
         stems: (1, 1),
@@ -187,18 +187,18 @@ pub const SPECIES: [Species; 11] = [
         children: 4,
         levels: 3,
         droop: -0.01,
-        dbh_over_h: 0.023,
+        dbh_over_h: 0.026,
         crown_lai: 3.6,
         leaf: LeafShape::Lance,
         leaf_len: 0.17,
         leaf_refl: [0.044, 0.062, 0.023],
         leaf_trans: [0.052, 0.065, 0.001],
-        leaf_under: [0.170, 0.200, 0.155],
+        leaf_under: [0.170, 0.200, 0.120],
         blade_m: 0.095,
         blade_w: 0.3,
         blade_at: 0.35,
         bark: [0.20, 0.19, 0.155],
-        furrow: 0.35,
+        furrow: 0.6,
     },
     // Acer negundo: 8 to 15 m, short trunk often divided near the ground, broad irregular
     // rounded crown; pinnate leaves of 3 to 7 ovate leaflets, light green; bark light
@@ -206,7 +206,7 @@ pub const SPECIES: [Species; 11] = [
     Species {
         name: "box elder",
         symbol: "ACNE2",
-        height_m: (7.0, 13.0),
+        height_m: (5.5, 14.5),
         crown_w_over_h: 0.9,
         // FIA Utah medians (n = 29): crown ratio 67%, stems 0.0185 of height each (this is over
         // sqrt(stems)).
@@ -225,11 +225,11 @@ pub const SPECIES: [Species; 11] = [
         crown_lai: 4.2,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.15,
-        leaf_refl: [0.059, 0.091, 0.019],
-        leaf_trans: [0.105, 0.133, 0.015],
+        leaf_refl: [0.060, 0.090, 0.020],
+        leaf_trans: [0.103, 0.134, 0.015],
         leaf_under: [0.120, 0.160, 0.095],
-        blade_m: 0.08,
-        blade_w: 0.52,
+        blade_m: 0.085,
+        blade_w: 0.60,
         blade_at: 0.38,
         bark: [0.165, 0.145, 0.115],
         furrow: 0.5,
@@ -241,11 +241,11 @@ pub const SPECIES: [Species; 11] = [
         name: "peachleaf willow",
         symbol: "SAAM2",
         height_m: (6.0, 11.0),
-        crown_w_over_h: 0.85,
-        crown_base: 0.2,
+        crown_w_over_h: 1.0,
+        crown_base: 0.12,
         crown_top_exp: 2.0,
         fork: 0.12,
-        stems: (2, 4),
+        stems: (1, 4),
         stem_spread: 0.0,
         scaffolds: (2, 3),
         scaffold_deg: 30.0,
@@ -257,9 +257,9 @@ pub const SPECIES: [Species; 11] = [
         crown_lai: 3.6,
         leaf: LeafShape::Lance,
         leaf_len: 0.2,
-        leaf_refl: [0.071, 0.098, 0.026],
-        leaf_trans: [0.064, 0.085, 0.000],
-        leaf_under: [0.185, 0.210, 0.175],
+        leaf_refl: [0.075, 0.098, 0.030],
+        leaf_trans: [0.062, 0.087, 0.000],
+        leaf_under: [0.230, 0.255, 0.190],
         blade_m: 0.105,
         blade_w: 0.24,
         blade_at: 0.35,
@@ -374,8 +374,8 @@ pub const SPECIES: [Species; 11] = [
     Species {
         name: "bigtooth maple",
         symbol: "ACGR3",
-        height_m: (4.5, 9.5),
-        crown_w_over_h: 0.72,
+        height_m: (4.5, 10.5),
+        crown_w_over_h: 0.56,
         crown_base: 0.25,
         crown_top_exp: 2.3,
         fork: 0.16,
@@ -387,18 +387,18 @@ pub const SPECIES: [Species; 11] = [
         children: 4,
         levels: 3,
         droop: 0.0,
-        dbh_over_h: 0.026,
+        dbh_over_h: 0.022,
         crown_lai: 4.0,
         leaf: LeafShape::Lobed,
         leaf_len: 0.16,
-        leaf_refl: [0.068, 0.098, 0.035],
+        leaf_refl: [0.049, 0.078, 0.015],
         leaf_trans: [0.088, 0.117, 0.000],
         leaf_under: [0.130, 0.165, 0.095],
-        blade_m: 0.09,
-        blade_w: 1.0,
+        blade_m: 0.075,
+        blade_w: 1.07,
         blade_at: 0.5,
-        bark: [0.17, 0.15, 0.125],
-        furrow: 0.4,
+        bark: [0.179, 0.156, 0.111],
+        furrow: 0.25,
     },
     // Betula occidentalis: clumps of slender stems on canyon streams, 4 to 9 m, open crowns of
     // fine drooping twigs; ovate 2.5 to 5 cm blades; bark smooth, dark red-bronze with pale
@@ -406,12 +406,12 @@ pub const SPECIES: [Species; 11] = [
     Species {
         name: "water birch",
         symbol: "BEOC2",
-        height_m: (4.0, 9.0),
-        crown_w_over_h: 0.62,
+        height_m: (3.0, 8.5),
+        crown_w_over_h: 0.9,
         crown_base: 0.18,
         crown_top_exp: 2.0,
         fork: 0.22,
-        stems: (4, 8),
+        stems: (12, 22),
         stem_spread: 0.0,
         scaffolds: (1, 3),
         scaffold_deg: 20.0,
@@ -419,15 +419,15 @@ pub const SPECIES: [Species; 11] = [
         children: 4,
         levels: 3,
         droop: 0.04,
-        dbh_over_h: 0.022,
+        dbh_over_h: 0.034,
         crown_lai: 2.8,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.12,
-        leaf_refl: [0.052, 0.086, 0.034],
-        leaf_trans: [0.062, 0.100, 0.005],
+        leaf_refl: [0.037, 0.063, 0.015],
+        leaf_trans: [0.063, 0.087, 0.002],
         leaf_under: [0.110, 0.150, 0.080],
-        blade_m: 0.048,
-        blade_w: 0.72,
+        blade_m: 0.042,
+        blade_w: 0.76,
         blade_at: 0.35,
         bark: [0.115, 0.058, 0.040],
         furrow: 0.05,
@@ -454,13 +454,13 @@ pub const SPECIES: [Species; 11] = [
         crown_lai: 3.0,
         leaf: LeafShape::Leaflet,
         leaf_len: 0.16,
-        leaf_refl: [0.046, 0.076, 0.030],
-        leaf_trans: [0.056, 0.092, 0.004],
+        leaf_refl: [0.046, 0.073, 0.019],
+        leaf_trans: [0.0748, 0.1064, 0.0043],
         leaf_under: [0.115, 0.150, 0.090],
-        blade_m: 0.075,
-        blade_w: 0.5,
-        blade_at: 0.52,
-        bark: [0.12, 0.10, 0.085],
+        blade_m: 0.076,
+        blade_w: 0.56,
+        blade_at: 0.56,
+        bark: [0.110, 0.068, 0.052],
         furrow: 0.1,
     },
     // Salix drummondiana, the common subalpine shore willow of the Wasatch (with S. boothii):
@@ -532,5 +532,36 @@ pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
         Some(OAK)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine's entries carry the measured numbers of the species' forms
+    /// (docs/research/species/). Blade sizes are left out: narrowleaf cottonwood and peachleaf
+    /// willow keep larger blades than measured, which costs fewer leaves.
+    #[test]
+    fn forms_match() {
+        use crate::forms::*;
+        macro_rules! same {
+            ($k:expr, $f:expr) => {
+                let (e, f) = (&SPECIES[$k as usize], &$f);
+                assert_eq!(e.symbol, f.symbol);
+                assert_eq!((e.height_m, e.stems), (f.height_m, f.stems), "{}", e.name);
+                assert_eq!([e.crown_w_over_h, e.crown_base, e.dbh_over_h], [f.crown_w_over_h, f.crown_base, f.dbh_over_h], "{}", e.name);
+                assert_eq!([e.leaf_refl, e.leaf_trans, e.leaf_under, e.bark], [f.leaf_refl, f.leaf_trans, f.leaf_under, f.bark], "{}", e.name);
+            };
+        }
+        same!(FREMONT_COTTONWOOD, fremont_cottonwood::ENTRY);
+        same!(NARROWLEAF_COTTONWOOD, narrowleaf_cottonwood::ENTRY);
+        same!(BOX_ELDER, box_elder::ENTRY);
+        same!(PEACHLEAF_WILLOW, peachleaf_willow::ENTRY);
+        same!(BIGTOOTH_MAPLE, bigtooth_maple::BIGTOOTH_MAPLE);
+        same!(WATER_BIRCH, birch_alder::WATER_BIRCH);
+        for e in [1000, 1300, 1430, 1600, 2000, 2400] {
+            assert_eq!(crate::place::narrowleaf_per_mille(e), narrowleaf_cottonwood::narrowleaf_per_mille(e), "{e} m");
+        }
     }
 }

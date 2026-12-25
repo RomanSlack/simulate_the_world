@@ -636,6 +636,10 @@ FsOut wood_fs(WOut i)
     Arch a = archs[i.arch];
     uint species = uint(a.crown.w);
     Spec s = specs[species];
+    // Bark patterns of the dry conifers: limber pine plates like an old fir's, juniper sheds strips
+    // like spruce scales, until they have their own.
+    if (species > 4u)
+        species = species == 5u ? 1u : 3u;
     float3 v = -normalize(i.wp);
     float3 l = fr.sun.xyz;
     float3 ng = normalize(i.n);
