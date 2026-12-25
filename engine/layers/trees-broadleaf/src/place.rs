@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
 use stw_procgen_core::{LayerSeed, ObjectKey, PlacementSpec, candidates, layer_id, survives_q};
 
-use crate::species::{SPECIES, community_species};
+use crate::species::{BOX_ELDER, COYOTE_WILLOW, FREMONT_COTTONWOOD, PEACHLEAF_WILLOW, SPECIES, community_species};
 
 /// `ecology.tree` placement level (2.2 m cells) and candidates (ecology README).
 pub const TREE_LEVEL: u8 = 22;
@@ -47,6 +47,24 @@ pub const GENET_R_M: (f64, f64) = (6.0, 18.0);
 /// Cover inside a motte is capped here (gaps between ramet clumps).
 pub const GENET_MAX_COVER: f64 = 0.9;
 
+/// Riparian groves: cottonwoods recruit in cohorts on scoured, moist bars, so mature trees
+/// stand in galleries with open bank between them (Scott, Friedman and Auble 1996, "Fluvial
+/// process and the establishment of bottomland trees"). A grove is a disc (level 16, about
+/// 140 m cells); the mapped riparian strip cuts it to the creek.
+/// Cover inside and outside is a judged landscape (ADR 0094): galleries are closed, and
+/// the mean is above the LANDFIRE class midpoint of 0.135.
+pub const GROVE_LEVEL: u8 = 16;
+pub const GROVE_STREAM: u32 = TREE_STREAM + 3;
+pub const GROVE_P: f64 = 0.8;
+pub const GROVE_R_M: (f64, f64) = (30.0, 75.0);
+pub const GROVE_COVER: f64 = 0.62;
+pub const OPEN_COVER: f64 = 0.035;
+/// Saplings and shrub willows per candidate, inside groves and between them.
+const UNDER_P: (f64, f64) = (0.032, 0.006);
+/// Understorey mix (per mille) and height range (m).
+const UNDER: [(u8, u32, (f32, f32)); 4] =
+    [(COYOTE_WILLOW, 520, (1.5, 4.0)), (BOX_ELDER, 220, (1.5, 6.0)), (PEACHLEAF_WILLOW, 140, (1.5, 5.0)), (FREMONT_COTTONWOOD, 120, (2.0, 8.0))];
+
 /// One placed tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
@@ -66,8 +84,14 @@ struct Draw {
     t24: u32,
     /// Clonal: stems only inside genets (and `t24` is the inside threshold).
     clonal: bool,
+    /// Riparian: threshold between groves, and understorey shares above both thresholds.
+    open: Option<(u32, [u32; 2])>,
     /// Cumulative species weights.
     cum: Vec<(u8, u32)>,
+}
+
+fn q24(p: f64) -> u32 {
+    (p * (1u64 << 24) as f64).round() as u32
 }
 
 /// Per community id: `Some` if this layer draws trees there.
@@ -84,8 +108,13 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
             let ea: f64 = mix.iter().map(|&(s, w)| SPECIES[s as usize].mean_crown_area() as f64 * w as f64).sum::<f64>() / total as f64;
             let clonal = mix.iter().all(|&(s, _)| SPECIES[s as usize].stem_spread > 0.0);
             let cover = if clonal { (cover / genet_share(cell_area_m2)).min(GENET_MAX_COVER) } else { cover };
-            let lambda = -(1.0 - cover).ln() / ea;
-            let p = (lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0);
+            let threshold = |cover: f64| {
+                let lambda = -(1.0 - cover).ln() / ea;
+                q24((lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0))
+            };
+            let riparian = c.name.contains("Riparian");
+            let open = riparian.then(|| (threshold(OPEN_COVER), [q24(UNDER_P.0), q24(UNDER_P.1)]));
+            let cover = if riparian { GROVE_COVER } else { cover };
             let mut acc = 0;
             let cum = mix
                 .iter()
@@ -94,7 +123,7 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
                     (s, acc)
                 })
                 .collect();
-            Some(Draw { t24: (p * (1u64 << 24) as f64).round() as u32, clonal, cum })
+            Some(Draw { t24: threshold(cover), clonal, open, cum })
         })
         .collect()
 }
@@ -110,24 +139,33 @@ pub fn genet_share(tree_cell_area_m2: f64) -> f64 {
 /// Genets near a finest-lattice point: is (i, j) inside one? Integer test on the lattice
 /// (`unit_m`: one lattice step in metres, fixed per placement run).
 pub fn in_genet(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool {
+    in_disc(pls, face, i, j, unit_m, (GENET_LEVEL, GENET_STREAM, GENET_P, GENET_R_M))
+}
+
+/// Same test for riparian groves.
+pub fn in_grove(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool {
+    in_disc(pls, face, i, j, unit_m, (GROVE_LEVEL, GROVE_STREAM, GROVE_P, GROVE_R_M))
+}
+
+fn in_disc(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64, (level, stream, p, r_m): (u8, u32, f64, (f64, f64))) -> bool {
     let eco = layer_id("ecology").unwrap();
-    let spec = PlacementSpec { layer: eco, level: GENET_LEVEL, log2_count: 0, stream: GENET_STREAM };
-    let t24 = (GENET_P * (1u64 << 24) as f64) as u32;
-    let shift = 32 - GENET_LEVEL as u32;
+    let spec = PlacementSpec { layer: eco, level, log2_count: 0, stream };
+    let t24 = (p * (1u64 << 24) as f64) as u32;
+    let shift = 32 - level as u32;
     let (gi, gj) = ((i >> shift) as i64, (j >> shift) as i64);
-    let n = 1i64 << GENET_LEVEL;
+    let n = 1i64 << level;
     for dj in -1..=1 {
         for di in -1..=1 {
             let (ci, cj) = (gi + di, gj + dj);
             if ci < 0 || cj < 0 || ci >= n || cj >= n {
                 continue;
             }
-            let cell = stw_procgen_core::CellKey { face, level: GENET_LEVEL, i: ci as u32, j: cj as u32 };
+            let cell = stw_procgen_core::CellKey { face, level, i: ci as u32, j: cj as u32 };
             for g in candidates(pls, &spec, cell) {
                 if !survives_q(g.seed[2], t24) {
                     continue;
                 }
-                let r_m = GENET_R_M.0 + (GENET_R_M.1 - GENET_R_M.0) * stw_procgen_core::rand01(g.seed[3]) as f64;
+                let r_m = r_m.0 + (r_m.1 - r_m.0) * stw_procgen_core::rand01(g.seed[3]) as f64;
                 let r = (r_m / unit_m) as i64;
                 let (dx, dy) = (i as i64 - g.i as i64, j as i64 - g.j as i64);
                 if dx * dx + dy * dy <= r * r {
@@ -139,7 +177,8 @@ pub fn in_genet(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool 
     false
 }
 
-/// Expected trees per hectare of each broadleaf community (for reports and tests).
+/// Expected trees per hectare of each broadleaf community, inside genets and groves (for
+/// reports and tests).
 pub fn density_per_ha() -> Vec<(String, f64)> {
     let a = 4.84; // m^2, a level-22 cell near 40 N (only for the report)
     draws(a)
@@ -160,6 +199,9 @@ impl<F: Fn(f64, f64) -> f64 + Sync> Ground for F {
     }
 }
 
+/// Key, lattice position, species, understorey height range, appearance seed.
+type Picked = (ObjectKey, u32, u32, u8, Option<(f32, f32)>, [u32; 4]);
+
 /// Trees within `radius_m` of (lat, lon), in key order. Stays on the centre's cube face
 /// (the Valley View is far from a face edge; cross-face enumeration is open).
 pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, ground: &dyn Ground) -> Vec<Tree> {
@@ -175,7 +217,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
     let r21 = (radius_m / (2.0 * dx)).ceil() as i64 + 3;
     // No community survives above this threshold: reject most candidates before the
     // community lookup (the result is the same).
-    let t_max = table.iter().flatten().map(|d| d.t24).max().unwrap_or(0);
+    let t_max = table.iter().flatten().map(|d| d.t24 + d.open.map_or(0, |o| o.1[0])).max().unwrap_or(0);
     // One finest-lattice step (level 32) in metres here.
     let unit_m = dx / 1024.0;
     let p0 = WGS84.surface_from_normal(n0);
@@ -202,7 +244,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
         let (x0, x1, y0, y1) = (x.saturating_sub(1), (x + 1).min(side - 1), y.saturating_sub(1), (y + 1).min(side - 1));
         (y0..=y1).any(|yy| (x0..=x1).any(|xx| flags[yy * side + xx]))
     };
-    let picked: Vec<(ObjectKey, u32, u32, u8, [u32; 4])> = (1..side - 1)
+    let picked: Vec<Picked> = (1..side - 1)
         .into_par_iter()
         .flat_map_iter(|y| {
             let mut row = Vec::new();
@@ -227,7 +269,22 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                             continue;
                         }
                         let Some(Some(d)) = table.get(id as usize) else { continue };
-                        if !survives_q(c.seed[2], d.t24) {
+                        let (tree, under) = match d.open {
+                            Some((_, u)) if in_grove(&pls, face as u8, c.i, c.j, unit_m) => (d.t24, u[0]),
+                            Some((t, u)) => (t, u[1]),
+                            None => (d.t24, 0),
+                        };
+                        if !survives_q(c.seed[2], tree + under) {
+                            continue;
+                        }
+                        if !survives_q(c.seed[2], tree) {
+                            let mut left = extra[1] % 1000;
+                            let mut k = 0;
+                            while left >= UNDER[k].1 {
+                                left -= UNDER[k].1;
+                                k += 1;
+                            }
+                            row.push((c.key, c.i, c.j, UNDER[k].0, Some(UNDER[k].2), look_seed.seed4(&c.key.words(), 0)));
                             continue;
                         }
                         if d.clonal && !in_genet(&pls, face as u8, c.i, c.j, unit_m) {
@@ -236,7 +293,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
                         let total = d.cum.last().unwrap().1;
                         let r = extra[1] % total;
                         let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
-                        row.push((c.key, c.i, c.j, species, look_seed.seed4(&c.key.words(), 0)));
+                        row.push((c.key, c.i, c.j, species, None, look_seed.seed4(&c.key.words(), 0)));
                     }
                 }
             }
@@ -245,7 +302,7 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
         .collect();
     picked
         .into_par_iter()
-        .filter_map(|(key, ci, cj, species, look)| {
+        .filter_map(|(key, ci, cj, species, young, look)| {
             let nrm = finest_to_normal(face as u8, ci as u64, cj as u64);
             let surf = WGS84.surface_from_normal(nrm);
             if (surf - p0).length() > radius_m {
@@ -255,7 +312,10 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
             let h = ground.height(lat.to_degrees(), lon.to_degrees());
             let sp = &SPECIES[species as usize];
             let u = stw_procgen_core::rand01(look[1]);
-            let height_m = sp.height_m.0 + (sp.height_m.1 - sp.height_m.0) * u;
+            // One riparian tree in four is a younger cohort.
+            let (h0, h1) = young.unwrap_or(sp.height_m);
+            let cohort = if young.is_none() && sp.stem_spread == 0.0 && look[0] >> 30 == 0 { 0.62 } else { 1.0 };
+            let height_m = (h0 + (h1 - h0) * u) * cohort;
             Some(Tree { key, base: surf + nrm * h, species, height_m, look })
         })
         .collect()

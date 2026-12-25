@@ -1150,7 +1150,8 @@ float tuft_vis_sky(float hf) { return lerp(0.32, 1.0, smoothstep(0.0, 0.78, hf))
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
 // coverage of the pixel, g = blade coverage times the direct sun's share of the blade shade
-// (light.sun_vis scales that share), a = canopy coverage of the ground under the blades (the
+// (light.sun_vis scales that share), b = the same share for the canopy's own shade (weighted
+// by the pixel share blades leave, 1 - r), a = canopy coverage of the ground under the blades (the
 // canopy writes it; ground detail is held back by it). rgb of app.surface_ldr is the shade.
 struct GrassTargets
 {
@@ -1392,8 +1393,9 @@ float vnoise(float2 x, uint2 origin)
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y) * 2.0 - 1.0;
 }
 
-float4 canopy_main(FsIn i)
+float4 canopy_main(FsIn i, out float share)
 {
+    share = 0.0;
     int2 px = int2(i.pos.xy);
     float depth = depth_tex.Load(int3(px, 0));
     if (depth <= 0.0)
@@ -1564,6 +1566,7 @@ float4 canopy_main(FsIn i)
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
+    float3 canopy_sun = float3(0.0, 0.0, 0.0); // the direct sun's part of canopy_lit
     for (uint q = 0u; q < NUM_PROFILES; q++)
     {
         float wq = (q == 4u ? montane : sh[min(q,3u)]) / grass_share;
@@ -1579,6 +1582,7 @@ float4 canopy_main(FsIn i)
             float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
             float cq = 1.0 - exp(-lam * A);
             float3 m = float3(0.0, 0.0, 0.0);
+            float3 md = float3(0.0, 0.0, 0.0);
             // Include the greener culms in the residual mean. Retain a
             // pigment floor in wet profiles that were already green.
             float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
@@ -1599,10 +1603,13 @@ float4 canopy_main(FsIn i)
                 bool round = (k & 1u) == 1u && P.t24.y != 0u;
                 float tv = dot(tg, v);
                 float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-                m += wk * leaf_shade(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
+                float3 dk;
+                m += wk * leaf_shade2(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round, dk);
+                md += wk * dk;
                 wsum += wk;
             }
             canopy_lit += wq * cq * m / max(wsum, 1e-4);
+            canopy_sun += wq * cq * md / max(wsum, 1e-4);
             cover += wq * cq;
             ground += wq * P.ground.rgb;
         }
@@ -1684,6 +1691,16 @@ float4 canopy_main(FsIn i)
         // density before projection. Only uncovered soil mixes by land share.
         opacity = hit + f0 * grass_share;
         c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
+        // The sun's share of that shade, as the blades export theirs: upright leaves under a
+        // high sun take a larger part of their light from the sky than level ground does, so a
+        // shadow scaled by the ground's split went black where the blades hand over (light-01).
+        // Shrub shadows (S) hide the sun only.
+        float3 yw = float3(0.2126, 0.7152, 0.0722);
+        float sun = dot((f0 * grass_share * gcol * fr.sun_w.rgb * max(dot(gn, L), 0.0) + fg * canopy_sun / max(cover, 1e-4)) * (1.0 - S)
+                        + fs * SHRUB_REFL * fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0), yw);
+        float sky = dot(f0 * grass_share * gcol * fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)) + fg * (canopy_lit - canopy_sun) / max(cover, 1e-4)
+                        + fs * SHRUB_REFL * fr.sky_w.rgb * 0.55, yw);
+        share = saturate(sun / max(sun + sky, 1e-6));
     }
     // debug views (STW_GRASS_DEBUG=N): 1 profiles, 2 grass share, 3 cover, 4 normal (ENU),
     // 5 interspace ground only, 6 canopy only
@@ -1708,7 +1725,8 @@ float4 canopy_main(FsIn i)
 GrassTargets canopy_fs(FsIn i)
 {
     GrassTargets o;
-    o.ldr = canopy_main(i);
-    o.surf = float4(0.0, 0.0, 0.0, o.ldr.a);
+    float share;
+    o.ldr = canopy_main(i, share);
+    o.surf = float4(0.0, 0.0, share, o.ldr.a);
     return o;
 }
