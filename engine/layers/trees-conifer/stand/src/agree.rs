@@ -235,7 +235,7 @@ fn draw_near(img: &mut Img, t: &MapTree, at: Vec3, w: &View, k: &Sky, specs: &[S
         let (axis, up, right) = (yaw(axis, rot), yaw(up, rot), yaw(right, rot));
         let base = yaw(lp * scale, rot) + at;
         let slen = (rec.c >> 8 & 255) as f32 * 0.0006 * scale;
-        let (e0, el, mut ew, n, taper);
+        let (e0, el, ew, n, taper);
         if leafy {
             let nl = s.refl[3];
             let len = slen + 0.55 * nl;
@@ -422,7 +422,7 @@ fn spire_shade(t: &Spire, c: &Hit, lit: f32, open: f32, alb: Rgb, w: &View, k: &
         rho = lerp(rho, 0.85, load);
         tau *= 1.0 - 0.5 * w.snow;
         let fill = alb[i] * (k.s[i] * k.l.z.max(0.0) + k.k[i]);
-        0.82 * k.s[i] * lit * depth * (rho * ndc.max(0.0) + tau * (-ndc).max(0.0)) + rho * depth.sqrt() * open * (k.k[i] * (0.42 + 0.28 * nc.z) + fill * 0.4)
+        0.82 * k.s[i] * lit * depth * (rho * ndc.max(0.0) + tau * (-ndc).max(0.0)) + rho * depth.sqrt() * open * (k.k[i] * (0.63 + 0.42 * nc.z) + fill * 0.4)
     })
 }
 
@@ -669,5 +669,39 @@ fn table() {
                 println!("{name} slope {slope} view {vel} sun {el} {az} | {ha:.0}/ha | near {:.2} [{}] mean {} dark {:.2} | spire {:.2} [{}] mean {} dark {:.2} | spire 3 m {:.2} mean {} | stand mean {} | bare {} | lum: spire/near crown {:.2} mean {:.2}, spire/stand {:.2}", a.cover, row(a.crown), row(a.mean), a.dark, b.cover, row(b.crown), row(b.mean), b.dark, b2.cover, row(b2.mean), row(m), row(bare), lum(b.crown) / lum(a.crown), lum(b.mean) / lum(a.mean), lum(b.mean) / lum(m));
             }
         }
+    }
+}
+
+/// Under an overcast sky, and in sun from behind and beside the camera, a spire is as bright and as
+/// blue as the near tree it takes over from at 360 m (rule 4). With `NEEDLE_LIT` blue 0.27 and
+/// a sky term of 0.42 + 0.28 n.up, spires had a third of the blue and were too dark under cloud.
+/// Against the sun they are still darker; that depends on the near needles' scattered light.
+#[test]
+fn spires_take_over_the_near_crowns_colour() {
+    let cloud = Sky { s: [0.0; 3], k: [1.0; 3], l: Vec3::Z };
+    let mut bad = Vec::new();
+    for s in 0..4u8 {
+        for (what, k) in [("cloud", cloud), ("sun behind", sky(45.0, 20.0)), ("sun beside", sky(45.0, 90.0))] {
+            let [n, f] = one_tree(s, 1, 12.0, &view(8.0, 0.385), &k);
+            let (y, b) = (lum(f.1) / lum(n.1), f.1[2] / f.1[1] / (n.1[2] / n.1[1]));
+            println!("{:16} {what:10} spire over near: luminance {y:.2}, blue over green {b:.2}", CONIFERS[s as usize].name);
+            let limit = if what == "cloud" { 0.75..=1.3 } else { 0.65..=1.5 };
+            if !limit.contains(&y) || !(0.5..=1.4).contains(&b) {
+                bad.push(format!("{} {what}: {y:.2} {b:.2}", CONIFERS[s as usize].name));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// The twin above is a copy by hand: it must be read again when these lines change.
+#[test]
+fn the_twin_copies_the_shader() {
+    let (stand, shoots) = (include_str!("../shaders/stand.slang"), include_str!("../shaders/shoots.slang"));
+    for line in ["open * (sky_k * (0.63 + 0.42 * nc.z) + fill * 0.4)", "0.82 * F.sun_w.rgb * vis * lit", "lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t))", "0.72 + 0.08 * float((c.w.y >> 26u) & 7u)"] {
+        assert!(stand.contains(line), "stand.slang no longer has: {line}");
+    }
+    for line in ["i.light.z * w * rho * 0.35 * (0.4 + 0.6 * own)", "rho * (0.62 + 0.38 * n.z) + tau * (0.62 - 0.38 * n.z)", "float soft = exp(-0.4 * depth) * (1.0 - 0.7 * sun)"] {
+        assert!(shoots.contains(line), "shoots.slang no longer has: {line}");
     }
 }

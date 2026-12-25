@@ -1160,7 +1160,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float open = sky_open(at, c.w);
                     float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
-                              + rho * sqrt(depth) * open * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
+                              + rho * sqrt(depth) * open * (sky_k * (0.63 + 0.42 * nc.z) + fill * 0.4);
                     outv = float4(lc, -4.0);
                 }
                 else

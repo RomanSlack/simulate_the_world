@@ -214,8 +214,9 @@ pub const HANDOVER_M: [f64; 2] = [420.0, 300.0];
 /// against the engine's at the same light (medians 0.048, 0.065, 0.050 and 0.073, 0.118, 0.090;
 /// the June mean holds the maple and oak among them). Red over green is 0.85, set by eye and
 /// vv014: measured needles alone give 0.74, a crown also shows twigs, bark and dead needles.
-/// Blue is conifer-a's 0.27: at 0.12 near sunlit crowns turned lime.
-pub(crate) const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.27];
+/// Blue is the same fit's 0.55: at 0.27 a spire had blue over green 0.18, the near needles 0.39 and
+/// measured ones 0.37 (docs/research/agree-conifers-2026-12-25.md).
+pub(crate) const NEEDLE_LIT: [f32; 3] = [0.77, 0.62, 0.54];
 
 pub fn handover_m() -> [f64; 2] {
     std::env::var("STW_CONIFER_HANDOVER")
