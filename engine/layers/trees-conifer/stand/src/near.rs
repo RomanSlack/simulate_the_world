@@ -110,7 +110,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "ABCO",
         form: MIXED_CONIFER,
         width: (0.391, 0.58),
-        profile: (0.18, 0.62),
+        profile: (0.125, 0.697),
         base: [0.30, 0.10, 0.04, 0.02],
         whorl_m: 0.40,
         per_whorl: (4, 5),
@@ -228,8 +228,7 @@ pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
 /// z^a (1 - z)^b / max. Real crowns are bullets, not cones: subalpine fir is widest at 0.15 of its
 /// crown and still 0.8 of that at half height (a cone: 0.5). Ferrarese, Affleck and Seielstad 2015
 /// (Silva Fennica 49(1) 1106, table 2, terrestrial lidar) for Douglas fir and subalpine fir. No
-/// measurement was found for the other two: spruce takes the fir's curve, white fir one between
-/// the two (judged). Twin of `outline` in shaders/spires.slang.
+/// measurement was found for the other two: both take the subalpine fir's curve (judged). Twin of `outline` in shaders/spires.slang.
 pub fn outline(sp: &ConiferSpecies, z: f32) -> f32 {
     let (a, b) = sp.profile;
     let z = z.clamp(0.0, 1.0);

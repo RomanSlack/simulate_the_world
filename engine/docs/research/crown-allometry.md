@@ -46,10 +46,9 @@ Radius over the largest radius at height z in the crown (0 base, 1 top) follows 
 |---|---|---|---|---|
 | Douglas fir | 0.2405 | 0.558 | 0.30 | 0.94 |
 | subalpine fir | 0.125 | 0.697 | 0.15 | 0.80 |
-| Engelmann spruce | fir's | | | proxy, judged |
-| white fir | 0.18 | 0.62 | 0.23 | proxy, judged |
+| Engelmann spruce, white fir | subalpine fir's | | | proxy, judged |
 
-A cone has 0.50 at half height. Own check (rough): 1,681 crowns segmented as isolated in the 2 Lake Blanche lidar tiles (spruce and fir, 19 to 22 points per m2), radius as the 90th percentile of the returns by height. At half the tree height the median crown keeps 0.70 to 0.72 of its largest radius, at three quarters 0.42 to 0.50. That is a bullet, not a cone. The same check gives radius over height falling from 0.34 at 3.5 to 6 m to 0.24 at 18 to 30 m: the trend agrees, but these radii are 1.5 to 2.4 times the table's. They are lone trees, and clumps of two or three stems and the shrubs under them count as one crown, so they are an upper bound and no constant was fitted to them.
+A cone has 0.50 at half height. Own check (rough): 1,681 crowns segmented as isolated in the 2 Lake Blanche lidar tiles (spruce and fir, 19 to 22 points per m2), radius as the 90th percentile of the returns by height. At half the tree height the median crown keeps 0.70 to 0.72 of its largest radius, at three quarters 0.42 to 0.50. That is a bullet, not a cone. The same check gives radius over height falling from 0.34 at 3.5 to 6 m to 0.24 at 18 to 30 m: the trend agrees, but these radii are 1.5 to 2.4 times the table's. They are lone trees, and clumps of two or three stems and the shrubs under them count as one crown, so they are an upper bound. Only the engine's open-grown variant (1.4 times the stand median) leans on them, and on the 0.23 to 0.47 of six photographed lone firs.
 
 ## Boughs
 
@@ -95,6 +94,7 @@ Share of live stems over 12.7 cm in the seven Wasatch Front counties (195 plots;
 | subalpine fir width over height, 18 m | .22 | .16 | tall firs 35% too wide |
 | spruce width over height, 6.5 m | .25 | .44 | young spruce as thin as fir, species look alike |
 | crown base by species | same for all | fir and spruce .10 to .15, Douglas fir .20 | same skirt on every conifer |
+| sapling stem below ground (`shoots.rs`) | flare exp(0.3 m / 1.8 r) | | plates 5 to 6 m in radius, bare on slopes (bug, fixed) |
 | dead conifers | 3% | 14 to 38% | stands too green and clean |
 | Fremont trunk over height | .078 | .017, 90% .037 | 1.6 m trunk on a 20 m tree |
 | narrowleaf trunk, crown base | .035, .30 | .022, .35 | trunks 1.6x too thick |

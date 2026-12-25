@@ -8,7 +8,7 @@ static const int MAP_N = 2560;    // src/map.rs MAP_N, BLOCK
 static const int MAP_BLOCK = 4;
 static const float MAX_REACH_M = 130.0; // farthest a tree is looked for along a ray (m)
 // near.rs `outline`: exponents of z and 1 - z, and 1 / the curve's maximum, by species (4 snag)
-static const float3 OUTLINE[5] = { float3(0.2405, 0.558, 1.6300), float3(0.18, 0.62, 1.5319), float3(0.125, 0.697, 1.4196), float3(0.125, 0.697, 1.4196), float3(0.0, 1.0, 1.0) };
+static const float3 OUTLINE[5] = { float3(0.2405, 0.558, 1.6300), float3(0.125, 0.697, 1.4196), float3(0.125, 0.697, 1.4196), float3(0.125, 0.697, 1.4196), float3(0.0, 1.0, 1.0) };
 // near.rs ConiferSpecies::base, by species and variant
 static const float4 CROWN_BASE[5] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05) };
 static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
