@@ -16,7 +16,7 @@ from crests_measure import L, coarse, fields, windows
 N, HALF, REACH = 128, 24, 12
 
 
-def traces(h, rng, want=3):
+def traces(h, rng, want=3, strips=False):
     c = coarse(h)
     f = fields(c)
     ok = (f["k"] * L > .3) & (f["d"] < 1.0) & (f["k2"] < f["k"] * .5)
@@ -74,7 +74,7 @@ def traces(h, rng, want=3):
         # lee: the side that looks east to north-east (wind from west to south-west)
         east = float((nx).mean())
         north = float((-ny).mean())
-        out.append((P.astype(np.float32), Q.astype(np.float32), east, north))
+        out.append((P.astype(np.float32), Q.astype(np.float32), east, north) + ((Y, X, c),) * strips)
     return out
 
 

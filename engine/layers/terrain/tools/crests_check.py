@@ -1,68 +1,86 @@
-"""The generator on the coarse surface of real windows, measured like the lidar beside it.
+"""The generator on the coarse surface of real crests, measured like the lidar beside it.
 
-    python crests_check.py BINARY OUT.npy WEST NORTH SEED COUNT TAG [fit|test]
+    python crests_check.py cache OUT.npy WEST NORTH SEED SECONDS   # strips along crests, once
+    python crests_check.py run BINARY fit|test CACHE.npz ...       # generator on them, both tables' input
+
+A strip is 128 m of crest line and 24 m to either side. The mean of each 32 m cell is taken out as
+form-sum does it (64 lattice points), so only the strip and its cells are computed.
 """
 import os
 import subprocess
 import sys
+import time
 
 import numpy as np
 from scipy import ndimage
 
-from crests_along import HALF, REACH, traces  # noqa: F401
-from crests_measure import L, coarse, fields, windows
+from crests_along import traces
+from crests_measure import windows
+
+D = "/root/l6/form-crests"
+K = np.arange(64)
+LAT = np.stack([(K + .125 / 16) / 64, ((K * 19 & 63) + .5) / 64], 1)
 
 
-def generate(binary, h, x0, y0, tag, twist=True):
-    """Coarse surface, generator, mean of each 32 m cell taken out as form-sum does."""
-    c = coarse(h)
+def fields(c, x0, y0):
     gy, gx = np.gradient(c)
     gy = -gy
     hxx, hyy, hxy = np.gradient(gx, axis=1), -np.gradient(gy, axis=0), -np.gradient(gx, axis=0)
+    return np.stack([gx, gy, hxx, hyy, hxy, c])
+
+
+def records(F, Y, X, x0, y0):
+    """10 numbers per place: x, y, gradient, curvature along, across, twist, height, rock, 0."""
+    gx, gy, hxx, hyy, hxy, c = (ndimage.map_coordinates(f, [Y, X], order=1) for f in F)
     g = np.hypot(gx, gy) + 1e-9
     dx, dy = -gx / g, -gy / g
     al = hxx * dx * dx + 2 * hxy * dx * dy + hyy * dy * dy
     ac = hxx * dy * dy - 2 * hxy * dx * dy + hyy * dx * dx
     tw = (hyy - hxx) * dx * dy + hxy * (dx * dx - dy * dy)
-    n = h.shape[0]
-    Y, X = np.mgrid[0:n, 0:n]
     k = -(al + ac) / 2 + np.hypot((al - ac) / 2, tw)
-    s = np.clip((15 * k - .4) / .5, 0, 1)
-    rock = s * s * (3 - 2 * s)
-    # rows run south, north is up: y = -(y0 + row) - 0.5, whole cells stay whole
-    rec = np.stack([x0 + X + .5, -(y0 + Y) - .5, gx, gy, al, ac, tw * twist, c, rock, 0 * c], -1).astype("<f4")
-    path = f"/root/l6/form-crests/in_{tag}.bin"
-    rec.tofile(path)
+    s = np.clip((14.5 * k - .4) / .5, 0, 1)
+    return np.stack([x0 + X + .5, -(y0 + Y) - .5, gx, gy, al, ac, tw, c, s * s * (3 - 2 * s), 0 * c], -1).astype("<f4")
+
+
+if sys.argv[1] == "cache":
+    tile, w0, n0, seed, secs = sys.argv[2:7]
+    out, t0 = {k: [] for k in "PQENTZRMC"}, time.time()
+    for x, y, e, n, h in windows(tile, float(w0), float(n0), seed=int(seed), count=9999):
+        if time.time() - t0 > float(secs):
+            break
+        for p, q, ea, no, (Y, X, c) in traces(h, np.random.default_rng(int(x + y)), strips=True):
+            F = fields(c, x, y)
+            r = records(F, Y, X, x, y)
+            cy, cx = np.floor((Y + .5) / 32).astype(int), np.floor((X + .5) / 32).astype(int)
+            ids = cy * 64 + cx
+            m = np.stack([records(F, (i // 64 + LAT[:, 1]) * 32 - .5, (i % 64 + LAT[:, 0]) * 32 - .5, x, y) for i in range(4096)
+                          if (ids == i).any()])
+            names = np.array([i for i in range(4096) if (ids == i).any()])
+            m = np.concatenate([m, np.zeros((60 - len(m),) + m.shape[1:], "f4")])      # a strip meets under 60 cells
+            idx = np.searchsorted(names, ids)
+            u, v = (X + .5) / 32 % 1, (Y + .5) / 32 % 1
+            b = 900 * (u * (1 - u) * v * (1 - v)) ** 2
+            for k, val in zip("PQENTZRMC", (p, q, ea, no, (int(e // 1000) + int(n // 1000)) % 3 == 0, p.mean(), r, m,
+                                            np.stack([idx, b]).astype("f4"))):
+                out[k].append(val)
+    np.savez(f"{D}/strip_{seed}.npz", **out)
+    print(seed, "strips", len(out["P"]))
+else:
+    binary, split = sys.argv[2], sys.argv[3] == "test"
+    z = [np.load(p) for p in sys.argv[4:]]
+    pick = [a["T"] == split for a in z]
+    a = {k: np.concatenate([q[k][m] for q, m in zip(z, pick)]) for k in "PQENTZRMC"}
+    n = len(a["P"])
+    path = f"{D}/strips_in_{sys.argv[3]}.bin"
+    np.concatenate([a["R"].reshape(-1, 10), a["M"].reshape(-1, 10)]).tofile(path)
     r = subprocess.run([binary, "grid_from_file", "--nocapture"], env=dict(os.environ, STW_CRESTS_IN=path), capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    raw = np.fromfile(path + ".out", "<f4").reshape(n, n).astype(np.float64)
-    m = raw.reshape(n // L, L, n // L, L).mean((1, 3))
-    t = (np.arange(L) + .5) / L
-    b = 30 * t * t * (1 - t) ** 2
-    dh = raw - np.kron(m, np.outer(b, b))
-    return c, dh, m, [ln for ln in r.stdout.splitlines() if "ns per" in ln]
-
-
-if __name__ == "__main__":
-    binary, tile, w0, n0, seed, count, tag = sys.argv[1:8]
-    want = dict(fit=0, test=1).get(sys.argv[8] if len(sys.argv) > 8 else "", None)
-    keys = "PQENTZ"
-    real, made = {k: [] for k in keys}, {k: [] for k in keys}
-    means, say = [], []
-    for x, y, e, n, h in windows(tile, float(w0), float(n0), seed=int(seed), count=int(count)):
-        split = (int(e // 1000) + int(n // 1000)) % 3 == 0
-        if want is not None and split != want:
-            continue
-        a = traces(h, np.random.default_rng(int(x + y)))
-        if not a:
-            continue
-        c, dh, m, say = generate(binary, h, x, y, tag)
-        means.append(np.abs(m).max())
-        b = traces(c + dh, np.random.default_rng(int(x + y)))
-        for dst, t in ((real, a), (made, b)):
-            for p, q, ea, no in t:
-                for k, v in zip(keys, (p, q, ea, no, split, p.mean())):
-                    dst[k].append(v)
-    np.savez(f"/root/l6/form-crests/real_{tag}.npz", **real)
-    np.savez(f"/root/l6/form-crests/made_{tag}.npz", **made)
-    print(tag, "windows", len(means), "worst cell mean before removal", f"{max(means):.2f} m, median {np.median(means):.2f}", *say)
+    o = np.fromfile(path + ".out", "<f4")
+    raw, mean = o[:a["Q"].size].reshape(a["Q"].shape), o[a["Q"].size:].reshape(n, 60, 64).mean(2)
+    idx = a["C"][:, 0].astype(int)
+    dh = raw - np.take_along_axis(mean, idx.reshape(n, -1), 1).reshape(idx.shape) * a["C"][:, 1]
+    keep = {k: a[k] for k in "ENTZ"}
+    np.savez(f"{D}/real_{sys.argv[3]}.npz", P=a["P"], Q=a["Q"], **keep)
+    np.savez(f"{D}/made_{sys.argv[3]}.npz", P=a["Q"] + dh, Q=a["Q"], **keep)
+    print("strips", n, "cell means taken out: median", np.median(np.abs(mean[mean != 0])).round(2), "p95", np.quantile(np.abs(mean[mean != 0]), .95).round(2),
+          "m,", *[ln for ln in r.stdout.splitlines() if "ns per" in ln])

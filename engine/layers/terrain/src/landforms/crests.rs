@@ -1,18 +1,16 @@
 //! Ridge crests from 32 m down to 2 m (stream 11, docs/research/landforms/crests.md).
 //!
-//! The coarse surface rounds a crest into a parabola about 30 m wide. The real one is two straight
-//! flanks that meet in a small round: this file puts that section back, lets the crest line wander, and
-//! breaks it into blocks along the joints. All sizes follow from the coarse curvature, because the flank
-//! slope does (lidar: slope = 14 to 15 m times curvature), and steeper flanks have sharper, rougher crests.
+//! 32 m cell means round a crest off over about 29 m to either side. The real one is two straight flanks
+//! that meet in a small round: this file puts that section back, lets the crest line wander, and breaks
+//! it into blocks along the joints. All sizes follow from the flank slope, which the coarse curvature
+//! gives (lidar: slope = 14.5 m times curvature): steeper flanks have sharper and rougher crests.
 #[cfg_attr(not(test), allow(unused_imports))]
 mod site;
 use site::*;
 
 const STREAM: u32 = 11 * 256;
-/// Half width of the coarse parabola, m (measured: median flank slope over curvature).
-const HALF: f32 = 16.0;
-/// Where the crest ends, m from its line.
-const REACH: f32 = 28.0;
+/// How far from the line the coarse surface is bent, m: twice the measured flank slope over curvature.
+const WIDE: f32 = 29.0;
 /// Bedding strike on the Wasatch front, azimuth 70.1 degrees (scout-fracture): blocks lie along it and,
 /// every other level, square to it. (east, north).
 const STRIKE: [f32; 2] = [0.940_3, 0.340_4];
@@ -20,23 +18,29 @@ const STRIKE: [f32; 2] = [0.940_3, 0.340_4];
 /// The coarse crest nearest to a place, from the second-order surface around it.
 #[derive(Clone, Copy, Debug)]
 pub struct Crest {
-    /// Curvature across the crest, 1/m, positive.
-    pub k: f32,
+    /// Slope of the flanks, rise over run.
+    pub slope: f32,
     /// Unit vector (east, north) across the crest; its sign does not matter.
     pub n: [f32; 2],
-    /// Metres along `n` from the place to the crest line.
-    pub to: f32,
+    /// Distance to the crest line along `n` over [`WIDE`], -1 to 1. At 1 there is no crest here.
+    pub t: f32,
 }
 
 /// `twist`: mixed second derivative along the fall and along (-down.y, down.x), 1/m.
+///
+/// The curvature of the coarse surface falls from k0 on the line to 0 at `WIDE`, so gradient over
+/// curvature is not the distance. With u = 1 - |t|: g = k0 WIDE (1 - u u) / 2 and k = k0 u, solved for u.
 pub fn crest(s: &Site, twist: f32) -> Crest {
     let (d, [a, c]) = (s.down(), s.curv);
-    let half = ((a - c) * 0.5).hypot(twist);
-    let k = half - (a + c) * 0.5;
+    let k = ((a - c) * 0.5).hypot(twist) - (a + c) * 0.5;
+    if k <= 1e-4 { return Crest { slope: 0.0, n: [1.0, 0.0], t: 1.0 }; }
     let phi = 0.5 * (2.0 * twist).atan2(a - c) + std::f32::consts::FRAC_PI_2;
     let (y, x) = phi.sin_cos();
     let n = [x * d[0] - y * d[1], x * d[1] + y * d[0]];
-    Crest { k, n, to: -s.slope() * x / k.max(1e-4) }
+    let g = -s.slope() * x;
+    let q = g.abs() / (k * WIDE);
+    let u = 1.0 / (q + (q * q + 1.0).sqrt());
+    Crest { slope: g.abs() + 0.5 * k * u * WIDE, n, t: (1.0 - u).copysign(g) }
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -50,7 +54,7 @@ fn blocks(s: &Site, seed: [u32; 4], hard: f32) -> (f32, [f32; 2]) {
     let edge = 3.0 + 11.0 * hard;
     let (mut h, mut w) = (0.0, [0.0; 2]);
     for (o, level) in [19u32, 20, 21, 22].into_iter().enumerate() {
-        let size = s.metric[0][0].hypot(s.metric[0][1]) / (1u32 << (level - COARSE)) as f32;
+        let size = s.width(level);
         let along = if o % 2 == 0 { STRIKE } else { [-STRIKE[1], STRIKE[0]] };
         let (mut sum, mut v) = (0.05, [0.0f32; 3]);
         for (ci, cj) in s.around(level) {
@@ -83,31 +87,31 @@ const SHIFT_M: [f32; 4] = [5.5, 2.5, 1.2, 0.6];
 
 /// Height added, m, before the mean of the level-18 cell is taken out.
 pub fn raw_at(s: &Site, c: Crest, seed: [u32; 4]) -> f32 {
-    let near = 1.0 - (c.to / REACH).powi(2);
-    if c.k < 0.003 || near <= 0.0 { return 0.0; }
-    let slope = (HALF * c.k).min(1.6);
+    let t = c.t.abs();
+    let near = (1.0 - t * t).powi(2);
+    if near < 1e-4 || c.slope < 0.03 { return 0.0; }
+    let slope = c.slope.min(1.6);
     let hard = 0.5 * (s.rock + smooth(0.4, 0.9, slope));
     let (h, w) = blocks(s, seed, hard);
-    // The parabola goes, two flanks with a round top of radius `r` come. It ends smoothly at HALF.
-    let inside = (1.0 - (c.to / HALF).powi(2)).max(0.0);
-    let e = c.to + (w[0] * c.n[0] + w[1] * c.n[1]) * inside * inside;
+    let to = c.t * WIDE;
+    let e = to + (w[0] * c.n[0] + w[1] * c.n[1]) * near;
     let soft = if s.ground == Ground::Shale { 1.5 } else { 1.0 };
-    let r = (soft * 0.95 * slope.powf(-1.2)).clamp(0.5, 6.0);
-    let lift = if inside > 0.0 { (c.to * c.to + HALF * HALF) / (2.0 * HALF) - e.hypot(r) } else { 0.0 };
-    let far = HALF.hypot(r);
-    let edge = HALF - far;
-    let lift = if inside > 0.0 { lift - edge * (1.0 - inside) } else { 0.0 };
-    // What the crest gains the flanks give: the area of the lift goes into a wide shallow lobe, so little
-    // is left for the mean per cell to correct.
-    let area = HALF * HALF * 4.0 / 3.0 - HALF * far - r * r * (HALF / r).asinh() - edge * HALF * 2.0 / 3.0;
-    slope * (lift - area / (REACH * 16.0 / 15.0) * near * near) + h * slope.powf(1.2) * near * near
+    let r = (soft * ROUND * slope.powf(-1.2)).clamp(0.5, 8.0);
+    // Two flanks with a round top of radius `r` come, the bent coarse section goes; equal at WIDE.
+    let far = WIDE.hypot(r);
+    let lift = far - 2.0 * WIDE / 3.0 + to * to * (1.0 - t / 3.0) / WIDE - e.hypot(r);
+    // What the crest gains the flanks give, so little is left for the mean per cell to correct.
+    let area = 2.0 * WIDE * (far - 5.0 * WIDE / 12.0) - WIDE * far - r * r * (WIDE / r).asinh();
+    slope * (lift - area / (WIDE * 16.0 / 15.0) * near) + h * slope.powf(1.2) * near
 }
+/// Radius of the crest's round top at a flank slope of 1, m.
+const ROUND: f32 = 1.1;
 
 pub fn raw(s: &Site, seed: [u32; 4]) -> f32 { raw_at(s, crest(s, 0.0), seed) }
 
-/// How much this place is a crest: coarse curvature over about 1/100 m and within 28 m of the line.
+/// How much this place is a crest.
 pub fn weight(s: &Site) -> f32 { weight_at(crest(s, 0.0)) }
-pub fn weight_at(c: Crest) -> f32 { smooth(0.006, 0.015, c.k) * (1.0 - smooth(20.0, REACH, c.to.abs())) }
+pub fn weight_at(c: Crest) -> f32 { smooth(0.05, 0.2, c.slope) * (1.0 - smooth(0.7, 1.0, c.t.abs())) }
 
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     Relief { dh: zero_mean(s, |p| weight(p) * raw(p, seed)), ..Default::default() }

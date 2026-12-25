@@ -119,3 +119,17 @@ if __name__ == "__main__":
             if m.sum() > 500:
                 a, b = f["d"][m], np.minimum(d[m], 40)
                 print(f"{e:.0f} {n:.0f} n {int(m.sum())} corr {np.corrcoef(a, b)[0, 1]:.2f} median error {np.median(np.abs(a - b)):.2f} m p90 {np.quantile(np.abs(a - b), .9):.2f}")
+    elif sys.argv[1] == "radar":
+        # Outside the lidar the page is a 30 m radar surface: half the power left at 80 m (band-30-10).
+        # The same crests through that blur: how much flatter does the coarse curvature come out?
+        a, b, s = [], [], []
+        for x, y, e, n, h in windows(sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), count=60, seed=9):
+            f = fields(coarse(h))
+            q = fields(coarse(ndimage.gaussian_filter(h, 10.6)))
+            m = (f["k"] * L > .4) & (f["d"] < 1)
+            m[:128] = m[-128:] = m[:, :128] = m[:, -128:] = False
+            a.append(f["k"][m]); b.append(q["k"][m]); s.append(q["d"][m])
+        a, b, s = map(np.concatenate, (a, b, s))
+        for lo, hi in ((.4, .7), (.7, 1.2), (1.2, 3)):
+            m = (a * L >= lo) & (a * L < hi)
+            print(f"k32 {lo}-{hi}: n {int(m.sum())} k radar / k lidar means p25 50 75", np.quantile(b[m] / a[m], [.25, .5, .75]).round(2), "crest moved p50 p90 m", np.quantile(s[m], [.5, .9]).round(1))
