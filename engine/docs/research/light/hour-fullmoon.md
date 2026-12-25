@@ -14,11 +14,11 @@ Place: Mount Olympus viewpoint, 40.656 N 111.835 W. Clear air of `natural_presen
 | Phase angle seen from here | 5.1 deg, waxing | 3.4 deg, waxing |
 | Moonlight outside the air | 0.277 lx | 0.414 lx |
 | Beam at the ground, facing it | 0.173 lx | 0.339 lx |
-| On the level: beam + sky | 0.070 + 0.021 = **0.091 lx** | 0.319 + 0.048 = **0.367 lx** |
-| Sky at the zenith | 2.8 mcd/m2 (19.0 mag/arcsec2) | 18.8 mcd/m2 (16.9; the Moon is 20 deg away) |
-| Sky 3 deg up, away from the Moon | 15 mcd/m2 | 29 mcd/m2 |
-| Faintest star, naked eye | 5.0 mag | 4.1 mag |
-| Catalogue stars that bright, whole sphere | 1,630 (8,894 to mag 6.5) | 578 |
+| On the level: beam + sky | 0.070 + 0.022 = **0.092 lx** | 0.319 + 0.050 = **0.369 lx** |
+| Sky at the zenith | 3.0 mcd/m2 (18.9 mag/arcsec2) | 19.1 mcd/m2 (16.9; the Moon is 20 deg away) |
+| Sky 3 deg up, away from the Moon | 17 mcd/m2 | 31 mcd/m2 |
+| Faintest star, naked eye | 4.9 mag | 4.1 mag |
+| Catalogue stars that bright, whole sphere | 1,630 to mag 5.0 (8,894 to 6.5) | 578 |
 | Moon radius, so the full width of a shadow edge | 0.250 deg: 8.7 mm per metre | 0.283 deg: 9.9 mm per metre |
 
 Winter gives four times the light of summer on level ground: height (2.3x), distance (1.3x),
@@ -30,12 +30,12 @@ clearer air path (1.3x) and phase (1.2x). Above that comes the snow.
 |---|---|---|---|
 | Full over half Moon, outside the air | 12.8 [1]; 12.8 [2] (1.5 against 90 deg) | 10.6 | 12.8 |
 | Light at 1.5 / 3 / 5 / 10 / 30 / 60 / 90 deg, lx | .391 .337 .303 .254 .151 .073 .031 [2] | .305 .294 .281 .249 .154 .072 .029 | .393 .345 .308 .258 .155 .075 .031 |
-| Facing the Moon, 14 Nov 2016, 55.5 deg up | 0.30 lx [3] | | 0.263 beam alone; with the sky: test queued, not run yet |
-| On the level, same | 0.26 lx [3] | | |
-| Typical summer full Moon, level | 0.05 to 0.10 lx [1][3] | 0.087 | 0.091 |
+| Facing the Moon, 14 Nov 2016, 55.5 deg up | 0.30 lx [3] | same: the laws cross at this phase, 7.5 deg | 0.311 |
+| On the level, same | 0.26 lx [3] | same | 0.257 |
+| Typical summer full Moon, level | 0.05 to 0.10 lx [1][3] | 0.087 | 0.092 |
 | Reflectance 440 over 555 nm, 1.5 / 90 deg | 0.84 / 0.74 [2] | a blackbody of B-V 0.92 | 0.83 / 0.76 |
 | Moonlight blue over red (Rec.709) | follows from [2] | 0.54 | 0.64 |
-| Zenith sky, clear full Moon | 4.3 to 6.9 mcd/m2, Potsdam, with town light [4] | | 2.8 (24 deg up), 9.2 (60 deg up) |
+| Zenith sky, clear full Moon | 4.3 to 6.9 mcd/m2, Potsdam, with town light [4] | | 3.0 (24 deg up), 9.3 (60 deg up) |
 | Moonless clear ground | 0.7 to 3 mlx [1] | 2 mlx floor | same |
 
 [1] Hanel et al. 2018, arXiv 1709.09558, Table 1. [2] LIME ATBD D5, 2025 (lime.uva.es), Table 2,
@@ -46,8 +46,8 @@ are not used.
 
 ## What was wrong
 
-1. **No opposition surge.** The law `0.026 a` in magnitudes misses 28% of light at 1.5 deg, 15% at
-   3 deg, 8% at 5 deg, and right within 3% from 10 to 75 deg. Fixed: `celestial/src/moonlight.rs`.
+1. **No opposition surge.** The Moon is 28% brighter than the law `0.026 a` in magnitudes at 1.5 deg, 15%
+   at 3 deg, 8% at 5 deg, and within 4% of it from 10 to 75 deg. Fixed: `celestial/src/moonlight.rs`.
 2. **Moonlight too yellow.** The colour came from a blackbody with the Moon's B-V. The Moon is
    reddened sunlight, not a glowing body: blue over red is 0.64, not 0.54. Fixed in the same law,
    with the reddening growing from full to half Moon.
@@ -60,8 +60,6 @@ are not used.
   January snow is bright enough for a trace of colour.
 - The sky is bluer than the moonlight (blue over red 1.3 against 0.64) but at 3 to 30 mcd/m2 a camera
   records that colour and the eye hardly does.
-- Eye observer, reasoned from `eye.rs`: at 15 mcd/m2 cones carry about 4% of the displayed signal and
-  mid ground lands near code 60 of 255: dark, not crushed.
 
 ## In the app (ran on pod 6, RTX 4090, binary before this change, clear sky, warm 120)
 
@@ -76,12 +74,10 @@ are not used.
 | vv014, eye | | 18 / 46 / 70 | grey-blue, nothing crushed |
 | Snow, eye | | 39 / 55 / 68 | too flat: note to camera |
 
-Beam and sky at the ground in the app, July, old law: 0.168 and 0.018 lx (floor included); the CPU
-models with the old law give 0.165 and 0.020. January 2027 has no snow field: note to season-winter.
+Beam and sky at the ground, July, old law, green x 683: app 0.168 and 0.018 lx, CPU models 0.165 and 0.020.
+January 2027 has no snow field: note to season-winter.
 
 ## Left open
 
-- Libration (up to 7% [USGS ROLO page]) and eclipses: the law stops at 1.5 deg, so the partial eclipse
-  of 28 August 2026 would be drawn as a full Moon.
-- The Moon's disc has no maria. Under 1.5 deg no data were used.
-- No published chromaticity of a moonlit sky was found tonight: the sky colour is the model's.
+- Libration (up to 7%, USGS ROLO page), eclipses (the partial one of 28 August 2026 would be drawn as
+  a full Moon; date from memory), maria on the disc, and any published colour of a moonlit sky.
