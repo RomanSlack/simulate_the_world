@@ -42,6 +42,11 @@ fn table() -> Vec<[[f32; 2]; 3]> {
         .collect()
 }
 
+/// The limit of 95 % of the light, as in the shader.
+fn spare_light(all: Vec3) -> Vec3 {
+    (0.95 / all.max(Vec3::splat(0.95))).min(Vec3::ONE)
+}
+
 /// Petal and green cover and their direct and sky colour.
 #[derive(Clone, Copy, Debug, Default)]
 struct Look {
@@ -91,11 +96,12 @@ fn far(tab: &[[[f32; 2]; 3]], share: &[f32], (i, j): (u32, u32), units_per_m: f3
         let seen = |h: f32| if grass { (-GRASS_SIDE * (1.0 - s.stem_m * h / GRASS_TIP).clamp(0.0, 1.0) * (1.0 - sin_e * sin_e).max(0.0).sqrt() / sin_e).exp() } else { 1.0 };
         let (a, g) = (at(0) * seen(1.0), at(1) * seen(0.6));
         let rgb = |c: usize| Vec3::from_slice(&s.rgbt[c]);
+        let one = rgb(1) * spare_light(rgb(1) + s.rgbt[1][3] * rgb(1) * (rgb(1) / rgb(1).max_element().max(1e-3)).lerp(Vec3::ONE, 0.35));
         let pet = match s.form {
-            Form::Composite => rgb(1) * Vec3::new(0.90, 0.82, 0.8),
-            Form::Lupine => rgb(1).lerp(rgb(4), 0.12),
-            Form::Penstemon | Form::Columbine => 0.5 * (rgb(1) + rgb(4)),
-            _ => rgb(1),
+            Form::Composite => one * Vec3::new(0.90, 0.82, 0.8),
+            Form::Lupine => one.lerp(rgb(4), 0.12),
+            Form::Penstemon | Form::Columbine => 0.5 * (one + rgb(4)),
+            _ => one,
         };
         tf += lam * a;
         tg += lam * g;
@@ -114,7 +120,7 @@ fn far(tab: &[[[f32; 2]; 3]], share: &[f32], (i, j): (u32, u32), units_per_m: f3
         let hit = 1.0 - (-all / sin_e).exp();
         (hit * tf / all.max(1e-9), hit * tg / all.max(1e-9))
     };
-    let (cf, cg) = (cf / tf.max(1e-7), cg * Vec3::new(1.16, 1.09, 1.02) / tg.max(1e-7));
+    let (cf, cg) = (cf / tf.max(1e-7), cg * Vec3::new(1.16, 1.09, 1.02) * if fix { 1.0 } else { 0.90 + 0.60 * sin_e } / tg.max(1e-7));
     let v = Vec3::new(0.0, -el.cos(), el.sin());
     let (mu, back) = (sun.z.max(0.0), 0.5 - 0.5 * v.dot(sun));
     let (sf, sg) = ((0.30 + 0.38 * mu) * (1.0 - 0.28 * back), (0.14 + 0.34 * mu) * (1.0 - 0.15 * back));
@@ -136,7 +142,10 @@ fn the_port_is_the_shader() {
         "float sunf = (0.30 + 0.38 * mu) * lerp(1.0, 0.72, back);",
         "float sung = (0.14 + 0.34 * mu) * lerp(1.0, 0.85, back);",
         "(vf * cf * 0.95 + vg * cg * 0.62) / cover",
-        "cg *= float3(1.16, 1.09, 1.02)",
+        "cg *= float3(1.16, 1.09, 1.02) * lerp(0.90, 1.50, sin_e) / max(tg, 1e-7);",
+        "float3 spare_light(float3 all) { return min(0.95 / max(all, 0.95), 1.0); }",
+        "pet *= spare_light(pet + through);",
+        "float3 spare = spare_light(R + Tc);",
         "if (form == COMPOSITE) pet *= float3(0.90, 0.82, 0.8);",
         "if (form == LUPINE) pet = lerp(pet, S.rgbt[4].rgb, 0.12);",
         "float3 direct = (max(ndl, 0.0) * R + max(-ndl, 0.0) * Tc + 0.12 * Tc) * in_sun;",
@@ -191,6 +200,8 @@ fn shade(k: usize, slot: usize, uv: Vec2, r0: f32, hp: f32, n: Vec3, open: f32, 
     let n = if n.dot(v) < 0.0 { -n } else { n };
     let (ndl, m) = (n.dot(l), r.max_element().max(1e-3));
     let tc = if slot == LEAF as usize { t * r * Vec3::new(1.25, 1.25, 0.12) } else { t * r * (r / m).lerp(Vec3::ONE, 0.35) };
+    let spare = spare_light(r + tc);
+    let (r, tc) = (r * spare, tc * spare);
     let lai = s.density * green_top * (1.0 - (z / s.stem_m).clamp(0.0, 1.0)) + 0.4 * (1.0 - (z / 0.45).clamp(0.0, 1.0));
     let in_sun = (0.35 + 0.65 * ss(0.25, 0.85, open)) * (-0.80 * lai / l.z.max(0.25)).exp();
     let open = open * (-lai).exp();
