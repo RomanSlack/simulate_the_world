@@ -473,7 +473,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
         {
             float3 ns = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
-            if (dot(ns,p) > 0.0) ns = -ns;
             float3 up = normalize(rp.camera.xyz + p);
             float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
             if (rp.sun.w > .5)
@@ -1030,7 +1029,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
-        if (dot(ns,p) > 0.0) ns = -ns;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
         exposed *= 1.0 - shrubCover;
@@ -1106,7 +1104,6 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
-        if (dot(ns,p) > 0.0) ns = -ns;
         if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
         float exposed = bare * (1.0 - saturate(gb.r));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
