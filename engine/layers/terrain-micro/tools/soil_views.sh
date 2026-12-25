@@ -1,6 +1,6 @@
 #!/bin/bash
 # Live-engine stills of bare ground, 5 cm to 20 m, on different soils. One start of stw per time
-# of day (STW_STANDS). Runs on the pod: soil_views.sh OUT afternoon|low|morning [stw flags]
+# of day (--poses). Runs on the pod: soil_views.sh OUT afternoon|low|morning [stw flags]
 # Shared GPU lock, no timing claims.
 set -uo pipefail
 OUT=$(realpath -m "$1"); SET=$2; shift 2; mkdir -p "$OUT"
@@ -22,16 +22,14 @@ playa-low 40.77345,-112.13663,300,-14,1.7,50
 playa-knee-low 40.77345,-112.13663,200,-45,0.5,50
 sand-low 40.5527,-111.826,240,-20,1.7,50";;
 esac
-names=($(echo "$V" | cut -d' ' -f1)); poses=($(echo "$V" | cut -d' ' -f2))
-IFS=, read -r la lo he pi eye fov <<< "${poses[0]}"
-more=$(IFS=';'; echo "${poses[*]:1}"); shots=0
-for ((i = 1; i < ${#poses[@]}; i++)); do shots+=",$((1000 * (i + 1)))"; done
-STW_STANDS="$more" tools/gpu-lock --shared timeout 200 "$CARGO_TARGET_DIR/release/stw" --headless --no-hud --shots "$shots" --shots-dir "$R" --size 1280x720 \
-  --warm "${WARM:-60}" $FULL --stand "$la,$lo,$he,$pi" --eye "$eye" --fov "$fov" --utc "$UTC" "$@" > "$R/log.txt" 2>&1
+names=($(echo "$V" | cut -d' ' -f1)); poses=()
+while read -r name p; do IFS=, read -r la lo he pi eye fov <<< "$p"; poses+=("$name:$la,$lo,$he,$pi:$eye:$fov"); done <<< "$V"
+tools/gpu-lock --shared timeout 300 "${STW_BIN:-$CARGO_TARGET_DIR/release/stw}" --headless --no-hud --shots 0 --shots-dir "$R" --size 1280x720 \
+  --warm "${WARM:-60}" $FULL --stand "$la,$lo,$he,$pi" --utc "$UTC" --poses "$(IFS=';'; echo "${poses[*]}")" "$@" > "$R/log.txt" 2>&1
 grep -m1 -A6 "wgpu error\|panicked" "$R/log.txt" | cut -c1-900
-for ((i = 0; i < ${#poses[@]}; i++)); do
-  f=$(printf "%s/shot-%05d.ppm" "$R" $((i ? 1000 * (i + 1) : 0)))
-  [ -f "$f" ] && python3 -c "from PIL import Image; Image.open('$f').save('$OUT/${names[$i]}.jpg', quality=92)" && echo "ok ${names[$i]}"
+for n in "${names[@]}"; do
+  f="$R/$n-shot-00000.ppm"
+  [ -f "$f" ] && python3 -c "from PIL import Image; Image.open('$f').save('$OUT/$n.jpg', quality=92)" && echo "ok $n"
 done
 grep -o '"soil.detail": {[^}]*}' "$R/log.txt"; python3 - "$R/log.txt" <<'P'
 import sys,re

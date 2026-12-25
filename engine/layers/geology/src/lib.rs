@@ -32,6 +32,8 @@ pub const MATERIAL_PASS: &str = "geology.rock_material";
 /// terrain's shading normal (ADR 0028), the base under the quartzite normal (published by
 /// stw-terrain as `gpu::NORMAL`; named here so geology does not depend on the terrain crate)
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+/// Sampled copy of terrain.color: alpha is what a loose stone's face has been through (ADR 0112).
+const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
 /// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
@@ -51,11 +53,12 @@ pub const ROCK_NORMAL: ResourceId = ResourceId::Shared("geology.rock_normal");
 /// Joint set A strikes along the cliff faces: the lidar's cliff samples (slope > 50 deg,
 /// 1.5 km around the summit, 1.54 M samples of level 23) face north and south-southwest,
 /// axial mean downslope azimuth 17.9 deg (resultant 0.40), so the faces strike 108 deg.
-/// Set B is at right angles. The bed dip (30 deg to the north) is provisional: not yet
-/// measured (lidar ledges or the geologic map's attitudes, geology-0001 log).
+/// Set B is at right angles. The beds dip 40 to 65 deg toward azimuth 334 to 351 around the
+/// summit (Crittenden 1965 in Utah Geological Survey map M-285DM, Sugar House quadrangle);
+/// the value here is the lidar's dominant plane within 1.5 km (lane scout-fracture).
 const ATTITUDE_ANCHOR: (f64, f64, f64) = (40.6566, -111.7712, 2800.0);
 const JOINT_A_NORMAL_AZ: f64 = 17.9;
-const BED_DIP: (f64, f64) = (30.0, 17.9); // dip, dip azimuth
+const BED_DIP: (f64, f64) = (52.7, 340.1); // dip, dip azimuth
 /// Spacings (m) of the beds and joint sets, as quartzite.slang QZ_BED, QZ_JA, QZ_JB; the
 /// camera phases are reduced modulo 64 spacings in f64.
 const SPACING_BED: f64 = 1.5;
@@ -292,6 +295,20 @@ impl RockField {
         (code > 0).then(|| (code - 1) as f32 / 254.0)
     }
 
+    /// Rock share (bilinear between level-18 cell centres, bedrock only) and lithology of the cell
+    /// at finest-lattice point (i, j): what loose rock is made of and how much of it shows.
+    pub fn share_at(&self, face: u8, i: u64, j: u64) -> (f64, u8) {
+        let cell = |ci: i64, cj: i64| {
+            let c = if ci < 0 || cj < 0 { None } else { self.word(18, face as u32, ci as u32, cj as u32) };
+            c.map(decode).filter(|c| c.lith >= 2).map_or((0.0, 0), |c| (c.f as f64, c.lith))
+        };
+        let (x, y) = (i as f64 / 16384.0 - 0.5, j as f64 / 16384.0 - 0.5);
+        let (tx, ty) = (x - x.floor(), y - y.floor());
+        let (a, b) = (x.floor() as i64, y.floor() as i64);
+        let f = (cell(a, b).0 * (1.0 - tx) + cell(a + 1, b).0 * tx) * (1.0 - ty) + (cell(a, b + 1).0 * (1.0 - tx) + cell(a + 1, b + 1).0 * tx) * ty;
+        (f, cell((i >> 14) as i64, (j >> 14) as i64).1)
+    }
+
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
     pub fn gpu_tables(&self) -> (Vec<u32>, Vec<u32>) {
         let mut t = vec![0u32; (MAX_LEVEL + 1) * 6];
@@ -343,6 +360,10 @@ struct RockFrame {
     sun: [f32; 4],
     sun_w: [f32; 4],
     sky_w: [f32; 4],
+    /// Camera minus anchor in the block frame (strike, down dip, bed normal), 2^-8 m units (floor), and
+    /// its fraction: the blocks' lattice (rockface.slang).
+    cam_j: [i32; 4],
+    cam_jsub: [f32; 4],
 }
 
 /// ECEF of geodetic (lat, lon in degrees, height in m), WGS84.
@@ -369,7 +390,18 @@ fn attitude() -> [glam::DVec3; 5] {
 /// Face and finest-unit (i, j) of the geodetic normal at ECEF `x`, in f64 (rock.slang's
 /// `cube_key`; S2 quadratic projection, planet-shape cube.rs).
 pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
-    let p = glam::DVec3::new(x.x, x.y, x.z * 1.00673950).normalize();
+    // The latitude's tangent is z / r over 1 - e^2 N / (N + h). Leaving out the height h moved the
+    // lookup 3.3 m north per kilometre of it: 9 m, four mask cells, on Olympus.
+    const E2: f64 = 0.006_694_379_990_14;
+    let r = x.x.hypot(x.y);
+    let mut k = 1.0 / (1.0 - E2);
+    for _ in 0..3 {
+        let lat = (x.z * k).atan2(r);
+        let n = 6_378_137.0 / (1.0 - E2 * lat.sin().powi(2)).sqrt();
+        let h = r / lat.cos() - n;
+        k = 1.0 / (1.0 - E2 * n / (n + h));
+    }
+    let p = glam::DVec3::new(x.x, x.y, x.z * k).normalize();
     let a = p.abs();
     let axis = if a.x > a.y { if a.x > a.z { 0 } else { 2 } } else if a.y > a.z { 1 } else { 2 };
     let face = if p[axis] < 0.0 { axis + 3 } else { axis } as u32;
@@ -537,8 +569,15 @@ impl Geology {
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        let weathered = std::env::var("STW_QZ_WEATHERED").is_ok_and(|v| v == "1");
-        f.mat_on = [self.material as u32, off, weathered as u32, 0];
+        // 2 the fractured face (ADR 0093), 1 the weathering study (ADR 0084), 0 the first material
+        let kind = std::env::var("STW_QZ_WEATHERED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2);
+        f.mat_on = [self.material as u32, off, kind, 0];
+        // the blocks lie in the bedding: along strike, down the dip, across the beds
+        let strike = up.cross(n_bed).normalize();
+        let j = glam::DVec3::new(strike.dot(rel), n_bed.cross(strike).dot(rel), n_bed.dot(rel)) * 256.0;
+        let jf = j.floor();
+        f.cam_j = [jf.x as i32, jf.y as i32, jf.z as i32, 0];
+        f.cam_jsub = [(j.x - jf.x) as f32, (j.y - jf.y) as f32, (j.z - jf.z) as f32, 0.0];
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
@@ -599,7 +638,7 @@ struct MaterialPass {
 
 impl Pass for MaterialPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
+        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL, SURFACE], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -618,6 +657,7 @@ impl Pass for MaterialPass {
                     wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                     b(11, &sh.qz_seeds),
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -662,6 +702,18 @@ mod tests {
         assert_eq!(field.cover(18, 4, ci + 4, cj), None);
         assert_eq!(field.cover(18, 4, ci + PAGE as u32 + 7, 20 * PAGE as u32), None);
         assert_eq!(field.cover(18, 3, ci + 5, cj), None);
+    }
+
+    /// A point and the ground straight below it share a cell, at any height.
+    #[test]
+    fn height_does_not_move_the_key() {
+        let key = |h: f64| cube_key_f64(geodetic_ecef(40.6566, -111.7712, h));
+        let (face, i, j) = key(0.0);
+        for h in [1300.0, 2750.0, 12_000.0] {
+            let (f, a, b) = key(h);
+            let off_m = (a - i).hypot(b - j) * 38.2 / 16384.0;
+            assert!(f == face && off_m < 0.05, "{off_m} m off at height {h}");
+        }
     }
 
     #[test]
