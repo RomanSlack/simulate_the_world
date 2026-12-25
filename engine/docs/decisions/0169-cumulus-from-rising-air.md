@@ -18,6 +18,7 @@ Real fair-weather cumulus is many short-lived thermals over one condensation lev
 4. **Sum, then threshold.** Plumes add up. The 8 and 4 km coverage octaves give the moisture of a group, which adds a shared low layer and lowers the dry-air threshold. The threshold rises with height. A weak plume alone evaporates, the same plume in a group joins it.
 5. **Edges.** Six octaves of noise (800 to 25 m), each displaced by the ones before it, move the threshold. Young plumes get round lobes between sharp creases and a 22 m skin. Old ones get the inverse pattern and a skin of up to 170 m.
 6. **Base.** One smooth height field, tens of metres of relief.
+   The eight shape numbers can be overridden with `STW_TH` while this is a trial. They become constants if the method is accepted.
 7. **Cover.** The group area is `1 - (1 - cover)^2.4`, from the quantiles of the two octaves. The plumes fill it to the snapshot's cover.
 
 View march, sun march, cloud shadows and sky light all read the same function.
@@ -34,7 +35,10 @@ View march, sun march, cloud shadows and sky light all read the same function.
 
 - The plumes do not depend on the wind shear with height beyond the lean of ADR 0098.
 - The calibration offsets were fitted to the four-octave field. The plume field uses them for its group threshold, which is an approximation.
-- The numbers measured for cover, parity, cost and flicker are in the layer's `experiments.jsonl`.
+- **State on 2026-12-25: off by default.** In blind reviews against ADR 0098 it lost at the owner pose and looking up, and won at low sun by a small margin. The faults are the outline of each plume showing as a dark oval on the base, and strong plumes standing alone as closed towers.
+- Cover is right at 0.05 and 0.12 (0.048 and 0.133) and too high at 0.3 and 0.6 (0.388 and 0.769), which breaks the first limit below.
+- March cost, flicker over 30 frames and the mean cover from orbit are not measured.
+- The trials are in the layer's `experiments.jsonl`, t0 to t5.
 
 ## How we would know we were wrong
 

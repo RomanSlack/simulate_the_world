@@ -617,3 +617,11 @@ Learned on the way:
 - Any ratio of sums (mean age, mean top) jumps where the first plume of an empty column starts, and draws the plume's circle on the base. Add a constant to both sums.
 - Plume centres are 3D and the column sphere cuts most of them off centre, so the plumes are weaker than their radii suggest. The gain in `tune` makes up for it.
 - A domain warp of 0.55 wavelengths folds the noise and looks like hair at the edges. 0.28 does not.
+
+Result: not the default. Blind reviews against the puffs: lost at the owner pose and looking up (dark ovals on the base, closed towers, loose pebbles), won at low sun by a small margin (one flat dark base per group). Picture: `gallery/2026-12-25/clouds-b2-puffs-vs-plumes.jpg`, trials t0 to t5 in `experiments.jsonl`.
+
+What to try next, in this order (untested):
+
+1. Keep the puffs' body and tops, and take only the base from here: one condensation height field with a 50 m transition that cuts all clouds. The first low sun critic asked for exactly this: "the volume of B on the bases of A" (A the plumes, B the puffs).
+2. Let the plumes change only the height of the top, not the depth just above the base, so their circles cannot show from below.
+3. Let a plume stand only where the group below it is at least twice as wide as the plume is high.

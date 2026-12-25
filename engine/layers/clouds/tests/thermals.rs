@@ -35,17 +35,22 @@ fn plumes_keep_the_snapshot_cover() {
     }
 }
 
-/// Half a second of cloud time never makes a cloud appear or vanish.
+/// Half a second of cloud time never makes a cloud appear or vanish, five minutes do change the sky
+/// (the control: without it the first check would also pass on a field that stands still).
 #[test]
 fn plumes_grow_without_popping() {
     let mut rng = Rng::new(0x170);
-    let mut worst = 0f64;
-    for _ in 0..600 {
+    let (mut worst, mut slow, mut thin) = (0f64, 0f64, 0);
+    for _ in 0..1500 {
         let a = [rng.f64() * 0.05, 0.7 + rng.f64() * 0.05];
         let t = rng.f64() * 20_000.0;
         let o = |t| 1.0 - (-tau(a, 0.3, t)).exp();
-        worst = worst.max((o(t + 0.5) - o(t)).abs());
+        let now = o(t);
+        thin += i32::from(now > 0.02 && now < 0.98);
+        worst = worst.max((o(t + 0.5) - now).abs());
+        slow = slow.max((o(t + 300.0) - now).abs());
     }
-    println!("largest opacity change of a column in 0.5 s: {worst:.4}");
+    println!("largest opacity change of a column: {worst:.6} in 0.5 s, {slow:.3} in 300 s; {thin} of 1500 columns are cloud edges");
     assert!(worst < 0.05, "{worst}");
+    assert!(slow > 0.2 && thin > 0, "the check sees no change: {slow}, {thin} edges");
 }
