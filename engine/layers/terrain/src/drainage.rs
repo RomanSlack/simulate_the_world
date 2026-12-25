@@ -158,8 +158,18 @@ fn box_mean(h: &[f32], r: usize) -> Vec<f32> {
     pass(&pass(h, 1, N), N, 1)
 }
 
-/// The texture: r log2(area in cells) / 16; g 0.5 + (height above the 150 m surroundings) / 80 m;
+/// 1 on mountain slopes, 0 on the flats with their small banks: the spread of the heights within
+/// 115 m. A plane of 8 % spreads by 5 m, one of 18 % by 12 m; a river bank 8 m high by 4 m.
+fn hillside(h: &[f32]) -> Vec<f32> {
+    let base = h[0];
+    let (d, sq): (Vec<f32>, Vec<f32>) = h.iter().map(|v| (v - base, (v - base) * (v - base))).unzip();
+    let (mean, sq) = (box_mean(&d, 6), box_mean(&sq, 6));
+    mean.iter().zip(&sq).map(|(m, s)| ((s - m * m).max(0.0).sqrt() - 5.0) / 7.0).map(|t| t.clamp(0.0, 1.0)).map(|t| t * t * (3.0 - 2.0 * t)).collect()
+}
+
+/// The texture, two squares of N x N below each other. First: r log2(area in cells) / 16; g 0.5 + (height above the 150 m surroundings) / 80 m;
 /// b, a the downhill direction (east, north; 0.5 + 0.5 x) of the surface smoothed over 100 m.
+/// Second: r [`hillside`], where the cover may grow.
 pub fn build(p: &PageStore, w: Window) -> Vec<[u8; 4]> {
     let h = heights(p, w);
     let area = accumulate(&h);
@@ -200,6 +210,7 @@ pub fn build(p: &PageStore, w: Window) -> Vec<[u8; 4]> {
             }
         }
     }
+    out.extend(hillside(&h).iter().map(|v| [u8_of(*v), 0, 0, 0]));
     out
 }
 
@@ -254,6 +265,15 @@ mod tests {
         assert!(a.iter().all(|v| *v >= 1.0));
         assert!(a[512 * N + 2] > 0.5 * (N * N) as f32, "outlet {}", a[512 * N + 2]);
         assert!(a[200 * N + 512] < 1000.0, "hillslope {}", a[200 * N + 512]);
+    }
+
+    #[test]
+    fn a_river_bank_is_no_hillside() {
+        let at = |f: fn(f32) -> f32| hillside(&(0..N * N).map(|c| 1300.0 + f(((c % N) as f32 - 512.0) * 19.0)).collect::<Vec<_>>())[512 * N + 512];
+        assert_eq!(at(|x| if x > 0.0 { 8.0 } else { 0.0 }), 0.0); // a bank 8 m high
+        assert_eq!(at(|x| 0.03 * x), 0.0); // an alluvial fan
+        assert!(at(|x| 0.30 * x) > 0.99); // a mountain slope
+        assert!(at(|x| -0.5 * x.abs()) > 0.9); // and its crest
     }
 
     #[test]
