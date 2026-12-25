@@ -122,6 +122,15 @@ fn ramp(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
+/// Terrain level whose surface a class rests on: what it leaves out of the surface drawn close by
+/// (level 28 and finer) is under a tenth of the class's smallest stone.
+fn rest_level(class: u8) -> u8 {
+    if class < 3 { 28 - class } else { (30 - class).clamp(22, 25) }
+}
+/// The address `by` finest units from `i`, held on its cube face.
+fn beside(i: u64, by: i64) -> u64 {
+    (i as i64 + by).clamp(0, u32::MAX as i64) as u64
+}
 /// Value noise in [0, 1] on the lattice of 2^shift finest units.
 fn vnoise(face: u8, i: u64, j: u64, shift: u32, salt: u32) -> f64 {
     let cell = (1u64 << shift) as f64;
@@ -352,10 +361,11 @@ impl Talus {
         let (x, y) = (i as f64 / s - 0.5, j as f64 / s - 0.5);
         let (x0, y0) = (x.floor().max(0.0), y.floor().max(0.0));
         let (tx, ty) = (x - x0, y - y0);
+        let last_cell = (1usize << GRID) - 1;
         let (mut small, mut big, mut lith) = (0.0, 0.0, 0);
         let mut last: Option<((u32, u32), Arc<Supply>)> = None;
         for (dx, dy, w) in [(0, 0, (1.0 - tx) * (1.0 - ty)), (1, 0, tx * (1.0 - ty)), (0, 1, (1.0 - tx) * ty), (1, 1, tx * ty)] {
-            let (cx, cy) = (x0 as usize + dx, y0 as usize + dy);
+            let (cx, cy) = ((x0 as usize + dx).min(last_cell), (y0 as usize + dy).min(last_cell));
             let t = ((cx / N) as u32, (cy / N) as u32);
             if last.as_ref().is_none_or(|l| l.0 != t) {
                 last = Some((t, self.supply(face, t.0, t.1)));
@@ -421,9 +431,9 @@ impl Talus {
             return Vec::new();
         }
         let top = 1i64 << class_level(class);
-        let mut slots: Vec<Option<Slot>> = Vec::with_capacity(((n + 2) * (n + 2)) as usize);
-        for y in -1..=n {
-            for x in -1..=n {
+        let mut slots: Vec<Option<Slot>> = Vec::with_capacity(((n + 4) * (n + 4)) as usize);
+        for y in -2..n + 2 {
+            for x in -2..n + 2 {
                 let (ci, cj) = (ti as i64 * n + x, tj as i64 * n + y);
                 slots.push(if ci < 0 || cj < 0 || ci >= top || cj >= top { None } else { self.slot(class, face, ci as u32, cj as u32) });
             }
@@ -431,30 +441,37 @@ impl Talus {
         let step = (1u64 << (32 - class_level(class))) as f64;
         let (ds, dt, ang) = cell_metrics(CellKey::new(face, tile_level(class) as u8, ti, tj));
         let (mu, mv) = (ds / (n as f64 * step), dt / (n as f64 * step));
+        let at = |x: i64, y: i64| slots[((y + 2) * (n + 4) + x + 2) as usize];
+        // the block of a cell and the cells of those it may lean on, if it keeps its place
+        let keeps = |x: i64, y: i64| {
+            let s = at(x, y)?;
+            let mut leans = Vec::new();
+            for k in 0..9 {
+                let (a, b) = (x + k % 3 - 1, y + k / 3 - 1);
+                let Some(o) = at(a, b) else { continue };
+                // of two blocks in one place the lower hash gives way
+                if k == 4 || o.seed <= s.seed {
+                    continue;
+                }
+                let (u, v) = ((o.i as f64 - s.i as f64) * mu, (o.j as f64 - s.j as f64) * mv);
+                let dist = (u * u + v * v + 2.0 * u * v * ang.cos()).sqrt();
+                if dist < 0.45 * (o.d + s.d) {
+                    if dist > 0.24 * (o.d + s.d) && unit(s.seed ^ 0x55) < 0.7 {
+                        leans.push((a, b));
+                    } else {
+                        return None;
+                    }
+                }
+            }
+            Some((s, leans))
+        };
         let mut out = Vec::new();
         for y in 0..n {
             for x in 0..n {
-                let Some(s) = slots[((y + 1) * (n + 2) + x + 1) as usize] else { continue };
-                // of two blocks in one place the lower hash gives way
-                let mut lean = None;
-                let mut lost = false;
-                for k in 0..9 {
-                    let (a, b) = (x + k % 3, y + k / 3);
-                    let Some(o) = slots[(b * (n + 2) + a) as usize] else { continue };
-                    if k == 4 || o.seed <= s.seed {
-                        continue;
-                    }
-                    let (u, v) = ((o.i as f64 - s.i as f64) * mu, (o.j as f64 - s.j as f64) * mv);
-                    let dist = (u * u + v * v + 2.0 * u * v * ang.cos()).sqrt();
-                    if dist < 0.45 * (o.d + s.d) {
-                        if dist > 0.24 * (o.d + s.d) && unit(s.seed ^ 0x55) < 0.7 {
-                            lean = Some((o.i, o.j, o.d));
-                        } else {
-                            lost = true;
-                        }
-                    }
-                }
-                if !lost && let Some(b) = self.settle(class, face, &s, lean) {
+                let Some((s, leans)) = keeps(x, y) else { continue };
+                // only a neighbour that is really there holds it up
+                let lean = leans.iter().rev().filter_map(|&(a, b)| keeps(a, b)).find(|o| self.settle(class, face, &o.0, None).is_some());
+                if let Some(b) = self.settle(class, face, &s, lean.map(|(o, _)| (o.i, o.j, o.d))) {
                     out.push(b);
                 }
             }
@@ -513,7 +530,8 @@ impl Talus {
                 continue;
             }
             let tl = 32 - tile_level(m);
-            let margin = (1.9 * class_size(m) / 0.0023) as u64;
+            // its longest half axis is 1.82 class sizes; a finest unit is at least 1.4 mm
+            let margin = ((REACH_OF_HALF * 1.82 * class_size(m) + d) / 0.0014) as u64;
             for a in i.saturating_sub(margin) >> tl..=(i + margin).min(u32::MAX as u64) >> tl {
                 for b in j.saturating_sub(margin) >> tl..=(j + margin).min(u32::MAX as u64) >> tl {
                     let t = self.tile((m, face, a as u32, b as u32));
@@ -527,7 +545,7 @@ impl Talus {
     fn settle(&self, layer: u8, face: u8, s: &Slot, lean: Option<(u64, u64, f64)>) -> Option<Block> {
         let u = |k: u32| unit(s.seed.wrapping_add(k.wrapping_mul(0x9e37_79b9)));
         let (floor, class) = storey(layer);
-        let level = (30 - class).clamp(22, 25);
+        let level = rest_level(class);
         let (p, mut n, up) = self.point(face, s.i, s.j, level);
         let hold = if class >= 5 { 0.74 } else { 0.68 };
         if n.dot(up) < hold - 0.05 {
@@ -539,7 +557,7 @@ impl Talus {
             let e = (r / 0.0023) as i64;
             let rise: f64 = [(e, 0), (0, e), (-e, 0), (0, -e)]
                 .iter()
-                .map(|&(a, b)| (self.point(face, (s.i as i64 + a) as u64, (s.j as i64 + b) as u64, 22).0 - p).dot(up) / 4.0)
+                .map(|&(a, b)| (self.point(face, beside(s.i, a), beside(s.j, b), 22).0 - p).dot(up) / 4.0)
                 .sum();
             if rise < -0.05 * r {
                 return None;
@@ -575,7 +593,7 @@ impl Talus {
             let q: Vec<DVec3> = [(1, 0), (0, 1), (-1, 0), (0, -1)]
                 .iter()
                 .map(|&(a, b)| {
-                    let g = self.point(face, (s.i as i64 + a * r) as u64, (s.j as i64 + b * r) as u64, level).0;
+                    let g = self.point(face, beside(s.i, a * r), beside(s.j, b * r), level).0;
                     let t = self.top(&under, g, up, clear).0;
                     perched |= t > 0.25 * half.z;
                     g + up * t - base
@@ -780,5 +798,31 @@ mod tests {
                 assert!(t.tile((c, 1, i, j)).iter().all(|b| (b.centre.length() - 6.37e6).abs() < 3e4));
             }
         }
+    }
+
+    /// Stones rest on the surface that is drawn: near the camera that is level 28 or finer. Needs
+    /// the terrain pages.
+    #[test]
+    fn stones_rest_on_the_drawn_surface() {
+        let Ok(t) = stw_terrain::Terrain::open_default() else {
+            eprintln!("no terrain pages: skipped");
+            return;
+        };
+        // talus under Twin Peaks, Broads Fork
+        let k = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(40.6050f64.to_radians(), (-111.7215f64).to_radians()), 32).0;
+        let off: Vec<(u8, f64)> = (0..CLASSES as u8)
+            .map(|c| {
+                let sum: f64 = (0..2000u64)
+                    .map(|n| {
+                        let (i, j) = (k.i as u64 + 977 * (n % 50), k.j as u64 + 1231 * (n / 50));
+                        let h = |l: u8| t.height_at_key(k.face, i, j, glam::DVec2::ZERO, l).0;
+                        (h(rest_level(c)) - h(29)).powi(2)
+                    })
+                    .sum();
+                (c, (sum / 2000.0).sqrt() / class_size(c))
+            })
+            .collect();
+        eprintln!("rest level error {off:.3?}");
+        assert!(off.iter().all(|o| o.1 < 0.12), "class, rms height error over its smallest b axis: {off:.3?}");
     }
 }

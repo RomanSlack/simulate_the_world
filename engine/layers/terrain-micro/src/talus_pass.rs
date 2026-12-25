@@ -72,6 +72,7 @@ struct Tile {
 /// The tiles of one layer around where the camera was when they were listed.
 struct Around {
     at: DVec3,
+    far: f64, // tiles up to here are listed
     tiles: Vec<(TileKey, DVec3, f64)>, // centre on the ground, radius
 }
 
@@ -102,24 +103,19 @@ struct Shared {
     state: RefCell<State>,
 }
 
-/// Settles tiles on worker threads.
-struct Settler {
-    field: Arc<Talus>,
-    tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
-    rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
+type Settled = (TileKey, Arc<Vec<Block>>);
+
+/// Threads that settle tiles. Rayon's shared pool serves whatever was queued first, so every
+/// parallel loop of the frame would wait there until the workers had taken all queued tiles.
+fn workers() -> rayon::ThreadPool {
+    rayon::ThreadPoolBuilder::new().num_threads(rayon::current_num_threads()).thread_name(|k| format!("talus-{k}")).build().expect("talus threads")
 }
 
-impl Settler {
-    fn new(field: Talus) -> Self {
-        let (tx, rx) = mpsc::channel();
-        Settler { field: Arc::new(field), tx, rx }
-    }
-    fn ask(&self, key: TileKey) {
-        let (field, tx) = (self.field.clone(), self.tx.clone());
-        rayon::spawn(move || {
-            let _ = tx.send((key, field.tile(key)));
-        });
-    }
+fn ask(workers: &rayon::ThreadPool, field: &Arc<Talus>, tx: &mpsc::Sender<Settled>, key: TileKey) {
+    let (field, tx) = (field.clone(), tx.clone());
+    workers.spawn(move || {
+        let _ = tx.send((key, field.tile(key)));
+    });
 }
 
 /// What the app knows about the frame.
@@ -138,11 +134,14 @@ pub struct TalusFrameInput {
 /// The blocks near the camera and their two passes.
 pub struct TalusGpu {
     shared: Rc<Shared>,
-    settler: Settler,
+    field: Arc<Talus>,
     frame: wgpu::Buffer,
     sun_frame: wgpu::Buffer,
     blocks: wgpu::Buffer,
     pages: wgpu::Buffer,
+    workers: rayon::ThreadPool,
+    tx: mpsc::Sender<Settled>,
+    rx: mpsc::Receiver<Settled>,
     pub deterministic: bool,
 }
 
@@ -210,7 +209,8 @@ impl TalusGpu {
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, state: RefCell::new(state) });
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
-        TalusGpu { shared, settler: Settler::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, deterministic: true }
+        let (tx, rx) = mpsc::channel();
+        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, workers: workers(), tx, rx, deterministic: true }
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
@@ -243,9 +243,18 @@ impl TalusGpu {
         let up = DVec3::new(f.camera.x, f.camera.y, f.camera.z * 1.006_739_50).normalize();
         let (lat, lon) = geodetic_from_normal(up);
         let alt = (f.camera - geodetic_to_ecef(lat, lon, 0.0)).dot(up);
-        let mut out = Around { at: f.camera, tiles: Vec::new() };
-        let far = Self::far(layer, f) * (1.0 + Self::SLACK);
-        if f.height_m > far {
+        let mut out = Around { at: f.camera, far: Self::far(layer, f) * (1.0 + Self::SLACK), tiles: Vec::new() };
+        let far = out.far;
+        // From above there is nothing in reach, unless the ground beside the camera is higher than
+        // the ground under it (a cliff edge): look at 5 x 5 points before giving up.
+        let high = |a: i64| {
+            let (n, _) = normal_to_key(up, 32);
+            let e = |c: u32, k: i64| (c as i64 + (0.5 * k as f64 * far / 0.0023) as i64).clamp(0, u32::MAX as i64) as u64;
+            let (u, v) = (e(n.i, a % 5 - 2), e(n.j, a / 5 - 2));
+            let (la, lo) = geodetic_from_normal(finest_to_normal(n.face, u, v));
+            geodetic_to_ecef(la, lo, (field.ground())(n.face, u, v, 20).0).distance(f.camera) < 1.5 * far
+        };
+        if f.height_m > far && !(0..25).any(high) {
             return out;
         }
         let level = tile_level(layer);
@@ -285,10 +294,11 @@ impl TalusGpu {
     fn wanted(field: &Talus, around: &mut Vec<Around>, bare: &HashSet<TileKey>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
         use rayon::prelude::*;
         if around.is_empty() {
-            around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }));
+            around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, far: 0.0, tiles: Vec::new() }));
         }
         around.par_iter_mut().enumerate().for_each(|(k, a)| {
-            if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
+            // the camera moved, or it zoomed in and sees this layer further out
+            if a.at.distance(f.camera) + Self::far(k as u8, f) > a.far {
                 *a = Self::list(field, bare, k as u8, f);
             }
         });
@@ -380,20 +390,20 @@ impl TalusGpu {
             .iter()
             .map(|p| *p / p.truncate().length())
             .collect();
-        let wanted = Self::wanted(&self.settler.field, &mut st.around, &st.bare, f, &planes);
+        let wanted = Self::wanted(&self.field, &mut st.around, &st.bare, f, &planes);
         let mut asked = 0;
         for w in &wanted {
             if asked < BUDGET && !st.tiles.contains_key(&w.1) {
                 asked += 1;
                 st.tiles.insert(w.1, None);
-                self.settler.ask(w.1);
+                ask(&self.workers, &self.field, &self.tx, w.1);
             }
         }
         let mut ready = Vec::new();
         for _ in 0..if self.deterministic { asked } else { 0 } {
-            ready.extend(self.settler.rx.recv());
+            ready.extend(self.rx.recv());
         }
-        ready.extend(self.settler.rx.try_iter().take(BUDGET));
+        ready.extend(self.rx.try_iter().take(BUDGET));
         // the order of arrival decides page numbers only, but keep even that fixed
         ready.sort_by_key(|r| r.0);
         let places: HashMap<TileKey, usize> = if ready.is_empty() { HashMap::new() } else { wanted.iter().enumerate().map(|(k, w)| (w.1, k)).collect() };
@@ -432,7 +442,7 @@ impl TalusGpu {
             }
             _ => true,
         });
-        self.settler.field.trim();
+        self.field.trim();
 
         // draws: one per page, the mesh by the size of the class's blocks at the tile's near edge
         let span = Self::span(f.height_m);
@@ -555,17 +565,18 @@ mod tests {
             }
             (2800.0, finest_to_normal(face, i, j))
         });
-        let s = Settler::new(Talus::new(slow, Arc::new(|_, _, _| (1.0, 2))));
+        let s = Arc::new(Talus::new(slow, Arc::new(|_, _, _| (1.0, 2))));
+        let (pool, (tx, rx)) = (workers(), mpsc::channel());
         let n = 6 * rayon::current_num_threads() as u32;
         let c = (at(0.0) >> (32 - tile_level(8))) as u32;
         let t0 = std::time::Instant::now();
         for k in 0..n {
-            s.ask((8, 1, c + 4 * k, c));
+            ask(&pool, &s, &tx, (8, 1, c + 4 * k, c));
         }
         let x: u64 = (0..64u64).into_par_iter().map(|k| k * k).sum();
         let waited = t0.elapsed().as_secs_f64();
         for _ in 0..n {
-            s.rx.recv().unwrap();
+            rx.recv().unwrap();
         }
         let all = t0.elapsed().as_secs_f64();
         assert!(x > 0 && waited < 0.25 * all, "a frame's parallel loop waited {:.0} ms of the {:.0} ms the tiles took", 1e3 * waited, 1e3 * all);
@@ -596,7 +607,5 @@ mod tests {
         };
         let (before, after) = (count(-3.0, 10.0), count(3.0, 300.0));
         assert!(after as f64 > 0.8 * before as f64, "tiles of 14 to 29 cm stones in reach: {before} before the edge, {after} past it");
-        // from far above nothing is listed
-        assert_eq!(count(-3.0, 2000.0), before, "the height is only a hint");
     }
 }
