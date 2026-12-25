@@ -14,7 +14,9 @@ float far_ring(Texture2DArray<float4> map, SamplerState smp, float3 q, float hal
 float far_tree_sun(Texture2DArray<float4> map, SamplerState smp, float3 q)
 {
     float d = max(abs(q.x), abs(q.y));
+    if (d >= 2750.0) return 1.0;
+    float inner = d < 910.0 ? far_ring(map, smp, q, 921.6, 0.0) : 1.0;
+    if (d <= 700.0) return inner;
     float outer = lerp(far_ring(map, smp, q, 2764.8, 1.0), 1.0, smoothstep(2600.0, 2750.0, d));
-    float inner = far_ring(map, smp, q, 921.6, 0.0);
     return lerp(inner, outer, smoothstep(700.0, 910.0, d));
 }

@@ -397,6 +397,7 @@ float3 sun_share(float g)
 // fraction of the neighbourhood. Cloud and terrain shadows are smooth here and come through.
 float blade_sun(int2 px, float own, float dist)
 {
+    if (own >= 1.0 && dist >= 40.0) return 1.0; // only the best counts there, and it is reached
     float sum = 0.0, best = own;
     [unroll] for (int i = 0; i < 8; i++)
     {
@@ -437,14 +438,17 @@ float4 resolve_fs(VsOut i) : SV_Target0
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float sunlight = 0.0;
+    high_cover = 0.0;
+    if (incident > 0.0)
+        sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
         // scales its direct share.
         // A grass blade drawn over the tree owns the pixel (grass tests vis.depth, trees
         // included), so trunks stand in the grass.
-        bool blade_over = rp.trees.y > 0.5 && grass_surface.Load(int3(px, 0)).r >= 0.5;
+        bool blade_over = gb.r >= 0.5;
         if (tr.a >= 1.0 && !blade_over)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
@@ -474,12 +478,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.tree_far[3][3] != 0.0)
     {
         float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
-        sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
+        float far = smoothstep(.84, .998, max(m.x, m.y));
+        if (far > 0.0 && sunlight > 0.0)
+            sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - far);
     }
     float litter;
     float root_access = root_sky(p, litter);
-    if (rp.woodland_offset.w > .0)
-        litter = stand_cover(p);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
@@ -521,6 +525,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
             return float4(lit * rp.scale.rgb, 1.0);
         }
     }
+    if (rp.woodland_offset.w > .0)
+        litter = stand_cover(p);
     float grass_cov = gb.a;
     // Grass alpha includes the soil between clumps. At close range the
     // blades have their own coverage in gb.r, so retain detail in the gaps.
