@@ -68,6 +68,12 @@ STW_GRASS_PPR_SCALE=0.5 tools/gpu-lock --shared target/release/stw \
 
 At an exact 2:1 ratio on both axes, the presentation shader averages each 2 by 2 block in linear light before drawing the overlay. Resizing to a different ratio restores point sampling. The grass scale keeps the blade counts used at 1080p. This mode shades four times as many pixels as native 1080p. It has no reference-machine timing clearance. The [motion test](../../layers/grass/tools/shimmer.sh) uses the v4n terrain pages and a fixed path for comparisons.
 
+### Where the start goes, and shader edits without cargo
+
+The log names every step of the load that took a second or more when it ends, and the whole list after frame 120 (`stw: start: ...`, main thread only: a step that waits for a thread shows the wait). `bench/start_time.sh OUT` runs it with an empty and a filled driver cache. Plants, clouds, stars, lakes and the first conifer map load on threads while the GPU and the terrain open; `STW_AHEAD=0` loads them one after another, with the same picture.
+
+`tools/stw-live <flags>` runs the last build with the `.slang` files as they are now: only edited shaders are compiled, cargo is not called. The log names every shader taken this way. Rust edits, and structs both sides share, still need `cargo build`. It needs one build made with `SLANGC=$PWD/tools/slangc` (`tools/remote` sets it).
+
 ## Smoothness (render-core-0011)
 
 The owner found interactive flight "super choppy" (85,553 frames at 625 fps mean, p99 6.0 ms, max 144 ms). Three causes, fixed or attributed here:
