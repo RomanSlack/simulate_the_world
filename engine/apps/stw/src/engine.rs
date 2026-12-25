@@ -247,9 +247,32 @@ pub struct EngineDesc {
     pub rivers: bool,
 }
 
+type WetGround = (Arc<stw_wetland::field::WetField>, stw_water_rivers::planform::Plane);
+
+/// The river product. wetland-0001: the valley river takes a natural course before anything
+/// reads it, and the marsh is laid out around it (`STW_WETLAND=0` keeps the baked course).
+fn load_rivers(terrain: &Terrain) -> (Result<stw_water_rivers::Rivers, String>, Option<WetGround>) {
+    let mut r = match stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()) {
+        Ok(r) if std::env::var("STW_WETLAND").as_deref() != Ok("0") => r,
+        r => return (r, None),
+    };
+    let t0 = Instant::now();
+    let plane = r.plane_axes();
+    let ground = |e: f64, n: f64| {
+        let (lat, lon) = plane.geodetic(e, n);
+        terrain.height_at(lat, lon, 20).0
+    };
+    r.naturalize(&ground);
+    let f = Arc::new(stw_wetland::field::WetField::build(&r, &ground));
+    eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
+    let map = f.clone();
+    r.natural.marsh = Some(stw_water_rivers::planform::MarshMap(Arc::new(move |e, n| map.at(e, n).map(|w| (w.still, w.cover())))));
+    (Ok(r), Some((f, plane)))
+}
+
 /// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
 /// notice when the product is missing (`tools/bake_segments.py`).
-fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool, scene: Option<stw_render_core::ResourceId>) -> Option<stw_water_rivers::pass::RiversGpu> {
+fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data: Result<Arc<stw_water_rivers::Rivers>, String>, stones: bool, scene: Option<stw_render_core::ResourceId>) -> Option<stw_water_rivers::pass::RiversGpu> {
     let mask = stones.then_some(crate::blocks::STONE);
     match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_profile(gpu, graph, r, mask, scene, Some(&|lat, lon| terrain.height_at(lat, lon, 22).0))) {
         Ok(r) => {
@@ -911,6 +934,10 @@ impl Engine {
 
     pub fn new(gpu: &GpuContext, d: &EngineDesc, terrain: Arc<Terrain>) -> Result<Self, String> {
         let (w, h) = (d.width, d.height);
+        let river_job = d.rivers.then(|| {
+            let terrain = terrain.clone();
+            std::thread::spawn(move || load_rivers(&terrain))
+        });
         let mut graph = FrameGraph::new(gpu, 64);
         graph.timing = d.timing;
         vis::create_resources(&mut graph, gpu, w, h);
@@ -928,30 +955,19 @@ impl Engine {
             graph.set_timing_group(p, "terrain");
         }
         let river_dir = stw_water_rivers::default_dir();
-        let mut river_data = d.rivers.then(|| crate::data::optional(stw_water_rivers::Rivers::open(&river_dir), &river_dir,
-            "its rivers, creeks and wetland", "layers/water-rivers/tools/bake_segments.py")).transpose()?.flatten().map(Ok);
-        // wetland-0001: the valley river takes a natural course before anything reads it.
-        let wet_field = match (&mut river_data, std::env::var("STW_WETLAND").as_deref()) {
-            (Some(Ok(r)), v) if v != Ok("0") => {
-                let t0 = Instant::now();
-                let plane = r.plane_axes();
-                let ground = |e: f64, n: f64| {
-                    let (lat, lon) = plane.geodetic(e, n);
-                    terrain.height_at(lat, lon, 20).0
-                };
-                r.naturalize(&ground);
-                let f = stw_wetland::field::WetField::build(r, &ground);
-                eprintln!("stw: wetland {} river points, {} loops, {} tiles ({:.0} ms)", r.natural.course.len(), r.natural.oxbows.len(), f.base.len(), t0.elapsed().as_secs_f64() * 1e3);
-                let f = Arc::new(f);
-                let map = f.clone();
-                r.natural.marsh = Some(stw_water_rivers::planform::MarshMap(Arc::new(move |e, n| map.at(e, n).map(|w| (w.still, w.cover())))));
-                Some((f, plane))
-            }
-            _ => None,
+        let (river_data, wet_field) = match river_job.map(|j| j.join().expect("river worker")) {
+            Some((r, f)) => (crate::data::optional(r, &river_dir, "its rivers, creeks and wetland",
+                "layers/water-rivers/tools/bake_segments.py")?.map(|r| Ok(Arc::new(r))), f),
+            None => (None, None),
         };
+        // No plant roots in a creek, the river or a marsh pool (`margin` m around it).
+        let in_water = river_data.as_ref().and_then(|r| r.as_ref().ok()).map(|r| {
+            let r = r.clone();
+            Arc::new(move |p: DVec3, margin: f32| r.distance_to_water_m(p, 4.0) < margin)
+        });
         crate::blocks::set_creek(d.rivers);
         let mut blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
-            river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
+            river_data.as_ref().and_then(|r| r.as_deref().ok()))).transpose()?;
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_dir = stw_geology::RockField::default_dir();
         let rock_field = d.rock.then(|| crate::data::optional(stw_geology::RockField::open(&rock_dir), &rock_dir,
@@ -1014,8 +1030,13 @@ impl Engine {
                     crown_seed,
                     height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
                     // ADR 0095: no conifers inside the foothill thickets `shrubs` draws, near or far.
-                    taken: d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten()
-                        .map(|cover| Arc::new(move |p| cover.owns(p)) as stw_trees_conifer_stand::near::TakenFn),
+                    taken: {
+                        let cover = d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten();
+                        let water = in_water.clone();
+                        (cover.is_some() || water.is_some()).then(|| {
+                            Arc::new(move |p| cover.as_ref().is_some_and(|c| c.owns(p)) || water.as_ref().is_some_and(|w| w(p, 0.8))) as stw_trees_conifer_stand::near::TakenFn
+                        })
+                    },
                     rock: rock_field.map(|f| Arc::new(move |face, i, j| rock_at(&f, face, i, j)) as stw_trees_conifer_stand::map::RockFn),
                     albedo: Arc::new(move |n| {
                         let (rgb, land) = pages.as_ref().or(ta.albedo.as_ref())?.at_normal(n, 32)?;
@@ -1043,15 +1064,11 @@ impl Engine {
             let t = terrain.clone();
             let mut rock: Option<crate::alpine::RockFn> = None;
             let ground: stw_trees_broadleaf::pass::GroundFn = {
-                let wet = wet_field.clone();
+                let water = in_water.clone();
                 Arc::new(move |lat, lon| {
                     let h = t.height_at(lat, lon, 22).0;
-                    // No tree stands in the river or in a marsh pool.
-                    let water = wet.as_ref().is_some_and(|(f, plane)| {
-                        let (e, n) = plane.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h));
-                        f.at(e, n).is_some_and(|w| w.sd < 1.5 || w.still < 0.5)
-                    });
-                    if water { f64::NAN } else { h }
+                    let p = stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
+                    if water.as_ref().is_some_and(|w| w(p, 1.5)) { f64::NAN } else { h }
                 })
             };
             let extra = near_conifers.clone().map(|p| {
@@ -1081,7 +1098,9 @@ impl Engine {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
+                let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground);
+                place.keep_out = in_water.clone().map(|w| Arc::new(move |p| w(p, 0.6)) as _);
+                let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
@@ -1316,9 +1335,15 @@ impl Engine {
             f.set_lakes(l.region.clone());
         }
         // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
-        // wetted channel, only with --rivers
+        // wetted channel, not with --no-rivers
         if let (Some(g), Some(r)) = (&grass, &rivers) {
             g.set_rivers(Some(r.rivers.clone()));
+        }
+        if let (Some(f), Some(w)) = (&flowers, in_water) {
+            f.set_keep_out(Arc::new(move |n, h| {
+                let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
+                w(stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, h), 0.0)
+            }));
         }
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
@@ -2241,6 +2266,7 @@ impl Engine {
                     time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                     wind_field,
+                    snow: self.snow.as_ref().map_or(0.0, |s| s.field.regional(lat.to_degrees(), lon.to_degrees(), 3000.0).0),
                 },
             );
         }
