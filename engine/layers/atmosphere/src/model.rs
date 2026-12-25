@@ -454,7 +454,7 @@ pub const MS_MU_MIN: f64 = -0.35;
 /// light falls by orders of magnitude as the sun sets (atmosphere-0009: with the linear
 /// axis the 32 texels were 3.7 deg apart and linear interpolation made the -4 deg sky
 /// 35% too bright; with the lower half reaching to -1 the zenith was 8% too bright at -6 deg and
-/// 38% at -12, `multiscatter_table_is_fine_enough`).
+/// 38% at -12, now 1% and 19%, `multiscatter_table_is_fine_enough`).
 pub fn ms_mu_from_unit(x: f64) -> f64 {
     let t = 2.0 * x - 1.0;
     t * t * if t < 0.0 { MS_MU_MIN } else { 1.0 }
