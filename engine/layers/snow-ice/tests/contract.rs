@@ -145,8 +145,7 @@ fn number(file: &str, before: &str) -> f64 {
 
 /// Share of level ground that a storm depth covers, as the snow shader has it.
 fn storm_cover(h: f64) -> f64 {
-    static SHARE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| stmt(SNOW, "float share = 1.0 - "));
-    1.0 - eval(&SHARE, &[("h", h)])
+    1.0 - eval(&stmt(SNOW, "float share = 1.0 - "), &[("h", h)])
 }
 
 /// Kept share of the snow on a slope (degrees), as the snow shader has it.
@@ -254,10 +253,10 @@ fn plants_stand_in_the_depth_that_lies_on_level_ground() {
 #[test]
 #[ignore = "bug: plants near the camera take the mean of sunny and shaded depth on any slope (note to weather and audit-snow)"]
 fn plants_stand_in_the_depth_that_lies_on_a_slope() {
-    let s = month("slope");
+    let (s, start, hour) = thaw();
     let mut worst = (0.0, String::new());
-    for k in 0..=6720 {
-        let q = s.at(f64::from(k) * 0.1).unwrap();
+    for k in 0..=440 {
+        let q = s.at(start + f64::from(k) * 0.1 * hour).unwrap();
         for slope in [-30.0, 30.0] {
             let (ground, plants) = ground_and_plants(&q, slope);
             if (ground - plants).abs() > worst.0 {
@@ -266,20 +265,6 @@ fn plants_stand_in_the_depth_that_lies_on_a_slope() {
         }
     }
     assert!(worst.0 < 0.01, "{}", worst.1);
-}
-
-/// A month: every four days a storm of 12 hours, then colder or warmer spells up to 8 C.
-fn month(name: &str) -> Storm {
-    let mut hours = vec!["[0,0,-2,2,0,0]".to_string()];
-    for k in 0..7u32 {
-        let (t, warm) = (k * 96, f64::from(k) * 1.8 - 3.0);
-        for (dt, water, temp, sun) in [(6, 0.0, -4.0, 0.0), (9, 2.0 + f64::from(k), -5.0, 0.0), (18, 0.5, -2.0, 0.0), (20, 0.0, warm, 0.5), (60, 0.0, warm, 1.0), (90, 0.0, warm, 0.2)] {
-            hours.push(format!("[{},{water},{temp},{},1,{sun}]", t + dt, 2 + k));
-        }
-    }
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("contract-{name}.json"));
-    std::fs::write(&path, format!(r#"{{"start_utc_s":0,"seconds_per_second":3600,"center_deg":[40.6,-111.7],"radius_km":30,"hours":[{}]}}"#, hours.join(","))).unwrap();
-    Storm::read(&path).unwrap()
 }
 
 // ---- plants in snow ----
@@ -340,7 +325,19 @@ fn near_and_far_conifers_hold_the_same_load() {
 /// Snow comes and goes without a jump, sun and shade alike, and the sunny side is never deeper.
 #[test]
 fn cover_grows_and_melts_without_a_jump() {
-    let s = month("jump");
+    let dir = std::env::temp_dir().join(format!("stw-snow-contract-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("month.json");
+    // A month: every four days a storm of 12 hours, then colder or warmer spells up to 9 C.
+    let mut hours = vec!["[0,0,-2,2,0,0]".to_string()];
+    for k in 0..7u32 {
+        let (t, warm) = (k * 96, f64::from(k) * 1.8 - 3.0);
+        for (dt, rain, temp, sun) in [(6, 0.0, -4.0, 0.0), (9, 2.0 + f64::from(k), -5.0, 0.0), (18, 0.5, -2.0, 0.0), (20, 0.0, warm, 0.5), (60, 0.0, warm, 1.0), (90, 0.0, warm, 0.2)] {
+            hours.push(format!("[{},{rain},{temp},{},1,{sun}]", t + dt, 2 + k));
+        }
+    }
+    std::fs::write(&path, format!(r#"{{"start_utc_s":0,"seconds_per_second":3600,"center_deg":[40.6,-111.7],"radius_km":30,"hours":[{}]}}"#, hours.join(","))).unwrap();
+    let s = Storm::read(&path).unwrap();
     // Seen snow: cover, and cover times what age and wetness leave of the white.
     let seen = |p: [f32; 4]| {
         let c = storm_cover(f64::from(p[0]));
