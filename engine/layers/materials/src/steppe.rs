@@ -115,7 +115,7 @@ mod tests {
             assert!(gpu.contains(f), "steppe.slang no longer says {f}");
             assert!(cpu.contains(f), "steppe.rs no longer says {f}");
         }
-        assert!(gpu.contains("stands(du,0x51a7,along)") || gpu.contains("stands(du,0x51a7)"));
+        assert!(gpu.contains("stands(d,0x51a7)")); // "du," reads "d," here
         assert!(cpu.contains("lets=0x51a7;"));
     }
 }
