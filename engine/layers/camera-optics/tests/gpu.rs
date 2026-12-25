@@ -178,3 +178,21 @@ fn lunar_veil_tracks_visible_flux() {
     };
     assert!(uplift(3) > uplift(8) && uplift(8) > 0);
 }
+
+/// The eye adds no noise, so 8-bit rounding would band a smooth night sky: levels closer than one
+/// code must still give different means.
+#[test]
+fn eye_display_is_dithered() {
+    let obs = Observer::Eye(EyeObserver::new(EyeState::steady(0.01)));
+    let pre = obs.pre_exposure();
+    let means: Vec<f64> = (0..5)
+        .map(|i| {
+            let (gpu, mut graph, mut optics) = uniform_scene(0.003 * (1.0 + 0.004 * i as f64), pre);
+            let px = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
+            px.chunks(4).map(|p| p[1] as f64).sum::<f64>() / (W * H) as f64
+        })
+        .collect();
+    println!("mean green byte: {means:.3?}");
+    assert!(means[4] - means[0] < 1.0, "the ramp spans less than one code: {means:?}");
+    assert!(means.windows(2).all(|w| w[1] > w[0] + 0.02), "{means:?}");
+}
