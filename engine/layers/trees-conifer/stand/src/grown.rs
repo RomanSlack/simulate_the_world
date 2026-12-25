@@ -49,10 +49,10 @@ struct Habit {
 
 fn habit(species: usize) -> Habit {
     match species {
-        0 => Habit { between: 13, shade: 0.040, sag: 0.55, lift: 0.75, spacing: 0.055, rough: 0.55, hang: 0.45, hung: 0.45, reach: 0.38 },
-        1 => Habit { between: 9, shade: 0.028, sag: 0.35, lift: 0.45, spacing: 0.060, rough: 0.22, hang: 0.15, hung: 0.2, reach: 0.34 },
-        2 => Habit { between: 9, shade: 0.026, sag: 0.45, lift: 0.45, spacing: 0.046, rough: 0.28, hang: 0.25, hung: 0.3, reach: 0.27 },
-        _ => Habit { between: 11, shade: 0.026, sag: 0.60, lift: 1.00, spacing: 0.048, rough: 0.35, hang: 0.95, hung: 0.65, reach: 0.30 },
+        0 => Habit { between: 19, shade: 0.020, sag: 0.55, lift: 0.75, spacing: 0.055, rough: 0.70, hang: 0.45, hung: 0.45, reach: 0.38 },
+        1 => Habit { between: 13, shade: 0.014, sag: 0.35, lift: 0.45, spacing: 0.060, rough: 0.30, hang: 0.15, hung: 0.2, reach: 0.34 },
+        2 => Habit { between: 13, shade: 0.013, sag: 0.45, lift: 0.45, spacing: 0.046, rough: 0.36, hang: 0.25, hung: 0.3, reach: 0.27 },
+        _ => Habit { between: 16, shade: 0.013, sag: 0.60, lift: 1.00, spacing: 0.048, rough: 0.45, hang: 0.95, hung: 0.65, reach: 0.30 },
     }
 }
 
@@ -263,7 +263,8 @@ pub fn grow(species: u8, variant: u32, h: f32) -> Tree {
                     z,
                     az,
                     a0,
-                    share: if main { year * rng.range(0.80, 1.12) } else { rng.range(0.30, 0.88) },
+                    // Between the whorls two in five stay short and hide the stem.
+                    share: if main { year * rng.range(0.80, 1.12) } else if rng.f() < 0.4 { rng.range(0.12, 0.35) } else { rng.range(0.35, 0.88) },
                     years: vec![0.04],
                     bare: 0.0,
                     dead: None,
@@ -411,7 +412,7 @@ fn limb_sprays(segs: &mut Vec<Seg>, hb: &Habit, l: &Limb, ax: &Axis, len: f32, r
 
 #[allow(clippy::too_many_arguments)]
 fn spray(segs: &mut Vec<Seg>, hb: &Habit, p: Vec3, dir: Vec3, len: f32, bend: Vec3, up: Vec3, dead: bool, order: u32, rng: &mut Rng) {
-    let len = len.max(0.035);
+    let len = len.max(0.055);
     let ax = lateral(p, dir, len, bend, rng);
     let r = [0.0011 + 0.0045 * len, 0.0009];
     pieces(segs, &ax, 0.0, len, r, up, |_| if dead { Kind::Dead } else { Kind::Live });
@@ -423,11 +424,11 @@ fn spray(segs: &mut Vec<Seg>, hb: &Habit, p: Vec3, dir: Vec3, len: f32, bend: Ve
     while s < len - 0.025 {
         let (q, d) = ax.at(s);
         side = -side;
-        s += hb.spacing * 0.9 * rng.range(0.7, 1.3);
+        s += hb.spacing * 1.05 * rng.range(0.7, 1.3);
         if dead && rng.f() < 0.6 {
             continue;
         }
-        let l2 = (0.55 * (len - s) + 0.02).clamp(0.03, 0.20) * rng.range(0.7, 1.2);
+        let l2 = (0.55 * (len - s) + 0.03).clamp(0.05, 0.22) * rng.range(0.7, 1.2);
         let tilt = rng.range(-hb.rough, hb.rough);
         let flat = d.cross(up).normalize_or_zero() * side;
         let across = flat * tilt.cos() + up * tilt.sin();

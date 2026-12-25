@@ -6,7 +6,7 @@
 //! spires use, so a tree keeps its shape when it is approached. Twigs in the shaded core lose
 //! their needles, boughs below the crown are dead.
 //!
-//! `shaders/shoots.slang` pulls the shoots and makes every needle in the vertex stage. A shoot
+//! `shaders/shoots.slang` pulls the shoots and makes estd::env::var("STW_GROWN").map_or(true, |v| v != "0")ery needle in the vertex stage. A shoot
 //! gets as many needles as the pixel can hold and their width grows to keep the leaf area;
 //! farther away a shoot is one quad and the number of shoots falls (stochastic simplification,
 //! Cook et al. 2007), so there is no level switch to see.
@@ -584,7 +584,8 @@ pub(crate) fn shuffle(v: &mut [Shoot], rng: &mut Rng) {
     }
 }
 
-/// ADR 0174: boughs that grew for light, drawn as volumes of needles.
+/// ADR 0174: boughs that grew for light, drawn as volumes of needles; `STW_GROWN=0` brings back
+/// those of [`grow`].
 pub fn grown() -> bool {
     std::env::var("STW_GROWN").is_ok_and(|v| v != "0")
 }
@@ -940,7 +941,7 @@ impl Shoots {
         }
         let v4 = |v: DVec3, w: f32| [v.x as f32, v.y as f32, v.z as f32, w];
         let sun = enu.transpose() * f.sun_dir;
-        let k = crate::grown::knobs("STW_SPRAY", [2.2, 0.90, 0.35, 1.0]);
+        let k = crate::grown::knobs("STW_SPRAY", [2.2, 0.85, 0.20, 0.6]);
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
             enu_e: v4(enu.x_axis, k[0]),

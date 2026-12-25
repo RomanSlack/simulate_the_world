@@ -234,6 +234,8 @@ FsOut sprays_fs(SOut i)
             float slant = y - r * (co * sn / so) * 0.8;
             uint row = uint(int(floor(slant / tuft + h01(i.id + 51u))) + 512) * 2u + (x > 0.0 ? 1u : 0u);
             float rim = fr.enu_n.w * lerp(fr.enu_u.w, 1.0, h01(i.id * 31u + row * 7919u));
+            // A shoot ends in a point.
+            rim *= lerp(0.30, 1.0, saturate((drawn + 0.35 * len - slant) / (1.6 * len)));
             float ends = saturate((slant + 0.4 * len) / (0.4 * len)) * saturate((drawn + 0.25 * len - slant) / (0.3 * len));
             float chord = sqrt(saturate(1.0 - x * x));
             float cover = (1.0 - exp(-fr.enu_e.w * chord)) * ends;
