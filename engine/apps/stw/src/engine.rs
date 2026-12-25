@@ -651,6 +651,8 @@ impl LiveWeather {
 
 pub struct Engine {
     pub weather: LiveWeather,
+    /// `cloud_time_s` and `weather` at startup (`restart_scene`).
+    scene_start: (f64, LiveWeather),
     blocks: Option<crate::blocks::Blocks>,
     ground_grain: bool,
     forest_floor: bool,
@@ -1224,6 +1226,12 @@ impl Engine {
         // A wet start places the advancing shelf over the valley, while
         // the forecast walk still begins ahead of the front.
         let wet_front = start_rain && cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
+        let scene_start = (
+            if wet_front { 900. } else { 0. },
+            if start_rain {
+                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
+            } else { LiveWeather::default() },
+        );
         Ok(Self {
             width: w,
             height: h,
@@ -1264,7 +1272,7 @@ impl Engine {
             wind_epoch: None,
             wind_heights: Default::default(),
             cloud_columns,
-            cloud_time_s: if wet_front { 900. } else { 0. },
+            cloud_time_s: scene_start.0,
             clock_rate: 0.0,
             moonlight: true,
             moon_key: false,
@@ -1275,9 +1283,8 @@ impl Engine {
             walk_contact: false,
             snow,
             storm,
-            weather: if start_rain {
-                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
-            } else { LiveWeather::default() },
+            weather: scene_start.1,
+            scene_start,
             materials,
             geology,
             rock_debug: 0,
@@ -1411,6 +1418,18 @@ impl Engine {
     pub fn reset_light_history(&mut self) {
         self.meter_after = Some(self.frame);
         self.taa_reset = true;
+    }
+
+    /// Everything that carries over from earlier frames back to its state at startup, so each
+    /// still of a list (`--shots A,B`) is the image it would be on its own.
+    pub fn restart_scene(&mut self) {
+        self.reset_light_history();
+        self.exposure.eye_active = false;
+        self.sun_cache = None;
+        self.albedo_cache = None;
+        self.wind_epoch = None;
+        self.grass_time_s = 0.0;
+        (self.cloud_time_s, self.weather) = self.scene_start;
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).

@@ -1989,8 +1989,13 @@ fn headless(args: Args) -> Result<(), String> {
         // exposure settle), then write the presented image as PPM.
         std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
         run.ctl.looping = true;
+        let start_t = run.clock.t;
         for f in run.args.shots.clone() {
             run.ctl.path_frame = f;
+            run.clock.t = start_t;
+            // without this the next still keeps the last one's exposure (0.24 s of adaptation in
+            // 24 frames), cloud drift and TAA history, so images depend on the list's order
+            run.engine.restart_scene();
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
             // warm frames (the per-frame jitter TAA would average), plus the last frame's
