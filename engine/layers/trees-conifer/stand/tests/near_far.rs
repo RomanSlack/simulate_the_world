@@ -487,11 +487,11 @@ fn pair(species: usize, h: f32, d: f32, elev: f32, optics: (Vec3, Vec3)) -> (Sta
 #[ignore = "prints a table"]
 fn shoots_against_spires() {
     println!("species h elev | silhouette m2 shoots / spire | half width | top | low | dark share | sun rgb near / far ratio, Y | cloud rgb ratio, Y");
-    for sp in 0..4 {
+    for (sp, tree) in CONIFERS.iter().enumerate() {
         for (h, elev) in [(10.0, 8.0), (17.0, 8.0), (10.0, 45.0)] {
             let (n, f) = pair(sp, h, 360.0, elev, map_optics());
             let c = |w| { let q = n.light(w) / f.light(w); format!("{:.2} {:.2} {:.2}, {:.2}", q.x, q.y, q.z, n.light(w).dot(Y) / f.light(w).dot(Y)) };
-            println!("{:16} {h:4} {elev:3} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {} | {}", CONIFERS[sp].name, n.area, f.area, n.half_w, f.half_w, n.top, f.top, n.low, f.low, n.dark, f.dark, c(CLEAR), c(CLOUD));
+            println!("{:16} {h:4} {elev:3} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} / {:.2} | {} | {}", tree.name, n.area, f.area, n.half_w, f.half_w, n.top, f.top, n.low, f.low, n.dark, f.dark, c(CLEAR), c(CLOUD));
             println!("{:23} | factor the spire needs: sun {:.2?} sky {:.2?}", "", (n.sun / f.sun).to_array(), (n.sky / f.sky).to_array());
         }
     }
@@ -501,11 +501,11 @@ fn shoots_against_spires() {
 #[test]
 #[ignore = "prints a table"]
 fn thinned_shoots_keep_the_crown() {
-    for sp in 0..4 {
+    for (sp, tree) in CONIFERS.iter().enumerate() {
         let base = pair(sp, 10.0, 25.0, 8.0, map_optics()).0;
         for d in [60.0, 120.0, 200.0, 300.0, 420.0] {
             let n = pair(sp, 10.0, d, 8.0, map_optics()).0;
-            println!("{:16} {d:4} m over 25 m: silhouette {:.2}, half width {:.2} ({:.2} m), top {:.2}, Y sun {:.2}, Y cloud {:.2}, dark {:.2} / {:.2}", CONIFERS[sp].name, n.area / base.area, n.half_w / base.half_w, base.half_w, n.top / base.top, n.light(CLEAR).dot(Y) / base.light(CLEAR).dot(Y), n.light(CLOUD).dot(Y) / base.light(CLOUD).dot(Y), n.dark, base.dark);
+            println!("{:16} {d:4} m over 25 m: silhouette {:.2}, half width {:.2} ({:.2} m), top {:.2}, Y sun {:.2}, Y cloud {:.2}, dark {:.2} / {:.2}", tree.name, n.area / base.area, n.half_w / base.half_w, base.half_w, n.top / base.top, n.light(CLEAR).dot(Y) / base.light(CLEAR).dot(Y), n.light(CLOUD).dot(Y) / base.light(CLOUD).dot(Y), n.dark, base.dark);
         }
     }
 }
@@ -530,7 +530,7 @@ fn patch(species: usize, cover: f32, h: f32) -> Vec<Spire> {
 #[ignore = "prints a table"]
 fn neighbours_shade_near_trees_too() {
     let vw = View::new(20.0);
-    for sp in 0..4 {
+    for (sp, tree) in CONIFERS.iter().enumerate() {
         let t = grow(sp as u8, 1, 10.0);
         let s = &specs()[sp];
         for cover in [0.2, 0.5] {
@@ -545,7 +545,7 @@ fn neighbours_shade_near_trees_too() {
                 let [shade, open] = draw_spires(&mut b, &list, 360.0, vw, l, map_optics());
                 let (n, f) = (a.stats(), b.stats());
                 let tot = a.px.len() as f32 * 0.01;
-                println!("{:16} cover {cover} sun {elev}: crowns fill {:.2} / {:.2}, dark {:.2} / {:.2}, Y sun near / far {:.2}, cloud {:.2} | spires: neighbour shades {shade:.2}, sky left {open:.2}", CONIFERS[sp].name, n.area / tot, f.area / tot, n.dark, f.dark, n.light(CLEAR).dot(Y) / f.light(CLEAR).dot(Y), n.light(CLOUD).dot(Y) / f.light(CLOUD).dot(Y));
+                println!("{:16} cover {cover} sun {elev}: crowns fill {:.2} / {:.2}, dark {:.2} / {:.2}, Y sun near / far {:.2}, cloud {:.2} | spires: neighbour shades {shade:.2}, sky left {open:.2}", tree.name, n.area / tot, f.area / tot, n.dark, f.dark, n.light(CLEAR).dot(Y) / f.light(CLEAR).dot(Y), n.light(CLOUD).dot(Y) / f.light(CLOUD).dot(Y));
             }
         }
     }
@@ -664,7 +664,7 @@ fn leaf(s: &[f32], needle: bool, n: Vec3, side: Vec3, v: Vec3, l: Vec3, x: f32, 
 fn a_shoot_with_needles_against_its_quad() {
     const RES: f32 = 0.0005;
     let px = PX * 20.0;
-    for (sp, s) in specs().iter().take(4).enumerate() {
+    for (tree, s) in CONIFERS.iter().zip(&specs()) {
         let (needle, width, per_m, angle, comb) = (s[9], s[10], s[11], s[12], s[13]);
         let slen = 0.058f32;
         let wide = width.max(1.2 * px * 20.0 / 20.0);
@@ -747,7 +747,7 @@ fn a_shoot_with_needles_against_its_quad() {
         }
         let y = |c: [Vec3; 2], w: [f32; 2], a: f32| (c[0] * w[0] + c[1] * w[1]).dot(Y) / a;
         let ratio = |w| y(col[1], w, q[0]) / y(col[0], w, a[0]);
-        println!("{:16} {drawn:.1} needles {:.0} mm wide | silhouette quad / needles {:.2} | Y sun {:.2}, cloud {:.2} | area x Y sun {:.2}", CONIFERS[sp].name, width * widen * 1e3, q[0] / a[0], ratio(CLEAR), ratio(CLOUD), ratio(CLEAR) * q[0] / a[0]);
+        println!("{:16} {drawn:.1} needles {:.0} mm wide | silhouette quad / needles {:.2} | Y sun {:.2}, cloud {:.2} | area x Y sun {:.2}", tree.name, width * widen * 1e3, q[0] / a[0], ratio(CLEAR), ratio(CLOUD), ratio(CLEAR) * q[0] / a[0]);
     }
 }
 
@@ -755,10 +755,10 @@ fn a_shoot_with_needles_against_its_quad() {
 /// yet: `shoots_against_spires` prints by how much.
 #[test]
 fn a_tree_keeps_its_shape_when_shoots_become_a_spire() {
-    for sp in 0..4 {
+    for (sp, tree) in CONIFERS.iter().enumerate() {
         let (n, f) = pair(sp, 10.0, 360.0, 8.0, (Vec3::ONE, Vec3::ONE));
         let (top, wide, area) = (n.top / f.top, n.half_w / f.half_w, n.area / f.area);
-        println!("{:16} top {top:.2} half width {wide:.2} silhouette {area:.2}", CONIFERS[sp].name);
-        assert!((top - 1.0).abs() < 0.08 && (wide - 1.0).abs() < 0.25 && (area - 1.0).abs() < 0.22, "{}: top {top:.2}, half width {wide:.2}, silhouette {area:.2} of the spire's", CONIFERS[sp].name);
+        println!("{:16} top {top:.2} half width {wide:.2} silhouette {area:.2}", tree.name);
+        assert!((top - 1.0).abs() < 0.08 && (wide - 1.0).abs() < 0.25 && (area - 1.0).abs() < 0.22, "{}: top {top:.2}, half width {wide:.2}, silhouette {area:.2} of the spire's", tree.name);
     }
 }
