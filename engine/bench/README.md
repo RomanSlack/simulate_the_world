@@ -139,6 +139,31 @@ target/release/bench poses                                            # pose has
 - **Budget table**: the scorecard's `perf.groups` lists every timing group with p50/p95/p99 over all frames, the worst band's p99, and its budget line from the app's HUD table (`engine::group_budget`). Per band, `perf.paths.<p>.bands.<B>.passes_ms` has the same.
 - **Desktop**: `conditions.desktop.in_use` now comes from GNOME's idle monitor (open question 12, engine runs only).
 
+#### The frame gate in one command (`bench gate`, fast-gate, 2026-12-25)
+
+```sh
+cargo build --release -p stw-bench
+target/release/bench gate --list     # the plan: paths, pictures, gates, number of runs
+target/release/bench gate            # the measurement; start it WITHOUT tools/gpu-lock
+```
+
+It plays the three paths of `bench/paths/engine.toml`, each with default flags and with its full picture, one after the other, and ends with one table.
+
+| Path | Picture | Judged as | Gate |
+|---|---|---|---|
+| `dive-orbit-to-summit`, `stress-1000mph-100m-glo30` | default flags | the gate (ADR 0005, ADR 0019 decision 2) | 10.0 ms p99 |
+| same | full picture | the target we plan for, not the gate | 10.0 ms p99 |
+| `valley-walk` | default flags | comparison with older scorecards only: this is not the Valley View picture | 41.7 ms p99 |
+| same | full picture | the gate of the Valley View profile (ADR 0019) | 41.7 ms p99 |
+
+- **Full picture** (`--full-picture`, needs `--path`) is `--clouds --trees --grass --shrubs --rock --forest --materials analytic`, the `FULL` set of `bench/swarm_set.sh`. On `valley-walk` it adds what `stw --stand` turns on: TAA, clean-summer air, measured camera response and white balance, sky visibility from the horizons, near-terrain shadows, the Valley View cloud march, the albedo and cumulus snapshot of the date. Background work is applied when it is ready, as in the live window. `dive::Flags::full_picture` is the one place to change it; it is a copy of `build_engine` in `apps/stw/src/main.rs`, so change both.
+- **Single switches** for `quick` and `full`: `--clouds --micro --trees --grass --shrubs --rock --forest --materials analytic|pvt --taa`. All off by default.
+- **Lock holds.** Every run takes the exclusive lock itself for at most 280 s, loading included (`--cap-s` lowers that). A full picture is split into parts of at most 1,800 scored frames (`--part K/N`), and the table pools the frames of all parts. Parts after the first rest 500 unscored frames at their first pose, so that pages, plants and clocks are there. That hides the loading that flight brings with it at those few joints.
+- **A run at its cap** is killed (`timeout`, then SIGKILL 10 s later) and leaves `<id>.failed.json`. The next run starts only when no process of it is left; if one is still alive after 20 s, the command stops there. A run also stops itself when `bench gate` is gone.
+- **Files.** `out/gate/<commit>-<binary hash>-full/<id>.json` is the scorecard of a run: flags (`engine`), `STW_*` variables (`env`), profile, graphics card, commit, clocks and power states, graphics memory. `table.md` is the table. A second start skips the runs that are there and repeats failed ones. A new build gets a new folder.
+- **Exit code:** 0 the gate rows pass, 1 one is over, 2 a run failed or its conditions do not count (see the last column: `clock_not_ok`, `gpu_starved`, `cpu_loaded`, `other_gpu_compute`). With `cpu_loaded` (load average above 8) the CPU half is shown but not judged.
+- **To prove that it works** without timing: `bench gate --quick --shared` plays one twelfth of every path under the shared lock. Its numbers are not results.
+
 #### First engine scorecards (2026-12-11, RTX 4070 SUPER, desktop in use)
 
 Exclusive `tools/gpu-lock` runs, clocks 2,715 to 2,835 MHz at P0 in every run (`clock_ok`), load average 8 to 40 (the owner was working: `cpu_loaded`, so the CPU numbers are not valid for the gate under rule 6), the owner's Blender holding a compute context in some runs (`other_gpu_compute`). **Every run is invalid for the gate as `gpu_starved`** (busy 0.62 to 0.94): the engine's own CPU spikes (below) leave the GPU idle; the clock check passed throughout, so the GPU numbers are at full clock. Run ids in `bench/experiments.jsonl`.

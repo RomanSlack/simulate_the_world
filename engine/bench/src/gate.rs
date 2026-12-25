@@ -42,6 +42,7 @@ pub struct Opts {
 struct Row {
     path: String,
     full: bool,
+    flags: Flags,
     /// What the number is judged as.
     role: &'static str,
     gate_ms: f64,
@@ -68,6 +69,7 @@ fn plan(quick: bool) -> Vec<Row> {
             rows.push(Row {
                 path: e.name.clone(),
                 full,
+                flags: if full { Flags::full_picture(e.profile == "valley-view") } else { Flags::default() },
                 role: match (e.profile.as_str(), full) {
                     ("valley-view", false) => "comparison (not the Valley View picture)",
                     ("valley-view", true) => "gate (ADR 0019)",
@@ -155,8 +157,8 @@ fn read_card(dir: &Path, id: &str, path: &str) -> Option<Value> {
     (v["perf"]["paths"][path]["frames"].as_u64()? > 0).then_some(v)
 }
 
-/// `(gpu_ms, cpu_ms)` of every scored frame of a run.
-fn read_frames(card: &Value) -> Result<Vec<(f64, f64)>, String> {
+/// The frames of a finished run, from its `frames.jsonl`.
+fn read_frames(card: &Value) -> Result<Frames, String> {
     let f = bench_dir().join("..").join(card["artifacts"]["dir"].as_str().unwrap_or("")).join("frames.jsonl");
     let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
     text.lines()
@@ -167,14 +169,17 @@ fn read_frames(card: &Value) -> Result<Vec<(f64, f64)>, String> {
         .collect()
 }
 
+/// `(gpu_ms, cpu_ms)` of every scored frame of a run.
+type Frames = Vec<(f64, f64)>;
+
 /// One table line. `runs`: per part the scorecard with its frames, or why there is none.
-fn table_line(row: &Row, runs: &[Result<(Value, Vec<(f64, f64)>), String>]) -> String {
+fn table_line(row: &Row, runs: &[Result<(Value, Frames), String>]) -> String {
     let head = format!("| {} | {} | {} |", row.path, row.picture(), row.role);
     let missing: Vec<String> = runs.iter().zip(&row.parts).filter_map(|(r, p)| r.as_ref().err().map(|e| format!("part {}/{}: {e}", p.0, p.1))).collect();
     if !missing.is_empty() {
         return format!("{head} | | | | | | {} | **FAILED** | | {} |", row.gate_ms, missing.join("; "));
     }
-    let ok: Vec<&(Value, Vec<(f64, f64)>)> = runs.iter().flatten().collect();
+    let ok: Vec<&(Value, Frames)> = runs.iter().flatten().collect();
     let all: Vec<(f64, f64)> = ok.iter().flat_map(|r| r.1.iter().copied()).collect();
     let (gpu, cpu): (Vec<f64>, Vec<f64>) = all.iter().copied().unzip();
     let frame: Vec<f64> = all.iter().map(|f| f.0.max(f.1)).collect();
@@ -307,8 +312,7 @@ pub fn cmd(o: &Opts) -> i32 {
                 continue;
             };
             println!("[{n}/{total}] {id}: FAILED after {secs:.0} s: {reason} ({})", log_path.display());
-            let flags = if r.full { Flags::full_picture(r.role.contains("0019")).json() } else { Flags::default().json() };
-            let note = json!({"id": id, "path": r.path, "picture": r.picture(), "engine": flags, "reason": reason, "log": log_path, "commit": commit,
+            let note = json!({"id": id, "path": r.path, "picture": r.picture(), "engine": r.flags.json(), "reason": reason, "log": log_path, "commit": commit,
                               "utc": cond::utc_now(), "seconds_with_lock_wait": secs});
             write_whole(&dir.join(format!("{id}.failed.json")), &serde_json::to_string_pretty(&note).unwrap()).expect("failure note");
             if end.is_err() {
@@ -322,7 +326,7 @@ pub fn cmd(o: &Opts) -> i32 {
     let (mut failed, mut invalid, mut over) = (false, false, false);
     let mut lines = Vec::new();
     for r in &rows {
-        let runs: Vec<Result<(Value, Vec<(f64, f64)>), String>> = r
+        let runs: Vec<Result<(Value, Frames), String>> = r
             .parts
             .iter()
             .map(|&p| {
@@ -390,7 +394,7 @@ mod tests {
     }
 
     fn row() -> Row {
-        Row { path: "p".into(), full: true, role: "gate", gate_ms: 10.0, frames: 200, parts: vec![(1, 2), (2, 2)] }
+        Row { path: "p".into(), full: true, flags: Flags::default(), role: "gate", gate_ms: 10.0, frames: 200, parts: vec![(1, 2), (2, 2)] }
     }
 
     fn card(cpu_valid: bool) -> Value {
