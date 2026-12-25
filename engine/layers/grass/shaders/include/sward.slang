@@ -9,8 +9,7 @@
 //
 // Constant trip counts, no `break` or `continue` (they hung the L40S).
 
-static const uint SWARD_ROWS = 32u;
-static const float SWARD_TOP = 1.9;  // tallest culm over the mean leaf height
+static const uint SWARD_ROWS = 48u;
 static const uint SWARD_PICK = 0x5be0cd19u;
 
 // Height above the anchor at local metres, bilinear in the far tufts' window.
@@ -62,7 +61,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
 
     // Where the ray first comes under the tallest culms, and where it is lowest: over a rise the
     // ground behind can be far away.
-    const float top = .75;
+    float top = m.height > 0.0 ? 1.55 * m.height : .5; // rows are few: none are spent on lone culms
     float first = -1.0, low_t = reach, low = 1e9, last_t = fr.lod.x, last_c = 1e9;
     float t = fr.lod.x, grow = pow(reach / fr.lod.x, 1.0 / 13.0);
     [loop] for (uint k = 0u; k < 14u; ++k)
@@ -87,7 +86,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
 
     float per_m = length(fr.l2f.xy);
     float zoom = max(1.0, sqrt(fr.anchor_rel.w / 1500.0)); // a long lens resolves single tufts further out
-    float far0 = 70.0 * zoom, far1 = 140.0 * zoom;
+    float far0 = 46.0 * zoom, far1 = 92.0 * zoom;
     uint shift = first < far0 ? 8u : first < far1 ? 9u : 10u;
     float S = float(1u << shift);
     uint2 origin = fr.cell0.yz * 64u;
@@ -145,7 +144,7 @@ void sward_over(float3 p, SwardMean m, inout GrassTargets o)
             if (shift <= 9u && any(sward_pick(g10, 10u) != (g9 & 1u))) keep *= 1.0 - g2;
             float4 r = float4(hashf(h.z), hashf(h.w), float(h.x >> 24u) / 255.0, float(h.y >> 24u) / 255.0);
             float foot = tc / fr.anchor_rel.w;
-            float wide = m.radius * (1.0 + .9 * g1 + .9 * g2) * (1.0 + .5 * growth) * (.95 + .75 * r.y);
+            float wide = m.radius * (1.0 + .9 * g1 + 1.1 * g2) * (1.0 + .5 * growth) * (.95 + .75 * r.y);
             float H = max(m.height * 1.25 * (.70 + .60 * r.x) * (1.0 + growth) * keep, .02);
             float y = under + D.z * (tc - tm);
             float u = max(y / H, 0.0);
