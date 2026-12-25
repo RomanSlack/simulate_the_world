@@ -107,9 +107,16 @@ SGrain s_grains(int2 p, uint k, uint salt, float cover, float hr, float round_, 
                 {
                     float az = 1.2566 * (float(n) + 0.8 * s_b(s_mix(h3 + n), 0u));
                     float g = 0.9 + 1.5 * s_b(s_mix(h4 + n), 1u);
-                    cut = min(cut, 0.30 + g * (0.58 + 0.30 * s_b(s_mix(h4 + n), 2u) - dot(v, float2(cos(az), sin(az)))));
+                    float face = 0.30 + g * (0.58 + 0.30 * s_b(s_mix(h4 + n), 2u) - dot(v, float2(cos(az), sin(az))));
+                    // edges are worn: the two faces meet in a curve
+                    float j = saturate(0.5 + (cut - face) / 0.36);
+                    cut = lerp(cut, face, j) - 0.18 * j * (1.0 - j);
                 }
                 float sh = lerp(min(cut, dome * 1.15), dome * 0.92, round_);
+                // chips and pits on what is big enough to show them
+                if (k >= 5u) sh += 0.12 * s_noise(p + int2(h1 & 8191u), k - 2u, h2) + 0.03 * s_noise(p + int2(h1 & 8191u), k - 4u, h2);
+                // the cover changes within a grain: near its limit the grain sinks, it is not cut
+                sh -= 1.3 * (1.0 - saturate((occ - s_u(h)) * 7.0));
                 float z = bed + d0 * size * hr * (sh - bury * (0.5 + s_b(h3, 2u)));
                 if (z > b.h) { b.h = z; b.id = h | 1u; b.wall = saturate(sh * 1.6); b.q = v; }
             }
@@ -201,9 +208,9 @@ void s_straw(int2 p, uint k, uint salt, float share, float thick, float t, inout
         float al = dot(x, a) / len;
         if (abs(al) < 1.0)
         {
-            float bow = (s_b(g1, 2u) - 0.4) * 0.16;
+            float bow = (s_b(g1, 2u) - 0.4) * (k > 6u ? 0.05 : 0.10);
             float y = (dot(x, float2(-a.y, a.x)) - bow * (1.0 - al * al)) * span;
-            float w = thick * lerp(0.00030, 0.0010, s_b(g1, 3u) * s_b(g1, 3u)) * saturate(6.0 * (1.0 - abs(al)));
+            float w = thick * lerp(0.00025, 0.0009, s_b(g1, 3u) * s_b(g1, 3u) * s_b(g1, 3u)) * saturate(6.0 * (1.0 - abs(al)));
             float m = saturate((w - abs(y)) / t + 0.5) * min(1.0, 2.0 * w / t);
             float3 dry = lerp(float3(0.34, 0.250, 0.140), float3(0.205, 0.170, 0.125), s_b(s_mix(g1), 0u));
             if (thick > 1.5) dry = lerp(float3(0.125, 0.095, 0.070), float3(0.20, 0.175, 0.15), s_b(s_mix(g1), 0u));   // twig bark, weathering to grey
@@ -330,7 +337,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
             float cs = float(1u << kk) * UNIT;
             float pair, plate;
             float e = s_plates(pw, kk, seed ^ (0x5001u + lv), pair, plate) * cs;
-            float open_ = lv == 0u ? strength * lerp(smoothstep(0.55, 1.0, pair + 0.3 * n12), 0.45 + 0.55 * pair, saturate(1.6 * strength - 0.5)) : strength * smoothstep(0.55, 1.0, pair + 0.3 * n12);
+            float open_ = lv == 0u ? strength * lerp(smoothstep(0.55, 1.0, pair + 0.3 * n12), 0.45 + 0.55 * pair, saturate(1.6 * strength - 0.5)) : strength * smoothstep(0.30, 0.75, pair) * smoothstep(0.02, 0.30, n50 + 0.6 * n25);   // fine nets, in patches
             float w = cs * (lv == 0u ? 0.050 : 0.035) * open_;
             float kp = s_keep(2.2 * w + 1e-6, t);
             float in_ = 1.0 - smoothstep(0.35 * w, w + 0.0004, e);
@@ -400,7 +407,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     // ---- stones, coarse to fine; those too small to resolve leave their mean colour
     float3 stone_mean = s.lith.rgb;
     // gravel gathers in patches and in the lag between clods
-    float lag = stony * saturate(0.40 + 1.7 * n1m + 1.2 * n50 + 0.8 * n25 + 0.5 * stony) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
+    float lag = stony * saturate(0.50 + 1.3 * n4m + 0.9 * n1m + 0.6 * n50 + 0.6 * n25 + 0.5 * stony) * (1.0 - 0.9 * fresh) * (1.0 - 0.85 * white) * (1.0 - 0.55 * trail) * (1.0 - max(root, burrow));
     float cov[6] = { 0.06, 0.10, 0.20, 0.32, 0.36, 0.30 };   // 125, 62, 31, 16, 8, 4 mm at full stoniness
     float bed = h;
     bool stone = false;
@@ -438,7 +445,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     // ---- clods and crumbs of the soil itself
     if (!stone && root < 0.3)
     {
-        float crumbly = (1.0 - burrow) * saturate(loose * (0.55 + 0.9 * clay + 0.5 * om) + 0.9 * fresh) * (1.0 - 0.8 * flat_) * (1.0 - 0.6 * bc);
+        float crumbly = (1.0 - burrow) * saturate(loose * (0.55 + 0.9 * clay + 0.5 * om) + 0.9 * fresh) * (1.0 - 0.8 * flat_) * (1.0 - 0.6 * bc) * saturate(0.65 + 1.1 * n50 + 1.0 * n25 + 0.8 * n12 + fresh);
         float cc[6] = { 0.10, 0.20, 0.32, 0.42, 0.45, 0.40 };  // 31, 16, 8, 4, 2, 1 mm
         bed = g.h;
         for (int i = 0; i < 6; i++)
@@ -455,8 +462,8 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
                     float v = s_b(s_mix(q.id ^ 0x99u), 0u);
                     float3 col = rgb * (0.80 + 0.40 * v);
                     // quartz and dark mineral grains among the fines of sandy soils
-                    if (i >= 3 && s_b(s_mix(q.id ^ 0x9Bu), 1u) < 0.55 * sand)
-                        col = lerp(col, v > 0.8 ? float3(0.09, 0.08, 0.07) : float3(0.42, 0.36, 0.27) * (0.7 + 0.5 * v), 0.65);
+                    if (i >= 3 && s_b(s_mix(q.id ^ 0x9Bu), 1u) < 0.35 * sand)
+                        col = lerp(col, v > 0.8 ? float3(0.09, 0.08, 0.07) : float3(0.34, 0.285, 0.21) * (0.7 + 0.5 * v), 0.55);
                     g.h = lerp(g.h, q.h, kp);
                     g.rgb = lerp(g.rgb, col, kp);
                 }
@@ -465,7 +472,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- straw and leaf bits lodge in hollows
-    float lit = s.lith.w * saturate(0.55 + 0.7 * n50 + 0.7 * n25 + 0.35 * hollow) * (1.0 - fresh) * (1.0 - 0.8 * trail);
+    float lit = s.lith.w * saturate(0.30 + 1.3 * n50 + 1.2 * n25 + 0.7 * n12 + 0.45 * hollow) * (1.0 - fresh) * (1.0 - 0.8 * trail);
     if (lit > 0.01)
     {
         float kp = 1.0 - smoothstep(0.0018, 0.0045, t);

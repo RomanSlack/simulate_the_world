@@ -32,6 +32,12 @@ const VIEWS: &[(&str, [f64; 8])] = &[
     ("mountain-knee",[40.605000, -111.721500, 150.0, -45.0, 0.5,  50.0, 130.0, 50.0]),
     ("mountain-trail", [40.604742, -111.721734, 161.0, -28.0, 1.7, 50.0, 250.0, 40.0]),
     ("mountain-roots", [40.604742, -111.721734, 161.0, -45.0, 0.6, 50.0, 250.0, 40.0]),
+    ("slot",         [40.604684, -111.721703, 161.0, -50.0, 1.2, 60.0, 250.0, 40.0]),
+    ("deer",         [40.701214, -111.858840, 0.0, -60.0, 1.0, 60.0, 250.0, 30.0]),
+    ("coyote",       [40.701221, -111.858758, 87.0, -60.0, 1.0, 60.0, 250.0, 30.0]),
+    ("sand-deer",    [40.552756, -111.826015, 0.0, -60.0, 1.0, 60.0, 270.0, 30.0]),
+    ("mound",        [40.701292, -111.858763, 0.0, -45.0, 1.5, 50.0, 250.0, 40.0]),
+    ("burrow",       [40.552614, -111.826137, 0.0, -45.0, 1.5, 50.0, 250.0, 40.0]),
     ("bench-trail",  [40.706104, -111.790383, 46.0, -28.0, 1.7, 50.0, 250.0, 40.0]),
     ("valley-trail", [40.701134, -111.859426, 88.0, -28.0, 1.7, 50.0, 200.0, 40.0]),
 ];
@@ -132,7 +138,7 @@ fn main() {
         let q = |v: f64| ((v * 0.5 + 0.5) * 1023.0).round() as u32;
         put(&normal, &vec![q(up.x) | q(up.y) << 10 | q(up.z) << 20 | 3 << 30; (w * h) as usize]);
         let t = std::time::Instant::now();
-        for _ in 0..if turn == 0 { 60 } else { 2 } {
+        for _ in 0..if turn == 0 { 80 } else { 2 } {
             soil.set_frame(&gpu, &cam, sun, *eye);
             graph.run_frame(&gpu).unwrap();
         }
@@ -165,7 +171,7 @@ fn main() {
             continue;
         }
         let cnt = s.iter().filter(|s| s[3] > 0.99).count().max(1) as f64;
-        println!("{name}: reflectance {:.3} {:.3} {:.3}, sun {:.3}, sky {:.3} of flat ground; 60 frames {ms:.0} ms", mean[0] / cnt, mean[1] / cnt, mean[2] / cnt, mean[3] / cnt, mean[4] / cnt);
+        println!("{name}: reflectance {:.3} {:.3} {:.3}, sun {:.3}, sky {:.3} of flat ground; 80 frames {ms:.0} ms", mean[0] / cnt, mean[1] / cnt, mean[2] / cnt, mean[3] / cnt, mean[4] / cnt);
         let mut f = format!("P6\n{w} {h}\n255\n").into_bytes();
         f.extend(px);
         std::fs::write(out.join(format!("{name}.ppm")), f).unwrap();

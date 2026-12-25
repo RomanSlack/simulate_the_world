@@ -112,6 +112,12 @@ bool baked(float2 xy, int L)
     int4 e = pages[L * 1024 + (t.y & 31) * 32 + (t.x & 31)];
     return e.z == 1 && e.x == t.x && e.y == t.y;
 }
+// the level whose window holds xy, at least L: a wrapped window would show some other place
+int level_in(float2 xy, int L)
+{
+    float reach = max(abs(xy.x), abs(xy.y)) / 0.46;
+    return clamp(int(ceil(log2(max(reach, 1e-3)))), L, LEVELS - 1);
+}
 float relief(float2 xy, int L, float w) { return w <= 0.0 ? height_at(xy, L) : lerp(height_at(xy, L), height_at(xy, L + 1), w); }
 
 float3 enu(float3 v) { return float3(dot(F.c2e[0].xyz, v), dot(F.c2e[1].xyz, v), dot(F.c2e[2].xyz, v)); }
@@ -189,6 +195,14 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
             float e = 0.75 * texel;
             float2 g = float2(relief(xy + float2(e, 0.0), L, w) - relief(xy - float2(e, 0.0), L, w),
                               relief(xy + float2(0.0, e), L, w) - relief(xy - float2(0.0, e), L, w)) / (2.0 * e);
+            float steep = length(g);
+            if (steep > 0.9)
+            {
+                // a wall crosses the texel grid at an angle: a wider difference, or it shows as hatching
+                e = 1.8 * texel;
+                g = float2(relief(xy + float2(e, 0.0), L, w) - relief(xy - float2(e, 0.0), L, w),
+                           relief(xy + float2(0.0, e), L, w) - relief(xy - float2(0.0, e), L, w)) / (2.0 * e);
+            }
             // walls are one texel wide in a height field: keep the normal off the horizon
             g *= min(1.0, 2.2 / max(length(g), 1e-4));
             float3 n = normalize(nb - float3(g, 0.0) + nb * dot(nb.xy, g));
@@ -204,7 +218,8 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
                 float r = 2.2 * texel;
                 for (int j = 0; j < 4; j++)
                 {
-                    rise = max(rise, (height_near(xy + dv * r, L) - h0) / r);
+                    float2 q = xy + dv * r;
+                    rise = max(rise, (height_near(q, level_in(q, L)) - h0) / r);
                     r *= 2.7;
                 }
                 occ += rise * rise / (1.0 + rise * rise);
@@ -225,7 +240,8 @@ void soil_main(uint3 gid : SV_DispatchThreadID)
                 {
                     if (s * sl < smax * sl)
                     {
-                        float c = h0 + 0.35 * texel + climb * s - height_at(xy + along * s, L);
+                        float2 q = xy + along * s;
+                        float c = h0 + 0.35 * texel * (1.0 + min(steep, 4.0)) + climb * s - height_at(q, level_in(q, L));
                         // the sun's radius is 0.00465; a texel of blur keeps the edge stable
                         float half_ = 0.00465 * s + 0.6 * texel * climb + 0.15 * texel;
                         sun = min(sun, saturate(0.5 + 0.5 * c / half_));
