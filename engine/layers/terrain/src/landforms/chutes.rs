@@ -33,15 +33,12 @@ pub fn bed(s: &Site) -> f32 { smooth(0.34, 0.52, s.slope()) }
 /// Height before the mean is taken out.
 pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
     let m = &s.metric;
-    let (li, lj) = (m[0][0].hypot(m[0][1]), m[1][0].hypot(m[1][1]));
-    // The smallest width of a level-18 cell: a stamp must not reach past the 3 x 3 cells.
-    let width = (m[0][0] * m[1][1] - m[0][1] * m[1][0]).abs() / li.max(lj);
     let (down, bed) = (s.down(), bed(s));
     let mut h = 0.0;
     for k in 0..OCTAVES {
         let level = TOP + k;
         let size = 0.5f32.powi(k as i32 - 1);
-        let w = width * size;
+        let w = s.width(level);
         let lump = |p: [f32; 2]| p[0] * p[1].powi(k as i32 - 1);
         let amp = lump(RUN) + (lump(BED) - lump(RUN)) * bed;
         // Drawn out down the fall at 32 m, round grains at 2 m.
@@ -77,8 +74,9 @@ pub fn raw(s: &Site, seed: [u32; 4]) -> f32 {
 pub fn relief(s: &Site, seed: [u32; 4]) -> Relief {
     let dh = zero_mean(s, |p| raw(p, seed));
     let run = 1.0 - bed(s);
-    // Estimates: what stands above the mean on the runout is debris, about a hand wide.
-    Relief { dh, loose: run * dh.max(0.0), d50: 0.1 * run }
+    // Estimates: what stands above the mean on the runout is debris, stones about a hand wide. The size does
+    // not fade with the cover, or stones would shrink to nothing at its edge. `+ 0.0` turns -0 into 0.
+    Relief { dh, loose: run * dh.max(0.0) + 0.0, d50: 0.1 }
 }
 
 /// How much an avalanche path belongs here: a steep open hollow that gathers snow, or the easier
