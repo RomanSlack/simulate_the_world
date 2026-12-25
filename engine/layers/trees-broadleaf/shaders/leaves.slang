@@ -27,6 +27,7 @@ struct LeafArch
     float4 crown_c; // xyz crown centre, w archetype height (m)
     float4 crown_r; // xyz crown radii, w species
     uint4 range;    // x first leaf, y leaves, z twig length (m, float bits)
+    uint4 twigs;    // leafless crown: x first bare shoot, y shoots
 };
 
 struct Spec
@@ -52,6 +53,7 @@ struct VOut
     nointerpolation float3 tint : TINT;
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
+    nointerpolation float2 snow : SNOW; // x: snow lies above this height across the twig (-1 to 1), y: 1 leafless crown
 };
 
 uint hash(uint x)
@@ -82,12 +84,132 @@ float cell_hash(float3 p, uint seed)
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
 
+// Leafless crowns: one bare shoot per record as three thin tapered quads turned to the eye (the
+// shoot and two side twigs), with the snow it holds on its upper side. CPU twin of the constants:
+// TWIG_* in ../src/pass.rs.
+static const float TWIG_M = 0.0045;
+static const float TWIG_MIN_PX = 0.6;
+static const float TWIG_CASTER_M = 0.12;
+// Leaf optical depth to that of the bare shoots (projected area of 3 twigs over 11 leaves).
+static const float BARE_DEPTH = 0.16;
+
+// Reflectance of last year's shoots: dead and bare twigs measure 0.157, 0.127, 0.098 (ECOSTRESS,
+// docs/research/measured-optics.md); hue by species from botanical descriptions (estimates).
+float3 shoot_colour(uint species)
+{
+    float3 c = float3(0.157, 0.127, 0.098);           // box elder and others: grey-brown
+    c = species == 0u ? float3(0.235, 0.190, 0.130) : c; // Fremont cottonwood: pale tan
+    c = species == 1u ? float3(0.245, 0.195, 0.130) : c; // narrowleaf cottonwood: straw to ivory
+    c = species == 3u ? float3(0.255, 0.175, 0.070) : c; // peachleaf willow: yellow-brown
+    c = species == 4u ? float3(0.150, 0.125, 0.105) : c; // Gambel oak: grey
+    c = species == 5u ? float3(0.215, 0.115, 0.062) : c; // coyote willow: red-brown
+    return c;
+}
+
+VOut bare_vs(uint vid, float4 ipos, float2 irot, uint iseed, uint iarch)
+{
+    VOut o;
+    LeafArch a = archs[iarch];
+    uint quad = vid >> 2u;
+    uint corner = vid & 3u;
+    uint rank = quad / 3u;
+    uint part = quad % 3u;
+    uint4 rec = leaves[a.twigs.x + min(rank, a.twigs.y - 1u)];
+    float scale = ipos.w;
+    float2 rot = irot / max(length(irot), 1e-6);
+    uint id = hash(rank * 2654435761u ^ iseed);
+    bool caster = fr.leaf.y > 0.0;
+
+    float height = a.crown_c.w * scale;
+    float full = float(a.twigs.y) * min(scale * scale, 1.0);
+    float pxm = max(length(ipos.xyz + float3(0.0, 0.0, 0.5 * height)), 0.5) * fr.sun.w;
+    float want = full * min(TWIG_M / (caster ? TWIG_CASTER_M : TWIG_MIN_PX * pxm), 1.0);
+    float k = clamp(want, min(24.0, full), full);
+    // The last fifth of the drawn shoots grow in; the others widen to keep the area.
+    float share = saturate((full - k) / (0.2 * full));
+    float grow = lerp(1.0, saturate((k - float(rank)) / (0.2 * k)), share);
+    float area = lerp(1.0, full / (0.9 * k), share);
+
+    float3 lp = a.box.xyz + a.box.w * float3(float(rec.x & 65535u), float(rec.x >> 16u), float(rec.y & 65535u)) / 65535.0;
+    float3 n = unoct((rec.y >> 16u) & 255u, rec.y >> 24u);
+    float3 ta = normalize(cross(abs(n.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0), n));
+    float3 bi = cross(n, ta);
+    float ang = float(rec.z & 255u) * (6.2831853 / 256.0);
+    float3 dir = ta * cos(ang) + bi * sin(ang);
+    float len = asfloat(a.range.z) * (0.75 + 0.5 * h01(id + 21u));
+    // From the shoot's foot; side twigs leave it alternately at 30 to 60 degrees.
+    float3 foot = lp - dir * (0.5 * len);
+    float wide = TWIG_M;
+    if (part > 0u)
+    {
+        float s = part == 1u ? 0.30 + 0.2 * h01(id + 23u) : 0.55 + 0.2 * h01(id + 25u);
+        foot += dir * (s * len);
+        float phi = 6.2831853 * h01(id + 27u) + (part == 1u ? 0.0 : 2.6);
+        float open = 0.55 + 0.5 * h01(id + 29u + part);
+        dir = normalize(dir * cos(open) + (n * cos(phi) + cross(n, dir) * sin(phi)) * sin(open));
+        len *= (part == 1u ? 0.62 : 0.42) * (0.7 + 0.6 * h01(id + 33u + part));
+        wide *= 0.8;
+    }
+    float3 axis = yaw(dir, rot);
+    float3 base = yaw(foot * scale, rot) + ipos.xyz;
+    float3 eye = caster ? fr.sun.xyz : -normalize(base + axis * (0.5 * len));
+    float3 across = cross(axis, eye);
+    float al = length(across);
+    across = al > 1e-3 ? across / al : normalize(cross(axis, float3(0.31, 0.54, 0.78)));
+    across *= across.z < 0.0 ? -1.0 : 1.0; // blade.x runs upward
+
+    // Snow lies on the shoot: thicker on level twigs, gone twig by twig as the load falls.
+    float speed0 = length(fr.plant_snow.yz);
+    float held = fr.plant_snow.x * (1.0 - 0.7 * smoothstep(1.0, 9.0, speed0)) * (1.0 - 0.85 * fr.plant_snow.w);
+    float level = saturate(1.0 - 1.15 * axis.z * axis.z);
+    float mine = saturate(1.4 * held - 0.8 * h01(id + 41u + part));
+    float bark_w = wide * area * grow;
+    float snow_w = 1.9 * bark_w * mine * level * saturate(across.z * 1.6);
+
+    float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
+    float t = corner == 0u ? 0.0 : (corner == 2u ? 1.0 : 0.12);
+    float half_w = 0.5 * (bark_w + snow_w);
+    float3 w = base + axis * (t * len) - float3(0.0, 0.0, 0.05 * len * t * t) + across * (side * half_w + 0.5 * snow_w * (t < 1.0 ? 1.0 : 0.0));
+
+    // Wind: the stem bend of broadleaf.slang.
+    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
+    float up = max(0.0, lp.z * scale);
+    float flex = .0012 + .0008 * (float(iseed & 255u) / 255.);
+    float3 root = ipos.x * fr.enu_e.xyz + ipos.y * fr.enu_n.xyz + ipos.z * fr.enu_u.xyz;
+    w.xy += crown_pressure(root, fr.crown_gust) * air * (flex * up * up / ((3. + up) * (1. + .035 * length(air))));
+    float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    o.pos = float(rank) >= k || grow <= 0.0 ? float4(2.0, 2.0, 0.5, 1.0) : mul(fr.view_proj, float4(e, 1.0));
+    o.wp = w;
+    o.n = across;
+    o.blade = float2(side, t);
+    o.species = uint(a.crown_r.w);
+    o.twig = 1u;
+    o.snow = float2(1.0 - 2.0 * snow_w / max(bark_w + snow_w, 1e-6), 1.0);
+
+    float3 dp = float3(float((rec.z >> 16u) & 255u), float(rec.w & 255u), float((rec.w >> 16u) & 255u)) * (BARE_DEPTH / 28.0);
+    float3 dn = float3(float(rec.z >> 24u), float((rec.w >> 8u) & 255u), float(rec.w >> 24u)) * (BARE_DEPTH / 28.0);
+    float3 sl = yaw(fr.sun.xyz, float2(rot.x, -rot.y));
+    float3 toward = float3(sl.x >= 0.0 ? dp.x : dn.x, sl.y >= 0.0 ? dp.y : dn.y, sl.z >= 0.0 ? dp.z : dn.z);
+    float away = length(cross(e, fr.sun.x * fr.enu_e.xyz + fr.sun.y * fr.enu_n.xyz + fr.sun.z * fr.enu_u.xyz));
+    float mapped = fr.leaf.z * (1.0 - smoothstep(205.0, 250.0, away));
+    float sun = exp(-dot(toward, sl * sl) * lerp(1.0, 0.15, mapped));
+    float sky = 0.44 * exp(-0.8 * dp.z)
+              + 0.12 * (exp(-0.8 * dp.x) + exp(-0.8 * dn.x) + exp(-0.8 * dp.y) + exp(-0.8 * dn.y))
+              + 0.08 * exp(-0.8 * dn.z);
+    o.light = float4(sun, sky, 0.0, 1.0);
+    o.tint = shoot_colour(o.species) * (0.72 + 0.56 * h01(id)) * (0.88 + 0.24 * h01(iseed ^ 0x9a21u));
+    return o;
+}
+
 [shader("vertex")]
 VOut leaves_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
                [[vk::location(6)]] uint iseed, [[vk::location(7)]] uint iarch)
 {
+    if (fr.misc.w > 0.5)
+        return bare_vs(vid, ipos, irot, iseed, iarch);
     VOut o;
+    o.snow = float2(1.0, 0.0);
     LeafArch a = archs[iarch];
     Spec s = specs[uint(a.crown_r.w)];
     uint index = vid >> 2u;
@@ -196,9 +318,30 @@ float3 ground_bounce(float3 n)
     return rho * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
 }
 
+float4 bare_twig(VOut i)
+{
+    float3 v = -normalize(i.wp);
+    float x = i.blade.x;
+    // A round twig (or the round back of its snow) seen from the side.
+    bool white = x > i.snow.x;
+    float3 a = normalize(i.n);
+    float3 f = normalize(v - a * dot(v, a));
+    float3 n = normalize(f * sqrt(saturate(1.0 - 0.9 * x * x)) + a * (0.95 * x));
+    float3 rho = white ? float3(0.93, 0.95, 0.96) : i.tint;
+    float nl = dot(n, fr.sun.xyz);
+    // Snow on a twig is small and porous: light passes through and round it.
+    float3 direct = fr.sun_w.rgb * i.light.x * rho * (white ? 0.75 * saturate(nl) + 0.18 : saturate(nl));
+    float3 sky = fr.sky_w.rgb * i.light.y * rho * (0.62 + 0.38 * n.z) + ground_bounce(n) * rho * 0.9;
+    float3 sum = direct + sky;
+    float3 y = float3(0.25, 0.6, 0.15);
+    return float4(sum, 1.0 + saturate(dot(direct, y) / max(dot(sum, y), 1e-8)));
+}
+
 [shader("fragment")]
 float4 leaves_fs(VOut i, bool front : SV_IsFrontFace) : SV_Target0
 {
+    if (i.snow.y > 0.5)
+        return bare_twig(i);
     Spec s = specs[i.species];
     float3 v = -normalize(i.wp);
     float3 upper = normalize(i.n);

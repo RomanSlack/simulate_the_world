@@ -24,7 +24,7 @@ use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
 
-use crate::crown::{Leaf, VARIANTS, library};
+use crate::crown::{Leaf, TWIG, VARIANTS, library};
 use crate::grow::{Archetype, LODS, Vertex};
 use crate::place::{Tree, place};
 use crate::species::{LeafShape, SPECIES};
@@ -61,6 +61,12 @@ const LEAVES_PER_PX2: f32 = 1.0;
 const CASTER_LEAF_M: f32 = 0.42;
 /// Leaf draws halve in length from level to level; the shader's count is continuous.
 const LEAF_LEVELS: usize = 14;
+/// Quads per bare shoot of a leafless crown: the shoot and two side twigs (leaves.slang).
+const TWIG_QUADS: u32 = 3;
+/// Thickness of a bare shoot (m), the least width it is drawn with (px) and in the sun map (m).
+const TWIG_M: f32 = 0.0045;
+const TWIG_MIN_PX: f32 = 0.6;
+const TWIG_CASTER_M: f32 = 0.12;
 /// 32 bytes each. A tree takes two (wood, leaves), three when it casts a shadow.
 const MAX_INSTANCES: usize = 1 << 19;
 
@@ -87,6 +93,8 @@ struct LeafArchU {
     crown_c: [f32; 4],
     crown_r: [f32; 4],
     range: [u32; 4],
+    /// Bare shoots of the leafless crown: first record, records (the crown's TWIG leaves again).
+    twigs: [u32; 4],
 }
 
 #[repr(C)]
@@ -277,6 +285,8 @@ struct State {
     canopy: Vec<canopy::Patch>,
     /// First leaf and leaf count of this layer's own archetypes.
     leaves: Vec<(u32, u32)>,
+    /// Bare shoots per own archetype.
+    twigs: Vec<u32>,
     lib: Vec<Archetype>,
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
@@ -484,18 +494,25 @@ impl TreesBroadleaf {
         let mut lib = Vec::new();
         let mut leaves: Vec<Leaf> = Vec::new();
         let mut leaf_ranges = Vec::new();
+        let mut twig_counts = Vec::new();
         let mut leaf_archs = Vec::new();
         for c in library() {
             let a = &c.arch;
             let range = (leaves.len() as u32, c.leaves.len() as u32);
+            // The shoots alone, in the same random order, so a leafless crown pulls only them.
+            let bare = c.leaves.iter().filter(|l| (l.0[2] >> 8) & 255 == TWIG).copied();
+            let first = range.0 + range.1;
             leaf_archs.push(LeafArchU {
                 origin: c.origin.extend(c.extent).to_array(),
                 crown_c: a.crown_c.extend(a.height_m).to_array(),
                 crown_r: a.crown_r.extend(a.species as f32).to_array(),
                 range: [range.0, range.1, c.shoot_m.to_bits(), a.k_ext.to_bits()],
+                twigs: [first, bare.clone().count() as u32, 0, 0],
             });
             leaf_ranges.push(range);
             leaves.extend_from_slice(&c.leaves);
+            leaves.extend(bare);
+            twig_counts.push(leaves.len() as u32 - first);
             lib.push(c.arch);
         }
         eprintln!("trees-broadleaf: {} crowns, {} leaves ({:.1} MB) grown in {:.0} ms", lib.len(), leaves.len(), (leaves.len() * std::mem::size_of::<Leaf>()) as f64 / 1e6, grown.elapsed().as_secs_f64() * 1e3);
@@ -588,7 +605,7 @@ impl TreesBroadleaf {
                 LeafSpecU { refl: v(s.leaf_refl, s.blade_m), under: v(s.leaf_under, s.blade_w), trans: v(s.leaf_trans, s.blade_at), bark: v(s.bark, 0.0) }
             })
             .collect();
-        let quads = leaf_ranges.iter().map(|r| r.1).max().unwrap_or(0);
+        let quads = leaf_ranges.iter().map(|r| r.1).chain(twig_counts.iter().map(|n| TWIG_QUADS * n)).max().unwrap_or(0);
         let leaf_idx: Vec<u32> = (0..quads).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect();
         let buf = |label: &str, data: &[u8], usage| dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: data, usage });
         let vbuf = buf("trees_broadleaf.vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
@@ -632,7 +649,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, twigs: twig_counts, lib, ranges, placed: None, peak: 0, warned: false, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -799,6 +816,21 @@ impl TreesBroadleaf {
                 continue;
             }
             let inst = Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch };
+            if (arch as usize) < own && f.leaf_off {
+                // Leafless: the shoots, fewer and wider with distance at the same total area.
+                let full = st.twigs[arch as usize] as f32 * scale.min(1.0).powi(2);
+                let level = |want: f32| {
+                    let k = (1.02 * want).max(25.0).min(full + 1.0);
+                    ((st.twigs[arch as usize] as f32 / k).log2().floor().max(0.0) as usize).min(LEAF_LEVELS - 1)
+                };
+                let first = 2 * arch as usize * LEAF_LEVELS;
+                if visible {
+                    leafy[first + level(full * (TWIG_M / (TWIG_MIN_PX * (d * f.px_angle) as f32)).min(1.0))].push(inst);
+                }
+                if in_shadow(ecef, r) {
+                    leafy[first + LEAF_LEVELS + level(full * TWIG_M / TWIG_CASTER_M)].push(inst);
+                }
+            }
             if (arch as usize) < own && !f.leaf_off {
                 let n = st.leaves[arch as usize].1 as f32;
                 let full = n * scale.min(1.0).powi(2);
@@ -816,6 +848,8 @@ impl TreesBroadleaf {
                     leafy[first + LEAF_LEVELS + level(full * (blade / CASTER_LEAF_M).powi(2))].push(inst);
                 }
             }
+            // No leaves hide the thin limbs of a bare crown: keep them to a third of the size.
+            let px = if f.leaf_off && (arch as usize) < own { 3.0 * px } else { px };
             let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
             buckets[arch as usize * BUCKETS + lod].push(inst);
         }
@@ -869,7 +903,12 @@ impl TreesBroadleaf {
             }
             let (arch, casts, level) = (b / (2 * LEAF_LEVELS), b / LEAF_LEVELS % 2 == 1, b % LEAF_LEVELS);
             let (first, n) = st.leaves[arch];
-            let range = Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 };
+            let range = if f.leaf_off {
+                let n = st.twigs[arch];
+                Range { first: 0, count: 6 * TWIG_QUADS * ((n >> level) + 1).min(n), base_vertex: 0 }
+            } else {
+                Range { first: 0, count: 6 * ((n >> level) + 1).min(n), base_vertex: 4 * first as i32 }
+            };
             let none = Range::default();
             let (range, caster) = if casts { (none, range) } else { (range, none) };
             let instances = all.len() as u32..(all.len() + list.len()) as u32;
