@@ -284,16 +284,22 @@ impl Mix {
     }
 }
 
+/// Years with the most July snow of 2016 to 2026 (2019: 3.9 km2 on 15 July; 2023: the largest patches).
+const SNOW_RICH: [i32; 2] = [2019, 2023];
+
 /// Snow score that must be exceeded for snow to lie on a day of the year: broad fields in June,
 /// hollows under cliffs in July, nothing in September, building up again from October to New
 /// Year. The summer knots give the snow area of the median year 2016 to 2026 above 2,900 m
 /// (Sentinel-2, docs/research/snowline-wasatch.md of lane scout-snowline: 8.6 km2
-/// on 15 June, 1.2 on 1 July, 0.04 on 15 July). Periodic, so no day jumps.
-pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.97), (196.0, 1.11), (213.0, 1.14), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+/// on 15 June, 1.2 on 1 July, 0.04 on 15 July). `SNOW_RICH` years melt later: their knots are set by
+/// eye on photos of 21 July 2023, not fitted. Periodic, so no day jumps within a year.
+pub fn snow_threshold(day: f64, year: i32) -> f32 {
+    const MEDIAN: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.97), (196.0, 1.11), (213.0, 1.14), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const RICH: [(f64, f64); 9] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.70), (182.0, 0.82), (196.0, 0.95), (213.0, 1.06), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    let year = if SNOW_RICH.contains(&year) { RICH } else { MEDIAN };
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
-    let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
-    let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
+    let k = year.windows(2).position(|w| d < w[1].0).unwrap();
+    let ((d0, v0), (d1, v1)) = (year[k], year[k + 1]);
     (v0 + (v1 - v0) * (d - d0) / (d1 - d0)) as f32
 }
 
@@ -704,10 +710,13 @@ mod tests {
     #[test]
     fn snow_season_has_no_jump() {
         for d in 1..=365 {
-            let step = snow_threshold(d as f64 + 1.0) - snow_threshold(d as f64);
-            assert!(step.abs() < 0.02, "day {d}: {step}");
+            for year in [2020, 2023] {
+                let step = snow_threshold(d as f64 + 1.0, year) - snow_threshold(d as f64, year);
+                assert!(step.abs() < 0.02, "day {d} of {year}: {step}");
+            }
         }
-        assert!(snow_threshold(330.0) < snow_threshold(241.0) && snow_threshold(166.0) < snow_threshold(202.0));
+        let at = |d: f64| snow_threshold(d, 2020);
+        assert!(at(330.0) < at(241.0) && at(166.0) < at(202.0) && snow_threshold(196.0, 2023) < at(196.0));
     }
 
     #[test]

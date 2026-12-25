@@ -59,10 +59,13 @@ pub struct Alpine {
     /// Wait for the worker (headless): which field a frame shows must not depend on how fast it
     /// was baked.
     pub wait: bool,
+    /// Shaded floor under the real plants instead of painted cushions (`STW_TURF_FLOOR=1`).
+    floor: bool,
     near: Ring,
     far: Ring,
     /// Day of year of the last frame.
-    day: Arc<AtomicU32>,
+    /// (snow-free until the first frame, or plants placed before it would find snow everywhere)
+    snow: Arc<AtomicU32>,
 }
 
 /// Linear July albedo at (lat, lon) degrees.
@@ -100,14 +103,14 @@ fn due<T>(work: &Option<JoinHandle<T>>, wait: bool) -> bool {
 impl Alpine {
     /// The field and today's snow threshold for the plant layers.
     pub fn ground_fn(&self) -> stw_grass::AlpineFn {
-        let (t, lakes, day) = (self.terrain.clone(), self.lakes.clone(), self.day.clone());
-        Arc::new(move |lat, lon| (field(&t, lakes.as_ref(), alpine::anchor(lat, lon)), alpine::snow_threshold(day.load(Ordering::Relaxed) as f64)))
+        let (t, lakes, snow) = (self.terrain.clone(), self.lakes.clone(), self.snow.clone());
+        Arc::new(move |lat, lon| (field(&t, lakes.as_ref(), alpine::anchor(lat, lon)), f32::from_bits(snow.load(Ordering::Relaxed))))
     }
 
     pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, lakes: Option<LakeLevelFn>) -> Self {
         let near = Ring::new(gpu, "app.alpine_field", N, alpine::ANCHOR_DEG, field);
         let far = Ring::new(gpu, "app.alpine_far", FAR_N, FAR_ANCHOR_DEG, far_field);
-        Self { terrain, lakes, wait: false, near, far, day: Default::default() }
+        Self { terrain, lakes, wait: false, floor: std::env::var("STW_TURF_FLOOR").is_ok_and(|v| v == "1"), near, far, snow: Arc::new(AtomicU32::new(alpine::snow_threshold(250.0, 0).to_bits())) }
     }
 
     /// The near and the distant field.
@@ -115,8 +118,9 @@ impl Alpine {
         [&self.near, &self.far].map(|r| r.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }))
     }
 
-    pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32) -> Frame {
-        self.day.store(day, Ordering::Relaxed);
+    pub fn frame(&mut self, gpu: &GpuContext, cam: DVec3, day: u32, year: i32) -> Frame {
+        let snow = alpine::snow_threshold(day as f64, year);
+        self.snow.store(snow.to_bits(), Ordering::Relaxed);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam);
         let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
         let on = [&mut self.near, &mut self.far].map(|r| r.update(gpu, &self.terrain, self.lakes.as_ref(), self.wait, lat, lon));
@@ -152,8 +156,8 @@ impl Alpine {
             v(d, cam.dot(d).rem_euclid(4096.0))
         });
         Frame {
-            q: [fl.x as i32, fl.y as i32, fl.z as i32, on[0] as i32 + 2 * on[1] as i32],
-            sub: v(units - fl, alpine::snow_threshold(day as f64) as f64),
+            q: [fl.x as i32, fl.y as i32, fl.z as i32, on[0] as i32 + 2 * on[1] as i32 + 4 * self.floor as i32],
+            sub: v(units - fl, snow as f64),
             rel,
             east,
             north,
