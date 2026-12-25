@@ -28,7 +28,7 @@ fn stand(symbol: &str, gap: u32, crown: u32) -> Vec<Plant> {
 fn run(plants: &[Plant], day: u32, at: (u32, u32)) -> (Field, Vec<Item>) {
     let field = Field::build(FACE, window_at(C.0, C.1), plants, day);
     let ground = |_: u8, i: u64, j: u64| Some(2000.0 + (i as f64 * 1e-3).sin() * 0.2 + j as f64 * 1e-7);
-    let (_, items) = place(&Scene { field: &field, plants, ground: &ground, day, leaf_off: false }, at.0 as u64, at.1 as u64);
+    let (_, items) = place(&Scene { field: &field, plants, ground: &ground, day, leaf_off: false, wood: true }, at.0 as u64, at.1 as u64);
     (field, items)
 }
 

@@ -45,9 +45,14 @@ impl Ground for Land {
 }
 
 impl GroundLitter {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, lakes: Option<crate::alpine::LakeLevelFn>) -> Self {
+    /// `wood`: also lay logs, stumps and branches (without the deadwood layer).
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, lakes: Option<crate::alpine::LakeLevelFn>, wood: bool) -> Self {
         let land = Arc::new(Land { terrain, lakes, rivers: OnceLock::new() });
-        Self { litter: Litter::new(gpu, graph, land.clone()), land, plants: Arc::default(), generation: 0, at: None }
+        Self { litter: Litter::new(gpu, graph, land.clone(), wood), land, plants: Arc::default(), generation: 0, at: None }
+    }
+
+    pub fn set_deterministic(&self, on: bool) {
+        self.litter.set_deterministic(on);
     }
 
     /// Nothing lies in their wetted channel. Before the first frame.

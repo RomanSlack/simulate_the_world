@@ -198,6 +198,8 @@ pub struct Scene<'a> {
     pub ground: &'a dyn Ground,
     pub day: u32,
     pub leaf_off: bool,
+    /// Lay logs, stumps and branches; false when the deadwood layer draws them.
+    pub wood: bool,
 }
 
 /// Everything within its reach of an anchor (finest-unit address on the field's face).
@@ -210,6 +212,7 @@ pub fn place<'a>(sc: &'a Scene<'a>, i0: u64, j0: u64) -> (OffsetAnchor, Vec<Item
     let mut items = Vec::new();
     type Make<'a> = fn(&Ctx<'a>, &Class, Slot) -> Vec<Item>;
     let kinds: [(&Class, Make<'a>); 8] = [
+        // wood first: the loop below skips it without `wood`
         (&LOG, Ctx::log),
         (&STUMP, Ctx::stump),
         (&BRANCH, Ctx::branch),
@@ -219,7 +222,7 @@ pub fn place<'a>(sc: &'a Scene<'a>, i0: u64, j0: u64) -> (OffsetAnchor, Vec<Item
         (&MOUND, Ctx::mound),
         (&MUSHROOM, Ctx::mushroom),
     ];
-    for (c, f) in kinds {
+    for (c, f) in kinds.into_iter().skip(if sc.wood { 0 } else { 3 }) {
         let half = (c.reach_m / (ctx.unit * (1u64 << c.shift) as f64)).ceil() as i64 + 1;
         let (bi, bj) = (ctx.i0 >> c.shift, ctx.j0 >> c.shift);
         items.par_extend((-half..=half).into_par_iter().flat_map_iter(|y| {

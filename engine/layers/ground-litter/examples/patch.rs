@@ -125,7 +125,7 @@ fn main() {
         // the plane goes first; its bind group needs the litter, made after it
         let slot = Rc::new(RefCell::new(None));
         graph.add_pass(Box::new(Ground(slot.clone())));
-        let litter = Litter::new(&gpu, &mut graph, Arc::new(ground));
+        let litter = Litter::new(&gpu, &mut graph, Arc::new(ground), true);
         let sampler = d.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,

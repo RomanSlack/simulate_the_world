@@ -79,6 +79,9 @@ pub struct LitterFrame<'a> {
     pub plants_gen: u64,
 }
 
+/// Camera height above the ground (m) past which no new surroundings are laid out.
+const HIGHEST_M: f64 = 400.0;
+
 type Key = (u8, u64, u64, u32, bool, u64);
 struct Built {
     key: Key,
@@ -101,16 +104,18 @@ struct Shared {
     pending: Option<(u64, mpsc::Receiver<Built>)>,
     frame: u64,
     deterministic: bool,
+    /// Logs, stumps and branches too; off when the deadwood layer draws them.
+    wood: bool,
 }
 
 pub struct Litter {
     shared: Rc<RefCell<Shared>>,
 }
 
-fn build_at(ground: &dyn Ground, plants: &[Plant], key: Key) -> Built {
+fn build_at(ground: &dyn Ground, plants: &[Plant], key: Key, wood: bool) -> Built {
     let (face, i0, j0, day, leaf_off, _) = key;
     let field = Arc::new(Field::build(face, window_at(i0 as u32, j0 as u32), plants, day));
-    let (off, mut items) = place(&Scene { field: &field, plants, ground, day, leaf_off }, i0, j0);
+    let (off, mut items) = place(&Scene { field: &field, plants, ground, day, leaf_off, wood }, i0, j0);
     items.truncate(MAX_ITEMS);
     Built { key, off, items, field }
 }
@@ -125,7 +130,7 @@ fn herbs(day: u32) -> f32 {
 
 impl Litter {
     /// Adds the passes. Register after grass, whose `grass.surface` they share.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: Arc<dyn Ground + Send + Sync>) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: Arc<dyn Ground + Send + Sync>, wood: bool) -> Self {
         let d = &gpu.device;
         let module = gpu.shader_module("stw-ground-litter", SPIRV);
         let (mut vtx, mut idx, mut ranges) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new());
@@ -171,6 +176,7 @@ impl Litter {
             pending: None,
             frame: 0,
             deterministic: true,
+            wood,
         }));
         graph.add_pass(Box::new(CullPass::new(gpu, &module, &shared)));
         graph.add_pass(Box::new(DrawPass::new(gpu, &module, &shared)));
@@ -202,7 +208,7 @@ impl Litter {
         let snap = |x: u32| (x as u64 / SNAP) * SNAP + SNAP / 2;
         let want: Key = (k.face, snap(k.i), snap(k.j), f.day_of_year, f.leaf_off, f.plants_gen);
         if s.current.is_none() {
-            let b = build_at(&*s.ground, f.plants, want);
+            let b = build_at(&*s.ground, f.plants, want, s.wood);
             eprintln!("stw: ground litter: {} plants drop it, {} objects near the camera", f.plants.len(), b.items.len());
             s.apply(gpu, b);
         }
@@ -211,11 +217,13 @@ impl Litter {
             s.pending = None;
             s.apply(gpu, b);
         }
-        if s.current.as_ref().is_some_and(|c| c.key != want) && s.pending.is_none() {
+        // from high above nothing of it is drawn: no work for each step of a flight
+        let high = s.ground.height(k.face, k.i as u64, k.j as u64).is_some_and(|g| h - g > HIGHEST_M);
+        if s.current.as_ref().is_some_and(|c| c.key != want) && s.pending.is_none() && !high {
             let (tx, rx) = mpsc::channel();
-            let (ground, plants) = (s.ground.clone(), f.plants.clone());
+            let (ground, plants, wood) = (s.ground.clone(), f.plants.clone(), s.wood);
             std::thread::spawn(move || {
-                let _ = tx.send(build_at(&*ground, &plants, want));
+                let _ = tx.send(build_at(&*ground, &plants, want, wood));
             });
             s.pending = Some((s.frame, rx));
         }
