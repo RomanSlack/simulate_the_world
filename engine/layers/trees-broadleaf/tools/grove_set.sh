@@ -2,12 +2,12 @@
 # Grove review views (ADR 0189), run ON THE POD: old far form and grove canopy from one binary.
 #   tools/remote bash layers/trees-broadleaf/tools/grove_set.sh NAME "VIEWS" "MODES" [stw flags]
 # VIEWS: above front edge air vv014. MODES: 0 (first lane), 1 (grove canopy), none (no aspens).
-# Raw frames stay in /root/aspen-b2-raw/NAME; JPGs go to out/NAME. Deletes nothing: use a new NAME.
+# Raw frames stay in /root/aspen-b2-raw/NAME; JPGs go to /root/aspen-b2-jpg/NAME. Deletes nothing: use a new NAME.
 set -uo pipefail
 NAME=$1 VIEWS=$2 MODES=$3; shift 3
 BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
 FULL="--clouds --trees --grass --shrubs --rock --forest --materials analytic"
-mkdir -p "out/$NAME"
+OUT=/root/aspen-b2-jpg/$NAME; mkdir -p "$OUT" # outside the synced tree: tools/remote deletes there
 for v in $VIEWS; do for m in $MODES; do
   case $v in
     above) a="--stand 40.6260,-111.6424,0,-30 --eye 700 --fov 50 --utc ${UTC:-2012-06-25T20:00}" ;;
@@ -21,7 +21,7 @@ print('--stand %.6f,%.6f,%.3f,%.3f --eye %.2f --fov %.4f --size %dx%d --utc %s'%
   case $m in none) e="STW_ASPEN=0 STW_GROVE=0" ;; *) e="STW_ASPEN=1 STW_GROVE=$m" ;; esac
   raw=/root/aspen-b2-raw/$NAME/$v-$m; mkdir -p "$raw"
   env $e tools/gpu-lock --shared timeout 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$raw" --warm "${WARM:-120}" $a $FULL --per-pass --stats "$raw/stats.json" "$@" > "$raw/log.txt" 2>&1 \
-    && python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], quality=90)" "$raw/shot-00000.ppm" "out/$NAME/$v-$m.jpg" && echo "ok $v $m" \
+    && python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], quality=90)" "$raw/shot-00000.ppm" "$OUT/$v-$m.jpg" && echo "ok $v $m" \
     || { echo "FAIL $v $m"; tail -5 "$raw/log.txt" | cut -c1-400; }
   grep -h -E 'trees-broadleaf: placed|tree map of|panick' "$raw/log.txt" | head -4
 done; done

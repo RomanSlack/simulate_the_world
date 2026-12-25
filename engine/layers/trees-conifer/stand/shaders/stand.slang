@@ -533,7 +533,7 @@ float3 aspen_crown(SpireHit c, MapPoint mp, float3 ve, float3 le, float foot, bo
     float nl = dot(c.n, le);
     float front = saturate(0.55 * nl + 0.35), back = saturate(0.35 - 0.45 * nl);
     // Deeper leaves and the crown's foot lie in the shade of the others.
-    float deep = lerp(0.35, 1.0, smoothstep(0.45, 1.0, c.inside)) * lerp(0.55, 1.0, smoothstep(0.45, 0.85, c.t));
+    float deep = lerp(0.22, 1.0, smoothstep(0.35, 1.0, c.inside)) * lerp(0.45, 1.0, smoothstep(0.45, 0.88, c.t));
     // Trembling leaves flash one by one: grain where they resolve, their mean where not.
     int3 v = int3(floor(float3(at.cell * 11.0, at.h * 2.5)));
     float grain = unit24(pcg3d(uint3(uint(v.x), uint(v.y), uint(v.z))).x) - 0.5;
@@ -557,9 +557,9 @@ float3 aspen_trunk(SpireHit c, MapPoint mp, float3 ve, float3 le, float foot, bo
     float face_l = saturate(dot(n, le.xy));
     float mean_l = max(length(le.xy), 1e-3) * 0.5 * (1.0 + dot(e, le.xy) / max(length(le.xy), 1e-3)) * 0.64;
     float ndl = lerp(face_l, mean_l, smoothstep(0.3, 1.0, foot / max(wide, 0.05)));
-    float3 bark = float3(0.41, 0.385, 0.30); // aspen_bark's mean with scars (aspen.slang)
+    float3 bark = float3(0.48, 0.45, 0.36); // aspen_bark's mean with scars (aspen.slang)
     float open = sky_open(at, c.stem_w);
-    return bark * (F.sun_w.rgb * vis * lit * ndl + 0.5 * open * sky_k + 0.4 * fill);
+    return bark * (F.sun_w.rgb * vis * lit * ndl + 0.7 * open * sky_k + 0.6 * fill);
 }
 
 [numthreads(8, 8, 1)]

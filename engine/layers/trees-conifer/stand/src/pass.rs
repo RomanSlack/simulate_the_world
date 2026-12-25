@@ -350,7 +350,9 @@ impl Stand {
     #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool, rock_ends: Option<[[f32; 4]; 9]>, snow: bool) -> Self {
         let dev = &gpu.device;
-        let module = gpu.shader_module("trees_conifer_stand", SPIRV);
+        // Development only: a stand shader from a file, to compare looks without a build.
+        let file = std::env::var_os("STW_STAND_SPV").map(|p| std::fs::read(p).expect("STW_STAND_SPV"));
+        let module = gpu.shader_module("trees_conifer_stand", file.as_deref().unwrap_or(SPIRV));
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(PASS_NAME),
             layout: None,

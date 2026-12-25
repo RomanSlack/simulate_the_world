@@ -5,8 +5,8 @@
 // No `continue` or `break` in loops.
 
 static const float ASPEN_TRUNK = 0.00725;  // trunk radius over height (dbh 0.0145 h, FIA)
-static const int ASPEN_MASSES = 8;
-static const float ASPEN_SHADE = 0.86;     // sun one crown takes (leaf area 3, G 0.5, gaps)
+static const int ASPEN_MASSES = 11;
+static const float ASPEN_SHADE = 0.74;     // sun one crown takes: leaf area 3, G 0.5, clumped (0.9)
 static float g_leaf_keep = 1.0;            // leaves on the trees, by date
 
 float unit24(uint h) { return float(h >> 8u) / 16777216.0; }
@@ -69,14 +69,14 @@ void aspen_hit(inout SpireHit r, uint2 w, int2 c, float zb, float H, float R, fl
                 for (int q = 0; q < ASPEN_MASSES; q++)
                 {
                     uint3 hq = pcg3d(uint3(w.y, uint(q), 11u));
-                    float z = 0.86 - 1.72 * (float(q) + 0.5 * unit24(hq.x)) / float(ASPEN_MASSES - 1);
-                    float cr = sqrt(max(1.0 - z * z, 0.0)) * (0.42 + 0.34 * unit24(hq.y));
+                    float z = 0.88 - 1.70 * (float(q) + 0.8 * unit24(hq.x) - 0.4) / float(ASPEN_MASSES - 1);
+                    float cr = sqrt(max(1.0 - z * z, 0.0)) * (0.35 + 0.55 * unit24(hq.y));
                     float az = turn + 2.399963 * float(q) + 0.8 * unit24(hq.z);
                     float2 w2 = cr * float2(cos(az), sin(az));
-                    float3 C = R * float3(dot(w2, e), e.x * w2.y - e.y * w2.x, 0.78 * z);
+                    float3 C = R * float3(dot(w2, e), e.x * w2.y - e.y * w2.x, 0.84 * z);
                     // fused into one ball where a mass is under a pixel
                     C *= res;
-                    float rq = R * lerp(0.94, 0.40 + 0.20 * unit24(hq.x << 7u), res);
+                    float rq = R * lerp(0.84, 0.24 + 0.20 * unit24(hq.x << 7u), res);
                     float3 oc = O - C;
                     float B = dot(D, oc), disc = B * B - A * (dot(oc, oc) - rq * rq);
                     if (disc > 0.0)
@@ -98,7 +98,7 @@ void aspen_hit(inout SpireHit r, uint2 w, int2 c, float zb, float H, float R, fl
                     int3 vox = int3(floor(float3(east, bp.z / kz) / 0.32)) + 512;
                     float gap = unit24(pcg3d(uint3(w.y ^ uint(vox.z), uint(vox.x), uint(vox.y))).x);
                     float fine = 1.0 - smoothstep(0.25, 0.6, foot);
-                    float hole = lerp(0.0, 0.16, fine) + 0.7 * (1.0 - g_leaf_keep);
+                    float hole = lerp(0.0, 0.30, fine) + 0.6 * (1.0 - g_leaf_keep);
                     bool open = gap < hole;
                     if (!open && (r.hit < 0.05 || (view ? s > r.s : false)))
                     {
@@ -133,10 +133,10 @@ AspenLeaf aspen_leaf(uint face, SpireHit c, float doy)
     float each = float((c.w.y >> 26u) & 7u) / 7.0 - 0.5;
     Season s = leaf_season(cl.x, doy + 12.0 * each, 0u);
     // Mature leaf, both faces (species.rs), in a crown seen from outside.
-    float3 rho = float3(0.105, 0.128, 0.066), tau = float3(0.053, 0.076, 0.004);
+    float3 rho = float3(0.068, 0.094, 0.044), tau = float3(0.036, 0.052, 0.003);
     float3 young = lerp(float3(1.0, 1.0, 1.0), float3(1.12, 1.20, 0.95), s.fresh);
-    rho = lerp(rho * young, 0.72 * s.refl, s.turned);
-    tau = lerp(tau * young, 0.72 * s.trans, s.turned);
+    rho = lerp(rho * young, 0.45 * s.refl, s.turned);
+    tau = lerp(tau * young, 0.45 * s.trans, s.turned);
     // Light and dark clones, light and dark stems.
     float tone = (0.88 + 0.24 * float((cl.x >> 24u) & 255u) / 255.0) * (1.0 + 0.22 * each);
     // Bare crowns: grey twigs.
