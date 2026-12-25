@@ -1845,10 +1845,10 @@ impl Engine {
         let ramp = |x: f64, a: f64, b: f64| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
         let share = ramp(el.to_degrees(), -4.0, 2.0) * ramp(h, 80_000.0, 20_000.0);
         // Under broken cloud the scene gets the beam on part of its area only: meter that mean,
-        // which does not jump when a cloud passes over the camera.
-        let lit = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
+        // which does not jump when a cloud passes over the camera. A timed deck is in `fade` already.
+        let lit = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(state, col)| {
             f64::from(crate::snowfall::sun_beam(col, &state.lock().unwrap().params, h, sun.dot(up)))
-        });
+        }) };
         self.exposure.light = (incident_luminance(lux(e_ref) * fade * lit, lux(e_sky)).max(1e-6), share);
         let look = Look {
             sun,
