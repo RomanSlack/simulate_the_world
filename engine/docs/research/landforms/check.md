@@ -57,7 +57,10 @@ Every form beats the coarse surface alone (1.8 to 2.4). None met both halves of 
 | taluscones | 7d9652fc4 | 1 of 8 | 0.62 | **0.85** | **0.54** | **0.53** | relief 0.53 to 0.59; along/across 0.78 0.62 0.60, lidar 1.12 0.95 0.83 |
 | chutes | 0fe8ef44d | 1 of 8 | 1.04 | **0.95** | **0.72** | 0.15 | relief 0.48 to 0.58; along/across 0.41 0.41 0.53, lidar 0.86 0.74 0.63 |
 | debrisflows | ebed86b3d | 4 of 8 | 1.81 | 0.40 | **0.40** | 0.15 | relief 1.4 at 1 to 4 m, 0.93 at 8 m; along/across 0.60 0.58 0.61, lidar 0.86 0.77 0.74 |
-| cirques | 54cd89513 | 1 of 8 | **2.67** | **0.89** | **0.46** | 0.30 | relief 1.8 to 2.1. Superseded by 4e711adad, which halves uncovered floors after the lane found the same fault |
+| cirques, old | 54cd89513 | 1 of 8 | **2.67** | **0.89** | **0.46** | 0.30 | relief 1.8 to 2.1 |
+| cirques, final | 4e711adad | 1 of 8 | 1.26 | 0.14 | **0.40** | **0.61** | relief 1.13 1.17 1.03 1.10; score 1.57 (old 1.67, real relief 0.99) |
+
+The cirque difference was the version: both ran on the same 8 windows. Its medians now fit; single windows are still far off, as the lane says.
 
 Not scored: gullies, ledges, slabs, benches, scree, creep, rivers and all others. Not scored is not passed.
 
@@ -74,3 +77,32 @@ its strength is the median of the 8 fit windows. By landform, not by kind of gro
 | chutes | 0.095 0.169 0.292 0.376 | 0.118 0.204 0.330 0.446 |
 | debrisflows | 0.088 0.159 0.282 0.377 | 0.082 0.145 0.223 0.345 |
 | cirques | 0.103 0.182 0.315 0.409 | 0.093 0.161 0.265 0.378 |
+
+## Proposed check for tomorrow (trial on real relief and noise only, no generator; `check_forms_measures.py`)
+256 m windows round the places drawn above, 46 fit and 41 test, relief finer than the 32 m means. `iso`: isotropic noise with the window's own
+octaves. `phase`: the window's own spectrum and direction, random phases. `patch`: `iso` times a smooth random strength, the cheap cheat.
+Which side real relief is on was read from the fit windows; the numbers are from the test windows.
+
+| measure (smoothed at 4 m) | real / iso / phase, median | real above its own iso / phase, share of windows | inside the 10 to 90 % band of real fit windows: real / iso / phase / patch |
+|---|---|---|---|
+| longest connected hollow, share of all hollow ground (the most hollow tenth) | 0.197 / 0.028 / 0.062 | 100 % / 100 % | 85 % / 0 / 20 % / 10 % |
+| grain: local agreement of direction over 24 m | 0.424 / 0.152 / 0.316 | 100 % / 93 % | 76 % / 0 / 32 % / 0 |
+| both together | | | **66 % / 0 / 7 % / 0** |
+| creases: fourth moment of the bending | 7.1 / 3.0 / 3.0 | 100 % / 100 % | 66 % / 0 / 0 / 80 % |
+| patchiness of the roughness | 0.46 / 0.14 / 0.19 | 100 % / 100 % | 68 % / 0 / 0 / 95 % |
+
+- **Use the longest hollow and the grain.** Bands on 4 m: 0.096 to 0.294 and 0.342 to 0.587.
+- **Do not use creases or patchiness alone:** noise with uneven strength passes them more often than real relief does.
+- Skewness and pits do not separate well enough (56 to 83 %).
+- **Rule:** share of a form's windows inside both bands, beside the shares of real relief (66 %) and noise (0 to 7 %). Judge a form by where
+  it lies between them, never by one window. Keep slope quantiles and octaves as a separate check of strength.
+- **Before use:** bands per landform (here all seven are mixed), more windows, and the same control again on real relief that was not used for the bands.
+- **Limits:** the windows are places where the seven weights are high, some within one landform twice. A 256 m window can reach into a neighbouring
+  1 km square, so fit and test are not perfectly apart. Roads and lidar interpolation were not removed and could raise creases and lines.
+
+## What the lanes left out or saw (read in their notes and code, not measured by me)
+- ledges, taluscones: test numbers were seen while tuning; both say so. ledges widened a margin from 0.15 to 0.21 at 3 of 8 correlations and marks it.
+- moraines: six failed test windows were moved into the fit, then four new ones were drawn. Said openly.
+- slabs: fails its own held-out test at 4, 8 and 16 m and keeps it failing.
+- fans: six windows left out for roads or tracks, listed.
+- Not checked: whether constants were fitted on test windows anywhere else, and weight apart from raw for fans, taluscones and chutes.
