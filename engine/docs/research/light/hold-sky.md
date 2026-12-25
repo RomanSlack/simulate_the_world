@@ -4,6 +4,11 @@ Layers atmosphere and celestial, 2026-12-25. Tests marked A are in `layers/atmos
 C in `layers/celestial/tests/laws.rs`. Both run on the CPU alone. "Had" means the test existed before.
 hold-light tests measured brightness; nothing here does.
 
+**Status, 01:16.** C: 6 of 7 ran and passed (pod 7, 00:53); `no_place_of_the_sun_breaks_the_frame` failed because
+the test gave the pass no perspective camera; corrected, not compiled again. A: never ran. The first
+build stopped on one type error (corrected); no build slot came after that. No test has been seen to
+fail on a wrong value yet. So "test" below means written, and proven only for those six.
+
 ## Laws
 
 | Law | Test |
