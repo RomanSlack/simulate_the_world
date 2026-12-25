@@ -383,6 +383,14 @@ impl LocalAir {
         LocalAir { s, terrain, ground: None, pending: None }
     }
 
+    /// Optical depth of the cold pool's cloud over an eye at altitude `h`, m.
+    pub fn roof(&self, pool: &crate::pool::Pool, h: f64) -> f64 {
+        self.ground.as_ref().map_or(0., |g| {
+            let depth = g.lowest + pool.top_m - h as f32;
+            f64::from(pool.cloud * g.relief * crate::pool::cloud_above(depth, pool.top_m - pool.cloud_base_m))
+        })
+    }
+
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &Frame) {
         let mut s = self.s.borrow_mut();
         s.frame = s.frame.wrapping_add(1);

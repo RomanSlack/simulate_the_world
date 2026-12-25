@@ -1799,6 +1799,13 @@ impl Engine {
             let path = (900. / sun.dot(up).max(0.15)).min(4000.);
             fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
         } else { fade };
+        // Under the low cloud of a winter cold-air pool (ADR 0303) the beam is spread into sky light.
+        let open = (fade, e_sky);
+        let roof = self.local_air.as_ref().map_or(0., |a| a.roof(&local.pool, h));
+        let mu_beam = sun.dot(up).max(0.1);
+        let through = (-roof / mu_beam).exp();
+        let e_sky: [f64; 3] = std::array::from_fn(|c| (e_sky[c] + e_ref[c] * fade * mu_beam * (1. - through)) / (1. + 0.11 * roof));
+        let fade = fade * through;
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -2399,8 +2406,8 @@ impl Engine {
                 camera: cam.pos,
                 view_proj: vp,
                 sun,
-                beam: to(e_ref, fade),
-                sky: to(e_sky, 1.),
+                beam: to(e_ref, open.0),
+                sky: to(open.1, 1.),
                 wind: low,
                 world_s: self.world_t,
                 cloud_tau: self.cloud_columns.as_ref().zip(self.clouds.as_ref()).map_or(0., |(s, c)| stw_weather::air::cloud_tau_near(cam.pos, s, &c.lock().unwrap().params)),

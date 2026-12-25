@@ -30,7 +30,9 @@ The march takes 48 steps over up to 100 km. A top a few tens of metres thick fal
 
 Any winter date has its own pool. The scene of 23 January 2013 has the measured one. Other layers can ask `pool::at` where frost and cold belong: below the top it is several degrees colder than above.
 
-Not done: ground under the low cloud still receives full sunlight and shadows, because the ground is lit before this pass. The pool is the same on both sides of the Oquirrhs and in every side basin lower than the top. The second, shallow dawn inversion is missing. The pool ends 50 km from the camera with the survey map.
+An eye under the low cloud sees ground lit by spread light only: `LocalAir::roof` gives the cloud over the eye and the engine moves the beam into the sky light for the whole view. That is right as long as the cloud hides whatever stands above it.
+
+Not done: the pool is the same on both sides of the Oquirrhs and in every side basin lower than the top. The second, shallow dawn inversion is missing. The pool ends 50 km from the camera with the survey map.
 
 ## How we would know we were wrong
 
