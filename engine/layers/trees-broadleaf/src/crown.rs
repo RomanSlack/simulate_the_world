@@ -99,7 +99,7 @@ struct Life {
     width: f32,
     /// Lean of the trunk (tangent).
     lean: f32,
-    /// Leafy masses that died: their limbs stay bare. The first is a top.
+    /// Dead spars above the crown; one leading mass lost its leaves with them.
     dead: usize,
     /// Broken limbs on the stem.
     stubs: u32,
@@ -438,8 +438,8 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     for k in &mut kids {
         k.sort_by_key(|&i| std::cmp::Reverse((tips[i], i)));
     }
-    // Dead masses: a top first, then one from the side.
-    let gone: Vec<usize> = [0, 3].into_iter().take(life.dead).collect();
+    // The leader of a dying top.
+    let gone = if life.dead > 0 { 0..1 } else { 0..0 };
     let dead = |p: Vec3| {
         let far = |l: &Lobe| ((p - l.c) / l.r).length_squared();
         !gone.is_empty() && lobes.iter().min_by(|a, b| far(a).total_cmp(&far(b))).is_some_and(|l| gone.contains(&l.mass))
@@ -526,7 +526,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         radii.push(0.45 * r);
         pts.push(end + d * 1.4 * r);
         radii.push(0.02 * r);
-        chains.push(Branch { pts, radii, ribs: 0.0, phase: az, dead: true });
+        chains.push(Branch { pts, radii, ribs: 0.0, phase: az, dead: false });
     }
     // Dead tops: bare spars that still stand above the leaves (a stag-headed tree).
     let high: Vec<usize> = (0..n).filter(|&i| radius[i] > 0.14 * r_dbh && nodes[i].p.z > 0.5 * h && nodes[i].p.z < 0.72 * h).collect();
