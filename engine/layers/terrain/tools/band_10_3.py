@@ -69,8 +69,9 @@ def normals(h):
 
 
 def sun(hour):
-    """Direction (east, north, up) at 40.6 N, declination 8 degrees, hours from noon."""
-    d, f, t = np.radians(8.0), np.radians(40.6), np.radians(15.0 * hour)
+    """Direction (east, north, up) at 40.6 N, hours from noon. DECLINATION: 8 degrees fits the flights of
+    August and September 2018, -21 those of November 2021."""
+    d, f, t = np.radians(float(os.environ.get("DECLINATION", 8))), np.radians(40.6), np.radians(15.0 * hour)
     return np.array([-np.cos(d) * np.sin(t), np.sin(d) * np.cos(f) - np.cos(d) * np.sin(f) * np.cos(t),
                      np.sin(d) * np.sin(f) + np.cos(d) * np.cos(f) * np.cos(t)])
 
@@ -98,7 +99,7 @@ def measure(name, h, rgbn):
     lin = np.where(rgbn <= 10, rgbn / 3294.6, ((rgbn / 255.0 + 0.055) / 1.055) ** 2.4)
     Y0 = lin[..., :3] @ [0.2126, 0.7152, 0.0722]
     n, gx, gn = normals(h)
-    # the sun of the flight: the hour of a late August day whose light the photo follows best
+    # the sun of the flight: the hour of the day whose light the photo follows best
     n4, soft = n[:, ::4, ::4], ndimage.gaussian_filter(Y0, 1.5)
     best = None
     for hour in np.arange(-3.0, 3.1, 0.5):
@@ -139,8 +140,6 @@ def measure(name, h, rgbn):
     red = np.log(np.maximum(p[..., 0], 1e-3) / np.maximum(p[..., 2], 1e-3))
     z = band(h, 3.2, 9.6)
     lap = -ndimage.laplace(ndimage.gaussian_filter(h, 1.2))   # + on ribs, - in hollows
-    dn = np.stack([gx, gn]) / np.maximum(np.hypot(gx, gn), 1e-3)
-    ds = np.gradient(ndimage.gaussian_filter(h, 1.2))
     s_loc = np.hypot(*np.gradient(ndimage.gaussian_filter(h, 0.8)))
     st = s_loc - ndimage.gaussian_filter(s_loc, 3.0)      # steeper (+) or flatter (-) than its 10 m around
     out = []
@@ -166,7 +165,8 @@ def measure(name, h, rgbn):
         qi = np.digitize(q(z), qs)
         zq = np.digitize(q(st), np.quantile(q(st), [.2, .4, .6, .8]))
         row = dict(name=name, kind=kind, share=round(float(core.mean()), 3), hour=float(best[1]), sky=round(float(k[1] / max(k[0], 1e-3)), 2), tiles_r=round(float(np.median([t[0] for t in tiles])), 2),
-                   light=corr(band(np.log(np.maximum(Y, 1e-3)), 3.2, 9.6, m), band(np.log(shade), 3.2, 9.6, m)), slope=round(float(np.median(q(slope))), 1),
+                   light=corr(band(np.log(np.maximum(Y, 1e-3)), 3.2, 9.6, m), band(np.log(shade), 3.2, 9.6, m)), light_sd=round(float(np.std(q(band(np.log(shade), 3.2, 9.6, m)))), 4), photo_sd=round(float(np.std(q(band(np.log(np.maximum(Y, 1e-3)), 3.2, 9.6, m)))), 4),
+                   slope=round(float(np.median(q(slope))), 1),
                    relief=[round(float(np.std(q(band(h, a, 2 * a)))), 4) for a in (2, 3.2, 4.8, 6.4, 12.8, 25.6)],
                    tone=[round(float(np.std(q(band(la, a, 2 * a, m)))), 4) for a in (2, 3.2, 4.8, 6.4, 12.8, 25.6)],
                    relief_band=round(float(np.std(q(z))), 4), tone_band=round(float(np.std(q(ca))), 4),
@@ -214,10 +214,13 @@ if __name__ == "__main__":
                 for name, t, e, n in wins:
                     if not os.path.exists(f"{sys.argv[4]}/{name}.tif"):
                         continue
-                    h, dx, e0, n0 = tiles.get(t) or load(f"{sys.argv[3]}/{t}")
-                    tiles = {t: (h, dx, e0, n0)}
+                    cut = f"{sys.argv[4]}/{name}.npy"      # the lidar window, kept: a tile takes 10 s to open
+                    if not os.path.exists(cut):
+                        h, dx, e0, n0 = tiles.get(t) or load(f"{sys.argv[3]}/{t}")
+                        tiles = {t: (h, dx, e0, n0)}
+                        np.save(cut, window(h, dx, e0, n0, e, n, SIZE))
+                    w = np.load(cut)
                     split = "test" if (int(e // 1000) + int(n // 1000)) % 3 == 0 else "fit"
-                    w = window(h, dx, e0, n0, e, n, SIZE)
                     for r in measure(name, w.astype(float), tifffile.imread(f"{sys.argv[4]}/{name}.tif").astype(float)):
                         f.write(json.dumps(dict(split=split, e=e, n=n, **r)) + "\n")
                         f.flush()
