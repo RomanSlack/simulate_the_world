@@ -39,6 +39,35 @@ The swarm branch (tip 521029e00, with the sky trains S5 and S6) holds the approv
 
 Not covered: README and log text, merges made after 00:46, and whether a clean merge of two approved changes looks right. A clean merge can still be wrong in meaning; only a build and pictures show that.
 
+## Round 2: before and after each push (00:56 to 01:40)
+
+Each branch was read for passes, flags and default switches in `apps/stw`, conflict marks, deleted files and unread hand merges. "Joined" means a trial merge with `git merge-tree`, then a comparison line by line: did a line that either side added vanish, did a line it removed come back. Nothing was compiled.
+
+| Branch | Commit | Result |
+|---|---|---|
+| swarm tip, foliage F8 | 217f56070 | lacked the three handover files; passes, flags, defaults right |
+| swarm tip, terrain T9 | 7069f21e1 | clean, handover files back |
+| sky train S7, before its push | fdeae9998 | clean against both sides. Holds night 7d124bbb; the approval names 3cee8890e instead (comes with bundle-sky-f) |
+| camera-wb | a079d3bec, 27d1773b9 | whole in bundle-sky-f: `wb_keep: 0.7`, `--clean-camera` sets 0 |
+| bundle-sky-f | 73a355b18, 31fa72613 | hand merges right; the second commit repairs the sun on land mirrored in lakes. No clouds lane, goldenhour or agree-rock in it |
+| mx-build | a267764bc | FAULT: aspen groves on by default (`ecology/src/clones.rs:22`), against lead 4's decision of 00:54. The clouds revert 24850d018 took nothing else with it |
+| mx-build | d1ce7c85c | the fault is repaired (584a02bb5) |
+| mx-next-all, col-herbs, col-shrubs, col-trees | 86b057a0d and others | the same aspen fault, not repaired there; not to ship |
+| bundle-fixes | 5224e7812 | clean by itself; `STW_TAA_DIRECT` is new |
+| bundle-green-4 | 23adf0028 | clean, aspen off |
+| train-foliage-f9b | 4361d187b | clean, `STW_DEADWOOD` is new |
+| bundle-cliffs | ac84e0964 | clean, `STW_CLIFFS` is new |
+| train-terrain-t10 | ce3f3c735 | clean in `apps/stw` |
+| air-smoke, air-sum | 3b96250ab, 5f4ebae2d | FAULT still there: garbled head of `atmosphere/tests/extra_aerosol.rs` |
+
+### Joins tried
+
+- S7 with bundle-green-4, with foliage F9b and with bundle-cliffs: no conflict in code, nothing lost.
+- S7 with bundle-sky-f: `engine.rs` keeps `tree_near` and sky-f's `sun_h: beam.colour.map(..e_ref/e_norm..)`. Plain `beam.colour` is wrong once night 97134904 is in, and gives no error. The read lists in `shrubs/src/pass.rs` and `trees-conifer/stand/src/pass.rs` take the names of both sides.
+- mx-build with bundle-sky-f: only those two read lists. Texture bindings do not collide (season 10 and 11, one-light 12).
+- S7 or bundle-sky-f with bundle-fixes: `camera-optics` whole from mx-build, not by the recipe of 00:26 in `merge/conflicts.md`. `engine.rs` from `let geology` to the end of `let shrubs` from mx-build: its `season_field` still stops on damaged data, the tip's `.ok()` hides that error.
+- The note that mx-next-all could mix in old glare does not hold: the line stands inside `if (P.dims.z == 0u)` (`optics.slang:622`).
+
 ## All merges checked
 
 "clean": the merged text in this scope is git's own result. "by hand, kept": differs from it, read in full, nothing approved lost. "by hand, in part": differs, not read in full by this lane (mostly plant merges, which are mergecheck-plants' part).
@@ -50,7 +79,7 @@ Not covered: README and log text, merges made after 00:46, and whether a clean m
 | eedbc5e04 | 24 21:26 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/wetland | clean |
 | 4b1ec3022 | 24 21:26 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/aspen | clean |
 | 423741e54 | 24 21:27 | Merge valley-trees; aspen: straight leader, measured leaf optics, canopy closes behind thinned | clean |
-| 0d3fabe71 | 24 21:27 | Merge camera-optics-0015 (photo signature, PR 18) into the swarm base; lens blur off by defaul | by hand, in part: main.rs, optics.slang, pass.rs |
+| 0d3fabe71 | 24 21:27 | Merge camera-optics-0015 (photo signature, PR 18) into the swarm base; lens blur off by defaul | by hand, kept: main.rs, optics.slang, pass.rs |
 | dcfed7635 | 24 21:27 | Merge swarm base into camera | clean |
 | 4fbed2ea7 | 24 21:29 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/night | clean |
 | be8b9de5e | 24 21:31 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/perf | clean |
@@ -252,7 +281,7 @@ Not covered: README and log text, merges made after 00:46, and whether a clean m
 | edf4f6e30 | 24 23:33 | Merge swarm/scout-understory (2e723893): needle litter wins over the shrub field under conifer | by hand, kept: app.slang, conifer-near.path.toml, engine.rs, litter.rs |
 | a97b8d21c | 24 23:33 | Merge origin/swarm/2026-12-25 into swarm/plant-shadows | clean |
 | 154629368 | 24 23:33 | Merge swarm/branch into the sky train (origin/swarm/2026-12-25) | clean |
-| 943c8603f | 24 23:34 | Merge origin/swarm/2026-12-25 into swarm/deadwood | by hand, in part: main.rs |
+| 943c8603f | 24 23:34 | Merge origin/swarm/2026-12-25 into swarm/deadwood | by hand, kept: main.rs |
 | b55111308 | 24 23:35 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/wetland | clean |
 | 29478eafe | 24 23:35 | Merge origin/swarm/2026-12-25 (0b4e29da) into swarm/camera | clean |
 | fad7381ae | 24 23:35 | Merge swarm/s5 into the sky train (train-sky-s5) | by hand, kept: engine.rs |
@@ -267,7 +296,7 @@ Not covered: README and log text, merges made after 00:46, and whether a clean m
 | 5f884f68c | 24 23:37 | Merge swarm/audit-continuity (72d3a640) into the foliage train | by hand, kept: app.slang |
 | c99526b03 | 24 23:38 | Merge origin/swarm/2026-12-25 (40c8a450, terrain T5b) into the foliage train | clean |
 | e72d15709 | 24 23:38 | Merge swarm/branch into the sky train (origin/swarm/2026-12-25) | clean |
-| bbaeb1a02 | 24 23:38 | Merge origin/swarm/2026-12-25 (40c8a450) into swarm/one-light | by hand, in part: app.slang, build.rs, engine.rs, taau.rs, taau.slang |
+| bbaeb1a02 | 24 23:38 | Merge origin/swarm/2026-12-25 (40c8a450) into swarm/one-light | by hand, kept: app.slang, build.rs, engine.rs, taau.rs, taau.slang |
 | 05907c91e | 24 23:39 | Merge origin/swarm/2026-12-25 (40c8a450, terrain T5) into swarm/camera | clean |
 | 362d8dd10 | 24 23:39 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/night | clean |
 | 2c3b06b7f | 24 23:40 | Merge origin/swarm/2026-12-25 (40c8a450) into swarm/conifer-b | clean |
@@ -546,3 +575,82 @@ Not covered: README and log text, merges made after 00:46, and whether a clean m
 | 3dfb552ae | 25 00:43 | Merge swarm/air-dust into swarm/air-sum (log) | clean |
 | f9bac1c8c | 25 00:43 | Merge swarm/air-smoke into swarm/air-sum (log) | clean |
 | a7574d4ed | 25 00:43 | Merge swarm/air-rays into swarm/air-sum (log) | clean |
+| 02383e942 | 24 22:37 | Merge swarm, terrain-b and boulders; wall blocks use the shared weathering channel (rock.slang | by hand, kept: app.slang, main.rs |
+| 02951e5c1 | 25 00:50 | Merge origin/swarm/2026-12-25 (217f5607, foliage F8) into terrain train T9 | clean |
+| 032e453e9 | 25 00:38 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into train-sky-s7 | clean |
+| 03b935b51 | 25 00:52 | Merge commit 'c2afb25b6' into swarm/air-sum | clean |
+| 03e55239f | 24 22:33 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/cliffs | clean |
+| 09d935fab | 25 00:40 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/audit-ecology | clean |
+| 0a38d4a17 | 25 00:44 | Merge hour-1600 (59437efa) into bundle-fixes: the vv009 haze proposal is withdrawn | clean |
+| 0dafbf69e | 25 00:57 | Merge remote-tracking branch 'origin/swarm/air-wet' into swarm/air-sum | clean |
+| 1a3bc6fd5 | 25 00:37 | Merge swarm/scout-talusfans (b2c4045e2) into bundle-docs | clean |
+| 1b883e44b | 25 00:25 | Merge origin/swarm/2026-12-25 into swarm/boulders | clean |
+| 1eb5ee5cd | 25 00:41 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/test-wind | clean |
+| 1f9b074d9 | 25 00:57 | Merge remote-tracking branch 'origin/swarm/air-rays' into swarm/air-sum | clean |
+| 217f56070 | 25 00:37 | Merge origin/swarm/2026-12-25 (521029e0, terrain T8) into the foliage train | by hand, kept: alpine.rs |
+| 25475f299 | 25 00:55 | Merge the swarm tip 217f56070 (foliage F8) into mx-build | clean |
+| 25acb9126 | 24 22:03 | Merge remote-tracking branch 'origin/swarm/terrain-b' into swarm/audit-terrain | clean |
+| 281b16049 | 25 00:47 | Merge swarm/doc-ecology (96b89bad9) into bundle-docs-2, documents only | clean |
+| 2a1849895 | 25 00:47 | Merge swarm/doc-ground (00c9139d5) into bundle-docs-2, documents only | clean |
+| 2a1b00436 | 25 00:49 | Merge swarm/doc-outputs (1b50dfde7) into bundle-docs-2, documents only | clean |
+| 38b7d5e21 | 25 00:50 | Merge audit-ecology 09d935fa (canyon streams keep the stand's crowns) into bundle-green | clean |
+| 3cd5d919a | 24 21:39 | Merge remote-tracking branch 'origin/swarm/terrain-b' into swarm/audit-terrain | clean |
+| 3e671cc24 | 25 00:33 | Merge origin/swarm/2026-12-25 (6d547165) into swarm/cliffs: the tip's rock surface, wall block | by hand, kept: app.slang |
+| 3e757deb4 | 25 00:47 | Merge swarm/doc-trees (e8cc04126) into bundle-docs-2, documents only | clean |
+| 41c028c79 | 24 21:42 | Merge remote-tracking branch 'origin/swarm/terrain-b' into swarm/cliffs | clean |
+| 4361d187b | 25 00:59 | Merge origin/swarm/2026-12-25 (7069f21e, terrain T9) into the foliage train | clean |
+| 4362f15f6 | 25 00:47 | Merge swarm/doc-budgets (c43bcce38) into bundle-docs-2, documents only | clean |
+| 498f98486 | 25 00:52 | Merge swarm/test-wind (1eb5ee5c) into the foliage train | clean |
+| 4e5319475 | 25 00:51 | Merge origin/swarm/2026-12-25 (217f56070, foliage F9) into bundle-docs-2 | clean |
+| 4e78dbe72 | 25 00:50 | Merge swarm/scout-talusfans (8f4792649) into bundle-docs-2, documents only | clean |
+| 56e302d2f | 25 00:47 | Merge swarm/mergecheck-ground (7968ea78f) into bundle-docs-2, documents only | clean |
+| 575fcadcf | 24 22:33 | Merge remote-tracking branch 'origin/swarm/terrain-b' into swarm/cliffs | clean |
+| 584a02bb5 | 25 00:59 | Merge d858dc02b (aspen groves off by default) into mx-build | clean |
+| 5c82599fa | 25 00:53 | Merge commit '4d0d8e45' into swarm/air-sum | clean |
+| 5f4ebae2d | 25 00:57 | Merge remote-tracking branch 'origin/swarm/air-dust' into swarm/air-sum | clean |
+| 69d6bfff6 | 25 00:52 | Merge swarm/cliffs (167e3095) into bundle-cliffs: steep near rock drawn as blocks | clean |
+| 73a355b18 | 25 00:50 | Merge swarm/one-light (9f67eb88) into bundle-sky-f, last | by hand, kept: app.slang, build.rs, engine.rs |
+| 76753b3ea | 25 00:48 | Merge swarm/audit-sky (9c9f8d03, cloud part of 73f01787) into bundle-sky-d | by hand, kept: engine.rs |
+| 768af0994 | 25 00:49 | Merge swarm/src-air (411eb98b6) into bundle-docs-2, documents only | clean |
+| 76d9e8395 | 25 00:49 | Merge swarm/src-snow (bed3ffd18) into bundle-docs-2, documents only | clean |
+| 76ecdfff3 | 25 00:47 | Merge swarm/doc-water (7c815af37) into bundle-docs-2, documents only | clean |
+| 83d476ecb | 25 00:37 | Merge swarm/scout-cloudstats (10d118862) into bundle-docs | clean |
+| 8af1ce898 | 24 21:49 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/audit-terrain | clean |
+| 8f54f3672 | 25 00:49 | Merge camera-wb (a079d3be) onto the sky train S7 | by hand, kept: engine.rs, main.rs |
+| 9031c3541 | 25 00:49 | Merge bundle-fixes 5224e7812 (agree-rock 0357bed7 taken out) into mx-build | clean |
+| 90b22d71d | 25 00:37 | Merge swarm/scout-haze (bd9da5949) into bundle-docs | clean |
+| 94c4249b0 | 25 00:47 | Merge swarm/src-camera (d286f8f5a) into bundle-docs-2, documents only | clean |
+| 97680cdfc | 25 00:50 | Merge swarm/bundle-sky-d (76753b3e) into bundle-sky-e: night 3cee8890, season-spring, light, a | clean |
+| 9dba8d35c | 25 00:44 | Merge swarm/bundle-docs (b02a0711) into terrain train T9: 13 approved documents and scripts | clean |
+| 9f25f80ba | 25 00:55 | Merge the swarm tip 217f5607 (foliage with autumn, bark, plant shadows, grass) into bundle-gre | clean |
+| a267764bc | 25 00:55 | Merge bundle-green-3 d8a5664a (canyon streams keep the stand's crowns) into mx-build | clean |
+| a3e281eab | 25 00:37 | Merge swarm/scout-coverpattern (591f266e9) into bundle-docs | clean |
+| a79c2f23a | 25 00:51 | Merge swarm/mergecheck-plants (939764450) into bundle-docs-2, documents only | clean |
+| ac84e0964 | 25 00:58 | Merge terrain train T9 (7069f21e) into bundle-cliffs: brush on the lower ribs, three lost file | clean |
+| acf45b808 | 25 00:37 | Merge swarm/scout-rocktone (1d3b04547) into bundle-docs | clean |
+| b1dcd8c11 | 25 00:47 | Merge swarm/doc-core (8ab317244) into bundle-docs-2, documents only | clean |
+| b6f8ac7f7 | 24 22:10 | Merge remote-tracking branch 'origin/swarm/audit-terrain' into swarm/terrain-b | clean |
+| b972139df | 25 00:51 | Merge swarm/mergecheck-sky (8d6700f7d) into bundle-docs-2, documents only | clean |
+| bd75f89a2 | 25 00:38 | Merge origin/swarm/2026-12-25 (521029e0, terrain T8) into bundle-docs | clean |
+| be1fbb918 | 25 00:44 | Merge swarm/view-lake (c45b9dc6) into terrain train T10: stony rims along mountain lakes | clean |
+| bf09ea754 | 24 23:48 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/view-lake | by hand, kept: engine.rs |
+| c07b399f4 | 24 23:53 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/cliffs | clean |
+| c2553c406 | 24 23:34 | Merge origin/swarm/2026-12-25 into swarm/cliffs; ADR 0127, README and log up to c14 | by hand, kept: main.rs |
+| c45b9dc64 | 25 00:10 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/view-lake | clean |
+| c76a59934 | 25 00:37 | Merge swarm/scout-lightratio (1865bd814) into bundle-docs | clean |
+| ce3f3c735 | 25 00:44 | Merge swarm/boulders (ba2e8375) into terrain train T10: scree stones in the colour of their cl | clean |
+| d286f8f5a | 25 00:44 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/src-camera | clean |
+| d942bdd7e | 25 00:50 | Merge origin/swarm/2026-12-25 (217f5607) into the foliage train | clean |
+| db515fc87 | 24 21:30 | Merge remote-tracking branch 'origin/swarm/terrain-b' into swarm/audit-terrain | clean |
+| de3143ad5 | 25 00:37 | Merge swarm/scout-grassyear (b638177f7) into bundle-docs | clean |
+| e48cb9460 | 25 00:37 | Merge swarm/hour-1600 (59437efa8) into bundle-docs | clean |
+| eb73e2809 | 25 00:19 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/test-wind | clean |
+| ede3bf038 | 25 00:37 | Merge swarm/scout-snowline (627547404) into bundle-docs | clean |
+| f1bc55e88 | 25 00:37 | Merge swarm/scout-antialias (831d33cfb) into bundle-docs | clean |
+| f1d83e83e | 25 00:41 | Merge origin/swarm/2026-12-25 into swarm/doc-budgets | clean |
+| f2ca3a245 | 25 00:56 | Merge swarm/bundle-docs-2 (5e6476d4) into terrain train T9: documents and measuring scripts | clean |
+| f49db9a62 | 25 00:37 | Merge swarm/hour-1300 (11ee62353) into bundle-docs | clean |
+| fd7c81ab8 | 25 00:54 | Merge swarm/branch into the sky train (origin/swarm/2026-12-25) | by hand, kept: engine.rs |
+| fdeae9998 | 25 01:00 | Merge swarm/branch into the sky train (origin/swarm/2026-12-25) | clean |
+| fe30c3c6b | 24 21:42 | Merge remote-tracking branch 'origin/swarm/boulders' into swarm/cliffs | clean |
+| ff1848f6d | 25 00:52 | Merge remote-tracking branch 'origin/swarm/2026-12-25' into swarm/air-sum | clean |
