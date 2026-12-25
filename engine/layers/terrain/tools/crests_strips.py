@@ -92,7 +92,9 @@ else:
     z = [np.load(p) for p in sys.argv[4:]]
     pick = [a["T"] == split for a in z]
     a = {k: np.concatenate([q[k][m] for q, m in zip(z, pick)]) for k in "PQENTZYXMO"}
-    recs = f"{D}/recs_{sys.argv[3]}.npz"                                              # once: takes a second a strip
+    order = np.random.default_rng(3).permutation(len(a["P"]))[:40]                    # 40 crests are enough
+    a = {k: v[order] for k, v in a.items()}
+    recs = f"{D}/recs40_{sys.argv[3]}.npz"                                              # once: takes a second a strip
     if not os.path.exists(recs):
         from multiprocessing import Pool
         with Pool(2) as pool:
