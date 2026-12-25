@@ -35,9 +35,12 @@ pub struct Window {
 }
 
 impl Window {
-    /// The window around a surface point; stays put while the point is within 3/16 of its width from the middle.
+    /// The window around an ECEF point; stays put while the point is within 3/16 of its width from
+    /// the middle. Cells are addressed by the ellipsoid's normal, up to 0.19 deg (21 km) off the
+    /// direction from the Earth's centre.
     pub fn around(pos: DVec3, current: Option<Window>) -> Window {
-        let (k, _) = normal_to_key(pos.normalize(), 32);
+        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(pos);
+        let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
         let (i, j) = (k.i as i64 >> SHIFT, k.j as i64 >> SHIFT);
         let half = N as i64 / 2;
         let near = |a: i64, a0: i64| (a - a0 - half).abs() < 3 * N as i64 / 16;
@@ -255,10 +258,15 @@ mod tests {
 
     #[test]
     fn the_window_stays_until_the_camera_leaves_its_middle() {
-        let p = stw_planet_shape::normal_from_geodetic(40.656f64.to_radians(), (-111.79f64).to_radians());
+        let p = stw_planet_shape::geodetic_to_ecef(40.656f64.to_radians(), (-111.79f64).to_radians(), 1500.0);
         let w = Window::around(p, None);
-        let q = stw_planet_shape::normal_from_geodetic(40.660f64.to_radians(), (-111.79f64).to_radians());
+        let q = stw_planet_shape::geodetic_to_ecef(40.660f64.to_radians(), (-111.79f64).to_radians(), 1500.0);
         assert_eq!(Window::around(q, Some(w)), w);
         assert_eq!(w.i0 % SNAP, 0);
+        // the ground below the camera lies in the window's middle half
+        let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(40.656f64.to_radians(), (-111.79f64).to_radians()), 32);
+        for (c, o) in [(k.i, w.i0), (k.j, w.j0)] {
+            assert!((N as i64 / 4..3 * N as i64 / 4 + 1).contains(&((c as i64 >> SHIFT) - o)), "{c} {o}");
+        }
     }
 }
