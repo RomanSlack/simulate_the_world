@@ -1632,11 +1632,12 @@ impl Engine {
     /// The direct beam under the camera: atmosphere CPU transmittance times celestial's
     /// top-of-atmosphere irradiance, by height, through sunset. Cached.
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> SunBeam {
+        // 1.4 s of a real-time clock: under 0.12% (clean air, estimate) above 10 degrees. Below, the
+        // setting disc changes by 1%, so every frame of a running clock gets its own sun.
+        let turn = if sun.dot(up) > 0.17 { 1e-4 } else { 1e-6 };
         if let Some(b) = self.sun_cache
             && (b.up - up).length() < 1e-4 // 640 m of flight; 1e-3 made a 1 deg sun pop every 6.4 km
-            // 1.4 s of a real-time clock: under 0.12% in any channel above 10 degrees. Below that
-            // the setting disc changes by 1%, so every frame of a running clock gets its own sun.
-            && (b.dir - sun).length() < if sun.dot(up) > 0.17 { 1e-4 } else { 1e-6 }
+            && (b.dir - sun).length() < turn
             && b.toa == toa
             && b.air == self.frame_params
         {
