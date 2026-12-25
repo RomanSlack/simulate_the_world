@@ -62,7 +62,7 @@ pub fn falls(chain: u32, group: i32, total: f32, uneven: f32, len: f32, half_wid
     std::array::from_fn(|i| {
         let height = total * part[i] / sum;
         let (from, n) = [(0, 5), (5, 5), (10, 6)][i];
-        let k = group * GROUP + from + ((a[2] >> (10 * i) & 1023) * n >> 10) as i32;
+        let k = group * GROUP + from + (((a[2] >> (10 * i) & 1023) * n) >> 10) as i32;
         let u = |shift: usize| (b[i] >> (8 * shift) & 255) as f32 / 255.0;
         // Steepest part of the face, m per m, beside the slope that stays.
         let grade = GRADE[0] * (GRADE[1] * u(0)).exp2();
