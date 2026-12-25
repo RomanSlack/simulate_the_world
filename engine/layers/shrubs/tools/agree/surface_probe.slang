@@ -35,7 +35,7 @@ void probe_crowns(uint3 id : SV_DispatchThreadID)
         float tone = float(cl.y >> 8u) / 16777216.0;
         float lum = (0.80 + 0.40 * float(cl.z >> 8u) / 16777216.0) * (0.86 + 0.28 * float((hs.y >> 10u) & 1023u) / 1023.0);
         o.on = 1.0;
-        o.base_h = float4(base, hk);
+        o.base_h = float4(base, hk * stand_height(base));
         o.tint_r = float4(lum * float3(0.90 + 0.20 * tone, 0.98 + 0.04 * tone, 1.04 - 0.10 * tone), min(plane[1].w * sqrt(hk / max(plane[0].w, 0.5)), 1.4 * cell));
         o.seed = hs.y ^ h2.z;
         o.closed = pp * plane[3].x;
