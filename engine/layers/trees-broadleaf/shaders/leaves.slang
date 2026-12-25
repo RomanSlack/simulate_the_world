@@ -88,6 +88,15 @@ float cell_hash(float3 p, uint seed)
     return h01(uint(q.x) * 73856093u ^ uint(q.y) * 19349663u ^ uint(q.z) * 83492791u ^ seed);
 }
 
+// Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
+// The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
+// full count, where every leaf has its own size.
+float2 leaf_lod(float rank, float k, float full)
+{
+    float band = min(0.2 * k, full - k);
+    return float2(saturate((k - rank) / max(band, 1e-3)), full / (k - band * 2.0 / 3.0));
+}
+
 [shader("vertex")]
 VOut leaves_vs(uint vid : SV_VulkanVertexID,
                [[vk::location(4)]] float4 ipos, [[vk::location(5)]] float2 irot,
@@ -111,9 +120,8 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     if (fr.leaf.y > 0.0)
         want = full * s.refl.w * s.refl.w / (fr.leaf.y * fr.leaf.y);
     float k = clamp(want, min(24.0, full), full);
-    // The last fifth of the drawn leaves grow in, so nothing pops.
-    float grow = k >= full ? 1.0 : saturate((k - float(rank)) / (0.2 * k));
-    float area = k >= full ? 1.0 : full / (k * 0.867); // 0.8 + 0.2 / 3
+    float2 lod = leaf_lod(float(rank), k, full);
+    float grow = lod.x, area = lod.y;
     float size = float((rec.z >> 8u) & 255u) / 128.0;
     bool twig = ((rec.z >> 8u) & 255u) == 255u;
     float len = s.refl.w * size * sqrt(area) * grow * max(1.0, scale);

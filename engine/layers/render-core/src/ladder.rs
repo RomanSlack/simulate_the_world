@@ -152,7 +152,7 @@ pub fn run(gpu: &GpuContext, cfg: &LadderConfig, width: u32, height: u32) -> Vec
         }
         out.push(r);
     }
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
     out
 }
 
