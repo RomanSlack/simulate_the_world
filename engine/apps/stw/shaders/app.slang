@@ -365,6 +365,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
 }
 
 #include "../../../layers/ground-litter/shaders/duff.slang"
+#include "../../../layers/materials/shaders/include/foliage.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -397,6 +398,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (tr.a >= 1.0 && !blade_over)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
+            if (tr.a >= 4.0) // leaves state their bounced sunlight (foliage.slang)
+            {
+                float2 share = fol_shares_of(tr.a);
+                float around = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
+                return float4(tr.rgb * (1.0 - share.x * (1.0 - v) - share.y * (1.0 - around)) * rp.scale.rgb, 1.0);
+            }
             // The tree's ambient part includes light off sunlit ground (ground_bounce in
             // broadleaf.slang, albedo 0.25): mean normal level, that part goes with the cloud.
             float3 up = normalize(p + rp.camera.xyz);

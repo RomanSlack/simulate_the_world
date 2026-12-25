@@ -183,3 +183,22 @@ float3 fol_canopy_sky(float3 r, float3 t, float m, float erect, float p)
     float nu = 0.667 * m * (1.0 - erect);
     return (w + g * nu * (r - t + p * w)) / ((1.0 + 1.15 * g) * (1.0 + 2.0 * g * m));
 }
+
+// Alpha of a plant's shade (trees_broadleaf.surface): how much of it is sunlight that came
+// straight, and sunlight by way of other leaves or the ground. A blocker takes the first; only a
+// shadow over the whole neighbourhood (cloud, mountain) takes the second. Two 5 bit shares in
+// [4, 8), exact in a half float; plain writers keep 1 + the straight share.
+float fol_shares(float3 straight, float3 bounced, float3 sky)
+{
+    const float3 y = float3(0.25, 0.6, 0.15);
+    float all = max(dot(straight + bounced + sky, y), 1e-8);
+    return 4.0 + (32.0 * floor(31.0 * saturate(dot(straight, y) / all) + 0.5) + floor(31.0 * saturate(dot(bounced, y) / all) + 0.5)) / 256.0;
+}
+
+// The two shares (x straight, y bounced) of an alpha of 4 or more.
+float2 fol_shares_of(float a)
+{
+    float q = floor((a - 4.0) * 256.0 + 0.5);
+    float s = floor(q / 32.0);
+    return float2(s, q - 32.0 * s) / 31.0;
+}
