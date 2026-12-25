@@ -423,6 +423,11 @@ mod tests {
     /// and with the CPU emulation (to within FMA-level differences).
     #[test]
     fn gpu_readback_matches_truth() {
+        if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+            // Not eprintln: the test harness hides that when a test passes.
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (gpu_readback_matches_truth)\n");
+            return;
+        }
         let probe = match GpuClipProbe::new() {
             Ok(p) => p,
             Err(e) => {

@@ -298,6 +298,11 @@ mod tests {
     /// coplanar surfaces do not (the later draw always loses with Greater).
     #[test]
     fn pair_resolves_at_1e3_and_coplanar_does_not() {
+        if std::env::var("STW_SKIP_GPU").is_ok_and(|v| v == "1") {
+            // Not eprintln: the test harness hides that when a test passes.
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), b"skipped, not tested: STW_SKIP_GPU=1 (pair_resolves_at_1e3_and_coplanar_does_not)\n");
+            return;
+        }
         let probe = match DepthPairProbe::new() {
             Ok(p) => p,
             Err(e) => {
