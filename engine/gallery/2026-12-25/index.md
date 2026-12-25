@@ -78,3 +78,6 @@
 - `view-ridge-04-black-cones.jpg`: trees on barren rock were drawn black where the tree map does not reach; now conifer green. Live engine, RTX 4090.
 - `valley-floor-08-sage-hue-vv009.jpg`: live engine, vv009 floor. Sagebrush in the measured grey instead of moss green, no green carpet, brush on the salt ground that was a bare tan strip.
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
+- `orbit-05-moonlit-night.jpg`: night side from 420 km under a full Moon, 4 s exposure, before and after. The Moon now lights clouds and land above 80 km, exposed and balanced like a space station photograph (live engine).
+- `orbit-06-dots.jpg`: the Great Plains from 1,761 km, before and after. Colour map cells without a sample no longer draw rows of dots (live engine).
+- `orbit-07-sunset-limb.jpg`: sunset limb and day-night line from 420 km, before and after. The bright limb keeps its blue, white and orange, and layer edges draw no stripes (live engine).
