@@ -104,7 +104,7 @@ mod tests {
                     let d = 0.3 * 900f32.powf((h >> 8) as f32 / 16_777_216.0); // 0.3 to 270 m
                     dist[b as usize].push(d);
                     let blades = 1 + (h >> 4) % if b == 3 { 6 } else { 40 };
-                    want[b as usize].extend((0..blades.div_ceil(8)).map(|g| k | g << 18));
+                    want[b as usize].extend((0..blades.min([128, 64, 16, 6][b as usize]).div_ceil(8)).map(|g| k | g << 18));
                     [0.6 * d, -0.8 * d, 0.0, 5.0, f32::from_bits(blades << 8), 0.0, 0.0, 0.0]
                 })
                 .collect();

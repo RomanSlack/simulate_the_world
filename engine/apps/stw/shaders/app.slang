@@ -433,7 +433,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         return float4((rp.scale.w > 2.5 ? (tr.a >= 1.0 && gb.r < .5) : gb.r >= .98) ? 0.3 : 0.0, 0.0, 0.0, 1.0).xxxw * float4(rp.scale.rgb, 1.0);
     // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
     bool by_blade = gb.r > 0.0;
-    if (!by_blade && gb.a > 0.0)
+    if (!by_blade && (gb.a > 0.0 || (rp.trees.y > 0.5 && rp.snow.x > 0.5))) // the snow buries the canopy, not the blades
         by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
@@ -681,6 +681,22 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.x > 0.5)
     {
         float4 sn = snow_surface.Load(int3(px, 0));
+        // Behind a thin blade or an open seed head the snow is the ground's, not what lies under
+        // the blade's own position (white cones over bare ground): the nearest pixel beside it.
+        if (gb.r > 0.0 && gb.r < .8)
+        {
+            bool found = false;
+            [loop] for (int j = 1; j < 12; ++j)
+            {
+                float a = float(j) * 2.399963;
+                int2 q = clamp(px + int2(round(float2(cos(a), sin(a)) * (1.0 + .16 * float(j * j)))), int2(0), int2(size) - 1);
+                if (!found && grass_surface.Load(int3(q, 0)).r <= 0.0)
+                {
+                    sn = snow_surface.Load(int3(q, 0));
+                    found = true;
+                }
+            }
+        }
         // Class 1 (crowns over rock, ADR 0025 amendment): the stand's crowns hide the snow
         // themselves, so the rock takes the cover before canopy hiding (ADR 0038 point 3);
         // snow_ice.surface's cover is after it and would hide twice.
@@ -949,7 +965,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                  * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
+        // as gsky below: the sky beside a blade was traced from the blade's depth quad
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * (by_blade ? float3(root_access) : skf)) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
@@ -989,7 +1006,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 den = s + k;
         float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
-        f_snow = f;
+        f_snow = by_blade ? (s * v + slope_sky(n, up) * root_access) / max(den, 1e-6) : f;
     }
     if (gb.r > 0.0)
     {
