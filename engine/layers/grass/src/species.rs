@@ -98,16 +98,19 @@ pub struct Profile {
     pub density: f32,
     /// Interspace ground reflectance (soil, crust, litter).
     pub ground: [f32; 3],
+    /// Share of a clump's outline its blades cover, fitted so the canopy hides as much ground as
+    /// the explicit blades it replaces at 10 and 30 degrees (audit-continuity, 2026-12-24).
+    pub fill: f32,
 }
 
 pub const NUM_PROFILES: usize = 5;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
-    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 23.0, ground: [0.22, 0.18, 0.125] },
-    Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065] },
-    Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15] },
-    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105] },
-    Profile { name: "montane riparian understory", slots: [("CAGE2", 0.55), ("PSSP6", 0.25), ("POSE", 0.20), ("POSE", 0.0)], density: 10.0, ground: [0.12, 0.092, 0.057] },
+    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 23.0, ground: [0.22, 0.18, 0.125], fill: 0.22 },
+    Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065], fill: 0.36 },
+    Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15], fill: 0.27 },
+    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105], fill: 0.20 },
+    Profile { name: "montane riparian understory", slots: [("CAGE2", 0.55), ("PSSP6", 0.25), ("POSE", 0.20), ("POSE", 0.0)], density: 10.0, ground: [0.12, 0.092, 0.057], fill: 0.16 },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
@@ -207,7 +210,7 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 ids,
                 t24: [p24, (round >= 0.5) as u32, 0, 0],
                 ground: [p.ground[0], p.ground[1], p.ground[2], p.density],
-                canopy: [refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, 0.5],
+                canopy: [refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, p.fill],
                 geom: [r, h / wsum, t, lean],
                 cure: [cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, 0.0],
             }
