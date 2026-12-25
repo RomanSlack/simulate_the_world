@@ -132,6 +132,8 @@ float alp_cut(float3 plane, float3 ns) { return smoothstep(0.16, 0.42, length(cr
 // Adds to the normal offset g; returns the albedo factor.
 float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, float fine_bend, float steep, inout float3 g)
 {
+    // each joint opens and closes along its length: drawn end to end, the sets make tartan
+    float2 along = float2(bend, 1.6 * fine_bend + 0.5 * bend);
     float tone = 0.0, dark = 0.0;
     [unroll] for (int k = 0; k < 3; ++k)
     {
@@ -153,8 +155,10 @@ float alp_fracture(AlpineFrame A, float3 p, float3 ns, float fp, float bend, flo
                 g += A.plane[k].xyz / m * ((alp_unit(h) * 2.0 - 1.0) * amp) + alp_dir(alp_hash(int3(int(h & 0xffffu), 1, 2), 62u)) * (0.35 * amp);
                 tone += (alp_unit(h ^ 0x5bd1u) - 0.5) * 0.22 * keep;
                 float open = 0.05 + 0.10 * alp_unit(h * 31u);
+                float turn = 6.2832 * alp_unit(h * 131u);
+                float runs = smoothstep(-0.15, 0.35, dot(along, float2(cos(turn), sin(turn))));
                 float d = min(t, 1.0 - t), aa = 0.7 * fp / size;
-                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep));
+                dark = max(dark, (1.0 - smoothstep(0.35 * open, open + aa, d)) * open / (open + aa) * keep * (0.35 + 0.65 * alp_unit(h * 77u)) * lerp(0.70, 1.0, steep) * runs);
             }
         }
     }
