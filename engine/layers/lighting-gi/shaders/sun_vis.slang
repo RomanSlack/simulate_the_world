@@ -856,6 +856,30 @@ float3 vis_normal(uint2 px, float3 nd)
     return len > 0.0 ? nd / len : su.sun.xyz;
 }
 
+// Normal from the nearer neighbour on each axis. The 2 x 2 quad derivative spans a blade and
+// the ground behind it, which gave thin leaves random normals and random self-shadows.
+float3 near_normal(int2 px, float3 p, float depth, float3 fallback)
+{
+    float3 e[2];
+    [unroll] for (int a = 0; a < 2; ++a)
+    {
+        int2 o = a == 0 ? int2(1, 0) : int2(0, 1);
+        int2 q0 = max(px - o, int2(0, 0)), q1 = min(px + o, int2(su.size.xy) - 1);
+        float z0 = vis_depth.Load(int3(q0, 0)), z1 = vis_depth.Load(int3(q1, 0));
+        bool fwd = abs(z1 - depth) < abs(z0 - depth);
+        int2 q = fwd ? q1 : q0;
+        float2 ndc = float2((float(q.x) + 0.5) / float(su.size.x) * 2.0 - 1.0, 1.0 - (float(q.y) + 0.5) / float(su.size.y) * 2.0);
+        float4 w = mul(su.inv_view_proj, float4(ndc, max(fwd ? z1 : z0, 1e-30), 1.0));
+        e[a] = (w.xyz / w.w - p) * (fwd ? 1.0 : -1.0);
+    }
+    float3 n = cross(e[0], e[1]);
+    float len = length(n);
+    if (!(len > 0.0))
+        return fallback;
+    n /= len;
+    return dot(n, p) > 0.0 ? -n : n; // towards the camera
+}
+
 [shader("fragment")]
 FsOut fs_sun(VsOut i)
 {
@@ -895,7 +919,10 @@ FsOut fs_sun(VsOut i)
     if (dot(n, l) < 0.0)
         n = -n;
     // Sun and sky terms from the horizons (sky: lighting-gi-0010, the side facing the camera).
-    float3 n_sky = n_cam;
+    // Not the quad normal: on a skyline its quad reaches into the sky and leaves no normal at all.
+    float3 n_sky = near_normal(int2(px), p, depth, n_cam);
+    if (!(dot(n_sky, n_sky) > 0.5)) // one row of land with sky above and below
+        n_sky = -normalize(p);
     HorizonOut ho = horizon_terms(p, n_sky, footprint, jitter, true, 4u);
     o.sky_vis = float4(0.5, 0.5, 1.0, 0.0);
     if (su.sky.x != 0u && ho.ok)
