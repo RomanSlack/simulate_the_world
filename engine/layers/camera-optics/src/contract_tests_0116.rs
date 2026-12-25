@@ -67,8 +67,8 @@ fn camera_chroma_by_hue_is_the_fitted_one() {
         let b = [bare(0), bare(1), bare(2)];
         let l = 0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2];
         let hue = (0.866_025_4 * (b[1] - b[2])).atan2(b[0] - 0.5 * (b[1] + b[2])).to_degrees();
-        for i in 0..3 {
-            let want = (l + gain(hue) * (b[i] - l)).clamp(0.0, 1.0);
+        for (i, &v) in b.iter().enumerate() {
+            let want = (l + gain(hue) * (v - l)).clamp(0.0, 1.0);
             assert!((f64::from(s.display[0][i]) - want).abs() < 2e-3, "{name}: {:?}, wanted {want} in channel {i}", s.display[0]);
         }
     }
