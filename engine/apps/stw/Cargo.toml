@@ -41,6 +41,8 @@ stw-terrain-micro = { path = "../../layers/terrain-micro" }
 stw-snow-ice = { path = "../../layers/snow-ice" }
 stw-water-lakes = { path = "../../layers/water-lakes" }
 stw-water-rivers = { path = "../../layers/water-rivers" }
+# Local fog, mist, haze and rain shafts (ADR 0110), with --clouds.
+stw-weather = { path = "../../layers/weather" }
 # Surface detail (materials-0002 spike, ADR 0018), behind --materials.
 stw-materials = { path = "../../layers/materials" }
 # Rock exposure (geology-0001), behind --rock.

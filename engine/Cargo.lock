@@ -1849,6 +1849,7 @@ dependencies = [
  "stw-trees-conifer-stand",
  "stw-water-lakes",
  "stw-water-rivers",
+ "stw-weather",
  "stw-wetland",
  "stw-wind",
  "toml",
@@ -2237,6 +2238,7 @@ dependencies = [
  "glam",
  "serde_json",
  "stw-ecology",
+ "stw-materials",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
@@ -2276,6 +2278,20 @@ dependencies = [
  "stw-atmosphere",
  "stw-planet-shape",
  "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-weather"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "stw-atmosphere",
+ "stw-clouds",
+ "stw-planet-shape",
+ "stw-render-core",
+ "stw-terrain",
  "wgpu",
 ]
 
