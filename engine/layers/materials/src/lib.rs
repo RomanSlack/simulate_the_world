@@ -19,7 +19,7 @@ mod steppe;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use bytemuck::{Pod, Zeroable};
@@ -324,7 +324,7 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
 
 /// Ground height (m above the ellipsoid) and normal at the finest-unit lattice point (face, I, J),
 /// resolved to the given vertex level.
-pub type GroundHeight = Box<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3)>;
+pub type GroundHeight = Arc<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3) + Send + Sync>;
 
 /// Nodes per side of a ground grid (wrapped, so moving only fills the rows that come in).
 const GROUND_N: i64 = 512;
@@ -332,84 +332,156 @@ const GROUND_N: i64 = 512;
 const GROUND_SHIFT: [u32; 2] = [10, 12];
 /// Above this height over the ground (m) every plant is under a pixel.
 const GROUND_CEILING_M: f64 = 1500.0;
+/// The grids are asked for from here down, so a descent finds them filled.
+const GROUND_ASK_M: f64 = 2000.0;
+/// Nodes the camera may be ahead of the grids: steppe.slang reads 251 of 256 to each side.
+const GROUND_LAG: i64 = 4;
+/// Live runs wait for a fill of at most this many rows (a few ms) and hide the plants for a longer one.
+const GROUND_WAIT: i64 = 16;
 
 /// The face a grid is on and its first node.
 type GridAt = (u8, [i64; 2]);
 
+/// The node rectangles (first node, size) of the window at `o` that the one at `old` does not
+/// hold, split where the texture wraps.
+fn missing(old: Option<[i64; 2]>, o: [i64; 2]) -> Vec<([i64; 2], [i64; 2])> {
+    let new = |k: usize| match old.map(|p| o[k] - p[k]) {
+        Some(d) if (0..GROUND_N).contains(&d) => (o[k] + GROUND_N - d, d),
+        Some(d) if (-GROUND_N..0).contains(&d) => (o[k], -d),
+        _ => (o[k], GROUND_N),
+    };
+    let (x, y) = (new(0), new(1));
+    let kept_y = if y.0 == o[1] { o[1] + y.1 } else { o[1] };
+    let split = |a: i64, n: i64| {
+        let m = n.min(GROUND_N - a.rem_euclid(GROUND_N));
+        [(a, m), (a + m, n - m)].into_iter().filter(|r| r.1 > 0)
+    };
+    // the new rows in full, then the new columns of the rows that stay
+    [((o[0], GROUND_N), y), (x, (kept_y, GROUND_N - y.1))]
+        .into_iter()
+        .flat_map(|(x, y)| split(y.0, y.1).flat_map(move |(y, h)| split(x.0, x.1).map(move |(x, w)| ([x, y], [w, h]))))
+        .collect()
+}
+
+/// Nodes of one grid, row by row.
+struct Patch {
+    level: usize,
+    at: [i64; 2],
+    size: [i64; 2],
+    heights: Vec<f32>,
+    /// Plant densities (the coarser grid only).
+    plants: Vec<u8>,
+}
+
 /// Smooth heights around the camera, on lattice nodes: a plant's foot is the same for every pixel.
+/// A thread computes them; heights and densities land in one frame.
 struct GroundGrid {
     height: GroundHeight,
     tex: wgpu::Texture,
     /// Plant densities on the nodes of the coarser grid.
     density: wgpu::Texture,
     at: Cell<[Option<GridAt>; 2]>,
+    jobs: mpsc::Sender<([Option<GridAt>; 2], [GridAt; 2])>,
+    done: mpsc::Receiver<Vec<Patch>>,
+    /// The windows the thread is filling.
+    filling: Cell<Option<[GridAt; 2]>>,
 }
 
 impl GroundGrid {
-    /// Fills the nodes that came into range; false when the camera is too high to need them.
-    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, cam_h: f64) -> bool {
+    fn new(height: GroundHeight, cover: Arc<stw_ecology::landcover::LandCover>, tex: wgpu::Texture, density: wgpu::Texture) -> Self {
+        let (jobs, todo) = mpsc::channel::<([Option<GridAt>; 2], [GridAt; 2])>();
+        let (tx, done) = mpsc::channel();
+        let h = height.clone();
+        std::thread::spawn(move || {
+            for (old, to) in todo {
+                let patches = (0..2).flat_map(|l| fill(&h, &cover, l, old[l], to[l])).collect();
+                if tx.send(patches).is_err() {
+                    return;
+                }
+            }
+        });
+        GroundGrid { height, tex, density, at: Cell::new([None; 2]), jobs, done, filling: Cell::new(None) }
+    }
+
+    /// Keeps the grids around the camera; false when the camera is too high to need them or, in a
+    /// live run, when they are not filled yet. `wait`: every frame waits for its own nodes.
+    fn update(&self, gpu: &GpuContext, face: u8, c: glam::DVec2, cam_h: f64, wait: bool) -> bool {
         let max = (1u64 << 32) - 1;
         let unit = |x: f64| x.clamp(0.0, max as f64) as u64;
-        if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18).0 > GROUND_CEILING_M {
-            return false;
-        }
-        let mut at = self.at.get();
-        let (t0, first) = (std::time::Instant::now(), at[0].is_none());
-        for (l, &shift) in GROUND_SHIFT.iter().enumerate() {
-            let o = [(c.x as i64 >> shift) - GROUND_N / 2, (c.y as i64 >> shift) - GROUND_N / 2];
-            let old = at[l].filter(|a| a.0 == face).map(|a| a.1);
-            if old == Some(o) {
-                continue;
-            }
-            let has = |x: i64, y: i64| old.is_some_and(|p| (p[0]..p[0] + GROUND_N).contains(&x) && (p[1]..p[1] + GROUND_N).contains(&y));
-            // runs of missing nodes per row, split where the texture wraps
-            for y in o[1]..o[1] + GROUND_N {
-                let mut x = o[0];
-                while x < o[0] + GROUND_N {
-                    if has(x, y) {
-                        x += 1;
-                        continue;
-                    }
-                    let x0 = x;
-                    let (mut row, mut plants) = (Vec::new(), Vec::new());
-                    while x < o[0] + GROUND_N && !has(x, y) && (x == x0 || x.rem_euclid(GROUND_N) != 0) {
-                        let n = |v: i64| ((v.max(0) as u64) << shift).min(max);
-                        let (h, normal) = (self.height)(face, n(x), n(y), 32 - shift as u8);
-                        row.push(h as f32);
-                        if l == 1 {
-                            // the node's own up: against the camera's, plants would depend on the way here
-                            let up = stw_planet_shape::cube::finest_to_normal(face, n(x), n(y));
-                            plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32, 1.0 - normal.dot(up) as f32));
-                        }
-                        x += 1;
-                    }
-                    let write = |tex: &wgpu::Texture, z: u32, data: &[u8]| {
-                        gpu.queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: tex,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d { x: x0.rem_euclid(GROUND_N) as u32, y: y.rem_euclid(GROUND_N) as u32, z },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            data,
-                            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((data.len()) as u32), rows_per_image: Some(1) },
-                            wgpu::Extent3d { width: row.len() as u32, height: 1, depth_or_array_layers: 1 },
-                        );
-                    };
-                    write(&self.tex, l as u32, bytemuck::cast_slice(&row));
-                    if l == 1 {
-                        write(&self.density, 0, &plants);
+        let over = cam_h - (self.height)(face, unit(c.x), unit(c.y), 18).0;
+        let to = GROUND_SHIFT.map(|shift| (face, [(c.x as i64 >> shift) - GROUND_N / 2, (c.y as i64 >> shift) - GROUND_N / 2]));
+        // nodes from the grids in place to the ones wanted
+        let behind = || {
+            let d = |l: usize| self.at.get()[l].filter(|a| a.0 == face).map_or(i64::MAX, |a| (a.1[0] - to[l].1[0]).abs().max((a.1[1] - to[l].1[1]).abs()));
+            d(0).max(d(1))
+        };
+        if over <= if wait { GROUND_CEILING_M } else { GROUND_ASK_M } {
+            let t0 = std::time::Instant::now();
+            let first = self.at.get()[0].is_none();
+            // Twice at most: a job from an earlier frame, then this frame's.
+            for _ in 0..2 {
+                if self.filling.get().is_none() && behind() > 0 {
+                    self.jobs.send((self.at.get(), to)).expect("ground grid thread");
+                    self.filling.set(Some(to));
+                }
+                if let Some(at) = self.filling.get() {
+                    let block = wait || (GROUND_LAG + 1..=GROUND_WAIT).contains(&behind());
+                    let patches = if block { Some(self.done.recv().expect("ground grid thread")) } else { self.done.try_recv().ok() };
+                    if let Some(patches) = patches {
+                        patches.iter().for_each(|p| self.upload(gpu, p));
+                        self.at.set(at.map(Some));
+                        self.filling.set(None);
                     }
                 }
             }
-            at[l] = Some((face, o));
+            if first && self.at.get()[0].is_some() {
+                eprintln!("stw: steppe ground grids in place, {:.1} ms on this thread", t0.elapsed().as_secs_f64() * 1e3);
+            }
         }
-        self.at.set(at);
-        if first {
-            eprintln!("stw: steppe ground grids filled in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
-        }
-        true
+        over <= GROUND_CEILING_M && behind() <= GROUND_LAG
     }
+
+    fn upload(&self, gpu: &GpuContext, p: &Patch) {
+        let write = |tex: &wgpu::Texture, z: u32, data: &[u8]| {
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: p.at[0].rem_euclid(GROUND_N) as u32, y: p.at[1].rem_euclid(GROUND_N) as u32, z },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.size[0] as u32 * 4), rows_per_image: Some(p.size[1] as u32) },
+                wgpu::Extent3d { width: p.size[0] as u32, height: p.size[1] as u32, depth_or_array_layers: 1 },
+            );
+        };
+        write(&self.tex, p.level as u32, bytemuck::cast_slice(&p.heights));
+        if p.level == 1 {
+            write(&self.density, 0, &p.plants);
+        }
+    }
+}
+
+/// The nodes of grid `level` that come in when its window moves from `old` to `to`.
+fn fill(height: &GroundHeight, cover: &stw_ecology::landcover::LandCover, level: usize, old: Option<GridAt>, to: GridAt) -> Vec<Patch> {
+    let (face, shift) = (to.0, GROUND_SHIFT[level]);
+    let n = |v: i64| ((v.max(0) as u64) << shift).min((1u64 << 32) - 1);
+    let patch = |(at, size): ([i64; 2], [i64; 2])| {
+        let (mut heights, mut plants) = (Vec::new(), Vec::new());
+        for y in at[1]..at[1] + size[1] {
+            for x in at[0]..at[0] + size[0] {
+                let (h, normal) = height(face, n(x), n(y), 32 - shift as u8);
+                heights.push(h as f32);
+                if level == 1 {
+                    // the node's own up: against the camera's, plants would depend on the way here
+                    let up = stw_planet_shape::cube::finest_to_normal(face, n(x), n(y));
+                    plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32, 1.0 - normal.dot(up) as f32));
+                }
+            }
+        }
+        Patch { level, at, size, heights, plants }
+    };
+    missing(old.filter(|a| a.0 == face).map(|a| a.1), to.1).into_iter().map(patch).collect()
 }
 
 fn ground_texture(gpu: &GpuContext, label: &str, layers: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -758,8 +830,9 @@ pub struct Materials {
     pub steppe_near: Cell<(f32, f32)>,
     /// Distances (m) over which the steppe's sagebrush fades in: past the ones `shrubs` draws.
     pub sage_near: Cell<(f32, f32)>,
-    cover: Option<stw_ecology::landcover::LandCover>,
+    cover: Option<Arc<stw_ecology::landcover::LandCover>>,
     ground: RefCell<Option<GroundGrid>>,
+    deterministic: Cell<bool>,
 }
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -854,12 +927,17 @@ impl Materials {
         if mode == Mode::Pvt {
             graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
         }
-        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover, ground: RefCell::new(None) }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false), steppe_near: Cell::new((4.0, 9.0)), sage_near: Cell::new((0.0, 1.0)), cover: cover.map(Arc::new), ground: RefCell::new(None), deterministic: Cell::new(true) }
     }
 
     /// Gives the steppe terrain's heights, so plants stand on the ground every pixel agrees on.
     pub fn set_ground(&self, height: GroundHeight) {
-        *self.ground.borrow_mut() = Some(GroundGrid { height, tex: self.shared.ground.clone(), density: self.shared.density.clone(), at: Cell::new([None; 2]) });
+        *self.ground.borrow_mut() = self.cover.clone().map(|cover| GroundGrid::new(height, cover, self.shared.ground.clone(), self.shared.density.clone()));
+    }
+
+    /// Off in live runs: a frame then never waits for a whole ground grid (default on).
+    pub fn set_deterministic(&self, on: bool) {
+        self.deterministic.set(on);
     }
 
     /// Writes this frame's inputs (and in PVT mode applies feedback and picks the pages
@@ -879,14 +957,12 @@ impl Materials {
         let dbg = std::env::var("STW_MAT_DEBUG").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
         f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
-        steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
+        steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_deref());
         f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
         if let Some(g) = &*self.ground.borrow() {
             let h = ecef_to_geodetic(cam.pos).2;
             let face = f.steppe_ij[2] as u8;
-            if let Some(cover) = self.cover.as_ref().filter(|c| c.face == face as u32)
-                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), h)
-            {
+            if self.cover.as_ref().is_some_and(|c| c.face == face as u32) && g.update(gpu, face, lattice_ij(face, cam.pos), h, self.deterministic.get()) {
                 f.steppe_ej[3] = h as f32;
             }
         }
@@ -1337,6 +1413,31 @@ mod tests {
             for (c, sc) in sum.iter().enumerate() {
                 let mean = sc / n as f64;
                 assert!((mean - 1.0).abs() < 0.01, "footprint {f} channel {c}: mean {mean}");
+            }
+        }
+    }
+
+    /// Every node of the new window that the old one lacks comes once, none that it holds, and no
+    /// rectangle crosses the texture's edge.
+    #[test]
+    fn missing_nodes_come_exactly_once() {
+        let n = GROUND_N;
+        let p = [1000, -300];
+        let moves = [[0, 0], [1, 0], [0, -1], [3, -7], [-20, 5], [n - 1, 1], [-n, 0], [n, 4], [5000, 5000], [-250, -250]];
+        for (old, o) in moves.iter().map(|d| (Some(p), [p[0] + d[0], p[1] + d[1]])).chain([(None, p)]) {
+            let mut seen = vec![0u8; (n * n) as usize];
+            for (at, size) in missing(old, o) {
+                assert!(at.iter().zip(size).all(|(&a, s)| s > 0 && a.rem_euclid(n) + s <= n));
+                for y in at[1]..at[1] + size[1] {
+                    for x in at[0]..at[0] + size[0] {
+                        seen[((y - o[1]) * n + x - o[0]) as usize] += 1;
+                    }
+                }
+            }
+            for (k, &c) in seen.iter().enumerate() {
+                let (x, y) = (o[0] + k as i64 % n, o[1] + k as i64 / n);
+                let held = old.is_some_and(|p| (p[0]..p[0] + n).contains(&x) && (p[1]..p[1] + n).contains(&y));
+                assert_eq!(c, u8::from(!held), "move {old:?} to {o:?}, node {x} {y}");
             }
         }
     }
