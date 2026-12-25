@@ -159,6 +159,7 @@ pub struct ResolveParams {
     pub block_local: [f32; 4],
     pub block_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
+    pub tree_far: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
     pub roots: [[f32; 4]; 16],
@@ -197,6 +198,8 @@ pub struct SurfaceResolve {
     runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
+    /// Array view for the far tree shadow while there are no trees.
+    no_far: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup)>,
@@ -256,6 +259,7 @@ impl SurfaceResolve {
         Self {
             runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
             substrate: substrate.create_view(&Default::default()),
+            no_far: substrate.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
             substrate_sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
                 min_filter: wgpu::FilterMode::Linear,
                 mag_filter: wgpu::FilterMode::Linear,
@@ -297,6 +301,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.push(stw_trees_broadleaf::SURFACE);
         if stw_trees_broadleaf::pass::tree_shadows() {
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
+            v.push(stw_trees_broadleaf::far_shadow::FAR_SHADOW);
         }
     }
     if grass {
@@ -402,6 +407,9 @@ impl Pass for SurfaceResolve {
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
+                    wgpu::BindGroupEntry { binding: 35, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::far_shadow::FAR_SHADOW) { r.view(stw_trees_broadleaf::far_shadow::FAR_SHADOW) } else { &self.no_far }
+                    ) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
