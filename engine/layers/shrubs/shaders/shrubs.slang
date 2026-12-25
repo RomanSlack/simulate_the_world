@@ -27,6 +27,7 @@ static const uint MAX_OCT = 8u;
 static const float2 ZONE_M = float2(2150.0, 2450.0); // src/lib.rs ZONE_M
 static const float FLOOR_M = 1480.0;                 // src/lib.rs FLOOR_M
 static const float ZONE_CLOSE = 0.8;                 // src/lib.rs ZONE_CLOSE
+static const float CROWN_FRONT = 4.0;                // src/lib.rs CROWN_FRONT
 static const bool SAGE_ON = false;                   // src/lib.rs SAGE_ON
 static const float SAGE_COVER = 0.16;                // src/lib.rs SAGE_COVER
 static const float SAGE_OCC = 0.62;                  // src/lib.rs SAGE_OCC
@@ -540,9 +541,9 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
     float depth = vis_depth.Load(int3(px, 0));
     float4 outv = float4(0.0, 0.0, 0.0, 0.0);
     // The resolve mixes this pass in by (1 - r), and not at all where the grass canopy (a) holds the
-    // ground within 15 m: nothing to find there.
+    // ground within 15 m: nothing to find there, except a crown that hides the blades (CROWN_FRONT).
     float4 gb = grass_surface.Load(int3(px, 0));
-    if (depth > 0.0 && F.topo.w < 0.5 && gb.r < 1.0)
+    if (depth > 0.0 && F.topo.w < 0.5 && (gb.r < 1.0 || length(rel_at(px, size)) > NEAR_FADE_M.y - 3.0))
     {
         float3 p = rel_at(px, size);
         float dist = length(p);
@@ -917,6 +918,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         if (sagey)
                             cover_a *= 1.0 - smoothstep(SAGE_END_M.x, SAGE_END_M.y, dist) * smoothstep(0.985, 0.990, dot(n, up));
                         outv = sagey ? float4(lerp(L_can, L, wc), cover_a) : float4(L, wout > 0.999 ? 1.0 + own : wout);
+                        // The ray met this crown before the ground or the blades this pixel holds: crowns traced
+                        // here leave no depth, so the far grass tufts (to 285 m) stood on top of the brush.
+                        if (!sagey && wout > 0.999 && wc >= 0.5 && crown_px > 0.75)
+                            outv.a += CROWN_FRONT;
                     }
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)

@@ -114,6 +114,9 @@ pub const ZONE_M: [f32; 2] = [2150.0, 2450.0];
 /// measured canopy is the city's street trees.
 pub const FLOOR_M: f32 = 1480.0;
 pub const ZONE_CLOSE: f32 = 0.8;
+/// Added to the alpha of `shrubs.surface` where a traced crown fills the pixel: it stands before the
+/// ground and any grass there (alpha below it: up to 1 the weight, above 1 the share this layer owns).
+pub const CROWN_FRONT: f32 = 4.0;
 /// Steppe sagebrush as single plants, near and far. Off (train F3): torn black band where the near
 /// crowns end, leaves too broad, pale at low sun. While off, the valley floor keeps bare grass.
 pub const SAGE_ON: bool = false;
@@ -584,6 +587,7 @@ mod tests {
         assert_eq!(get("ZONE_M"), ZONE_M);
         assert_eq!(get("ZONE_CLOSE"), [ZONE_CLOSE]);
         assert_eq!(get("FLOOR_M"), [FLOOR_M]);
+        assert_eq!(get("CROWN_FRONT"), [CROWN_FRONT]);
         assert_eq!(get("H_CLASS"), H_CLASS);
         assert_eq!(get("OPEN_Y_MAX"), [OPEN_Y_MAX]);
         assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);

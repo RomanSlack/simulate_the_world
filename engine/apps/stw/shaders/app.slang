@@ -440,6 +440,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // A traced shrub crown stands before the blades of this pixel (stw_shrubs CROWN_FRONT, 4).
+    if (gb.r > 0.0 && rp.trees.w > 0.5 && shrubs_surface.Load(int3(px, 0)).a >= 4.0)
+        gb.rgb = 0.0;
     // A pixel beside a blade shares its depth quad, so every normal and ray there is the blade's.
     bool by_blade = gb.r > 0.0;
     if (!by_blade && gb.a > 0.0)
@@ -1011,6 +1014,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
         // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
+        sb.a -= sb.a >= 4.0 ? 4.0 : 0.0; // the mark read above
         // The thicket estimate includes the soil between crowns. Transfer
         // it to the local ground only where the grass layer has coverage.
         // Match the explicit woody sprays disappearing over 15 to 36 m.
