@@ -1041,10 +1041,10 @@ FsOut fs_sun(VsOut i)
         float2 uv = float2(dot(p, su.cloud_u.xyz) + su.cloud_u.w, dot(p, su.cloud_v.xyz) + su.cloud_v.w);
         vcloud = cloud_map.SampleLevel(cloud_sampler, uv, 0.0);
     }
-    // y: the cloud transmittance alone, for light that reaches the pixel by way of nearby
-    // sunlit surfaces (it knows the cloud's shadow, not this pixel's own occluders). The
-    // occluders' sun cosine (w) is scaled by it here.
-    o.sky_vis.y = vcloud;
+    // y: how much of the sun reaches the ground around the pixel, for light that comes by way of
+    // nearby sunlit surfaces: the cloud's and the terrain's shadow, not this pixel's own
+    // occluders. The occluders' sun cosine (w) is scaled by the cloud here.
+    o.sky_vis.y = vcloud * vh;
     o.sky_vis.w *= vcloud;
 
     // The contact ray last: it cannot change a pixel the terms above already leave dark.
