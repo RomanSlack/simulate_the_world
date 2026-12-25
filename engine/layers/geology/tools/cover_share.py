@@ -8,7 +8,7 @@ import numpy as np
 
 L = Path(__file__).resolve().parents[2]
 D = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("STW_DATA", "/data/stw") + "/derived/geology/rock/v21q")
-SLANGC = os.environ.get("SLANGC", "/data/stw/tools/slang/2026.23.1/bin/slangc")
+SLANGC = os.environ.get("SLANGC", os.environ.get("STW_DATA", "/data/stw") + "/tools/slang/2026.23.1/bin/slangc")
 src = (L / "geology/shaders/rock.slang").read_text()
 
 

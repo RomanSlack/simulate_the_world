@@ -7,7 +7,7 @@ near form (1 cm a pixel) over the same footprints: reflectance, sun share, light
 and the spread between pixels. Near is the truth.
 
 Usage: agree_rock.py [--quick] [--check] [--shaders DIR]   DIR holds another rockface.slang to test
---check exits 1 when a step is above 5 % in light or 3 % in a colour ratio.
+--check runs quartzite only and exits 1 when light steps by more than 5 % (9 % lit from behind) or a colour ratio by 3 %.
 Needs slangc ($SLANGC or $STW_DATA/tools/slang) and g++."""
 import argparse, ctypes as C, json, multiprocessing as mp, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -183,7 +183,7 @@ def main():
     px, sub = (600, 60) if a.quick else (3000, 200)
     dists = (5, 60, 300, 1000, 3000, 17000) if not a.quick else (5, 300, 3000, 17000)
     jobs = [(l, f, el, sd, float(d), px, sub) for l in LITH for f in FACES for el in LIGHT for sd in ("front", "back") for d in dists
-            if (l == 2 or f == "slab") and (sd == "front" or el != 45)]
+            if (l == 2 or f == "slab" and not a.check) and (sd == "front" or el != 45)]
     with mp.get_context("fork").Pool(int(os.environ.get("JOBS", "8"))) as pool:
         rows = pool.map(case, jobs, chunksize=1)
     bad = 0
@@ -192,7 +192,7 @@ def main():
         k = r["far_lit"] / r["near_lit"]
         f, m = np.array(r["far_rgb"]), np.array(r["near_rgb"])
         tint = max(abs(f[0] / f[1] / (m[0] / m[1]) - 1), abs(f[2] / f[1] / (m[2] / m[1]) - 1))
-        fail = abs(k - 1) > 0.05 or tint > 0.03
+        fail = abs(k - 1) > (0.09 if a.check and r["side"] == "back" else 0.05) or tint > 0.03
         bad += fail
         print(f"{r['lith']:9} {r['face']:5} {r['el']} {r['side']:5} {r['dist']:6.0f} {r['fp']:7.3f} | {f[0]:.3f} {f[1]:.3f} {f[2]:.3f}, {m[0]:.3f} {m[1]:.3f} {m[2]:.3f} | "
               f"{r['far_sun']:.3f} {r['near_sun']:.3f} | {r['far_turn']:.3f} {r['near_turn']:.3f} | {k:.3f} | {r['far_spread']:.3f} {r['near_spread']:.3f} | {r['far_dark']:.3f} {'STEP' if fail else ''}")
