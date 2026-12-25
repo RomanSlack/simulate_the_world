@@ -305,6 +305,8 @@ impl SnowIce {
         *maps = (f.region, f.global, maps.2 + 1);
         // the drifts lie along the storm wind of the field
         *self.shared.baked.borrow_mut() = None;
+        // a still eye must not keep the bed of the old date
+        *self.shared.bed_held.borrow_mut() = None;
     }
 
     /// Uploads the field (region RGBA8 and global R8 with area-mean mips, about 18 MB),
