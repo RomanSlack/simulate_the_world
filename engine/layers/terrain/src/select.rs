@@ -98,9 +98,9 @@ pub struct SelectStats {
     pub per_level: Vec<u32>,
 }
 
-/// Largest refinement amplitude sum below data level `p` (bounds padding).
-pub fn refinement_pad(p: u8, finest_m: f64) -> f64 {
-    (1..=(32 - p as u32)).map(|w| octave_amp(w, finest_m, 1.0)).sum()
+/// Largest refinement amplitude sum below data level `p` (bounds padding); `fill`: [`Terrain::fill`].
+pub fn refinement_pad(p: u8, finest_m: f64, fill: f64) -> f64 {
+    (1..=(32 - p as u32)).map(|w| octave_amp(w, finest_m, 1.0)).sum::<f64>() + fill * octave_amp(33 - p as u32, finest_m, 1.0)
 }
 
 /// Max |gradient| of the refinement noise per lattice cell of its octave: 2.92 measured
@@ -117,7 +117,7 @@ pub const NOISE_GRAD_MAX: f64 = 3.5;
 /// kept centimetre nodes below the frame inside the frustum (67,000 missing nodes, the
 /// request list full every frame at the Valley View).
 #[allow(clippy::too_many_arguments)]
-pub fn refinement_interval(t: &Terrain, face: u8, ic: u64, jc: u64, size: u64, level: u8, p: u8, fm: f64, h3: &[[f64; 3]; 3]) -> (f64, f64) {
+pub fn refinement_interval(t: &Terrain, face: u8, ic: u64, jc: u64, size: u64, level: u8, p: u8, fm: f64, h3: &[[f64; 3]; 3], fill: f64) -> (f64, f64) {
     let half_m = 0.5 * size as f64 * fm;
     let (mut smin, mut smax) = (f64::MAX, 0.0f64);
     for qb in 0..2 {
@@ -136,8 +136,8 @@ pub fn refinement_interval(t: &Terrain, face: u8, ic: u64, jc: u64, size: u64, l
     let r_units = 0.5 * std::f64::consts::SQRT_2 * size as f64;
     let (mut nc, mut e) = (0.0, 0.0);
     let (iu, ju) = (ic.min(u32::MAX as u64) as u32, jc.min(u32::MAX as u64) as u32);
-    for w in 1..=(32 - p as u32) {
-        let amp = octave_amp(w, fm, 1.0);
+    for w in 1..=(32 - p as u32 + u32::from(fill > 0.0)) {
+        let amp = octave_amp(w, fm, 1.0) * if w == 33 - p as u32 { fill } else { 1.0 };
         if w >= w_coarse {
             nc += amp * refine_noise(&t.ls, face, iu, ju, DVec2::ZERO, w).v;
             e += amp * (NOISE_GRAD_MAX * r_units / (w as f64).exp2()).min(2.0);
@@ -210,7 +210,8 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
     let page = t.page_for(face, ic, jc, v);
     let pr = t.store.get(page).unwrap();
     let fm = page_finest_m(page);
-    let pad = refinement_pad(page.level, fm);
+    let fill = t.fill(page);
+    let pad = refinement_pad(page.level, fm, fill);
     // samples under the node plus the 2-sample Catmull-Rom support
     let sh = 32 - page.level as u32;
     let px = |c: u64, p0: u32| (c >> sh) as i64 - (p0 * PAGE_CELLS) as i64 + BORDER as i64;
@@ -236,7 +237,7 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
         let mut h3 = [[0.0; 3]; 3];
         for b in 0..3u64 {
             for a in 0..3u64 {
-                let h = t.eval(&pr, fm, face, i0 + a * size / 2, j0 + b * size / 2, DVec2::ZERO, page.level, 0.0).h_rel;
+                let h = t.eval_fill(&pr, fm, face, i0 + a * size / 2, j0 + b * size / 2, DVec2::ZERO, page.level, 0.0, 0.0).h_rel;
                 h3[b as usize][a as usize] = h;
                 lo = lo.min(h);
                 hi = hi.max(h);
@@ -244,7 +245,7 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
         }
         let node_m = size as f64 * fm;
         let (r_lo, r_hi) = if size * 4 <= 1u64 << sh {
-            refinement_interval(t, face, ic, jc, size, k.level, page.level, fm, &h3)
+            refinement_interval(t, face, ic, jc, size, k.level, page.level, fm, &h3, fill)
         } else {
             (-pad, pad)
         };
@@ -358,10 +359,11 @@ mod tests {
     /// Skipped when the pages have not been built.
     #[test]
     fn node_bounds_contain_refined_surface() {
-        let Ok(t) = Terrain::open_default() else {
+        let Ok(mut t) = Terrain::open_default() else {
             eprintln!("pages not built, skipped");
             return;
         };
+        t.survey_fill = crate::height::SURVEY_FILL;
         let view = View { planes: [DVec4::ZERO; 4], ppr: 1000.0, eye: DVec3::ZERO, dh: 0.0 };
         let mut x: u64 = 0x2545_f491_4f6c_dd1d;
         let mut rnd = || {

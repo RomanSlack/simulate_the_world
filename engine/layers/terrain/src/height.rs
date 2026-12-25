@@ -42,6 +42,16 @@ pub(crate) fn slope_filter(level: u8) -> f32 {
     }
 }
 
+/// Where the lidar pages end, and the gain of the noise octave with a lattice of two of their cells
+/// (2.4 m). Averaging and Catmull-Rom halve relief of 2 to 2.8 m, so the pages alone leave a gap there.
+/// 0.6 fits 0.5 m lidar (docs/research/bands/band-3-1.md). `STW_SURVEY_FILL=1` turns it on.
+pub const SURVEY_LEVEL: u8 = 23;
+pub const SURVEY_FILL: f64 = 0.6;
+
+pub fn survey_fill_switch() -> f64 {
+    if std::env::var("STW_SURVEY_FILL").is_ok_and(|v| v == "1") { SURVEY_FILL } else { 0.0 }
+}
+
 /// procgen layer id of `terrain`, from procgen-core's layer id table (ADR 0015): 9.
 pub const LAYER_ID: u16 = stw_procgen_core::layer_id("terrain").unwrap();
 pub const GENERATOR_VERSION: u32 = 1;
@@ -60,6 +70,8 @@ pub struct Terrain {
     pub store: PageStore,
     pub ls: LayerSeed,
     pub albedo: Option<AlbedoStore>,
+    /// Gain of the octave that fills the band the survey loses ([`SURVEY_FILL`], or 0: off).
+    pub survey_fill: f64,
 }
 
 /// Catmull-Rom weights and derivatives at t.
@@ -121,6 +133,7 @@ impl Terrain {
             store: PageStore::open(&PageStore::default_dir())?,
             ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3),
             albedo: AlbedoStore::open(&dir).map_err(|e| eprintln!("stw-terrain: WARNING neutral grey ground, albedo pages not loaded: {e}")).ok(),
+            survey_fill: survey_fill_switch(),
         })
     }
 
@@ -133,10 +146,24 @@ impl Terrain {
             .expect("the global pages cover every face")
     }
 
+    /// Gain of the octave with a lattice of two cells of `page`: [`Terrain::survey_fill`] where the
+    /// survey ends, 0 on every other page.
+    pub fn fill(&self, page: PageKey) -> f64 {
+        let child = |q: u32| PageKey { level: page.level + 1, face: page.face, pi: 2 * page.pi + (q & 1), pj: 2 * page.pj + (q >> 1) };
+        let ends = page.level == SURVEY_LEVEL && (!self.store.levels.contains_key(&(SURVEY_LEVEL + 1)) || (0..4).all(|q| self.store.get(child(q)).is_none()));
+        if ends { self.survey_fill } else { 0.0 }
+    }
+
     /// Height relative to `h_ref` at finest-unit point (face, i + sub, j + sub) for
     /// vertex level `v`, using `page` (level P <= v). Mirrors `cs_generate`.
     #[allow(clippy::too_many_arguments)]
     pub fn eval(&self, page: &PageRef, finest_m: f64, face: u8, i: u64, j: u64, sub: DVec2, v: u8, h_ref: f64) -> HeightSample {
+        self.eval_fill(page, finest_m, face, i, j, sub, v, h_ref, self.fill(page.key))
+    }
+
+    /// [`Terrain::eval`] with the gain of the two-cell octave given (0 at `v` = the page's level: the data alone).
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_fill(&self, page: &PageRef, finest_m: f64, face: u8, i: u64, j: u64, sub: DVec2, v: u8, h_ref: f64, fill: f64) -> HeightSample {
         let p = page.key.level as u32;
         let sh = 32 - p;
         let cell_units = (1u64 << sh) as f64;
@@ -164,13 +191,13 @@ impl Terrain {
             dh_di: scale * dqx / cell_units,
             dh_dj: scale * dqy / cell_units,
         };
-        if (v as u32) > p {
+        if (v as u32) > p || fill > 0.0 {
             let cell_p = finest_m * cell_units;
             let slope = (dqx * dqx + dqy * dqy).sqrt() * scale / cell_p;
             let f = (slope / SLOPE_REF).clamp(0.1, 1.0) / (1.0 + slope_filter(page.key.level) as f64 * slope * slope);
             let (iu, ju) = (i.min(u32::MAX as u64) as u32, j.min(u32::MAX as u64) as u32);
-            for w in (33 - v as u32)..=(32 - p) {
-                let amp = octave_amp(w, finest_m, f);
+            for w in (33 - v as u32)..=(32 - p + u32::from(fill > 0.0)) {
+                let amp = octave_amp(w, finest_m, f) * if w == 33 - p { fill } else { 1.0 };
                 let n = refine_noise(&self.ls, face, iu, ju, sub, w);
                 s.h_rel += amp * n.v;
                 s.dh_di += amp * n.d_di;

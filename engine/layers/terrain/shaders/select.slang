@@ -89,7 +89,7 @@ struct SelParams
     float4 p;             // (px per rad, target px, h_ref of the face anchors, dh^2)
     uint4 q;              // (max level, frame, page table mask, edit count)
     uint4 l6a;            // level-6 page slot of faces 0 .. 3
-    uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
+    uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w: Terrain::survey_fill (f32 bits)
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
     uint4 ls;             // terrain LayerSeed state (refinement noise, terrain-0019)
     float4 ring;          // (RING_M, k, g_min, preload splits): terrain-0020 ring radius around the eye, metres; geology-0014 incidence split
@@ -318,7 +318,7 @@ struct ChildEval
 // nodes are evaluated at the centre plus their gradient bound over the half diagonal;
 // finer ones count their whole amplitude; f takes the quadrant slopes widened by their
 // spread. CPU twin: select::refinement_interval.
-float2 refine_interval(uint face, uint ic, uint jc, uint half, uint C, uint P, float fm, float h3[9])
+float2 refine_interval(uint face, uint ic, uint jc, uint half, uint C, uint P, float fm, float h3[9], float fill)
 {
     float half_m = float(half) * fm;
     float smin = 1e30, smax = 0.0;
@@ -343,10 +343,10 @@ float2 refine_interval(uint face, uint ic, uint jc, uint half, uint C, uint P, f
     p.j = jc;
     p.sub = float2(0.0, 0.0);
     float nc = 0.0, e = 0.0;
-    for (uint w = 1u; w <= 32u - P; w++)
+    for (uint w = 1u; w <= 32u - P + (fill > 0.0 ? 1u : 0u); w++)
     {
         float lam = fm * asfloat((127u + w) << 23u);
-        float amp = A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS;
+        float amp = A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS * (w == 33u - P ? fill : 1.0);
         if (w >= w_coarse)
         {
             nc += amp * gnoise(p, w, noise_octave_seed(sp.ls, w, 0u)).x;
@@ -560,7 +560,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
                 hi = max(hi, h);
             }
         float node_m = float(2u * half) * fm;
-        float2 rr = (C >= P + 2u) ? refine_interval(face, ic, jc, half, C, P, fm, h3) : float2(-pad, pad);
+        float2 rr = (C >= P + 2u) ? refine_interval(face, ic, jc, half, C, P, fm, h3, (P == 23u && pg.m.x == 0u) ? asfloat(sp.l6b.w) : 0.0) : float2(-pad, pad);
         hmin = max(hmin, lo + rr.x - 0.25 * node_m);
         hmax = min(hmax, hi + rr.y + 0.25 * node_m);
     }

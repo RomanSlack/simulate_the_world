@@ -1076,7 +1076,7 @@ impl TerrainGpu {
                         mask |= 1 << q;
                     }
                 }
-                let f = [pr.dir.offset, pr.dir.scale, fm as f32, refinement_pad(key.level, fm) as f32];
+                let f = [pr.dir.offset, pr.dir.scale, fm as f32, refinement_pad(key.level, fm, t.fill(key)) as f32];
                 gs.edits.push(Edit {
                     h: [2, slot, 0, 0],
                     a: bytemuck::cast(f),
@@ -1282,7 +1282,7 @@ impl TerrainGpu {
             p: [view.ppr as f32, params.target_px as f32, h_cam as f32, (view.dh * view.dh) as f32],
             q: [cap, frame as u32, gs.pt.mask, gs.edits.len() as u32],
             l6a: [l6[0], l6[1], l6[2], l6[3]],
-            l6b: [l6[4], l6[5], params.max_level as u32, 0],
+            l6b: [l6[4], l6[5], params.max_level as u32, (t.survey_fill as f32).to_bits()],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
             ls: t.ls.state,
             ring: { let (k, g) = crate::select::incidence(); [ring_m(), k as f32, g as f32, preload_splits()] },
