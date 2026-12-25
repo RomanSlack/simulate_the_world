@@ -121,3 +121,11 @@ ADR 0135's 2.7 cm map is in the swarm branch since 217f5607 and is the real riva
 Reject if the fine map of ADR 0135 looks the same in a blind review at a third of the cost, if
 the pass costs more than 1.0 ms p99 on the reference machine after tuning the ray count, or if
 the soft edges crawl when the camera moves.
+
+## State of the code
+
+The numbers and pictures come from two builds: swarm/raytrace on e08097b99, and branch
+`swarm/raytrace-on-plant-shadows` (2fa0e2290, for the comparison only, do not merge). The last merge
+of the swarm branch (217f5607) into swarm/raytrace has not been built: clippy read the tree crate and
+found one lint, since fixed, and stopped before the app. Before a merge: build the app,
+run the crate's tests, compare flag off with the swarm tip.

@@ -980,7 +980,7 @@ impl TreesBroadleaf {
             let visible = in_view(ecef, r);
             let traced = (arch as usize) < own && rel.length() < reach;
             if traced {
-                let leafy = !f.leaf_off && !(a.species == QUAKING_ASPEN && dead_stem(seed, scale));
+                let leafy = !(f.leaf_off || a.species == QUAKING_ASPEN && dead_stem(seed, scale));
                 near_trees.push(NearTree { pos, scale, rot, arch, leafy });
             }
             let casts = !traced && in_shadow(ecef, r + 3.0); // 3 m: wind sway and the map's filter
