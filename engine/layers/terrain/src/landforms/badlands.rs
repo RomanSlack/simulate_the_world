@@ -15,7 +15,7 @@ const JITTER: f32 = 0.6;
 /// How far chance pulls an outlet away from the fall; it makes channels meet instead of running abreast.
 const WANDER: f32 = 0.9;
 /// An outlet that loses to a better one fades out over this much score.
-const FADE: f32 = 0.15;
+const FADE: f32 = 0.35;
 /// Bed slope of a hollow over the wall slope it cuts into; its sides have the rest, square to it.
 const BED: f32 = 0.5;
 /// How far downstream a hollow joins, over its distance (a junction of about 60 degrees).
@@ -80,7 +80,7 @@ impl Net {
                 let len = length(b[0] - a[0], b[1] - a[1]).max(1e-3);
                 let drop = (a[2] - b[2]) / (len * fall);
                 // Level or rising outlets lose every time: water has to leave.
-                drop - 3.0 * (0.3 - drop).max(0.0) - 0.35 * len / size + WANDER * b[3]
+                drop - 1.5 * (0.3 - drop).max(0.0) - 0.35 * len / size + WANDER * b[3]
             });
             let best = q.iter().fold(f32::MIN, |m, &v| m.max(v));
             for k in 0..8 {
@@ -269,8 +269,7 @@ mod tests {
             let mean = all.iter().sum::<f32>() / all.len() as f32;
             println!("slope {g}: mean {mean:.1}, walls: {:.2} in 36 to 46, {:.2} below, {:.2} above", share(36.0, 46.0), share(0.0, 36.0), share(46.0, 90.0));
             assert!((mean - 33.0).abs() < 4.0);
-            // Misses at 0.6: 0.49. That steep, a wall that runs down the fall has little left to give.
-            assert!(g > 0.5 || share(36.0, 46.0) > 0.5);
+            assert!(share(36.0, 46.0) > 0.5);
         }
     }
     #[test]

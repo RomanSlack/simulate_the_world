@@ -3,7 +3,7 @@
 Code: `layers/terrain/src/landforms/badlands.rs`. Measuring: `layers/terrain/tools/landform_badlands.py`. Hash stream 26.
 
 ## Is there any in our lidar? No.
-Ran: 128 m windows in all 0.5 m foothill and steep tiles, every second window of the four 1 m tiles, median slope 26 to 50 degrees, about 4,400 windows. Ranked by relief of 4 to 16 m waves left on the 32 m surface. The best 32 are all rock faces, cliffs and couloirs in a hillshade (my eye, once). So **no lidar test window exists**, and everything below rests on two papers about other places. The nearest real badlands are in Mancos Shale near Caineville, Utah, outside our tiles.
+Ran: 128 m windows in all 0.5 m foothill and steep tiles, every second window of the four 1 m tiles, median slope 26 to 50 degrees, 4,500 windows. Ranked by relief of 4 to 16 m waves left on the 32 m surface. The best 32 are all rock faces, cliffs and couloirs in a hillshade (my eye, once). So **no lidar test window exists**, and everything below rests on two papers about other places. The nearest real badlands are in Mancos Shale near Caineville, Utah, outside our tiles.
 
 ## Numbers
 | What | Value | Kind |
@@ -30,17 +30,18 @@ Slopes stand at the threshold angle, so height is distance to the nearest channe
 ## Results (ran, on tilted planes)
 | Slope of the ground | Channels, km/km2 | Howard | Mean slope | Walls in 36 to 46 degrees |
 |---|---|---|---|---|
-| 0.17 | 96 | 110 | | |
-| 0.30 | 90 | 77 | | |
-| 0.35 | | | 35.1 | 60% |
-| 0.45 | 73 | 60 | 36.0 | 52% |
-| 0.60 | | | 36.9 | **49%, misses the 50% I had set** |
+| 0.17 | 95 | 110 | | |
+| 0.30 | 89 | 77 | | |
+| 0.35 | | | 34.9 | 60% |
+| 0.45 | 74 | 60 | 35.7 | 53% |
+| 0.60 | | | 36.7 | 51% (30% flatter, 18% steeper) |
 
-Margins, set before the results: a third for density (scatter of Howard's points), half of the wall ground inside 36 to 46 degrees, mean slope 33 +- 4. Howard says virtually all slopes are inside, so half is a weak pass: walls that face up or down the fall are too flat or too steep. The test does not demand the 50% at 0.60.
+Margins, set before the results: a third for density (scatter of Howard's points), half of the wall ground inside 36 to 46 degrees, mean slope 33 +- 4. Howard says virtually all slopes are inside, so half is a weak pass: walls that face up or down the fall are too flat or too steep. The first version had 49% at slope 0.60 and missed; a softer change of outlets, made to remove steps, brought it to 51%.
 
 ## Not proven here
-- Octave relief: no published numbers found, so ours (0.31, 0.55, 0.89, 1.05, 0.47 m at 1, 2, 4, 8, 16 m blocks) are unchecked.
+- Octave relief: no published numbers found, so ours (0.30, 0.53, 0.87, 1.02, 0.45 m at 1, 2, 4, 8, 16 m blocks) are unchecked.
 - Junction angles, hollow share 0.6, main net against hollows: estimates that only their sum (density) checks.
+- Laid on the 32 m surface of three grassy lidar hillsides (picture `form-badlands-01.jpg`: coarse, ours, lidar) it reads as badlands to me; the lidar there is no badland, so that is a look, not a proof. Short scars stay where the fall turns within a few metres.
 - Rills under 2 m (Draix plots) and the popcorn crust are below the page cells and not drawn.
 
 ## Tried
