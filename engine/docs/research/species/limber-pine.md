@@ -88,13 +88,13 @@ Limber pine crown radius from lidar, branch angles, counts of stems per clump, a
 
 ## What the tests show
 
-`rustc --test` on the pod. Results are in the handover note of the commit. They hold height percentiles, stem counts, the seven widths, gaps, limb curvature and `grows()` to this page, and the far cover and colour to the near form within 3%. Limits: the silhouettes come from the same photographs the outline was fitted to, so agreement there shows that the form carries the numbers, not that the numbers are right.
+`rustc --test` on the pod, 7 tests pass (2026-12-25): seven widths .22 .35 .53 .65 .74 .80 .84, gaps 0.29, width over height 0.73 and 1.05, 11,700 needle tufts for a lone tree of 5 to 10 m. They hold height percentiles, stem counts, the seven widths, gaps, limb curvature and `grows()` to this page, and the far cover and colour to the near form within 3%. Limits: the silhouettes come from the same photographs the outline was fitted to, so agreement there shows that the form carries the numbers, not that the numbers are right.
 
 ## Wiring
 
 For `col-trees`, on the shared record of `forms/kind.rs`:
 
-1. `near.rs`: add `KIND` to `CONIFERS` as kind 5 (4 stays the snag, so code that uses `CONIFERS.len()` as the snag must change: `map.rs` species choice, `shoots.rs` `grow` and the library loop). `spires.slang`: `OUTLINE` `float3(0.09, 0.52, M)` with M = 1 / (z^a (1-z)^b at z = a / (a + b)), `CROWN_BASE` `float4(0.45, 0.15, 0.05, 0.03)`.
+1. `near.rs`: add `KIND` to `CONIFERS` as kind 5 (4 stays the snag, so code that uses `CONIFERS.len()` as the snag must change: `map.rs` species choice, `shoots.rs` `grow` and the library loop). `spires.slang`: `OUTLINE` `float3(0.09, 0.52, M)` with M = 1.291, `CROWN_BASE` `float4(0.45, 0.15, 0.05, 0.03)`.
 2. `TIP_SLOPE` per kind, 1.8 here, in `near.rs` and `spires.slang`. With 0.4 the crown becomes a cone again: this one matters most for the shape.
 3. Open-grown variant: `radius_m(Shape::Open, n, h)`. `VARIANT_WIDTH` 1.4 gives 0.54 of the height, the photos 0.73 and 1.0. The 4.0 m cap in `crown_dims` and the 5.1 m the map can store both cut the largest trees.
 4. `shoots.rs` `bough`: needles only on the last `live_m` of **every** twig, not of the bough: `let kind = |y: f32| if bare { Kind::Dead } else if y < l - sp.live_m { Kind::Bare } else { Kind::Live };`, and the same for second-order twigs.

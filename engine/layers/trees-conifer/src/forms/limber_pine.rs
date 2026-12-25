@@ -32,7 +32,7 @@ pub const KIND: ConiferKind = ConiferKind {
     stems: (1, 5),
     sag: 0.30,
     lift: 1.0,
-    spacing: 0.10,
+    spacing: 0.092,
     hang: 0.0,
     live_m: 0.144,
     needle_m: 0.040,
@@ -276,7 +276,7 @@ pub fn tree(key: Key, shape: Shape, h: f32) -> Tree {
     // Crown base, how far limb masses stand out of the round crown, limbs missing on top of KIND's.
     let (base, lobes, bare) = match shape {
         Shape::Stand => (KIND.base[1], 0.15, 0),
-        Shape::Open => (KIND.base[2], 0.25, 0),
+        Shape::Open => (KIND.base[2], 0.18, 0),
         Shape::Flag => (0.28, 0.50, 250),
     };
     let mut rng = Rng(key.hash(6));
@@ -393,9 +393,9 @@ pub struct Far {
 }
 pub fn far(shape: Shape) -> Far {
     match shape {
-        Shape::Stand => Far { cover: 0.797, share: [0.848, 0.133, 0.019] },
-        Shape::Open => Far { cover: 0.715, share: [0.786, 0.186, 0.028] },
-        Shape::Flag => Far { cover: 0.345, share: [0.734, 0.183, 0.083] },
+        Shape::Stand => Far { cover: 0.833, share: [0.859, 0.122, 0.019] },
+        Shape::Open => Far { cover: 0.754, share: [0.798, 0.175, 0.027] },
+        Shape::Flag => Far { cover: 0.336, share: [0.682, 0.237, 0.081] },
     }
 }
 /// Mean surface colour of the far crown (needles, bark and wood before their shadows on each other).
