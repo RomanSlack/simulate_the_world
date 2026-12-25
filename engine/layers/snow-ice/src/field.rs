@@ -108,7 +108,8 @@ impl SnowField {
         for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
             if let Some(t) = e.file_name().to_str().and_then(parse_key) {
                 let off = minutes(t) - want;
-                if best.as_ref().is_none_or(|b| off.abs() < b.0.abs()) {
+                // two equally near: the earlier, not the one the disk lists first
+                if best.as_ref().is_none_or(|b| (off.abs(), off) < (b.0.abs(), b.0)) {
                     best = Some((off, e.path()));
                 }
             }
