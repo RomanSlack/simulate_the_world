@@ -1083,7 +1083,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
         if (dot(ns,p) > 0.0) ns = -ns;
-        float open = (1.0 - saturate(gb.r)) * (1.0 - shrubCover);
+        // Squared: the blend below thins the whole pixel, and a thin blade must keep its colour.
+        float gap = 1.0 - saturate(gb.r), open = gap * gap * (1.0 - shrubCover);
         float shade = 1.0;
         if (rp.trees.z > .5)
         {

@@ -56,6 +56,7 @@ Run on a cloud pod (RTX 4090), 2026-12-24.
 | Same objects for any plant order and any anchor | passes |
 | `tests/floor_gpu.rs`: mean colour and cover from 0.25 to 5,000 units per pixel, limit 5% | passes; worst 4.4%, in a stand with 18% cover |
 | Live engine at Blanche, eye height, June, litter off and on | runs; logs, branches, saplings and needles lie on the slope under the trees |
+| Live engine under aspens, June and October, and under firs, June, merged base | runs; June keeps its green herbs with leaves between, October lies yellow |
 | Review views owner-ground, olympus-air, blanche-golden and fresh-snow, litter off and on | no visible change; mean difference under 1 of 255. They hold little or no litter |
 
 What the floor test found, in order: a mat brighter where there is mat (4 to 43%, the tone used the same noise as the mask), needle strands that lose half their area at 3 units per pixel (`tools/needle_area.py`), and twigs on bare ground missing from the far mean. A fourth: a half-faded leaf was counted as shading itself. All are fixed; dense stands stay within 3% at every distance.
@@ -64,6 +65,8 @@ Not measured: GPU cost in an exclusive run, and the reference machine. Shared ru
 
 ### Known limits
 
+- Thin grass blades over needles still take a slight brown tint: the resolve has one colour for blade and ground, so it can only thin both.
+- Far grass that the canopy pass paints without blades is covered by litter; near blades are not.
 - Shrubs are placed on the GPU and feed nothing, so sagebrush and near oak have no litter.
 - Beyond 286 m the floor fades to the terrain's colour.
 - Nothing keeps wood out of lakes yet. Objects cast no sun shadow, only a dark strip under lying wood.

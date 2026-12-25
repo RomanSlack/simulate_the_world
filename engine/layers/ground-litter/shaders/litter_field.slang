@@ -7,7 +7,7 @@ struct LitterView // pass.rs ViewGpu
     float4 anchor;  // local origin minus camera (ECEF, m), 1 when ready
     float4 basis_e; // local axes in ECEF; w camera height modulo 700 m
     float4 basis_n; // w finest units per metre
-    float4 basis_u;
+    float4 basis_u; // w share of broadleaf litter hidden by the green herb layer today
     float4 l2f;     // local east, north metres -> finest units
     int4 window;    // texels, shift, first texel minus origin (units)
     uint4 cell0;    // origin (finest units)
@@ -19,6 +19,7 @@ struct LitterAt
     float3 rho;
     float3 n;     // ground normal with the litter's relief
     float rough;
+    float leafy;  // how much of the litter is broad leaves
 };
 
 // `p`: the point minus the camera (ECEF, m), `ns`: ground normal, `up`: unit vector up.
@@ -29,6 +30,7 @@ LitterAt litter_at(LitterView V, Texture2DArray<float4> field, SamplerState line
     r.rho = float3(0.0, 0.0, 0.0);
     r.n = ns;
     r.rough = 0.95;
+    r.leafy = 0.0;
     float3 rel = p - V.anchor.xyz;
     float2 l = float2(dot(rel, V.basis_e.xyz), dot(rel, V.basis_n.xyz));
     float2 f = float2(dot(V.l2f.xy, l), dot(V.l2f.zw, l));
@@ -61,6 +63,7 @@ LitterAt litter_at(LitterView V, Texture2DArray<float4> field, SamplerState line
     i.needle_rgb = needle.rgb * needle.rgb;
     i.needle_len = needle.a * 255.0 * 0.25e-3 * V.basis_n.w;
     i.leaf_rgb = leaf.rgb * leaf.rgb;
+    r.leafy = cov.g / max(cov.r + cov.g, 1e-3);
     LitterOut o = litter_floor(i);
     // trodden soil under the trail: soil_mountain, measured, not quite dry
     float c = lerp(o.cover, 1.0, trail);

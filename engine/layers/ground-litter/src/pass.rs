@@ -115,6 +115,14 @@ fn build_at(ground: &dyn Ground, plants: &[Plant], key: Key) -> Built {
     Built { key, off, items, field }
 }
 
+/// Share of broadleaf litter that the herb layer hides on a day of the year: herbs stand above
+/// the litter from green-up in May until the first hard frosts of September. The inventory's
+/// litter cover is of the ground surface and does not count them. 0.75 is an estimate.
+fn herbs(day: u32) -> f32 {
+    let d = day as f32;
+    0.75 * ((d - 125.0) / 25.0).clamp(0.0, 1.0) * (1.0 - (d - 245.0) / 25.0).clamp(0.0, 1.0)
+}
+
 impl Litter {
     /// Adds the passes. Register after grass, whose `grass.surface` they share.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: Arc<dyn Ground + Send + Sync>) -> Self {
@@ -232,7 +240,7 @@ impl Litter {
         let at = |c: i64, x: u64| ((c << SHIFT) - x as i64) as i32;
         let vg = ViewGpu {
             anchor: col(rel, 1.0),
-            basis: basis([h.rem_euclid(700.0), m.determinant().abs().sqrt(), 0.0]),
+            basis: basis([h.rem_euclid(700.0), m.determinant().abs().sqrt(), herbs(f.day_of_year) as f64]),
             l2f: [m.x_axis.x, m.y_axis.x, m.x_axis.y, m.y_axis.y].map(|v| v as f32),
             window: [N as i32, SHIFT as i32, at(cur.field.ci, i0), at(cur.field.cj, j0)],
             cell0: [i0 as u32, j0 as u32, 0, 0],
