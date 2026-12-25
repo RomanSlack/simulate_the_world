@@ -256,6 +256,11 @@ float3 sprig(float3 x, float3 up)
     return x * 1.1 - up * (0.35 * dot(x, up));
 }
 
+// Work counters for the count mode (STW_MAT_DEBUG=4), as in the stand's spires.slang.
+static uint mc_view = 0u;
+static uint mc_sun = 0u;
+static uint mc_bits = 0u;
+
 // Nearest plant of one stratum and lattice on the ray a + d t, t in [0, tmax]. When the
 // steps run out before the ray does, `t` is minus the distance reached (h.rise has no meaning).
 SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turned, bool shrub, float fm, uint shift, uint steps)
@@ -281,11 +286,13 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
     float dup = dot(d, up);
     float3 side = normalize(cross(d, up));
     float3 e0 = normalize(l.ei), e1 = normalize(l.ej);
+    uint mc = 0u;
     [loop]
     for (uint k = 0u; k < steps; k++)
     {
         if (h.hit < 0.5 && t < tmax)
         {
+            mc += 1u;
             int2 id = cam_cell + int2(c);
             uint3 r = pcg3d(uint3(asuint(id.x), asuint(id.y), (shrub ? 0x5b1du : 0x7u) + shift * 64u));
             uint4 node = node_at(int2(c), turned, shift, r);
@@ -353,6 +360,9 @@ SteppeHit march(Lattice l, float3 a, float3 d, float tmax, float3 up, bool turne
             tm += xs ? float2(td.x, 0.0) : float2(0.0, td.y);
         }
     }
+    // sun rays come with fm 0
+    if (fm > 0.0) mc_view += mc; else mc_sun += mc;
+    mc_bits |= fm > 0.0 ? (h.hit > 0.5 ? 3u : 1u) : (h.hit > 0.5 ? 12u : 4u);
     if (h.hit < 0.5 && t < tmax)
         h.t = -max(t, 1e-3);
     return h;
@@ -413,6 +423,7 @@ float2 rise_at(float3 v, float far)
     float from = 0.0, to = far;
     float t = 3.0, last = 3.0;
     float k = pow(max(far / 3.0, 1.0), 1.0 / 15.0);
+    mc_view += 16u;
     for (uint i = 0u; i < 16u; i++)
     {
         float3 x = v * t;

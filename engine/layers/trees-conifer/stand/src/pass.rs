@@ -546,7 +546,7 @@ impl Stand {
         u.plant_snow = f.plant_snow.unwrap_or([-1.0, 0.0, 0.0, 0.0]);
         // Mean flexibility of the near tree mesh. Keep diagnostic searches
         // at rest so the handover comparisons use the original coordinates.
-        if self.debug[0] < 16. {
+        if self.debug[0] < 16. || self.debug[0] == 40. {
             u.wind_field = f.wind_field;
         }
         u.rock[3] = self.shared.snow as u32 as f32;

@@ -373,6 +373,7 @@ void detail_main(uint3 id : SV_DispatchThreadID)
         stand = start * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
         if (stand > 0.0 || near > 0.0)
         {
+            mc_bits |= 16u;
             SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
             stand = max(stand, start * st.solid); // a plant in front of other ground is whole
             // the painted detail stays on the open soil only
@@ -384,6 +385,12 @@ void detail_main(uint3 id : SV_DispatchThreadID)
             nn = normalize(lerp(nn, st.n, stand));
             m.rough = lerp(m.rough, 1.0, stand);
         }
+    }
+    if ((uint(F.relief.w) & 4u) != 0u)
+    {
+        out_albedo.Store(px, float4(float(mc_view), float(mc_sun), float(mc_bits), stand));
+        out_normal.Store(px, float4(nn, 1.0 + stand));
+        return;
     }
     out_albedo.Store(px, float4(ratio, m.rough));
     out_normal.Store(px, float4(nn, 1.0 + stand));

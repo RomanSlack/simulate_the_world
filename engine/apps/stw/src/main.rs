@@ -2144,6 +2144,12 @@ fn headless(args: Args) -> Result<(), String> {
                     let rid = stw_render_core::ResourceId::Shared(id);
                     std::fs::write(stem.with_extension(ext), dump_texture(&gpu, res.texture(rid), px, wgpu::TextureAspect::All)).unwrap();
                 }
+                // the plant passes' outputs, or their work counters in the count mode (bench/march_count.py)
+                for id in ["trees_conifer.stand", "shrubs.surface", "materials.albedo", "grass.surface", "trees_broadleaf.surface"] {
+                    let t = res.texture(stw_render_core::ResourceId::Shared(id));
+                    let px = t.format().block_copy_size(None).expect("colour format");
+                    std::fs::write(stem.with_extension(format!("{id}.raw")), dump_texture(&gpu, t, px, wgpu::TextureAspect::All)).unwrap();
+                }
                 let (cam, vp, sun) = run.engine.last_view;
                 let j = serde_json::json!({"w": w, "h": h, "camera_ecef": cam.to_array(), "view_proj_rte_cols": vp.to_cols_array(), "sun_dir": sun.to_array(), "frames_averaged": dump_k});
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();

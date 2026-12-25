@@ -14,6 +14,19 @@ static const float TIP_SLOPE = 0.4; // near.rs
 static const float4 CROWN_BASE[5] = { float4(0.42, 0.20, 0.08, 0.03), float4(0.30, 0.10, 0.04, 0.02), float4(0.30, 0.15, 0.06, 0.02), float4(0.26, 0.10, 0.04, 0.02), float4(0.26, 0.17, 0.11, 0.05) };
 static const float SNAG_TOP[4] = { 0.95, 0.74, 0.86, 0.6 }; // near.rs
 
+// Work counters of this pixel for the count mode (STW_STAND_DEBUG=40, bench/march_count.py): cells
+// looked at on view rays and on sun rays; bits 1 view marched, 2 view hit, 4 sun marched, 8 sun
+// blocked, 16 the pass did its full work.
+static uint mc_view = 0u;
+static uint mc_sun = 0u;
+static uint mc_bits = 0u;
+
+void mc_done(bool view, uint cells, bool hit)
+{
+    if (view) mc_view += cells; else mc_sun += cells;
+    mc_bits |= view ? (hit ? 3u : 1u) : (hit ? 12u : 4u);
+}
+
 struct MapPoint
 {
     float2 cell; // window cell coordinates
@@ -93,6 +106,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
     int left = abs(kend - k) + 1;
     int okb = -1000000; // block column known to hold tops above the ray
     bool done = false;
+    uint mc = 0u;
     for (int it = 0; it < 72 && left > 0 && !done; it++)
     {
         int kb = k >> 2;
@@ -113,11 +127,13 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
         }
         if (skip)
         {
+            mc += 1u;
             left -= abs(last - k) + 1;
             k = last + st;
         }
         else
         {
+            mc += 3u;
             float sm = (float(k) + 0.5 - L.x) / D.x;
             int c0 = int(floor(L.y + D.y * sm - 1.0));
             for (int q = 0; q < 3; q++)
@@ -205,6 +221,7 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
             k += st;
         }
     }
+    mc_done(view, mc, r.hit > 0.5);
     return r;
 }
 

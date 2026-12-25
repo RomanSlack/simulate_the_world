@@ -308,6 +308,11 @@ LatticePoint3 lattice_at(float3 prel)
     return lp;
 }
 
+// Work counters for the count mode (STW_SHRUBS_DEBUG=40), as in the stand's spires.slang.
+static uint mc_view = 0u;
+static uint mc_sun = 0u;
+static uint mc_bits = 0u;
+
 // Shear of the crowns by the wind (the ground plane stays fixed), per unit height.
 float3 wind_shear(float3 x, float3 n)
 {
@@ -344,10 +349,12 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
     float dh = span / float(K); // height per station
     float hb = h0 < 0.0 ? hmax - span : lo;
     float best = 1e9;
+    uint mc = 0u;
     for (int st = 0; st < K; st++)
     {
         if (best > 1e8)
         {
+            mc += 27u;
             float3 cs = x - dt * (hb + dh * (float(K - st) - 0.5));
             float3 u = sub + (cs - p0) * 256.0;
             float3 uf = floor(u);
@@ -427,6 +434,8 @@ Hit crowns_along(int3 P, float3 sub, float3 p0, float3 x, float3 ray, float3 she
             }
         }
     }
+    if (h0 < 0.0) mc_view += mc; else mc_sun += mc;
+    mc_bits |= h0 < 0.0 ? (h.hit > 0.5 ? 3u : 1u) : (h.hit > 0.5 ? 12u : 4u);
     return h;
 }
 
@@ -652,6 +661,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                 }
                 if (!skip)
                 {
+                    mc_bits |= 16u;
                     float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
                     float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
                     // Patch share and canopy cover inside a patch: thickets dense patches
@@ -919,7 +929,7 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         outv = sagey ? float4(lerp(L_can, L, wc), cover_a) : float4(L, wout > 0.999 ? 1.0 + own : wout);
                     }
                     uint dbg = F.grid2.y;
-                    if (dbg > 0u)
+                    if (dbg > 0u && dbg != 40u)
                     {
                         float3 shade = F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n;
                         float3 dv = dbg == 1u ? float3(s, vw, thicket) : dbg == 2u ? float3(occ, occ, occ) : dbg == 3u ? float3(cs, cs, cs)
@@ -930,5 +940,6 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
             }
         }
     }
+    if (F.grid2.y == 40u) outv.rgb = float3(float(mc_view), float(mc_sun), float(mc_bits));
     out_shrubs.Store(id.xy, outv);
 }

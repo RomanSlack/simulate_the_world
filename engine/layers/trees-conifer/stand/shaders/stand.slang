@@ -341,8 +341,10 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
     bool eye = foot > 0.0;
     foot = abs(foot);
     int stop = ns * 9;
+    uint mc = 0u;
     for (int i = 0; i < stop; i++)
     {
+        mc += 1u;
         int k = (eye ? ns - 1 - i / 9 : i / 9) - 1;
         int ab = i % 9;
         float along = (float(k) + 0.5) * cell - (dir > 0 ? f0[m] : cell - f0[m]);
@@ -450,6 +452,7 @@ TreeHit tree_trace(int3 P, float3 sub, float3 t0, float3 d, float3 n, float3 axi
             }
         }
     }
+    mc_done(eye, mc, r.hit > 0.5);
     return r;
 }
 
@@ -661,6 +664,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
+                    mc_bits |= 16u;
                     // Cover-weighted form and crown colour of the two communities.
                     float t1 = m1 / cover;
                     float4 form = float4(lerp(f0.xyz, f1.xyz, t1), 0.0);
@@ -1073,6 +1077,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             }
             if (mapped)
             {
+                mc_bits |= 16u;
                 // The mapped trees (ADR 0090): the spire the view ray meets first, lit where the
                 // sun ray from it is clear, else the ground under the trees' shadows.
                 float3 v = -p / dist;
@@ -1145,5 +1150,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             }
         }
     }
+    if (uint(F.dbg.x) == 40u) outv.rgb = float3(float(mc_view), float(mc_sun), float(mc_bits));
     out_stand.Store(id.xy, outv);
 }
