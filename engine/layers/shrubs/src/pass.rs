@@ -27,6 +27,7 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
+use stw_ecology::season::{SEASON_CANOPY, SEASON_GROUND};
 pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
 pub const TREES_SURFACE: ResourceId = ResourceId::Shared("trees_broadleaf.surface");
 pub const MAX_OCT: usize = 8;
@@ -52,6 +53,7 @@ struct ShrubFrame {
     limits: [f32; 4],
     rock: [f32; 4],
     plant_snow: [f32; 4],
+    season: [f32; 4],
     rock_ends: [[f32; 4]; 9],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
@@ -62,6 +64,8 @@ struct ShrubFrame {
 /// Per-frame inputs (the app's per-frame state, as the stand's).
 #[derive(Clone, Copy, Debug)]
 pub struct ShrubFrameInput {
+    /// Day of year of the world date (ADR 0130).
+    pub doy: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
     /// Rows of the shared wind field (layers/wind/shaders/wind.slang, ADR 0100).
@@ -185,7 +189,7 @@ impl Shrubs {
             texture_binding_view_dimension: None,
         });
         let rock_stand_in = stand_in.create_view(&Default::default());
-        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+        let mut reads = vec![VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SEASON_CANOPY, SEASON_GROUND];
         reads.extend(rock_ends.map(|_| GEOLOGY_ROCK));
         reads.extend(hiders);
         let reads = &*reads.leak(); // once per engine
@@ -199,6 +203,7 @@ impl Shrubs {
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
+        u.season = [f.doy, 0.0, 0.0, 0.0];
         u.shelter = f.shelter;
         u.wind_field = f.wind_field;
         u.rock[1] = f.snow_depth_m;
@@ -270,6 +275,8 @@ impl Pass for ShrubsPass {
                     tv(5, r.view(SHRUBS_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cover.as_entire_binding() },
+                    tv(10, r.view(SEASON_CANOPY)),
+                    tv(11, r.view(SEASON_GROUND)),
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                     tv(9, if sh.reads.contains(&GRASS_SURFACE) { r.view(GRASS_SURFACE) } else { &sh.rock_stand_in }), // zeros: no grass
                     tv(13, if sh.reads.contains(&TREES_SURFACE) { r.view(TREES_SURFACE) } else { &sh.rock_stand_in }), // zeros: no trees
