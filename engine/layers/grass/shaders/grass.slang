@@ -1260,9 +1260,9 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 drift = gusts[0] * give * len;
     float push = span * (.3*(1.-buried) + .2*span);
     float3 foot = bez(p0, p1, p2, buried);
-    float3 rest = bez(p0, p1, p2, t) - foot;
-    float3 pc = foot + turned(rest, drift * push);
-    float3 before = turned(rest, gusts[1] * (give * len * push)) - turned(rest, drift * push);
+    float3 calm = bez(p0, p1, p2, t) - foot;
+    float3 pc = foot + turned(calm, drift * push);
+    float3 before = turned(calm, gusts[1] * (give * len * push)) - turned(calm, drift * push);
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
     if (kinked)
     {
