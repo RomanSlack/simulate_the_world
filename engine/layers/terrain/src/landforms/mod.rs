@@ -50,14 +50,18 @@ pub struct Generator {
 }
 
 /// Generators whose lane reports a passed test of its own file. Three kinds of evidence, kept apart
-/// (2026-12-25 01:15): `own` = the lane's test against lidar windows, often seen while tuning; `numbers` = the
-/// independent judge check-forms; `picture` = the blind sheet of check-looks. Own tests are not a proof.
+/// (2026-12-25 01:27): `own` = the lane's test against lidar windows, often seen while tuning; `numbers` = the
+/// independent judge check-forms; `picture` = the blind sheets of check-looks (recognised: told from lidar at once). Own tests are not a proof.
 ///
 /// | landform | own | numbers | picture | |
 /// |---|---|---|---|---|
-/// | moraines, ribs | passed | medians inside all four margins | none yet | the safest to blend |
-/// | cirques | passed | about twice the lidar's relief | none yet | half strength would match (estimate) |
-/// | fans, taluscones, chutes | passed | half to 0.6 of the lidar's relief, combed down the fall | none yet | |
+/// | moraines | passed | medians inside all four margins | recognised | round pits evenly spread, like craters |
+/// | ribs | passed | medians inside all four margins | recognised | parallel dashes strewn evenly |
+/// | taluscones | passed | half to 0.6 of the lidar's relief, combed | close | the best by picture; halve the rimmed furrows |
+/// | cirques | passed | about twice the lidar's relief | recognised | fish scales; a rock band ends on a straight line |
+/// | fans | passed | half to 0.6 of the lidar's relief, combed | recognised | even braided threads, no trunk |
+/// | chutes | passed | half to 0.6 of the lidar's relief, combed | none yet | |
+/// | crests | passed | none yet | recognised (older version) | a 25 m strip of fuzz |
 /// | debrisflows | passed | 1.4 times the relief at 1 to 4 m, combed down the fall | none yet | |
 /// | the rest of `ALL` | passed | none yet | none yet | misses are in docs/research/landforms |
 /// | gullies | passed | none yet | rejected | 00:56, older version: combed streaks, gullies on open spurs, pinched ends |
@@ -65,7 +69,7 @@ pub struct Generator {
 /// | slabs | fails at 4, 8 and 16 m | none yet | none yet | |
 /// | deltas, karst, landslides | not reported | none yet | none yet | |
 ///
-/// Not run together yet with these weights (built in below): a chute is smooth, so fans give way to it; along the beds ribs give way to flatirons.
+/// Built into the weights below: a chute is smooth, so fans give way to it; along the beds ribs give way to flatirons.
 /// Gullies, when they come back, must give way to chutes too.
 pub const ALL: &[Generator] = &[
     Generator { name: "benches", raw: benches::raw, weight: benches::weight },
