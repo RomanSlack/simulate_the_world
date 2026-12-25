@@ -59,11 +59,6 @@ struct SnowFrame
     float4 weather;
     float4 trackCount;
     float4 steps[64];
-    float4 lay_rel;  // xyz: camera minus the lay field's anchor (m); w: 1 when built
-    float4 lay_e;    // xyz: anchor east; w: 1 / cells per side
-    float4 lay_n;    // xyz: anchor north; w: melt season (0 to 1)
-    float4 lay_cell; // xyz: cell size of the three grids (m); w: dust load of old snow
-    float4 lay_oct;  // xyz: finest noise octave baked into each grid
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -149,45 +144,6 @@ void drift_bake_cs(uint3 id : SV_DispatchThreadID)
 }
 
 #include "bed.slang"
-
-// Where snow lies (src/lay.rs): r rank, g rank deviation lost in the texel, b steep share,
-// a sun dose / 2; one layer per grid, 4 m, 12 m and 36 m cells.
-[[vk::binding(20, 0)]] Texture2DArray<float4> lay_map;
-
-struct Lay
-{
-    float w;     // 1 where the field is known
-    float z;     // rank, unit variance over about 1 km
-    float sd;    // rank deviation not in z
-    float steep; // share of the ground too steep to hold snow
-    float dose;  // the day's direct sun, flat open ground = 1
-    float baked; // finest noise octave the rank already holds
-};
-
-Lay lay_at(float3 p, float foot)
-{
-    Lay o = (Lay)0;
-    if (F.lay_rel.w == 0.0)
-        return o;
-    float3 q = F.lay_rel.xyz + p;
-    float2 x = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz)) * F.lay_e.w;
-    [unroll] for (uint k = 0u; k < 3u; ++k)
-    {
-        float2 uv = x / F.lay_cell[k];
-        float w = (1.0 - o.w) * (1.0 - smoothstep(0.45, 0.5, max(abs(uv.x), abs(uv.y))));
-        if (w > 0.0)
-        {
-            float4 t = lay_map.SampleLevel(lin, float3(uv + 0.5, float(k)), log2(max(foot / F.lay_cell[k], 1.0)));
-            o.z += w * (t.r - 0.5) * 7.0; // lay::Z_SPAN
-            o.sd += w * t.g * 1.5;        // lay::S_SPAN
-            o.steep += w * t.b;
-            o.dose += w * t.a * 2.0;
-            o.baked += w * F.lay_oct[k];
-            o.w += w;
-        }
-    }
-    return o;
-}
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -464,83 +420,10 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     // (before, a fully covered cell stayed white on cliffs): the expected cover is
     // f_ground (1 - SHED steep), and the noise threshold below distributes it.
     float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
-    // Below one cell the pixel's own normal finds ledges; beyond it the baked share holds
-    // the cliffs a coarse normal has averaged away.
-    Lay lay = lay_at(p, foot);
-    steep = lerp(steep, max(steep, lay.steep), lay.w * smoothstep(1.0, 6.0, foot));
-    // Fresh snow clings to cracks and ledges; settled snow has left the faces.
-    float settled = smoothstep(1.0, 8.0, age);
-    float shed = lerp(F.shape.y, 0.97, settled);
     // Nothing lies on vertical faces and undersides (src/lib.rs OVERHANG_COS).
-    float f_eff = f_ground * (1.0 - shed * steep) * smoothstep(0.0, 0.17, dot(n, up));
+    float f_eff = f_ground * (1.0 - F.shape.y * steep) * smoothstep(0.0, 0.17, dot(n, up));
     float s = f_eff;
-    float thin = 0.0; // 1 at the edge of a drift, 0 in its middle
-    if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 0.995 && lay.w > 0.99)
-    {
-        // Rank by terrain, then by the noise octaves it does not hold. Unit variance is shared
-        // between both; what the footprint averages away widens the threshold instead, so the
-        // mean stays F at every distance.
-        uint no = uint(F.misc.w);
-        float var_all = 0.0, var_fine = 0.0;
-        for (uint o = 0u; o < no; o++)
-        {
-            float amp = asfloat(F.off[o].w);
-            var_all += amp * amp;
-            var_fine += float(F.oct[o].w) < lay.baked ? amp * amp : 0.0;
-        }
-        // On faces the snow that stays sits in cracks and on ledges, not in fields.
-        float g_terrain = (1.0 - 0.9 * steep) * sqrt(var_all - var_fine);
-        float norm = rsqrt(g_terrain * g_terrain + var_fine);
-        g_terrain *= norm;
-        float fc = clamp(f_eff, 0.001, 0.999);
-        float zf = atanh(2.0 * fc - 1.0) / 0.851;
-        float z = g_terrain * lay.z;
-        // The variance the rank does not hold goes to the finer octaves; what the footprint
-        // cannot see of them ends in `lost`.
-        float sd = g_terrain * lay.sd;
-        norm *= sqrt(1.0 + sd * sd / max(var_fine * norm * norm, 1e-6));
-        float lost = 0.0;
-        // On faces the pattern runs level, four times longer than high: ledges. The height is
-        // planet-fixed to centimetres (the anchor's tangent plane plus the sphere's drop).
-        // Rock faces only (a stretched pattern smears on a snow slope), blended in.
-        LatticePoint3 lf = lp;
-        float ledge = smoothstep(0.6, 0.9, steep);
-        float mix_rms = rsqrt(ledge * ledge + (1.0 - ledge) * (1.0 - ledge));
-        if (ledge > 0.0)
-        {
-            float3 q = F.lay_rel.xyz + p;
-            float2 qh = float2(dot(q, F.lay_e.xyz), dot(q, F.lay_n.xyz));
-            float h = dot(q, cross(F.lay_e.xyz, F.lay_n.xyz)) + dot(qh, qh) / (2.0 * 6374000.0);
-            lf.p = (lp.p >> 2) + int3(0, 0, int(round(h * 256.0)));
-            lf.sub = 0.0;
-        }
-        bool open = abs(z + zf) < 3.5 * sqrt(var_fine) * norm + 0.25;
-        for (uint o = 0u; o < no; o++)
-        {
-            uint w = F.oct[o].w;
-            if (open && float(w) < lay.baked)
-            {
-                float amp = asfloat(F.off[o].w) * norm;
-                float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
-                if (m > 0.0)
-                {
-                    OctaveSeed3 os;
-                    os.s = F.oct[o].xyz;
-                    os.off = F.off[o].xyz;
-                    float g = 0.0;
-                    if (ledge > 0.0)
-                        g += ledge * gnoise3(lf, w, os).x;
-                    if (ledge < 1.0)
-                        g += (1.0 - ledge) * gnoise3(lp, w, os).x;
-                    z += amp * m * F.alb_aged.w * mix_rms * g;
-                }
-                lost += amp * amp * (1.0 - m * m);
-            }
-        }
-        s = phi((z + zf) / sqrt(lost + 0.0049)); // lay::EDGE_SD
-        thin = 1.0 - smoothstep(0.1, 1.1, z + zf);
-    }
-    else if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
+    if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
     {
         // Octaves are ordered coarse to fine (src/lib.rs). The threshold in z for this F is
         // zf = phi^-1(F) - shed; once the octaves left cannot move z across it by more than
@@ -591,13 +474,6 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
     alb *= (1.+.075*tread) * (1. - compression*float3(.12,.09,.05));
     alb *= 1.0 - eventWet * float3(.095,.078,.062);
-    // Dust gathers on the surface as snow melts down: most on sunny ground and along the
-    // thinning edge, in patches. exp(-u sqrt(kappa load)): Kokhanovsky et al. 2018.
-    if (F.lay_cell.w > 0.0 && lay.w > 0.0)
-    {
-        float load = F.lay_cell.w * settled * lay.w * saturate(0.06 + 0.28 * saturate(lay.dose - 0.4) + 0.8 * thin + 0.4 * pockets);
-        alb *= exp(-sqrt(load * float3(0.665, 1.0, 1.888))); // lay::DUST_KAPPA
-    }
     // Packed grains below the drift band. Filter on the longer surface
     // differential so a shallow view cannot resolve across a footprint.
     float grain = 0.0;

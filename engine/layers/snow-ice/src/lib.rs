@@ -10,7 +10,6 @@
 //!   ([`albedo`]) for tests.
 
 pub mod field;
-pub mod lay;
 pub mod storm;
 pub mod tracks;
 pub mod pass;
