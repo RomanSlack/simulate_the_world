@@ -12,7 +12,7 @@ struct Frame
     float4x4 view_proj; // camera-relative ECEF -> clip
     float4 sun;         // direction (ECEF); w radians per pixel
     float4 sun_w;
-    float4 sky_w;       // w 1: drawing the trees' sun depth map
+    float4 sky_w;       // w 1: drawing the trees' sun depth map, 2: their fine one
     float4 wind_field[WIND_ROWS]; // layers/wind
 };
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> F;
@@ -72,7 +72,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
              [[vk::location(7)]] float2 slope)
 {
     VOut o;
-    uint e = vid / 6u;
+    uint rank = vid / 6u;
     uint c = vid % 6u;
     uint corner = c < 3u ? c : (c == 3u ? 0u : c - 2u); // 0 1 2, 0 2 3
     uint kind = uint(tint.w + 0.5);
@@ -83,20 +83,24 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     uint lobes = kind == 0u ? 11u : 17u;
     uint segs = kind == 0u ? 4u : 2u; // oak ramets are crooked
     uint stems = segs * lobes;
+    // A far crown casts with its leaves alone (src/near.rs FAR_CASTER_LEAVES).
+    uint e = F.sky_w.w == 1.0 && drawn < 60.0 ? rank + stems : rank;
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
     float side = corner == 1u ? 1.0 : (corner == 3u ? -1.0 : 0.0);
     float3 sun = float3(dot(F.sun.xyz, ex), dot(F.sun.xyz, ey), dot(F.sun.xyz, up)); // crown frame
     float3 p; // crown frame, metres
     float3 n;
     float resolved = saturate(1.8 - 0.4 * sqrt(full / max(drawn, 1.0)));
-    bool gone = float(e) >= drawn;
+    bool gone = float(rank) >= drawn;
     float3 eye = -float3(dot(pos_h.xyz, ex), dot(pos_h.xyz, ey), dot(pos_h.xyz, up)); // crown frame
     bool caster = F.sky_w.w > 0.5;
+    // Where the neighbours are drawn by shrubs.surface (near_fade), they do not cast.
+    float unmapped = kind == 0u ? smoothstep(110.0, 160.0, length(pos_h.xyz)) : smoothstep(60.0, 90.0, length(pos_h.xyz));
     if (caster)
         eye = sun * 1e4; // stems face the light
     o.light = float4(1.0, 1.0, 1.0, resolved);
     if (e < stems)
-        o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), smoothstep(45.0, 60.0, length(pos_h.xyz))), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
+        o.light.xy = float2(lerp(0.9, 0.35 * lerp(1.0, 0.45, closed), unmapped), 0.45 * lerp(1.0, 0.45, closed)); // under the leaves
     if (e < stems)
     {
         // stems from the root over a shared bend to each lobe's centre; strips that face the
@@ -147,7 +151,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         p = float3(q.xy * r, q.z * h);
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens
         float3 outw = normalize(u + float3(0.5 * q.xy, 0.35));
-        float2 lod = leaf_lod(float(e), drawn, full);
+        float2 lod = leaf_lod(float(rank), drawn, full);
         float scale = sqrt(lod.y) * lod.x * (0.75 + 0.5 * h2.y);
         float3 along;
         float len, wid;
@@ -189,8 +193,8 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float path = (-B + sqrt(max(B * B - A * C, 0.0))) / A;
         float zr = saturate(p.z / h);
         float clear = exp(-path * (kind == 0u ? 1.1 : 2.6)) * lerp(1.0, smoothstep(0.25, 0.95, zr + 0.25 * sun.z), closed);
-        // near, the sun depth map holds the crowns' real shadows (src/near.rs CASTER_M)
-        clear = lerp(sqrt(clear) * 0.4 + 0.6, clear, smoothstep(45.0, 60.0, length(pos_h.xyz)));
+        // near, the sun depth map holds the crowns' real shadows
+        clear = lerp(sqrt(clear) * 0.4 + 0.6, clear, unmapped);
         float3 fk = floor(p * (kind == 0u ? 5.0 : 11.0));
         float fleck = 0.65 * rnd3(uint(int(fk.x) * 73856093 ^ int(fk.y) * 19349663 ^ int(fk.z) * 83492791), seed).x + 0.35 * h3.z;
         float lit = smoothstep(-0.18, 0.18, clear - (0.08 + 0.84 * fleck));
@@ -208,7 +212,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         if (h2.z < 0.02)
             o.refl *= float3(1.7, 1.05, 0.6); // a few leaves turned
     }
-    if (caster && kind != 0u)
+    if (F.sky_w.w == 1.0 && kind != 0u)
         p *= float3(0.8, 0.8, 0.5); // the map's 0.25 m texels: a 1 m plant must not shade its own top
     p.z += dot(p.xy, slope) * lerp(1.0, 0.6, saturate(p.z / h)); // seated on the slope
     float3 w = pos_h.xyz + ex * p.x + ey * p.y + up * p.z;

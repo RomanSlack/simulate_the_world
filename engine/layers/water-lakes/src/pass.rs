@@ -20,6 +20,8 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lakes.spv"));
 pub const PASS_NAME: &str = "water.surface";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+/// Sun left by stones and plants (the app's surface resolve writes it).
+const LOCAL_SUN: ResourceId = ResourceId::Shared("light.local_sun");
 /// Body rows on the GPU (ids 0..MAX_BODIES; row 0 is the ocean's, unused here).
 pub const MAX_BODIES: usize = 32;
 /// Shore distance unit in the GPU coverage texture's second channel (m per step).
@@ -794,6 +796,7 @@ impl Lakes {
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(10, T::Float { filterable: true }),
                 tex(17, T::Float { filterable: true }),
+                tex(20, T::Float { filterable: false }), // light.local_sun, with the dry scene
                 wgpu::BindGroupLayoutEntry {
                     binding: 12,
                     visibility: vis,
@@ -987,6 +990,7 @@ impl Lakes {
     pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend(self.dry_scene());
+        reads.extend(self.dry_scene().map(|_| LOCAL_SUN));
         reads.extend(cloud);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { cloud, shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
@@ -1358,6 +1362,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 16, resource: tv(&sh.mirror_view) },
                     wgpu::BindGroupEntry { binding: 17, resource: tv(&sh.shore_view) },
+                    wgpu::BindGroupEntry { binding: 20, resource: tv(res.view(if sh.scene { LOCAL_SUN } else { LIGHT_SUN_VIS })) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });
