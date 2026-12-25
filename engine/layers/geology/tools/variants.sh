@@ -4,7 +4,7 @@
 TAG=$1; V=$2; shift 2; OUT=$PWD/out/$TAG; RAW=/root/tbraw/$TAG; mkdir -p "$OUT" "$RAW" /root/tbbin
 if [ -z "${SKIP:-}" ]; then
 find layers apps -name '*.slang' -newer "$CARGO_TARGET_DIR/release/stw" -exec touch {} +
-CARGO_BUILD_JOBS=4 cargo build --release -p stw-app 2>&1 | grep -E "^error|error\[|error:" -A12 | head -60
+CARGO_BUILD_JOBS=3 cargo build --release -p stw-app 2>&1 | grep -E "^error|error\[|error:" -A12 | head -60
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "BUILD FAILED"; exit 1; }
 cp "$CARGO_TARGET_DIR/release/stw" "/root/tbbin/stw-$TAG"
 echo "built $TAG $(date +%T)"

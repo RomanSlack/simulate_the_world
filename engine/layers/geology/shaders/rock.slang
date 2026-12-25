@@ -236,6 +236,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
     i.sky_l = F.sky_w.w;
     i.off = F.mat_on.y;
     i.tune = float4((uint4(F.mat_on.w) >> uint4(0u, 8u, 16u, 24u)) & 255u) / 50.0;
+    i.kind = F.mat_on.z;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
     if (F.mat_on.z >= 2u)
     {
@@ -245,7 +246,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp, uint lith, bool stone
         float3 fj = floor(uj);
         qj.p = F.cam_j.xyz + int3(fj);
         qj.sub = uj - fj;
-        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0, F.mat_on.z == 3u);
+        RfOut r = rock_face(i, qj, N, lith, stone, stone ? surface_ldr.Load(int3(int2(px), 0)).a : 0.0, F.mat_on.z >= 3u);
         out_rock_albedo.Store(px, float4(clamp(r.refl, 0.05, 4.0), 1.0));
         out_rock_normal.Store(px, float4(r.n, r.sun));
         return;

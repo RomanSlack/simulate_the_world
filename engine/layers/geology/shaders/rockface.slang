@@ -27,7 +27,6 @@ struct RfCell
     float3 dir;    // unit direction on the surface towards it
     float dh;      // the neighbour's height over this block's, in [-1, 1]
     float round;   // 0 at the edge, 1 at the block's middle
-    float square;  // sine of the angle between the joint plane and the surface
 };
 
 float rf_u(uint h) { return float(h >> 8u) / 16777216.0; }
@@ -62,11 +61,10 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
         ha = first ? h : ha;
         a = first ? d : a;
     }
-    // e = (b - a) / 2 is 0 on the bisector and grows into this block; it falls fastest along
-    // (fa - fb) / size in the joint frame, towards the neighbour
+    // e = (b - a) / 2 is 0 on the bisector and grows into this block; its gradient is
+    // (fa - fb) / size in the joint frame
     float e = 0.5 * (b - a);
     float3 g = mul((fa - fb) * (256.0 / size), N);
-    float g3 = max(length(g), 1e-4);
     g -= n * dot(g, n);
     float gl = max(length(g), 1e-4);
     RfCell r;
@@ -76,8 +74,7 @@ RfCell rf_cell(LatticePoint3 q, float3 warp, uint3 w, uint salt, float jitter, f
     r.pair = (ha.x ^ hb.x) * 0x9e3779b1u;
     r.pair ^= r.pair >> 15u;
     r.d = e / gl;
-    r.dir = g / gl;
-    r.square = gl / g3;
+    r.dir = -g / gl;
     r.dh = rf_u(hn.z) - rf_u(r.h.z);
     r.round = saturate(e * 3.0);
     return r;
@@ -156,11 +153,6 @@ struct RfSum
 };
 struct RfLevel { float size, step, open, tilt, face, tone; }; // cell (m); height range (m); widest joint (m); facet tilt; turn to the joint plane; tone
 
-// What the joints of a level leave of its brightness (measured per level: 0.981 to 0.995).
-static const float RF_JOINT_TONE = 0.986;
-static const float RF_MEAN = 0.92;       // what the joints, chips and crusts leave of the palette mean
-static const float RF_VARNISHED = 0.115; // share of blocks with a varnish sheet
-
 // One level of blocks. Unrolled by the caller: as a loop over constant tables this pass took
 // 6.5 ms close to a face on the L40S.
 void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, RfView x, inout RfSum st_)
@@ -170,14 +162,11 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float w = qz_w(S, fp);
     // quiet slabs: between the great fissures most of the face is one clean surface
     float busy = l == 5u ? 1.0 : (l == 0u ? x.busy : lerp(l == 1u ? x.busy : 0.45 + 0.55 * x.busy, 1.0, x.close));
-    L.step *= busy; L.open *= busy; L.tilt *= busy; L.face *= sqrt(busy); L.tone *= busy;
-    bool great = l == 0u || l == 5u;
-    float reach = great ? 0.10 * S : 0.45 * S;
-    float mean_sh = min(great ? 0.04 : 0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
+    L.step *= busy; L.open *= busy; L.tilt *= busy; L.face *= busy; L.tone *= busy;
+    float mean_sh = min(0.30, 0.16 * L.step * length(x.st) / max(x.sn, 0.05) / S); // the steps' mean shadow
     if (w <= 0.0)
     {
-        st_.tone *= RF_JOINT_TONE;
-        if (l == 1u || l == 2u) st_.varnish += 0.5 * RF_VARNISHED;
+        st_.tone *= 0.93;
         st_.shade *= 1.0 - mean_sh;
         return;
     }
@@ -206,41 +195,29 @@ void rf_level(uint l, RfLevel L, LatticePoint3 qj, float3x3 N, RfPalette pal, Rf
     float3 plane = side.x * N[0] + side.y * N[1] + side.z * N[2];
     st_.nf = normalize(lerp(st_.nf, normalize(plane + 0.15 * n), w * L.face));
     st_.tone *= 1.0 + w * L.tone * (2.0 * frac(u.x * 7.31 + u.y) - 1.0);
-    st_.iron += w * (l == 5u || l == 0u ? 0.05 : (l == 1u ? 0.17 + 0.18 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
-    if (l == 1u || l == 2u) st_.varnish += 0.5 * lerp(RF_VARNISHED, smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7)), w);
+    st_.iron += w * (l == 5u ? 0.10 : (l < 2u ? 0.17 + 0.13 * x.close : (l == 2u ? 0.28 : 0.16))) * (2.0 * frac(u.y * 9.17 + u.x) - 1.0);
+    if (l == 1u || l == 2u) st_.varnish += w * 0.5 * smoothstep(0.86, 0.91, frac(u.x * 3.3 + u.y * 4.7));
     // the joint between this block and the next
     float open = pal.joints * smoothstep(0.45, 1.0, u.z) * smoothstep(0.45, 1.0, u.z) * st_.shatter;
     // the great joints open where they run down the fall line, and stay shut across it
     float down = l == 0u || l == 5u ? smoothstep(0.35, 0.8, 1.0 - abs(dot(c.dir, x.fall))) : 1.0;
     open *= 0.10 + 0.90 * down;
-    // where a joint runs nearly along the surface its trace is ragged and has no width
-    float cuts = great ? smoothstep(0.32, 0.68, c.square) : smoothstep(0.10, 0.30, c.square);
-    open *= cuts;
     // a few of them are gullies, most are hairlines
-    if (l == 0u || l == 5u) { float g = frac(u.z * 17.3); open *= 0.25 + 3.4 * g * g; }
+    if (l == 0u || l == 5u) { float g = frac(u.z * 17.3); open *= 0.25 + 2.0 * g * g * g; }
     // it pinches and swells along its length
     open *= l == 0u || l == 5u ? 0.55 + 0.45 * saturate(0.5 + 1.5 * x.n2 + 1.1 * x.n05)
         : saturate(0.62 + (l == 1u ? 1.5 * x.n2 + 1.1 * x.n05 : 2.2 * x.n05));
-    float wc = min(L.open * open, 0.10 * S); // where a wide joint grazes the surface it opened a black hole
+    float wc = L.open * open;
     float cov = saturate((0.5 * (wc + fp) - c.d) / fp) * min(1.0, wc / fp);
-    if (great)
-    {
-        // a cleft has walls: they fall away towards its middle, one lit and one shaded, and only
-        // the bottom is dark
-        float deep = saturate(1.0 - 2.0 * c.d / max(wc, 1e-3));
-        float seen = saturate(wc / fp / 4.0 - 0.25);
-        st_.tilt += w * seen * smoothstep(0.0, 0.15, deep) * (1.0 - smoothstep(0.5, 0.8, deep)) * 1.1 * c.dir;
-        cov *= lerp(1.0, smoothstep(0.02, 0.40, deep), seen);
-    }
     float ao = min(open, 1.0) * exp(-c.d / (0.05 * S + 0.5 * fp)) * 0.30;
     st_.edge_wet = max(st_.edge_wet, w * min(open, 1.0) * exp(-c.d / (0.12 * S)));
-    st_.tone *= lerp(RF_JOINT_TONE, (1.0 - 0.78 * cov) * (1.0 - ao) , w);
+    st_.tone *= lerp(0.93, (1.0 - 0.86 * cov) * (1.0 - ao) , w);
     // the step to the next block: its shadow on this one, and the rounded or riser edge
     float dh = c.dh * L.step * (0.15 + 0.85 * down);
     float run = dot(c.dir, x.st);
-    float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, great ? 0.25 : 0.05), reach) * cuts : 0.0;
+    float len = dh > 0.0 && run > 0.0 ? min(dh * run / max(x.sn, 0.05), 0.45 * S) : 0.0;
     float sh = saturate((len - c.d) / fp + 0.5) * saturate(len / fp);
-    st_.shade *= (1.0 - lerp(mean_sh, sh, w)) * (1.0 - (great ? 0.9 : 0.6) * w * cov); // nor does the sun reach into a joint
+    st_.shade *= 1.0 - lerp(mean_sh, sh, w);
     if (dh > 0.0)
     {
         // the riser up to the next block, as wide as this view shows it
@@ -293,7 +270,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     if (net && !stone)
     {
         JnIn j;
-        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune;
+        j.q = qj; j.N = N; j.n = n; j.fall = fall / max(length(fall), 1e-3); j.sun = i.sun; j.x = i.tune; j.step = i.kind >= 4u ? float3(0.55, 0.8, 1.0) : JN_STEP; j.big = i.kind == 5u ? 0.0 : 1.0; // TUNE
         float cosv = clamp(abs(dot(eye, n)), 0.25, 1.0); // as the caller stretched fp
         j.fp = fp * cosv; j.skew = vt / max(length(vt), 1e-3) * sqrt(1.0 / (cosv * cosv) - 1.0);
         float4 metres = float4(1.0, 256.0, 256.0, 256.0);
@@ -303,10 +280,10 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
         j.seed = 1u; j.levels = 4u;
         JnOut o = jn_eval(j);
         s.tilt = n * dot(o.grad, n) - o.grad;
-        s.tone = (1.0 + 0.8 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (RF_JOINT_TONE * RF_JOINT_TONE * RF_JOINT_TONE / 0.968); // the cells' mean over its own
+        s.tone = (1.0 + 0.8 * o.tone) * (1.0 - 0.78 * o.gap) * (1.0 - o.ao) * (0.804 / 0.968); // the mean the three cell levels leave (0.93 each) over its own
         s.shade = o.sun * (1.0 - o.gap);
         s.iron += o.stain;
-        s.varnish = 0.5 * RF_VARNISHED;
+        s.varnish = 0.5 * 0.115; // the mean of the cells' varnish sheets
         s.edge_wet = saturate(2.5 * o.ao);
         relief = 0.16 + 0.24 * o.act;
         x.busy = lerp(-0.35, 1.0, o.act); // quiet slabs stay quiet inside: from afar their 1 m blocks keep a quarter
@@ -388,7 +365,7 @@ RfOut rock_face(QzIn i, LatticePoint3 qj, float3x3 N, uint lith, bool stone, flo
     }
 
     RfOut o;
-    o.refl = col * tone / (pal.mean * (stone ? 0.70 : RF_MEAN));
+    o.refl = col * tone / (pal.mean * 0.70);
     o.n = normalize(nf + tilt);
     o.sun = shade;
     return o;
