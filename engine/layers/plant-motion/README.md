@@ -27,6 +27,8 @@ How grass, stems, branches and leaves move in a given wind. It owns shader funct
 
 `shaders/sway.slang`: `tree_sway`, `stand_sway`, `leaf_flutter`, `honami` (gust brightness of grass), and `object_motion` for `vis.motion`. Offsets are zero at the root and in still air. Use the same call for the camera and the shadow, and call it with `prev = 1` for the last frame.
 
+With `STW_PLANT_OSC=1` (ADR 0191, Proposed) the same calls answer as damped oscillators: `osc_air` is the wind as a plant of a given natural frequency has answered it (each eddy size at its own gain and lag), `ring` and `ring_size` the swinging at that frequency, `leaf_tremble` leaves with an onset speed, `tree_sway_pair` the sway of this frame and the last. Wood, leaves and shadow casters of one plant must use the same call.
+
 ## Budgets
 
 Inside the plant passes. Costs in the log.
@@ -38,11 +40,14 @@ Inside the plant passes. Costs in the log.
 | Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | 9.30 with, 10.36 without (error 11.43, 12.64) |
 | Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
 | Root displacement | equation | 0 | 0 |
+| Closed form against the integrated oscillator, rms | `tools/oscillator_check.py`, 5 plants at 2, 5, 10 m/s | within 10% | within 4% |
+| Correlation of its forced part with the truth | same | none set | 0.68 (conifer, 10 m/s) to 0.93 |
 
 ## Open questions
 
 - Stiffness and amplitudes are chosen by eye. Frequency uses height alone because the meshes do not publish stem diameter.
 - Shrub crowns do not write `vis.motion`.
+- With `STW_PLANT_OSC` the first swing after a gust has the right size but a hashed phase, and the dampings and frequencies of limbs, shrubs and grass are chosen, not measured.
 - Grass in wind is still softer than calm grass, with motion vectors too: thin translucent blades cross and one pixel holds one vector.
 - The far wisps ignore the terrain shelter that blades use.
 
