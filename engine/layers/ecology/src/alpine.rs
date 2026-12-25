@@ -245,7 +245,7 @@ impl Mix {
 /// hollows under cliffs in late July, nothing in September, building up again from October to
 /// New Year. Periodic, so no day jumps.
 pub fn snow_threshold(day: f64) -> f32 {
-    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 0.96), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
+    const YEAR: [(f64, f64); 7] = [(1.0, 0.44), (105.0, 0.44), (166.0, 0.74), (202.0, 1.06), (241.0, 1.18), (274.0, 1.18), (366.0, 0.44)];
     let d = (day - 1.0).rem_euclid(365.0) + 1.0;
     let k = YEAR.windows(2).position(|w| d < w[1].0).unwrap();
     let ((d0, v0), (d1, v1)) = (YEAR[k], YEAR[k + 1]);
@@ -412,7 +412,8 @@ pub fn plant_share(rgb: [f32; 3]) -> f32 {
 /// dark and blue.
 pub fn wood_share([r, g, b]: [f32; 3]) -> f32 {
     let green = g / r.max(1e-3);
-    smooth(0.100, 0.050, g) * (1.0 - smooth(1.08, 1.28, green)) * (1.0 - smooth(0.62, 0.80, b / g.max(1e-3)))
+    // a 30 m pixel mixes crowns (green 0.055) with pale slab and scree (0.135 and up)
+    ((0.135 - g) / 0.08).clamp(0.0, 1.0) * (1.0 - smooth(1.0, 1.22, green)) * (1.0 - smooth(0.72, 0.90, b / g.max(1e-3)))
 }
 
 /// Trees of the islands within `radius_m` of (lat, lon) degrees: a function of the lattice cell
@@ -457,7 +458,7 @@ pub fn islands(height: &(dyn Fn(f64, f64) -> f64 + Sync), wood: &(dyn Fn(f64, f6
                 if slope > 43.0 || unit(hs) > odds.clamp(0.0, 0.95) {
                     continue;
                 }
-                let n = 2 + (hash(i, j, 106) % (4 + (7.0 * cover) as u32)) as i32;
+                let n = 2 + (6.0 * cover) as i32 + (hash(i, j, 106) % (4 + (10.0 * cover) as u32)) as i32;
                 let top = (15.0 * (1.0 - limit) + 1.1) * (0.62 + 0.5 * unit(hash(i, j, 107)));
                 let spread = 1.6 + 0.55 * (n as f64).sqrt() * (0.7 + top as f64 / 14.0);
                 for k in 0..n {
@@ -606,7 +607,7 @@ mod tests {
     fn crown_cover_tells_forest_from_meadow_rock_and_water() {
         assert!(wood_share([0.049, 0.050, 0.026]) > 0.9);
         assert!(wood_share([0.051, 0.064, 0.031]) < 0.15);
-        assert!((0.1..0.5).contains(&wood_share([0.086, 0.083, 0.048])));
+        assert!((0.5..0.75).contains(&wood_share([0.086, 0.083, 0.048]))); // 0.62 as a mix of the first and next line
         assert_eq!(wood_share([0.164, 0.137, 0.091]), 0.0);
         assert_eq!(wood_share([0.040, 0.060, 0.055]), 0.0);
     }
