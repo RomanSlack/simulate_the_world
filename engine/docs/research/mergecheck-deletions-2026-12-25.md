@@ -47,7 +47,7 @@ To take work out so that this cannot happen, leave the merge out and build the t
 | `geology/src/talus.rs`, `geology/shaders/talus.slang` | 4a7b6cb39 | the blocks belong to terrain-micro |
 | `geology/tests/rockface_gpu.rs`, `geology/shaders/rockface_check.slang` | 363241505 (slopes), 3e671cc24 (cliffs), bc78f2ca8 (mh-4-cliffs) | terrain-b's, left to its branch; merging these lanes does not take them from the tip |
 | `geology/tools/agree_rock.py`, `agree_ground.py` | 5224e7812 | came with agree-rock |
-| 13 clouds files and scripts, `pipeline/clouds/orography.py`, ADR 0098 | 24850d018 | came with clouds |
+| 9 clouds files and scripts, `pipeline/clouds/orography.py`, ADR 0098 | 24850d018 | came with clouds |
 | `snow-ice/src/lay.rs` | cebe5e875 | handed over separately |
 | `trees-broadleaf/shaders/leaf_outline.slang` | 9d9d53ac0 | the shared leaf outline replaces it |
 | `docs/decisions/0131-one-litter-system.md` | 590629893 | renumbered to 0147 |
