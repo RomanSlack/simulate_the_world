@@ -24,6 +24,8 @@
 - `boulders-03-cecret-rubble.jpg`: live engine, foot of the cliff above Cecret Lake, same time, blocks off and on. The rounded boulders here were replaced by angular ones later that night.
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
+- `view-lake-01-basin.jpg`: Lake Blanche basin before (swarm base at 22:30) and after (alpine ground on the scoured valley floor, jointed slabs, June snow only high up). Live engine, RTX 4090.
+- `view-lake-03-willows.jpg`: Drummond willow at the water instead of coyote willow. Live engine, RTX 4090.
 - `grass-05-feet-same-sun.jpg`: live engine, eye at 0.9 m, pitch -50, June 25 21 UTC, no clouds in both. Before: swarm base before the grass merge. After: swarm/grass hand-over 2.
 - `grass-06-owner.jpg`: live engine, owner pose under a cloud shadow, first and second grass hand-over.
 - `grass-07-walk.jpg`: live engine, pitch -14, swarm base, first and second grass hand-over.
