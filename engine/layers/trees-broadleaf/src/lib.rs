@@ -4,6 +4,7 @@
 //! - [`species`]: growth form and optics per species, with sources.
 //! - [`place`]: where trees stand, from ecology's community field (ADR 0012).
 //! - [`crown`]: broadleaf crowns: limbs by space colonisation and one record per leaf.
+//! - [`roots`]: roots laid bare around a trunk, from the tree's own seed and kind.
 //! - [`grow`]: procedural tree archetypes (branch skeleton, bark tubes, leaf cards) and
 //!   their level-of-detail meshes.
 //! - [`pass`]: `trees_broadleaf.draw`, the live raster pass (writes `vis.depth` and
@@ -14,6 +15,7 @@ pub mod far_shadow;
 pub mod grow;
 pub mod pass;
 pub mod place;
+pub mod roots;
 pub mod shore;
 pub mod species;
 
