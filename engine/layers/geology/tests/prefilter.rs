@@ -196,7 +196,7 @@ fn drift(v: impl Iterator<Item = f64> + Clone) -> f64 {
 
 /// Rule 4: the measured albedo is the mean, so the material must not change it with distance.
 #[test]
-#[ignore = "bug: 39% brighter at 1 mm than at 30 m; fixed on swarm/terrain-b (1e1316a2), take this out when it merges"]
+#[ignore = "bug: 39% brighter at 1 mm than at 30 m a pixel. A fix (1e1316a2) was on swarm/terrain-b and is not in the merged shader"]
 fn rock_face_keeps_its_mean() {
     for rows in rock_face() {
         let d = drift(rows.iter().map(|r| r.luma.0));
@@ -214,7 +214,7 @@ fn rock_face_keeps_its_hue() {
 
 /// ADR 0010 rule 1: 3% of mean brightness, light on the drawn relief included.
 #[test]
-#[ignore = "bug: 25% here, about 10% on swarm/terrain-b: the drawn relief's own shading is not divided out, as quartzite_eval does with sigma2"]
+#[ignore = "bug: 25%, most of it the mean above; the drawn relief's own shading is not divided out, as quartzite_eval does with sigma2"]
 fn rock_face_keeps_its_brightness_in_the_sun() {
     for rows in rock_face() {
         let d = drift(rows.iter().map(|r| r.lit));

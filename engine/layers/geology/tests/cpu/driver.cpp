@@ -25,7 +25,11 @@ int main(int, char** a)
     auto frame = load<Vector<float, 4>>(a[2]);
     auto pts = load<Pt_0>(a[3]);
     std::vector<Vector<float, 4>> res(2 * pts.size());
-    GlobalParams_0 g = {{seeds.data(), seeds.size()}, {pts.data(), pts.size()}, {frame.data(), frame.size()}, {res.data(), res.size()}};
+    GlobalParams_0 g = {};
+    g.qz_seeds_0 = {seeds.data(), seeds.size()};
+    g.pts_0 = {pts.data(), pts.size()};
+    g.frame_0 = {frame.data(), frame.size()};
+    g.res_0 = {res.data(), res.size()};
     uint32_t n = atoi(a[5]), per = (pts.size() + n - 1) / n;
     std::vector<std::thread> ts;
     for (uint32_t t = 0; t < n; ++t)

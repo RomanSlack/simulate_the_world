@@ -1,7 +1,7 @@
 // The rock materials as plain functions for tests/prefilter.rs, which compiles this file to C++
-// and runs it without a GPU. It calls the shipped shader code (quartzite.slang, rockface.slang).
+// and runs it without a GPU. It calls the shipped shader code (rock.slang's includes).
 
-#include "procgen.slang"
+#include "rock.slang" // brings qz_seeds and everything rock_face needs
 
 struct Pt
 {
@@ -10,21 +10,10 @@ struct Pt
     float4 phase;              // bed, joint A, joint B (m)
 };
 
-StructuredBuffer<uint4> qz_seeds;
 StructuredBuffer<Pt> pts;
 StructuredBuffer<float4> frame; // n_bed, n_ja, n_jb, up, strike, surface normal, sun, eye
 RWStructuredBuffer<float4> res; // 2 per point: (reflectance ratio rgb, light over the flat face's), (normal, sun share)
 
-OctaveSeed3 qz_seed(uint slot)
-{
-    OctaveSeed3 o;
-    o.s = qz_seeds[2u * slot].xyz;
-    o.off = qz_seeds[2u * slot + 1u].xyz;
-    return o;
-}
-
-#include "quartzite.slang"
-#include "rockface.slang"
 
 LatticePoint3 lp(int4 p, float4 sub)
 {
