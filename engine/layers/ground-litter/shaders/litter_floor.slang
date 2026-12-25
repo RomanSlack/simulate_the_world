@@ -152,8 +152,8 @@ struct LitterAcc
 void lf_lay(inout LitterAcc s, float a, float occ, float m, float mo, float3 rho, float3 mean, float2 tilt, float keep)
 {
     static const float SHADE = 0.55;
+    float gap = lerp(max(mo - m, 0.0), max(occ - a, 0.0), keep); // before `a` fades, or a fading leaf shades itself
     a = lerp(m, a, keep);
-    float gap = lerp(max(mo - m, 0.0), max(occ - a, 0.0), keep);
     s.v = s.v * (1.0 - a - SHADE * gap) + lerp(mean, rho, keep) * a;
     s.mv = s.mv * (1.0 - m - SHADE * max(mo - m, 0.0)) + mean * m;
     s.c = lerp(s.c, 1.0, a);
