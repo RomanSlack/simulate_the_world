@@ -7,8 +7,10 @@
 pub struct Now {
     /// Valley fog, 0 to 1.
     pub fog: f32,
-    /// Haze held under the inversion lid, 0 to 1.
+    /// Morning haze under a shallow lid, 0 to 1.
     pub haze: f32,
+    /// The winter cold-air pool.
+    pub pool: crate::pool::Pool,
     /// Mist rising from wet slopes and canyons, 0 to 1.
     pub mist: f32,
     /// Share of the clouds' rain that falls, 0 to 1.
@@ -21,12 +23,12 @@ pub struct Now {
     pub deck: Option<f32>,
 }
 
-fn smooth(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn smooth(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
 
-fn hash(day: i64, salt: u32) -> f64 {
+pub(crate) fn hash(day: i64, salt: u32) -> f64 {
     let mut n = (day as u32).wrapping_mul(0x9e37_79b9) ^ salt.wrapping_mul(0x85eb_ca6b);
     n ^= n >> 16;
     n = n.wrapping_mul(0x7feb_352d);
@@ -58,7 +60,7 @@ pub fn snow_share(unix_s: f64, lat_deg: f64, altitude_m: f64) -> f32 {
 }
 
 /// Season, 1 in midwinter.
-fn winter(unix_s: f64, lat_deg: f64) -> f64 {
+pub(crate) fn winter(unix_s: f64, lat_deg: f64) -> f64 {
     let year = (unix_s / 31_556_952.).rem_euclid(1.);
     0.5 + 0.5 * ((year - 0.02) * std::f64::consts::TAU).cos() * lat_deg.signum()
 }
@@ -81,15 +83,7 @@ fn storm(hour: f64) -> (f32, f32, f32, f32) {
 /// Local days on which a measured winter storm ended, for the dates that have
 /// snow fields: 10 to 12 January 2013 (Salt Lake City airport reports), 1 February
 /// 2013 and 5 to 6 December 2026 (SNODAS, layers/snow-ice/README.md).
-const STORM_END: [i64; 3] = [15_717, 15_737, 20_793];
-
-/// Days since the last winter front. A measured storm counts for eleven days.
-/// Outside those windows fronts pass every eleven days or so, set by a hash.
-fn since_front(day: i64, hour: f64) -> f64 {
-    let measured = STORM_END.iter().map(|end| day - end).find(|n| (0..=11).contains(n));
-    let n = measured.unwrap_or_else(|| (day + (hash(day.div_euclid(11), 2) * 4.) as i64).rem_euclid(11));
-    n as f64 + hour / 24.
-}
+pub(crate) const STORM_END: [i64; 3] = [15_717, 15_737, 20_793];
 
 /// Local weather at `unix_s`. `spec` is the `--weather` value: `auto` (default),
 /// `off`, `storm`, or a list of overrides such as `fog=1,mist=0.6,rain=1`.
@@ -107,14 +101,8 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
     let calm = hash(day, 1);
     now.fog = (night * burn * smooth(0.72 - 0.45 * winter, 1., calm)) as f32;
     now.haze = (night * burn * (0.25 + 0.75 * calm) * (0.35 + 0.65 * winter)) as f32;
-    // Over a cold valley the winter lid outlasts noon and thickens from one
-    // front to the next. Salt Lake City, January 2013: clear for four days
-    // after the storm of the 12th, then hazy every day to the 23rd.
-    // The count starts over at midnight: the front clears the lid over the next four hours.
-    let lid = |day, hour| smooth(2., 8., since_front(day, hour));
-    let passed = smooth(0., 4., hour);
-    let spell = smooth(0.55, 0.95, winter) * (lid(day - 1, hour + 24.) * (1. - passed) + lid(day, hour) * passed) * (0.8 + 0.2 * ((hour - 7.) / 12. * std::f64::consts::PI).cos());
-    now.haze = now.haze.max(spell as f32);
+    // Over a cold valley the winter lid outlasts noon, for days (ADR 0303).
+    now.pool = crate::pool::at(day, hour, winter);
     now.rain = 1.;
     let mut parts = spec.split(',');
     if spec.starts_with("storm") {
@@ -135,6 +123,10 @@ pub fn at(unix_s: f64, lat_deg: f64, lon_deg: f64, sun_elevation_deg: f64, spec:
         match key {
             "fog" => now.fog = v,
             "haze" => now.haze = v,
+            // Top of the pool over the valley floor in m (0: no pool), and cloud from
+            // the top down to the floor.
+            "top" => now.pool = crate::pool::Pool { on: f32::from(u8::from(v > 0.)), top_m: v, haze: if v > 0. { 6e-5 } else { 0. }, ..Default::default() },
+            "cloud" => now.pool.cloud = 0.01 * v,
             "mist" => now.mist = v,
             "rain" => now.rain = v,
             "tau" => now.threshold = v,
@@ -185,10 +177,10 @@ mod tests {
     #[test]
     fn air_is_clean_after_a_measured_storm_and_thickens_later() {
         // The fresh-snow scene (2026-12-07 20:30 UTC), then January 2013 at 18:00 UTC.
-        let haze = |t: f64, el| at(t, 40.7, LON, el, "auto").haze;
-        assert_eq!(haze(1_796_675_400., 24.5), 0.);
-        let january = |d: f64| haze(1_356_998_400. + (d - 1.) * 86_400. + 18. * 3600., 24.);
-        assert!(january(13.) < 0.02 && january(17.) > january(15.) && january(23.) > 0.6);
+        let pool = |t: f64| at(t, 40.7, LON, 24., "auto").pool;
+        assert_eq!(pool(1_796_675_400.).on, 0.);
+        let january = |d: f64| pool(1_356_998_400. + (d - 1.) * 86_400. + 18. * 3600.);
+        assert!(january(13.).on == 0. && january(23.).on > 0.9 && january(23.).haze > january(17.).haze);
     }
 
     #[test]

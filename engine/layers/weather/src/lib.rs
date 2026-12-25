@@ -3,3 +3,4 @@
 //! and an afternoon storm that builds, rains and clears.
 pub mod air;
 pub mod day;
+pub mod pool;

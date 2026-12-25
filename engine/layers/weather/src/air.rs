@@ -51,6 +51,7 @@ struct AirGpu {
     wind: [f32; 4],
     phase: [[f32; 4]; 3],
     band: [f32; 4],
+    pool: [f32; 4],
 }
 
 /// What the app knows about the frame.
@@ -390,7 +391,7 @@ impl LocalAir {
         let want = (snap(lat), snap(lon));
         let n = f.now;
         let rain = if f.cloud_tau > n.threshold { n.rain } else { 0. };
-        s.active = h < 30_000. && (n.fog > 0. || n.haze > 0. || n.mist > 0. || rain > 0.);
+        s.active = h < 30_000. && (n.fog > 0. || n.haze > 0. || n.pool.on > 0. || n.mist > 0. || rain > 0.);
         if !s.active {
             return;
         }
@@ -440,7 +441,8 @@ impl LocalAir {
             haze: [0.00011 * n.haze * g.relief, 330., rain, n.threshold],
             wind: [0., 0., (0.05 * f.wind[0]) as f32, (0.05 * f.wind[1]) as f32],
             phase,
-            band: [g.lowest, 0., 0., 0.],
+            band: [g.lowest, 0., n.pool.top_m - n.pool.cloud_base_m, 0.],
+            pool: [g.lowest + n.pool.top_m, n.pool.top_m, n.pool.haze * g.relief, n.pool.cloud * g.relief],
         };
         gpu.queue.write_buffer(&s.uniform, 0, bytemuck::bytes_of(&u));
     }
