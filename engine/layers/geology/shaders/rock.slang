@@ -739,10 +739,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         float3 nu = n / max(length(n), 1e-6);
         float wall = 1.0 - smoothstep(0.42, 0.64, dot(nu, up));
         // The steeper, the less soil: full scrub to 32 deg, whole rock from 50 deg.
+        // The noise only buries rock: where the mask says soil it must not bare white slivers.
         float bare = 1.0 - smoothstep(0.64, 0.85, dot(nu, up));
         kept = lerp(kept, 1.0, bare * scrub);
         float far = max(c.f, wall) * kept;
-        float shift = scrub > 0.0 ? scrub * (1.0 - bare) * (20.0 - 26.0 * bed_noise(p, fp)) : 0.0;
+        float shift = scrub > 0.0 ? scrub * (1.0 - bare) * max(20.0 - 26.0 * bed_noise(p, fp), 0.0) : 0.0;
         own = far;
         if (c.mask == NO_SLOT && l < 2.0 && (c.f > 0.0 || wall > 0.0))
         {
