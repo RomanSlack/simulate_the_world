@@ -44,6 +44,11 @@ impl Drop for Section {
     }
 }
 
+/// `STW_FRAME_WAITS=1`: live frames wait for background work again, as before 2026-12-25 (A/B).
+pub fn frame_waits() -> bool {
+    std::env::var("STW_FRAME_WAITS").as_deref() == Ok("1")
+}
+
 /// Runs `f` as a section.
 pub fn time<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
     let _s = section(name);

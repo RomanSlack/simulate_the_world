@@ -1538,7 +1538,9 @@ impl Engine {
         let fade = t * t * (3.0 - 2.0 * t);
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
         // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
-        let tab = stw_atmosphere::sun_by_height(up.to_array(), s.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        let sun_table = || stw_atmosphere::sun_by_height(up.to_array(), s.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        // STW_FRAME_WAITS=1: on the global pool, as before (A/B)
+        let tab = if spikes::frame_waits() { sun_table() } else { stw_render_core::frame_threads().install(sun_table) };
         let sun_h: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
             let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
             [k[0], k[1], k[2], 0.0]

@@ -32,6 +32,18 @@ pub use graph::{
 };
 pub use timer::{FrameTimings, GpuTimer, PassQueries};
 
+/// Threads for the frame's own parallel loops. Placement and window builds run on rayon's global
+/// pool, in pieces of up to tenths of a second, and a worker takes a job from outside the pool
+/// only when it has none of its own left: a frame that asks the global pool waits for them
+/// (terrain-0048, scout-streaming).
+pub fn frame_threads() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = (rayon::current_num_threads() / 2).clamp(1, 4);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("stw-frame-{i}")).build().expect("frame threads")
+    })
+}
+
 /// SPIR-V modules compiled from `shaders/*.slang` by `build.rs`.
 pub mod spirv {
     /// Test workload: a compute kernel that burns a configurable number of ALU iterations.
