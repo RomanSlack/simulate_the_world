@@ -204,6 +204,13 @@ float3 highlight_shoulder(float3 y, float3 scene)
 static const float FLUX_SCALE = 68719476736.0;
 groupshared uint local_hist[HIST_BINS];
 
+uint meter_bin(float3 rad)
+{
+    float l = max(KM * dot(rad, REC709_Y), 1e-30);
+    int b = int(floor((log2(l) - HIST_LOG2_MIN) / HIST_LOG2_STEP));
+    return uint(clamp(b, 0, int(HIST_BINS) - 1));
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void meter(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
@@ -215,9 +222,7 @@ void meter(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
     {
         float3 rad = hdr_in.Load(int3(id.xy, 0)).rgb * P.scale.x;
         float l = max(KM * dot(rad, REC709_Y), 1e-30);
-        int b = int(floor((log2(l) - HIST_LOG2_MIN) / HIST_LOG2_STEP));
-        uint bin = uint(clamp(b, 0, int(HIST_BINS) - 1));
-        InterlockedAdd(local_hist[bin], 1u);
+        InterlockedAdd(local_hist[meter_bin(rad)], 1u);
         if (P.moon.w > 0.0 && l > 1.0)
         {
             // Pixel solid angle of a rectilinear camera. Include the final
@@ -246,10 +251,8 @@ void meter(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
 
 [[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> lin_out;
 
-void expose_pixel(uint3 id, float sigma)
+float3 exposed(uint3 id)
 {
-    if (any(id.xy >= P.dims.xy))
-        return;
     float3 rad = hdr_in.Load(int3(id.xy, 0)).rgb * P.scale.x;
     if (P.moon.w > 0.0)
     {
@@ -310,14 +313,16 @@ void expose_pixel(uint3 id, float sigma)
         float sigma = 0.04 / (0.04 + l);
         c = P.scale.y * lum + (sigma * P.scot.w * ls) * P.wb.xyz;
     }
-    lin_out.Store(id.xy, float4(c, sigma));
+    return c;
 }
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void observe(uint3 id : SV_DispatchThreadID)
 {
-    expose_pixel(id, 0.0);
+    if (any(id.xy >= P.dims.xy))
+        return;
+    lin_out.Store(id.xy, float4(exposed(id), 0.0));
 }
 
 [[vk::binding(7, 0)]] Texture2D<float> focus_depth;
@@ -328,7 +333,7 @@ void observe_focus(uint3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= P.dims.xy)) return;
     float inverseZ = focus_depth.Load(int3(id.xy,0)) * P.focus.x;
-    expose_pixel(id, clamp((inverseZ - P.focus.y) * P.focus.z, -2.4, 2.4));
+    lin_out.Store(id.xy, float4(exposed(id), clamp((inverseZ - P.focus.y) * P.focus.z, -2.4, 2.4)));
 }
 
 // ---------------------------------------------------------------------------------
@@ -413,13 +418,9 @@ float3 display_dither(uint2 px)
     return (u1 - u2) * (1.0 / (1023.0 * 255.0));
 }
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void finish(uint3 id : SV_DispatchThreadID)
+// Observer signal to display bytes. core: the eye's unblurred highlight share (eye_core).
+void finish_pixel(uint3 id, float3 c, float3 core)
 {
-    if (any(id.xy >= P.dims.xy))
-        return;
-    float3 c = blur_line(int2(id.xy), int2(0, 1));
     if (P.dims.z == 0u)
     {
         // Sensor: photon shot noise (Poisson, Gaussian approximation) plus read noise,
@@ -487,8 +488,7 @@ void finish(uint3 id : SV_DispatchThreadID)
     }
     else
     {
-        if (P.scale.z > .8 && P.focus.z <= 0.)
-            c += eye_core(eye_source.Load(int3(id.xy,0)).rgb);
+        c += core;
         // Eye on a display: luminance above the knee rolls off towards peak white,
         // hue kept; channels still over 1 clip.
         float y = dot(c, REC709_Y);
@@ -505,4 +505,37 @@ void finish(uint3 id : SV_DispatchThreadID)
         return;
     }
     display_out.Store(id.xy, float4(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b), 1.0));
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void finish(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= P.dims.xy))
+        return;
+    float3 core = 0.0;
+    if (P.dims.z != 0u && P.scale.z > .8 && P.focus.z <= 0.)
+        core = eye_core(eye_source.Load(int3(id.xy,0)).rgb);
+    finish_pixel(id, blur_line(int2(id.xy), int2(0, 1)), core);
+}
+
+// observe, blur_h and finish in one pass, for frames with nothing to blur (misc.y = 0, focus.z = 0):
+// blur_h would copy the linear signal unchanged. It also meters, unless the Moon's flux is wanted:
+// exposed() needs that finished before it starts, so camera_optics.meter runs then.
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void direct(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
+{
+    if (gi < HIST_BINS)
+        local_hist[gi] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    if (all(id.xy < P.dims.xy))
+    {
+        if (P.moon.w <= 0.0)
+            InterlockedAdd(local_hist[meter_bin(hdr_in.Load(int3(id.xy, 0)).rgb * P.scale.x)], 1u);
+        finish_pixel(id, exposed(id), float3(0.0, 0.0, 0.0));
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (gi < HIST_BINS && local_hist[gi] != 0u)
+        InterlockedAdd(hist[gi], local_hist[gi]);
 }
