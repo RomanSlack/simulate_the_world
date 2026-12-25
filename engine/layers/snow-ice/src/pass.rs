@@ -133,8 +133,8 @@ pub struct SnowFrameInput {
 struct Shared {
     pipeline: wgpu::ComputePipeline,
     uniforms: wgpu::Buffer,
-    region: wgpu::TextureView,
-    global: wgpu::TextureView,
+    /// Region and global view of the field, and how often `set_field` replaced them.
+    maps: std::cell::RefCell<(wgpu::TextureView, wgpu::TextureView, u64)>,
     sampler: wgpu::Sampler,
     /// grass.emergent is in the graph; else a 1-element stand-in buffer.
     grass: bool,
@@ -266,7 +266,31 @@ fn upload(gpu: &GpuContext, label: &str, format: wgpu::TextureFormat, ch: usize,
     t.create_view(&Default::default())
 }
 
+/// A snow field in GPU memory, for `SnowIce::set_field`. May be made on any thread.
+pub struct FieldGpu {
+    field: SnowField,
+    region: wgpu::TextureView,
+    global: wgpu::TextureView,
+}
+
+impl FieldGpu {
+    pub fn new(gpu: &GpuContext, field: SnowField) -> Self {
+        let region = upload(gpu, "snow_ice.region", wgpu::TextureFormat::Rgba8Unorm, 4, &region_mips(field.width, field.height, &field.region));
+        let global = upload(gpu, "snow_ice.global", wgpu::TextureFormat::R8Unorm, 1, &mips(SnowField::GLOBAL_W, SnowField::GLOBAL_H, 1, &field.global));
+        Self { field, region, global }
+    }
+}
+
 impl SnowIce {
+    /// The field of another date (ADR 0043), drawn from the next frame on.
+    pub fn set_field(&mut self, f: FieldGpu) {
+        self.field = f.field;
+        let mut maps = self.shared.maps.borrow_mut();
+        *maps = (f.region, f.global, maps.2 + 1);
+        // the drifts lie along the storm wind of the field
+        *self.shared.baked.borrow_mut() = None;
+    }
+
     /// Uploads the field (region RGBA8 and global R8 with area-mean mips, about 18 MB),
     /// imports `snow_ice.surface` and adds the pass.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: SnowField, grass: bool) -> Self {
@@ -286,8 +310,7 @@ impl SnowIce {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let region = upload(gpu, "snow_ice.region", wgpu::TextureFormat::Rgba8Unorm, 4, &region_mips(field.width, field.height, &field.region));
-        let global = upload(gpu, "snow_ice.global", wgpu::TextureFormat::R8Unorm, 1, &mips(SnowField::GLOBAL_W, SnowField::GLOBAL_H, 1, &field.global));
+        let FieldGpu { field, region, global } = FieldGpu::new(gpu, field);
         let sampler = dev.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("snow_ice.linear"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -352,8 +375,7 @@ impl SnowIce {
         let shared = Rc::new(Shared {
             pipeline,
             uniforms,
-            region,
-            global,
+            maps: (region, global, 0).into(),
             sampler,
             grass,
             emergent_stand_in,
@@ -529,7 +551,8 @@ impl Pass for BedPass {
 
 struct SnowPass {
     shared: Rc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    /// For this graph generation and field.
+    bind: Option<((u64, u64), wgpu::BindGroup)>,
 }
 
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
@@ -543,7 +566,9 @@ impl Pass for SnowPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        let maps = sh.maps.borrow();
+        let key = (ctx.generation, maps.2);
+        if self.bind.as_ref().is_none_or(|b| b.0 != key) {
             let r = ctx.resources;
             let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -552,8 +577,8 @@ impl Pass for SnowPass {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&depth) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&sh.region) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&sh.global) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&maps.0) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&maps.1) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
@@ -563,7 +588,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
                 ],
             });
-            self.bind = Some((ctx.generation, bg));
+            self.bind = Some((key, bg));
         }
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipeline);
