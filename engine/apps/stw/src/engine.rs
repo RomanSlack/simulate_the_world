@@ -1719,12 +1719,15 @@ impl Engine {
         // From 3 deg below the horizon on: the crests see it first, and the sunset table brings its
         // beam in from zero (at 0 deg it is already 3 to 14 times starlight).
         self.moon_key = self.moonlight && moon.dot(up) > (-3f64).to_radians().sin() && el.to_degrees() < -6. && h < 80_000.;
-        let weight = twilight_weight(el.to_degrees());
+        // On a climb the Moon hands the frame back to the Sun from 40 to 80 km, without a step.
+        let t = ((h - 40_000.) / 40_000.).clamp(0., 1.);
+        let low = 1. - t * t * (3. - 2. * t);
+        let weight = 1. - (1. - twilight_weight(el.to_degrees())) * low;
         let twilight = (self.moon_key && weight > 0.).then(|| {
             (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
         });
         let (sun, light_toa) = if self.moon_key {
-            (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
+            (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| (x * low) as f32))
         } else {
             (sun, self.celestial.sun_irradiance_toa)
         };
