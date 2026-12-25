@@ -55,7 +55,11 @@ pub struct Generator {
 ///
 /// | landform | own | numbers | picture | |
 /// |---|---|---|---|---|
-/// | all in `ALL` | passed | none yet | none yet | misses are in docs/research/landforms |
+/// | moraines, ribs | passed | medians inside all four margins | none yet | the safest to blend |
+/// | cirques | passed | about twice the lidar's relief | none yet | half strength would match (estimate) |
+/// | fans, taluscones, chutes | passed | half to 0.6 of the lidar's relief, combed down the fall | none yet | |
+/// | debrisflows | passed | 1.4 times the relief at 1 to 4 m, combed down the fall | none yet | |
+/// | the rest of `ALL` | passed | none yet | none yet | misses are in docs/research/landforms |
 /// | gullies | passed | none yet | rejected | 00:56, older version: combed streaks, gullies on open spurs, pinched ends |
 /// | ledges | passed | none yet | none yet | its lane: not ready as default, 1.6 times too strong on unseen ground |
 /// | slabs | fails at 4, 8 and 16 m | none yet | none yet | |
