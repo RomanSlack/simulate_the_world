@@ -1,6 +1,8 @@
 // Steep rock as fracture-bounded blocks (ADR 0127, src/cliff.rs). Each instance is a box of the
-// joint network. The vertex shader turns it into rock: weathered edges, corners broken off along
-// flat scars, thin beds etched into the side faces, rough faces, and the bend of the planes.
+// joint network, cut by flat planes: the wall's weathered face, broken corners and edges, spalls.
+// A grid vertex slides along the ray from an inner point to the nearest plane, so every grid lies
+// on the same solid; the pixel finds the plane it is on, so edges stay sharp on any grid. Thin
+// beds etched into the sides, rough faces and the bend of the joint planes come on top.
 // Everything is a function of the block's planet-fixed lattice position and hash, so any grid of
 // any distance samples the same surface. Drawn into terrain's targets before the depth copy, with
 // alpha 2/3 in terrain.normal (geology.rock's stone: ADR 0093); terrain.color's alpha carries how
@@ -29,7 +31,7 @@ struct Rock
 [[vk::binding(2, 0)]] StructuredBuffer<uint> pick;
 
 static const uint LODS = 6u; // cliff_pass.rs LOD_N
-static const uint LOD_N[LODS] = { 80u, 36u, 16u, 7u, 3u, 1u };
+static const uint LOD_N[LODS] = { 48u, 20u, 10u, 4u, 2u, 1u };
 
 uint3 pcg3d(uint3 v)
 {
@@ -62,89 +64,112 @@ float3 vnoise3(int3 c, float3 f, uint w, uint salt)
     return o - 1.0;
 }
 
-struct Shape
+// Scalar value noise in [-1, 1] on the same lattice (w), and its gradient per metre (xyz).
+float4 vgrad(int3 c, float3 f, uint w, uint salt)
 {
-    Rock r;
-    float3 cut;     // normal of the weathered face
-    float cut_at;   // its distance from the middle (m); large: none
-    float3 deep;    // a point inside the block, behind that face
-    float bevel;
-    float soft;     // rounding of broken edges (m)
-    float fine;     // weight of the 0.12 m relief
-    bool plain;     // a box: too far for anything else
+    float3 u = f * 256.0 + 0.5 * float3(c & 1);
+    float3 fl = floor(u);
+    int3 p = (c >> 1) + int3(fl);
+    int3 cell = p >> int(w);
+    float size = float(1u << w);
+    float3 t = (float3(p & int((1u << w) - 1u)) + (u - fl)) / size;
+    float3 d1 = 30.0 * t * t * (t - 1.0) * (t - 1.0) * (256.0 / size);
+    t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    float4 o = 0.0;
+    [unroll] for (uint k = 0u; k < 8u; ++k)
+    {
+        int3 d = int3(k & 1u, (k >> 1u) & 1u, k >> 2u);
+        float h = float(pcg3d(uint3(cell + d) ^ uint3(salt, 0u, 0u)).x >> 8u) / 8388608.0;
+        float3 g = lerp(1.0 - t, t, float3(d));
+        float3 e = d1 * (float3(d) * 2.0 - 1.0);
+        o += h * float4(e.x * g.y * g.z, g.x * e.y * g.z, g.x * g.y * e.z, g.x * g.y * g.z);
+    }
+    return o - float4(0.0, 0.0, 0.0, 1.0);
+}
+
+static const uint CUTS = 9u; // the weathered face, then broken edges, corners and spalls
+
+// The solid: a box and the planes that cut it (normal, distance from the middle).
+struct Solid
+{
+    float3 h;
+    float3 c;        // a point inside
+    float4 cut[CUTS];
+    float edge;      // rounding of the edges (m)
+    bool none;       // nothing left
 };
 
-// The part of a convex block beyond the plane dot(p, w) = d is broken off: the point slides to
-// the plane along the line to c, a point of the block behind it, so it never leaves the block.
-// The new edge is round over about k (m), which is at least the grid's spacing.
-float3 broken(float3 p, float3 w, float d, float3 c, float k)
+Solid solid(Rock r, float dist, bool plain)
 {
-    float here = dot(p, w), base = dot(c, w), over = here - d;
-    if (over <= -2.0 * k || here - base < 1e-4) return p;
-    over = 0.5 * (over + sqrt(over * over + k * k));
-    return c + (p - c) * max((here - over - base) / (here - base), 0.0);
-}
-
-// The rock's surface for a point p on the box (m from its middle), on the face across `axis`.
-float3 rock_at(Shape s, float3 p, uint axis)
-{
-    float3 h = s.r.half;
-    if (!s.plain)
+    Solid s;
+    s.h = r.half;
+    float small = min(r.half.x, min(r.half.y, r.half.z));
+    s.edge = min(0.006 + 0.03 * u01(r.seed * 0x85ebca6bu), 0.15 * small);
+    // the weathered face; with distance the blocks that keep their corners end there too
+    float at = min(r.at, lerp(1e3, max(r.rise - r.s, 0.0), smoothstep(150.0, 400.0, dist)));
+    float3 aw = abs(r.cut);
+    float3 deep = -0.8 * r.half * r.cut / max(aw.x, max(aw.y, aw.z));
+    float reach = -dot(deep, r.cut);
+    s.c = at > 0.35 * reach ? 0.0 : deep;
+    s.none = at < 0.03 - reach;
+    s.cut[0] = float4(r.cut, at);
+    [unroll] for (uint k = 1u; k < CUTS; ++k)
     {
-        // thin beds stand out or are etched back on the faces that cut them, a few of them deep
-        if (axis != 2u)
-        {
-            float y = (p.z + h.z) / (0.10 + 0.22 * u01(s.r.seed * 0x9e3779b9u));
-            float b = floor(y);
-            float e0 = u01(pcg3d(uint3(s.r.seed, uint(int(b)), 0x33u)).x);
-            float e1 = u01(pcg3d(uint3(s.r.seed, uint(int(b) + 1), 0x33u)).x);
-            e0 *= e0; e1 *= e1;
-            float etch = lerp(e0 * e0, e1 * e1, smoothstep(0.75, 1.0, y - b));
-            p[axis] -= sign(p[axis]) * etch * min(0.13, 0.25 * h[axis]);
-        }
-        // weathered edges
-        float3 core = clamp(p, -(h - s.bevel), h - s.bevel);
-        float3 d = p - core;
-        float l = length(d);
-        p = l > s.bevel ? core + d * (s.bevel / l) : p;
-        // corners and edges broken off along flat scars
-        float small = min(h.x, min(h.y, h.z));
-        [unroll] for (uint k = 0u; k < 6u; ++k)
-        {
-            uint3 a = pcg3d(uint3(s.r.seed, k, 0x31u));
-            uint3 b = pcg3d(uint3(s.r.seed, k, 0x32u));
-            float3 w = float3(u01(a.x), u01(a.y), u01(a.z));
-            w = normalize(w * w + 0.04) * (float3(b & 1u) * 2.0 - 1.0);
-            float deep = u01(b.x);
-            p = broken(p, w, dot(abs(w), h) - small * (0.06 + 0.95 * deep * deep), 0.0, s.soft);
-        }
+        uint3 a = pcg3d(uint3(r.seed, k, 0x31u));
+        uint3 b = pcg3d(uint3(r.seed, k, 0x32u));
+        float3 w = float3(u01(a.x), u01(a.y), u01(a.z));
+        float deepness = u01(b.x);
+        uint3 axis = uint3(0u, 1u, 2u) == uint3((b.y >> 3u) % 3u) ? 1u : 0u;
+        float cutoff;
+        if (k < 5u) { w = (w + 0.15) * float3(1u - axis); cutoff = 0.04 + 0.75 * deepness * deepness; }  // an edge
+        else if (k < 7u) { w = w + 0.25; cutoff = 0.10 + 1.0 * deepness * deepness; }                      // a corner
+        else { w = 0.30 * w + float3(axis); cutoff = 0.03 + 0.22 * deepness; }                             // a spall
+        w = normalize(w) * (float3(b & 1u) * 2.0 - 1.0);
+        float d = plain ? 1e3 : dot(abs(w), r.half) - small * cutoff;
+        s.cut[k] = float4(w, max(d, dot(s.c, w) + 0.2 * small));
     }
-    p = broken(p, s.cut, s.cut_at, s.deep, s.soft);
-    if (!s.plain)
-    {
-        float small = min(h.x, min(h.y, h.z));
-        float3 rough = 0.045 * vnoise3(s.r.mid, p, 7u, 0x73u);
-        if (s.fine > 0.0)
-            rough += s.fine * 0.014 * vnoise3(s.r.mid, p, 5u, 0x74u);
-        p += rough * min(1.0, small * 3.0);
-    }
-    return p + 1.7 * vnoise3(s.r.mid, p, 13u, 0x71u) + 0.32 * vnoise3(s.r.mid, p, 11u, 0x72u);
+    return s;
 }
 
-struct Point { float3 p; float3 n; float s; float scar; bool gone; };
-
-float along(uint k, uint n, float h, float bevel)
+// The solid's normal at p, round over `k` metres at the edges; which: the cut it lies on, or CUTS.
+float3 face_normal(Solid s, float3 p, float k, out uint which)
 {
-    if (n == 1u) return k == 0u ? -h : h;
-    if (k == 0u) return -h;
-    if (k == n) return h;
-    return (h - bevel) * (2.0 * float(k - 1u) / float(n - 2u) - 1.0);
+    float3 e = abs(p) - s.h;
+    float m = max(e.x, max(e.y, e.z));
+    which = CUTS;
+    float o[CUTS];
+    [unroll] for (uint i = 0u; i < CUTS; ++i)
+    {
+        o[i] = dot(p, s.cut[i].xyz) - s.cut[i].w;
+        if (o[i] > m) { m = o[i]; which = i; }
+    }
+    float3 n = sign(p) * exp((e - m) / k);
+    [unroll] for (uint i = 0u; i < CUTS; ++i)
+        n += s.cut[i].xyz * exp((o[i] - m) / k);
+    return normalize(n);
 }
 
-Point surface(uint vid, uint iid, bool want_n, out Rock r)
+// Etched beds: depth (m, x) and its slope along the bed normal (y).
+float2 etched(Rock r, float z)
+{
+    float thick = 0.12 + 0.30 * u01(r.seed * 0x9e3779b9u);
+    float y = (z + r.half.z) / thick, b = floor(y);
+    float e0 = u01(pcg3d(uint3(r.seed, uint(int(b)), 0x33u)).x);
+    float e1 = u01(pcg3d(uint3(r.seed, uint(int(b) + 1), 0x33u)).x);
+    e0 *= e0 * e0; e1 *= e1 * e1;
+    float t = saturate((y - b - 0.8) * 5.0);
+    float depth = min(0.12, 0.2 * min(r.half.x, r.half.y)) * u01(r.seed * 0x2545f491u);
+    return depth * float2(lerp(e0, e1, t * t * (3.0 - 2.0 * t)), (e1 - e0) * 6.0 * t * (1.0 - t) * 5.0 / thick);
+}
+
+static const float2 ROUGH = float2(0.035, 0.010); // m, at 0.5 and 0.12 m
+
+struct Point { float3 p; float3 loc; float s; bool gone; };
+
+Point surface(uint vid, uint iid)
 {
     Point o;
-    r = rocks[pick[iid]];
+    Rock r = rocks[pick[iid]];
     uint lod = 0u, base = 0u;
     [unroll] for (uint k = 0u; k + 1u < LODS; ++k)
     {
@@ -154,83 +179,74 @@ Point surface(uint vid, uint iid, bool want_n, out Rock r)
     uint n = LOD_N[lod], v = vid - base, side = (n + 1u) * (n + 1u);
     uint face = v / side, x = (v % side) % (n + 1u), y = (v % side) / (n + 1u);
     uint a = face >> 1u, b = (a + 1u) % 3u, c = (a + 2u) % 3u;
-    float dir = (face & 1u) == 0u ? 1.0 : -1.0;
 
     float3 mid = float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz;
     float dist = length(mid);
-    Shape s;
-    s.r = r;
-    float small = min(r.half.x, min(r.half.y, r.half.z));
-    s.bevel = min(0.02 + 0.07 * u01(r.seed * 0x85ebca6bu), 0.3 * small);
-    s.fine = 1.0 - smoothstep(12.0, 30.0, dist);
-    s.plain = n == 1u;
-    s.soft = max(0.5 * s.bevel, 1.2 * max(r.half.x, max(r.half.y, r.half.z)) / float(n));
-    // the weathered face; with distance the blocks that keep their corners end there too
-    float ext = dot(abs(r.n), r.half);
-    float far = smoothstep(150.0, 400.0, dist);
-    float3 aw = abs(r.cut);
-    s.cut = r.cut;
-    s.cut_at = min(r.at, lerp(1e3, max(r.rise - r.s, 0.0), far));
-    s.deep = -0.8 * r.half * s.cut / max(aw.x, max(aw.y, aw.z));
-    bool none = s.cut_at < dot(s.deep, s.cut) + 0.03;
-
+    bool plain = n == 1u;
+    Solid s = solid(r, dist, plain);
     float3 q;
-    q[a] = dir * r.half[a];
-    q[b] = along(x, n, r.half[b], s.bevel);
-    q[c] = along(y, n, r.half[c], s.bevel);
-    float3 p = rock_at(s, q, a);
-    float3 p0 = p - (1.7 * vnoise3(r.mid, 0.0, 13u, 0x71u) + 0.32 * vnoise3(r.mid, 0.0, 11u, 0x72u));
-    o.n = float3(0.0, 0.0, 1.0);
-    if (want_n)
+    q[a] = ((face & 1u) == 0u ? 1.0 : -1.0) * r.half[a];
+    q[b] = r.half[b] * (2.0 * float(x) / float(n) - 1.0);
+    q[c] = r.half[c] * (2.0 * float(y) / float(n) - 1.0);
+    float3 ray = q - s.c;
+    float t = 1.0;
+    [unroll] for (uint i = 0u; i < CUTS; ++i)
     {
-        float e = clamp(0.5 * max(r.half[b], r.half[c]) / float(n), 0.008, 0.25);
-        float eb = q[b] > 0.0 ? -e : e, ec = q[c] > 0.0 ? -e : e;
-        float3 q1 = q, q2 = q;
-        q1[b] += eb;
-        q2[c] += ec;
-        float3 g = cross((rock_at(s, q1, a) - p) * sign(eb), (rock_at(s, q2, a) - p) * sign(ec)) * dir;
-        o.n = normalize(g);
+        float over = dot(ray, s.cut[i].xyz);
+        if (over > 1e-5) t = min(t, (s.cut[i].w - dot(s.c, s.cut[i].xyz)) / over);
     }
+    float3 p = s.c + ray * max(t, 0.0);
+    o.loc = p;
+    float3 bend = 1.7 * vnoise3(r.mid, p, 13u, 0x71u) + 0.32 * vnoise3(r.mid, p, 11u, 0x72u);
+    if (!plain)
+    {
+        float step = 2.0 * max(r.half.x, max(r.half.y, r.half.z)) / float(n);
+        uint which;
+        float3 w = face_normal(s, p, max(s.edge, 0.5 * step), which);
+        float thin = min(1.0, 3.0 * min(r.half.x, min(r.half.y, r.half.z)));
+        float up = thin * ROUGH.x * vgrad(r.mid, p, 7u, 0x73u).w * smoothstep(0.35, 0.18, step);
+        if (step < 0.08) up += thin * ROUGH.y * vgrad(r.mid, p, 5u, 0x74u).w;
+        up -= etched(r, p.z).x * smoothstep(0.5, 0.8, length(w.xy)) * smoothstep(0.16, 0.08, step);
+        p += w * up;
+    }
+    p += bend;
     // with distance the blocks sink back into the terrain, which carries the same rock from there
+    float ext = dot(abs(r.n), r.half);
     float sink = smoothstep(0.55 * F.up.w, 0.95 * F.up.w, dist);
     o.s = r.s + dot(p, r.n) - r.rise;
     o.p = mid + p - r.n * (sink * (r.s + ext + 0.4));
     // never around the eye
     float3 near = abs(mid + 1.7 * vnoise3(r.mid, 0.0, 13u, 0x71u)) - r.half;
-    o.scar = smoothstep(0.04, 0.0, s.cut_at - dot(p0, s.cut));
-    o.gone = none || sink >= 1.0 || max(near.x, max(near.y, near.z)) < 0.6;
+    o.gone = s.none || sink >= 1.0 || max(near.x, max(near.y, near.z)) < 0.6;
     return o;
 }
 
 struct CliffOut
 {
     float4 pos : SV_Position;
-    float3 n : NORMAL;
-    float2 open : OPEN;                 // height against the outer face (m); on the weathered face
-    nointerpolation float2 tint : TINT; // tone, hash
-    float3 view : VIEW;
+    float3 loc : LOC;                   // on the solid (m from its middle)
+    float3 view : VIEW;                 // from the eye (m)
+    float open : OPEN;                  // height against the outer face (m)
+    nointerpolation uint rock : ROCK;
 };
 
 [shader("vertex")]
 CliffOut vs_cliff(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
 {
     CliffOut o;
-    Rock r;
-    Point p = surface(vid, iid, true, r);
+    Point p = surface(vid, iid);
     o.pos = p.gone ? float4(0.0, 0.0, -1.0, 1.0) : mul(F.vp, float4(p.p, 1.0));
-    o.n = p.n;
+    o.loc = p.loc;
     o.view = p.p;
-    o.open = float2(p.s, p.scar);
-    uint3 h = pcg3d(uint3(r.seed, 1u, 0x41u));
-    o.tint = float2(float(r.seed & 7u), u01(h.y));
+    o.open = p.s;
+    o.rock = pick[iid];
     return o;
 }
 
 [shader("vertex")]
 float4 vs_cliff_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID) : SV_Position
 {
-    Rock r;
-    Point p = surface(vid, iid, false, r);
+    Point p = surface(vid, iid);
     return p.gone ? float4(0.0, 0.0, -1.0, 1.0) : mul(F.vp, float4(p.p, 1.0));
 }
 
@@ -239,16 +255,31 @@ struct CliffPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
 [shader("fragment")]
 CliffPixel fs_cliff(CliffOut i)
 {
-    float3 n = normalize(i.n);
-    // towards the eye: an interpolated normal past the silhouette would be lit from behind
-    float3 v = normalize(i.view);
+    Rock r = rocks[i.rock];
+    float dist = length(i.view), px = dist * F.cam_sub.w;
+    Solid s = solid(r, length(float3(r.mid - F.cam.xyz) / 512.0 - F.cam_sub.xyz), false);
+    uint which;
+    float3 w = face_normal(s, i.loc, max(s.edge, 0.7 * px), which);
+    // the relief's slopes, fading out before they get smaller than a pixel
+    float3 g = ROUGH.x * vgrad(r.mid, i.loc, 7u, 0x73u).xyz * smoothstep(0.12, 0.05, px);
+    if (px < 0.03) g += ROUGH.y * vgrad(r.mid, i.loc, 5u, 0x74u).xyz * smoothstep(0.03, 0.012, px);
+    g.z -= etched(r, i.loc.z).y * smoothstep(0.5, 0.8, length(w.xy)) * smoothstep(0.05, 0.02, px);
+    float3 n = normalize(w - (g - w * dot(g, w)));
+    // towards the eye: past the silhouette it would be lit from behind
+    float3 v = i.view / dist;
     n = normalize(n - v * max(dot(n, v) + 0.02, 0.0));
     float3 light = F.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, F.sun.xyz), 0.0) + F.sky.w * F.sky.rgb * (0.6 + 0.4 * dot(n, F.up.xyz));
     // sky between the blocks: closes with depth under the outer face
-    float open = 0.22 + 0.78 * exp(min(i.open.x + 0.15, 0.0) / 0.75);
-    // the block's stone, or the paler rock of a younger scar (app.slang CLIFF_TONE)
-    float t = i.tint.x;
-    uint tone = i.open.y > 0.5 && i.tint.y > 0.62 ? 7u : uint(t + 0.5);
+    float open = 0.22 + 0.78 * exp(min(i.open + 0.15, 0.0) / 0.75);
+    // the block's stone, the paler rock of a younger scar, or a dark streak where water runs
+    // down a steep face (app.slang CLIFF_TONE)
+    uint tone = r.seed & 7u;
+    if (which > 0u && which < CUTS && u01(pcg3d(uint3(r.seed, which, 0x42u)).x) > 0.6) tone = 7u;
+    float3 at = float3(r.mid) / 512.0 + i.loc;
+    float3 e1 = normalize(cross(F.up.xyz, float3(0.0, 0.0, 1.0))), e2 = cross(F.up.xyz, e1);
+    int3 run = int3(float3(dot(at, e1), dot(at, e2), dot(at, F.up.xyz) * 0.06) * 512.0);
+    float streak = vgrad(run, 0.0, 7u, 0x75u).w + 0.6 * vgrad(run * 3, 0.0, 7u, 0x76u).w;
+    if (streak > 0.42 + 0.9 * max(dot(n, F.up.xyz) - 0.25, 0.0) && tone != 7u) tone = 0u;
     CliffPixel o;
     float code = min(floor(open * 31.0 + 0.5) * 8.0 + float(tone), 254.0);
     o.color = float4(saturate(float3(0.30, 0.26, 0.21) * light), code / 255.0);

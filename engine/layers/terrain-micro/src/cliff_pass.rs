@@ -28,7 +28,7 @@ const PAGE: usize = 128;
 const PAGES: usize = 8192;
 const PICKS: usize = 400_000;
 /// Quads per face edge (cliff.slang `LOD_N`).
-const LOD_N: [u32; 6] = [80, 36, 16, 7, 3, 1];
+const LOD_N: [u32; 6] = [48, 20, 10, 4, 2, 1];
 /// Smallest size on screen (px) for each grid.
 const LOD_PX: [f32; 5] = [500.0, 170.0, 64.0, 26.0, 9.0];
 /// A 2 m block is this many pixels where the blocks have sunk into the terrain.

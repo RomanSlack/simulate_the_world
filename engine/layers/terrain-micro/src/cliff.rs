@@ -360,11 +360,17 @@ impl Cliffs {
         }
         if l >= 3 {
             let q = mid + bend(mid);
-            let here = p.at(q);
+            let mut here = p.at(q);
+            // over a crest or beside a rib the ground is farther than its slope says
+            here.s += p.at(q - here.n * here.s).s.max(0.0);
             let ext = half.dot(here.n.abs());
             // slack: the ground is not flat across a big block
             let slack = if l == 3 { 3.5 } else { 0.0 };
             if here.s - ext > RISE_MAX + slack || here.s + ext < -0.1 - slack {
+                return;
+            }
+            // a block of 6 to 9 m that does not reach into the ground would hang in the air
+            if l == 3 && here.s - ext > -0.3 {
                 return;
             }
             let rise = Self::rise(here.wall, c.jump);
@@ -373,7 +379,7 @@ impl Cliffs {
             }
             // half of the calm blocks' share again stays in one piece (joints.rs: 40% are calm)
             let calm = (c.h[2] >> 24) < 128;
-            let whole = l == 3 && calm && half.max_element() < 5.0 && ext < 3.2 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
+            let whole = l == 3 && calm && half.max_element() < 3.2 && ext < 2.0 && here.s - 0.35 * ext < rise && here.s + ext > 0.0;
             if l == 4 || whole {
                 let inside = here.at.x >= 0.0 && here.at.y >= 0.0 && here.at.x < N as f64 && here.at.y < N as f64;
                 let own = pcg3d([c.h[0], c.h[1], 0x79]).map(u01);
