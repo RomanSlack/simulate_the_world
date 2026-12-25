@@ -737,7 +737,8 @@ struct Shared {
     cover: wgpu::TextureView,
     linear: wgpu::Sampler,
     detail: wgpu::ComputePipeline,
-    bake: wgpu::ComputePipeline,
+    /// Page cache only (54 ms to create on an RTX 3090).
+    bake: Option<wgpu::ComputePipeline>,
     frame: wgpu::Buffer,
     octs: wgpu::Buffer,
     page_table: wgpu::Buffer,
@@ -840,7 +841,7 @@ impl Materials {
                 ..Default::default()
             }),
             detail: pipe("detail_main"),
-            bake: pipe("bake_main"),
+            bake: (mode == Mode::Pvt).then(|| pipe("bake_main")),
             frame: buffer(gpu, "materials.frame", std::mem::size_of::<MatFrame>() as u64, B::UNIFORM | B::COPY_DST),
             octs,
             page_table: buffer(gpu, "materials.page_table", n, B::STORAGE | B::COPY_DST),
@@ -1182,11 +1183,12 @@ impl Pass for BakePass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
+        let bake = sh.bake.as_ref().expect("registered with the page cache");
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(BAKE_PASS),
-                layout: &sh.bake.get_bind_group_layout(0),
+                layout: &bake.get_bind_group_layout(0),
                 entries: &[
                     bentry(0, &sh.frame),
                     bentry(1, &sh.octs),
@@ -1202,7 +1204,7 @@ impl Pass for BakePass {
         }
         let tiles = (sh.cfg.page + 1).div_ceil(8);
         let mut c = ctx.compute();
-        c.set_pipeline(&sh.bake);
+        c.set_pipeline(bake);
         c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         c.dispatch_workgroups(tiles * tiles, n, 1);
     }
