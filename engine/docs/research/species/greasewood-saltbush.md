@@ -14,7 +14,7 @@ Agent `sp-greasewood-saltbush`, 2026-12-25. Code: `layers/shrubs/src/forms/greas
 | Crown diameter over height, median of sites | 1.32 | 1.68 | 1.23 | | d [1] |
 | Crown at the median height in the code | 1.25 | 0.47 | 0.98 | m | d: ratio x height |
 | Shrub cover of its own community, Utah Lake, 1,380 m | 28.9 +- 14.6 (19 sites) | 16.8 +- 8.7 (15 sites) | not found | % | m [11] Table 2, species cover |
-| All shrubs together in those communities | 20.3 +- 10.1 | 14.1 +- 6.0 | | % | m [11] Table 1 or 3; lower than the species values beside it, the paper's two methods differ |
+| All shrubs together in those communities | 20.3 +- 10.1 | 14.1 +- 6.0 | | % | m [11] Table 3; lower than its Table 2 for one species above, and I found no reason given |
 | Cover elsewhere | 10 to 20, 15 to 25, 30 to 40 [2]; 4.4 to 29.5 [3] | 22, all higher plants, Curlew Valley, Utah [12] | | % | m |
 | **Cover in the code** | 0.24 | 0.16 | 0.02 | | greasewood e inside the ranges, shadscale m, fourwing d from its density |
 | Plants | 0.52, Utah clay [3] | 0.22 (0.01 to 0.40), densest site 0.95 [1] | under 0.05 [1] | per m2 | m |
@@ -82,7 +82,7 @@ If the shader keeps one plant per cell, the shares that reach the measured cover
 | greasewood | shift 10 and 12, as now | 1.41 m2 | 0.24 / (1.41 / 4.8 + 1.41 / 3.1) = 0.32 |
 | shadscale | shift 9 and 11, half as wide | 0.19 m2 | 0.16 / (0.19 / 1.2 + 0.19 / 0.77) = 0.39 |
 
-`SHRUB_H` 2.2 for greasewood stands (the march gets longer: measure the cost), and `rad` is capped at 0.47 of the cell, 0.83 m in the turned lattice, which trims greasewood taller than about 1.25 m. Colour, sizes and cover must change together: a green plant at 4% cover will not be seen.
+`SHRUB_H` 2.2 for greasewood stands (the march gets longer: measure the cost), and `rad` is capped at 0.47 of the cell, 0.83 m in the turned lattice, which trims greasewood taller than about 1.25 m. Hue as a factor on the present `sage` ratio, crown_rgb over the measured sagebrush crown 0.094 / 0.078 / 0.049 (d): greasewood 0.51 / 0.63 / 0.55 in early June, 0.69 / 0.71 / 0.59 in late August, 0.69 / 0.67 / 0.80 bare in winter; shadscale 1.02 / 1.09 / 0.90 and 0.93 / 0.96 / 0.88. Colour, sizes and cover must change together: a green plant at 4% cover will not be seen.
 
 ## Tests
 
