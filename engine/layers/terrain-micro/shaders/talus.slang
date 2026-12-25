@@ -10,6 +10,7 @@ struct TalusFrame
     float4 sun;     // direction, w intensity
     float4 sky;     // rgb, w ambient
     float4 up;      // vertical at the camera, w: pixel angle (rad)
+    uint4 opt;      // x: 0 the view, 1 the sun map
 };
 struct TalusBlock
 {
@@ -17,15 +18,21 @@ struct TalusBlock
     float4 q;               // axes as a quaternion
     float3 half; uint kind; // half axes (m); archetype | lithology << 8 | age << 16 | tone << 24
 };
-struct TalusVertex { float4 p; float4 n; };
+struct TalusVertex { float p[3]; float face; float n[3]; float edge; uint bucket; };
 
 [[vk::binding(0, 0)]] ConstantBuffer<TalusFrame> F;
 [[vk::binding(1, 0)]] StructuredBuffer<TalusBlock> blocks;
 [[vk::binding(2, 0)]] StructuredBuffer<TalusVertex> verts;
-[[vk::binding(3, 0)]] StructuredBuffer<float4> pages;   // page centre - camera (m), w unused
+// This frame's pages: xyz centre - camera (m, as float), w: slot | blocks << 15 | mesh level << 22
+// | in view << 24 | shades << 25 (talus_pass.rs)
+[[vk::binding(3, 0)]] StructuredBuffer<uint4> pages;
+// Blocks to draw (page << 6 | block), sorted into one bucket per archetype and mesh level
+[[vk::binding(4, 0)]] StructuredBuffer<uint> picked;
+[[vk::binding(5, 0)]] StructuredBuffer<uint> starts;
 
-static const uint PAGE = 64u;                 // pass.rs PAGE
-static const uint STRIDE = 3u * (3200u + 560u + 84u + 44u); // block_shape.rs LOD_TRIS
+static const uint PAGE = 64u;       // talus_pass.rs PAGE
+static const uint BUCKETS = 320u;   // block_shape.rs ARCHETYPES x LOD_TRIS
+static const uint NONE = 0xffffffffu;
 // A block shrinks into the ground between this size on screen (px) and twice it
 float px_gone(float b) { return b >= 0.57 ? 1.3 : 2.5; } // b axis (m); talus_pass.rs px_gone
 
@@ -40,43 +47,120 @@ struct TalusOut
 
 float3 spin(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
-float4 place(uint vid, uint iid, out TalusBlock b, out float3 n, out float2 face)
+float shrink(TalusBlock b, float3 c)
 {
-    b = blocks[iid];
-    float3 c = b.p + pages[iid / PAGE].xyz;
     float px = 2.0 * b.half.y / (max(length(c), 1e-3) * F.up.w);
     float gone = px_gone(2.0 * b.half.y);
-    float s = smoothstep(gone, 2.0 * gone, px);
-    n = float3(0.0, 0.0, 1.0);
-    face = 0.0;
-    if (s <= 0.0)
-        return float4(0.0, 0.0, -1.0, 1.0);
-    TalusVertex v = verts[(b.kind & 255u) * STRIDE + vid];
-    n = normalize(spin(b.q, v.n.xyz / b.half));
-    face = float2(v.p.w, v.n.w);
-    return mul(F.vp, float4(c + spin(b.q, v.p.xyz * b.half * s), 1.0));
+    return smoothstep(gone, 2.0 * gone, px);
+}
+
+float4 place(uint vid, uint iid, out uint kind, out float3 n, out float2 face)
+{
+    TalusVertex v = verts[vid];
+    uint id = picked[starts[v.bucket] + iid];
+    uint4 page = pages[id >> 6u];
+    TalusBlock b = blocks[(page.w & 32767u) * PAGE + (id & 63u)];
+    float3 c = b.p + asfloat(page.xyz);
+    kind = b.kind;
+    n = normalize(spin(b.q, float3(v.n[0], v.n[1], v.n[2]) / b.half));
+    face = float2(v.face, v.edge);
+    return mul(F.vp, float4(c + spin(b.q, float3(v.p[0], v.p[1], v.p[2]) * b.half * shrink(b, c)), 1.0));
 }
 
 [shader("vertex")]
 TalusOut vs_talus(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
 {
     TalusOut o;
-    TalusBlock b;
+    uint kind;
     float2 face;
-    o.pos = place(vid, iid, b, o.n, face);
+    o.pos = place(vid, iid, kind, o.n, face);
     o.edge = face.y;
-    o.lith = (b.kind >> 8u) & 255u;
-    o.tint = float4(float(b.kind >> 24u) / 255.0, face, float((b.kind >> 16u) & 255u) / 255.0);
+    o.lith = (kind >> 8u) & 255u;
+    o.tint = float4(float(kind >> 24u) / 255.0, face, float((kind >> 16u) & 255u) / 255.0);
     return o;
 }
 
 [shader("vertex")]
 float4 vs_talus_sun(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID) : SV_Position
 {
-    TalusBlock b;
+    uint kind;
     float3 n;
     float2 face;
-    return place(vid, iid, b, n, face);
+    return place(vid, iid, kind, n, face);
+}
+
+// Picks the blocks that can show, so the vertex shader runs only for those and only on real
+// triangles: count per bucket, lay the buckets out, fill them. All three clean up behind them.
+[[vk::binding(6, 0)]] RWStructuredBuffer<uint> out_picked;
+[[vk::binding(7, 0)]] RWStructuredBuffer<uint> out_starts;
+[[vk::binding(8, 0)]] RWStructuredBuffer<uint> args;    // five words per bucket: an indexed draw
+[[vk::binding(9, 0)]] RWStructuredBuffer<uint> tally;   // blocks per bucket, then blocks placed
+[[vk::binding(10, 0)]] StructuredBuffer<uint2> ranges;  // per bucket: indices, first index
+
+bool outside(float4 plane, float3 c, float reach)
+{
+    return dot(plane.xyz, c) + plane.w < -reach * length(plane.xyz);
+}
+
+uint bucket(uint ref, uint k)
+{
+    uint4 page = pages[ref];
+    uint found = NONE;
+    if (k < ((page.w >> 15u) & 127u) && ((page.w >> (24u + F.opt.x)) & 1u) != 0u)
+    {
+        TalusBlock b = blocks[(page.w & 32767u) * PAGE + k];
+        float3 c = b.p + asfloat(page.xyz);
+        float s = shrink(b, c);
+        float reach = 1.5 * s * length(b.half);
+        float4 x = F.vp[0], y = F.vp[1], w = F.vp[3];
+        bool off = s <= 0.0 || outside(w + x, c, reach) || outside(w - x, c, reach) || outside(w + y, c, reach) || outside(w - y, c, reach);
+        // a stone in the sun map is a few texels wide: the two coarse meshes only
+        uint lod = max((page.w >> 22u) & 3u, 2u * F.opt.x);
+        found = off ? NONE : (b.kind & 255u) * 4u + lod;
+    }
+    return found;
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_count(uint3 id : SV_GroupID, uint k : SV_GroupIndex)
+{
+    uint b = bucket(id.x, k);
+    if (b != NONE)
+        InterlockedAdd(tally[b], 1u);
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void cs_layout()
+{
+    uint sum = 0u;
+    for (uint b = 0u; b < BUCKETS; ++b)
+    {
+        uint n = tally[b];
+        args[b * 5u] = ranges[b].x;
+        args[b * 5u + 1u] = n;
+        args[b * 5u + 2u] = ranges[b].y;
+        args[b * 5u + 3u] = 0u;
+        args[b * 5u + 4u] = 0u;
+        out_starts[b] = sum;
+        tally[b] = 0u;
+        tally[BUCKETS + b] = 0u;
+        sum += n;
+    }
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_fill(uint3 id : SV_GroupID, uint k : SV_GroupIndex)
+{
+    uint b = bucket(id.x, k);
+    if (b != NONE)
+    {
+        uint at;
+        InterlockedAdd(tally[BUCKETS + b], 1u, at);
+        out_picked[out_starts[b] + at] = id.x << 6u | k;
+    }
 }
 
 // Mean reflectance of the weathered faces (the means of geology's rockface.slang palettes)

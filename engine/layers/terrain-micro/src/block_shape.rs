@@ -8,13 +8,14 @@
 //!
 //! Every archetype and every detail level is a pure function of its index.
 
+use std::collections::HashMap;
+
 use glam::Vec3;
 
 pub const ANGULAR: usize = 56;
 pub const ROUNDED: usize = 24;
 pub const ARCHETYPES: usize = ANGULAR + ROUNDED;
-/// Triangles per detail level. Meshes are padded to these with empty triangles, so any run of
-/// instances is one non-indexed draw whatever its mix of archetypes.
+/// Most triangles of any archetype per detail level.
 pub const LOD_TRIS: [usize; 4] = [3200, 560, 84, 44];
 
 #[repr(C)]
@@ -342,8 +343,37 @@ pub fn mesh(kind: usize, lod: usize) -> Vec<Vertex> {
         }
     }
     assert!(out.len() <= 3 * LOD_TRIS[lod], "archetype {kind} lod {lod}: {} triangles", out.len() / 3);
-    out.resize(3 * LOD_TRIS[lod], Vertex::default());
     out
+}
+
+/// Every archetype at every level as one vertex list without repeats and one index list, and per
+/// archetype and level (index count, first index).
+pub struct Meshes {
+    pub verts: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    pub ranges: Vec<[u32; 2]>,
+}
+
+pub fn meshes() -> Meshes {
+    let mut m = Meshes { verts: Vec::new(), indices: Vec::new(), ranges: Vec::new() };
+    for kind in 0..ARCHETYPES {
+        for lod in 0..LOD_TRIS.len() {
+            let (first, mut seen) = (m.indices.len(), HashMap::new());
+            for t in mesh(kind, lod).chunks_exact(3) {
+                if t[0].p[..3] == t[1].p[..3] || t[1].p[..3] == t[2].p[..3] || t[2].p[..3] == t[0].p[..3] {
+                    continue; // no area
+                }
+                for v in t {
+                    m.indices.push(*seen.entry(bytemuck::cast::<Vertex, [u32; 8]>(*v)).or_insert_with(|| {
+                        m.verts.push(*v);
+                        m.verts.len() as u32 - 1
+                    }));
+                }
+            }
+            m.ranges.push([(m.indices.len() - first) as u32, first as u32]);
+        }
+    }
+    m
 }
 
 type Pn = (Vec3, Vec3);
@@ -377,7 +407,6 @@ fn split(f: &mut impl FnMut(Pn, Pn, Pn), a: Pn, b: Pn, c: Pn, max: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     /// Every mesh is closed (each edge met once each way, up to T-free matching of positions),
     /// has positive volume and fits its half axes.
@@ -386,7 +415,7 @@ mod tests {
         for kind in 0..ARCHETYPES {
             for (lod, tris) in LOD_TRIS.into_iter().enumerate() {
                 let m = mesh(kind, lod);
-                assert_eq!(m.len(), 3 * tris);
+                assert!(m.len() <= 3 * tris);
                 let mut e: HashMap<([i32; 3], [i32; 3]), i32> = HashMap::new();
                 let mut vol = 0.0;
                 let key = |v: &Vertex| [0, 1, 2].map(|k| (v.p[k] * 4096.0).round() as i32);
