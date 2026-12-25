@@ -70,6 +70,7 @@ pub const LIMB: u32 = 1;
 pub const BROKEN: u32 = 2;
 pub const SOIL: u32 = 3;
 pub const ROOT: u32 = 4;
+pub const DRIFT: u32 = 5;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -266,10 +267,10 @@ pub fn build(shape: Shape, variant: usize, lod: usize) -> Mesh {
         Shape::SnagBoughs => snag(&mut m, &mut g, lod, variant, 1),
         Shape::SnagPole => snag(&mut m, &mut g, lod, variant, 2),
         Shape::SnagAspen => aspen(&mut m, &mut g, lod, variant),
-        Shape::LogBoughs => log(&mut m, &mut g, lod, LogForm { flat: 1.0, lump: 0.04, jag: 1.6, stubs: 34, reach: (2.0, 12.0) }),
-        Shape::LogStubs => log(&mut m, &mut g, lod, LogForm { flat: 0.97, lump: 0.05, jag: 1.8, stubs: 14, reach: (0.4, 3.0) }),
-        Shape::LogWorn => log(&mut m, &mut g, lod, LogForm { flat: 0.86, lump: 0.10, jag: 1.3, stubs: 4, reach: (0.2, 0.9) }),
-        Shape::LogSunken => log(&mut m, &mut g, lod, LogForm { flat: 0.55, lump: 0.24, jag: 1.6, stubs: 0, reach: (0.0, 0.0) }),
+        Shape::LogBoughs => log(&mut m, &mut g, lod, LogForm { flat: 1.0, lump: 0.04, jag: 1.6, drift: false, stubs: 34, reach: (2.0, 12.0) }),
+        Shape::LogStubs => log(&mut m, &mut g, lod, LogForm { flat: 0.97, lump: 0.05, jag: 1.8, drift: true, stubs: 14, reach: (0.4, 3.0) }),
+        Shape::LogWorn => log(&mut m, &mut g, lod, LogForm { flat: 0.86, lump: 0.10, jag: 1.3, drift: true, stubs: 4, reach: (0.2, 0.9) }),
+        Shape::LogSunken => log(&mut m, &mut g, lod, LogForm { flat: 0.55, lump: 0.24, jag: 1.6, drift: true, stubs: 0, reach: (0.0, 0.0) }),
         Shape::Plate => plate(&mut m, &mut g, lod),
         Shape::Stump => stump(&mut m, &mut g, lod, variant),
         Shape::Branch => branch(&mut m, &mut g, lod),
@@ -304,7 +305,7 @@ fn snag(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize, stage: usize) {
     let ends = [None, Some(Break::new(g, if snapped { 2.6 } else { 0.5 }))];
     m.stem(&StemShape { xs: &xs, sides, radius: &radius, mid: &mid, flat: 1.0, foot: SNAG_R, ends });
 
-    let reach = [0.115, 0.085, 0.035][stage];
+    let reach = [0.115, 0.085, 0.055][stage];
     let step = [0.021, 0.026, 0.030][stage];
     let mut x = [0.07, 0.10, 0.14][stage];
     let mut az = g.range(0.0, TAU);
@@ -313,7 +314,7 @@ fn snag(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize, stage: usize) {
         az += 2.4;
         for k in 0..n {
             let a = az + k as f32 / n as f32 * TAU + g.range(-0.4, 0.4);
-            let gone = [0.12, 0.30, 0.42][stage];
+            let gone = [0.12, 0.28, 0.22][stage];
             if g.f() < gone {
                 continue;
             }
@@ -323,7 +324,7 @@ fn snag(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize, stage: usize) {
             let keep = match stage {
                 0 => if g.f() < 0.25 { g.range(0.3, 0.8) } else { 1.0 },
                 1 => g.range(0.15, 0.9),
-                _ => g.range(0.10, 0.9) * g.f(),
+                _ => 0.12 + 0.75 * g.f() * g.f(),
             };
             let len = (full * keep).max(0.004);
             let [my, mz] = mid(x);
@@ -401,10 +402,42 @@ fn aspen(m: &mut Mesh, g: &mut Rng, lod: usize, variant: usize) {
     }
 }
 
+/// Two low strips along a log, heights over the ground (the shader puts them there: how deep a
+/// log lies follows its decay); the shader frays the outer edge.
+fn drift(m: &mut Mesh, g: &mut Rng, rows: usize) {
+    const COLS: usize = 4;
+    for s in [1.0f32, -1.0] {
+        let ph: [f32; 3] = std::array::from_fn(|_| g.range(0.0, TAU));
+        let point = |x: f32, q: f32| {
+            let wide = 1.0 + 0.35 * (9.0 * x + ph[0]).sin() + 0.25 * (23.0 * x + ph[1]).sin();
+            let high = 0.30 + 0.16 * (13.0 * x + ph[2]).sin();
+            vec3(x, s * (0.5 + q * (0.5 + wide)), high * (1.0 - q).powf(1.4) + 0.05 - 0.14 * q * q)
+        };
+        let mut prev = None;
+        for i in 0..=rows {
+            let x = 0.02 + 0.96 * i as f32 / rows as f32;
+            let base = m.vtx.len() as u32;
+            for k in 0..=COLS {
+                let q = k as f32 / COLS as f32;
+                let p = point(x, q);
+                let dq = point(x, (q + 0.1).min(1.0)) - point(x, (q - 0.1).max(0.0));
+                let n = vec3(0.0, -dq.z, dq.y) * s;
+                m.vtx.push(Vertex { at: [p.x, p.y, p.z, 0.0], out: i8n(Vec3::Z), nrm: i8n(n), rad: 0.0, uv: [p.y, q], foot: 1.0, mat: DRIFT });
+            }
+            if let Some(p) = prev {
+                if s > 0.0 { m.band(base, p, COLS as u32) } else { m.band(p, base, COLS as u32) }
+            }
+            prev = Some(base);
+        }
+    }
+}
+
 struct LogForm {
     flat: f32,
     lump: f32,
     jag: f32,
+    /// Needles and soil drifted against the sides.
+    drift: bool,
     stubs: usize,
     reach: (f32, f32),
 }
@@ -420,6 +453,9 @@ fn log(m: &mut Mesh, g: &mut Rng, lod: usize, f: LogForm) {
     let xs: Vec<f32> = (0..=rings).map(|k| k as f32 / rings as f32).collect();
     let ends = [Some(Break::new(g, f.jag)), Some(Break::new(g, f.jag * 1.2))];
     m.stem(&StemShape { xs: &xs, sides, radius: &radius, mid: &mid, flat: f.flat, foot: 1.0, ends });
+    if f.drift && lod < 2 {
+        drift(m, g, [40, 12][lod]);
+    }
     // in whorls, as they grew; none below, where the trunk lies on them or they broke
     let mut x = 0.03;
     let whorl = 3.4 / f.stubs.max(1) as f32;

@@ -366,7 +366,7 @@ fn snag_item(t: &Snag, turn: glam::Mat3, anchor: Vec3) -> Item {
     let old = if v == 1 || v == 3 { 0.35 } else { 0.0 };
     let (shape, decay) = match u + old {
         x if x < 0.40 => (Shape::SnagTwiggy, 0.05 + 0.15 * w),
-        x if x < 0.80 => (Shape::SnagBoughs, 0.18 + 0.20 * w),
+        x if x < 0.90 => (Shape::SnagBoughs, 0.18 + 0.20 * w),
         _ => (Shape::SnagPole, 0.32 + 0.25 * w),
     };
     let a = w * std::f32::consts::TAU;

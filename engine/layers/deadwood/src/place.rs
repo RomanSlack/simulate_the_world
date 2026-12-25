@@ -94,7 +94,7 @@ const CELL: u32 = 12;
 const SLOTS: u32 = 4;
 /// Cells of branches (1.1 m), their slots and reach.
 const BRANCH_CELL: u32 = 9;
-const BRANCH_SLOTS: u32 = 4;
+const BRANCH_SLOTS: u32 = 6; // the largest load, in the fullest heap under the densest stand, stays below one per slot
 const BRANCH_REACH_M: f64 = 32.0;
 /// Branch pieces: length (m, assumed) and thick end 30 mm x 2.4^u; thin end 0.55 of it. The mean
 /// section turns the measured volume into a count (4.76 / ln 5.76 is the mean of 2.4^2u).
@@ -426,7 +426,15 @@ impl Ctx<'_> {
                         3 => Shape::LogWorn,
                         _ => Shape::LogSunken,
                     };
-                    out.push(self.item(shape, qa, v.length(), v.normalize_or(Vec3::X), r, q[3], decay, kind, reach(r[0])));
+                    let mut it = self.item(shape, qa, v.length(), v.normalize_or(Vec3::X), r, q[3], decay, kind, reach(r[0]));
+                    // rolled with the ground, which its drift lies on
+                    if let Some(p) = self.at(m[0] - d[1] * units(0.6) / 1024, m[1] + d[0] * units(0.6) / 1024) {
+                        let (axis, side) = (Vec3::from_slice(&it.axis), Vec3::from_slice(&it.side));
+                        let across = (p - pm).as_vec3();
+                        let across = (across - axis * across.dot(axis)).normalize_or(side);
+                        it.side = (if across.dot(side) < 0.0 { -across } else { across }).extend(r[1]).to_array();
+                    }
+                    out.push(it);
                 }
             }
             x = end + if class > 1 { 0.05 + 0.25 * r01(q[0].rotate_left(9)) } else { 0.02 };

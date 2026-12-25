@@ -27,7 +27,7 @@ struct Item
 [[vk::binding(1, 0)]] StructuredBuffer<Item> items;
 [[vk::binding(2, 0)]] StructuredBuffer<uint> list;
 
-static const uint STEM = 0u, LIMB = 1u, BROKEN = 2u, SOIL = 3u, ROOT = 4u;
+static const uint STEM = 0u, LIMB = 1u, BROKEN = 2u, SOIL = 3u, ROOT = 4u, DRIFT = 5u;
 static const uint LOG0 = 4u, PLATE = 8u, STUMP = 9u, BRANCH = 10u, PIT = 11u, GNARLED = 12u;
 
 struct VIn
@@ -71,6 +71,9 @@ VOut wood_vs(VIn i, uint inst : SV_VulkanInstanceID)
     uint shape = p.info.x / 4u;
     float R = lerp(p.axis.w, p.side.w, saturate(shape < LOG0 || shape == GNARLED ? 0.0 : i.at.x));
     float3 A = p.axis.xyz, B = p.side.xyz, C = cross(A, B);
+    float decay = float(p.info.z & 255u) / 255.0;
+    if (i.mat == DRIFT)
+        i.at.z -= 0.55 - 0.9 * decay * decay; // the ground under the axis: place.rs `sink`
     float3 c = p.pos.xyz + F.anchor.xyz + A * (i.at.x * p.pos.w + i.at.w * R) + B * (i.at.y * R) + C * (i.at.z * R);
     // A branch thinner than a pixel is drawn a pixel wide, and as many fewer of them: the rank
     // decides which. Trunks are always there.
@@ -83,7 +86,7 @@ VOut wood_vs(VIn i, uint inst : SV_VulkanInstanceID)
     float3 q = c + (A * i.dir.x + B * i.dir.y + C * i.dir.z) * (gone ? 0.0 : r);
     VOut o;
     o.pos = mul(F.view_proj, float4(q.x * F.enu_e.xyz + q.y * F.enu_n.xyz + q.z * F.enu_u.xyz, 1.0));
-    if (gone)
+    if (gone || (i.mat == DRIFT && (decay < 0.4 || F.sun_w.w > 0.5))) // fresh ones are propped up, nothing lies against them
         o.pos = float4(0.0, 0.0, -1.0, 1.0);
     o.n = A * i.nrm.x + B * i.nrm.y + C * i.nrm.z;
     o.wp = q;
@@ -118,7 +121,7 @@ static const float3 SILVER = float3(0.256, 0.227, 0.184);
 static const float3 FRESH = float3(0.363, 0.204, 0.110);
 static const float3 TWIG = float3(0.157, 0.127, 0.098);
 static const float3 MOSSY = float3(0.105, 0.088, 0.063);
-static const float3 ROT = float3(0.150, 0.080, 0.040);  // brown cubical rot, by eye
+static const float3 ROT = float3(0.128, 0.080, 0.046);  // brown cubical rot, by eye
 static const float3 DUFF = float3(0.135, 0.090, 0.055); // old needles (litter_fir, darker)
 
 float3 bark_of(uint kind)
@@ -249,11 +252,27 @@ Lit wood_fs(VOut i)
         ao = mat == SOIL ? 0.62 + 0.3 * saturate(a + 0.5 * b) : 0.8;
         if (shape == PIT)
         {
+            if (i.size.z + 0.22 * a + 0.12 * b > 0.86)
+                discard;
             // the middle is the deep part; needles drift in over the years
             ao *= lerp(0.30, 1.0, smoothstep(0.05, 0.70, i.size.z));
             rho = lerp(rho, DUFF, saturate(0.55 + decay + 0.4 * b));
         }
         n = normalize(ng + 0.55 * (dx * 0.0 + float3(a, b, c) * 0.6));
+    }
+    else if (mat == DRIFT)
+    {
+        // Needles, crumbs of bark and soil, thinning out over a frayed edge.
+        float2 q = float2(i.uv.y, i.uv.x * i.foot);
+        float near = 1.0 - smoothstep(0.004, 0.02, fp);
+        float a = vnoise(q * 9.0, 4096, seed + 1u), b = vnoise(q * 31.0, 4096, seed + 2u);
+        float c = near * vnoise(float2(q.x + 0.7 * q.y, q.y - 0.7 * q.x) * float2(60.0, 420.0), 65536, seed + 3u);
+        float d = near * vnoise(float2(q.x - 0.9 * q.y, q.y + 0.9 * q.x) * float2(420.0, 60.0), 65536, seed + 4u);
+        if (i.size.z + 0.34 * a + 0.22 * b + 0.16 * max(c, d) > 0.60)
+            discard;
+        rho = DUFF * (0.80 + 0.30 * a + 0.25 * b + 0.45 * max(c, d));
+        ao = lerp(0.40, 1.0, smoothstep(0.0, 0.5, i.size.z));
+        n = normalize(ng + 0.35 * float3(c, d, 0.0) + 0.15 * float3(a, b, 0.0));
     }
     else
     {
@@ -304,7 +323,7 @@ Lit wood_fs(VOut i)
         float3 bare = shape < 3u ? lerp(float3(0.170, 0.150, 0.130), SILVER, 0.3 * silver) : lerp(GREY, SILVER, silver);
         bare = lerp(FRESH * 0.62, bare, smoothstep(0.03, 0.14, decay + 0.05 * streak));
         float rot = lying || shape == STUMP ? smoothstep(0.52, 0.84, decay + 0.16 * streak + 0.12 * (0.5 - up)) : 0.0;
-        bare = lerp(bare, ROT, rot * 0.85);
+        bare = lerp(bare, ROT, rot * lerp(0.85, 0.45, up)); // the sunny top stays grey
         bare *= (1.0 + 0.20 * s.fib + 0.18 * streak) * (1.0 - 0.72 * keep * (s.bark < 0.5 ? 1.0 : 0.0)) * (1.0 - 0.5 * s.cube);
         float3 bark = bark_of(kind) * (kind == 3u ? lerp(1.0, 0.10, s.crack) : 1.12 - 0.42 * s.crack) * (1.0 + 0.2 * streak);
         rho = lerp(bare, bark, s.bark);
