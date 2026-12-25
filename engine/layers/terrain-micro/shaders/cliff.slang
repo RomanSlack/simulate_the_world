@@ -309,12 +309,11 @@ CliffPixel fs_cliff(CliffOut i)
     // sky between the blocks: closes with depth under the outer face
     float open = 0.22 + 0.78 * exp(min(i.open + 0.15, 0.0) / 0.75);
     // what this face has been through (rockface.slang past, in sevenths): 0 a fresh break, 2 grey,
-    // 3 iron stain, 4 dark varnish, up to 7 lichen crust. Blocks of one mass are alike.
-    static const uint PAST[8] = { 5u, 3u, 2u, 2u, 2u, 2u, 2u, 2u };
-    uint past = PAST[r.seed & 7u];
-    if ((r.seed & 7u) > 2u)
+    // 3 iron stain, 4 dark varnish, up to 7 lichen crust.
+    // Two masses in seven are iron red all over, the others change with the wall, over a few metres.
+    uint past = 3u;
+    if ((r.seed & 7u) > 1u)
     {
-        // most masses change with the wall around them, over a few metres
         float stain = vgrad(r.mid, i.loc, 10u, 0x80u).w + 0.35 * vgrad(r.mid, i.loc, 7u, 0x81u).w;
         past = stain > 0.12 ? 3u : stain < -0.38 ? 5u : 2u;
     }
