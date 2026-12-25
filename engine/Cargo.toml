@@ -85,3 +85,6 @@ opt-level = 3
 # geology tests average the joint network over 10^5 to 10^6 points.
 [profile.dev.package.stw-geology]
 opt-level = 3
+# materials tests ray trace crowns to check `veg_aggregate`.
+[profile.dev.package.stw-materials]
+opt-level = 3
