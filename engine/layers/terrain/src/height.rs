@@ -120,7 +120,9 @@ impl Terrain {
         Ok(Terrain {
             store: PageStore::open(&PageStore::default_dir())?,
             ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3),
-            albedo: if doy.is_some_and(|d| crate::albedo::AUTUMN.contains(&d)) { AlbedoStore::open_autumn(&dir) } else { AlbedoStore::open(&dir) }.ok(),
+            albedo: if doy.is_some_and(|d| crate::albedo::AUTUMN.contains(&d)) { AlbedoStore::open_autumn(&dir) } else { AlbedoStore::open(&dir) }
+                .map_err(|e| crate::pages::warn_once(format!("no land albedo, land is neutral grey: {e}")))
+                .ok(),
         })
     }
 

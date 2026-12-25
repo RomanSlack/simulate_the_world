@@ -164,13 +164,15 @@ pub fn species_gpu(cured: [f32; 2]) -> Vec<SpeciesGpu> {
 }
 
 /// Mean leaf reflectance a clump shows: leaves (green and cured) and culms by their counts.
-/// d(clump_reflectance) / d(cured_share).
+/// d(clump_reflectance) / d(cured_share) for the dry patches; none on ground that stays moist.
 pub fn clump_cure_slope(s: &Species) -> [f32; 3] {
+    if s.cured_share < 0.0 { [0.0; 3] } else { leaf_cure_slope(s) }
+}
+
+/// The same for the season, which dries moist ground too.
+fn leaf_cure_slope(s: &Species) -> [f32; 3] {
     let nl = s.leaves as f32 * s.leaf_m * s.width_m;
     let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
-    if s.cured_share < 0.0 {
-        return [0.0; 3];
-    }
     std::array::from_fn(|c| (s.cured[c] - s.green[c]) * (1.0 - WEATHERED_SHARE) * nl / (nl + nc))
 }
 
@@ -217,8 +219,11 @@ pub fn profiles_gpu(cell_area_m2: f64, cured: [f32; 2]) -> Vec<ProfileGpu> {
                 round += wk * s.involute as u32 as f32;
                 let cr = clump_reflectance(s);
                 let cs = clump_cure_slope(s);
+                let season = leaf_cure_slope(s);
+                // The share the blades show: a negative one is a reserve that dries first.
+                let more = (s.cured_share + (1.0 - s.cured_share) * dry).max(0.0) - s.cured_share.max(0.0);
                 for c in 0..3 {
-                    refl[c] += wk * a * (cr[c] + cs[c] * (1.0 - s.cured_share) * dry);
+                    refl[c] += wk * a * (cr[c] + season[c] * more);
                     cure[c] += wk * a * cs[c];
                 }
                 wsum += wk * a;
@@ -248,4 +253,11 @@ fn riparian_mix_depends_on_community() {
     }
     assert_eq!(community_profile("Inter-Mountain Basins Montane Riparian Systems"), Some((1, 255)));
     assert_eq!(community_profile("Greasewood"), Some((2, 255)));
+}
+
+#[test]
+fn every_canopy_is_straw_once_cured() {
+    for p in profiles_gpu(0.02, [1.0; 2]) {
+        assert!(p.canopy[0] > 1.2 * p.canopy[1], "canopy {:?}", p.canopy);
+    }
 }
