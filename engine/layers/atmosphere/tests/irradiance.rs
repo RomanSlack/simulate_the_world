@@ -241,3 +241,22 @@ fn sun_radiance_matches_cpu_integrator() {
     assert!(zeros_ok, "sun_radiance: grazing or hidden sun not near zero");
     assert!(worst < 0.01, "sun_radiance vs CPU integrator: max relative error {worst}");
 }
+
+/// How far `up` may turn before a cached ground sun is stale (apps/stw `ground_irradiance`):
+/// 1e-3 rad is 6.4 km of flight, which moves a 1 deg sun by 0.057 deg.
+#[test]
+fn low_sun_changes_visibly_over_a_milliradian() {
+    let p = stw_atmosphere::AtmosphereParams::natural_present_slc();
+    let at = |el_deg: f64| {
+        let e = el_deg.to_radians();
+        stw_atmosphere::sun_by_height([0.0, 0.0, 1.0], [e.cos(), 0.0, e.sin()], [1.0; 3], &p, 250.0, 1)[0]
+    };
+    for el in [0.6, 1.0, 2.0] {
+        let step = |rad: f64| -> f32 {
+            let (a, b) = (at(el), at(el + rad.to_degrees()));
+            (0..3).map(|c| (b[c] / a[c] - 1.0).abs()).fold(0.0, f32::max)
+        };
+        println!("sun {el} deg: largest channel change {:.3} over 1e-3 rad, {:.4} over 1e-4 rad", step(1e-3), step(1e-4));
+        assert!(step(1e-4) < 0.02, "a pop at the 1e-4 rad cache tolerance, sun {el} deg");
+    }
+}
