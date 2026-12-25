@@ -87,6 +87,8 @@ const RENAMED: &[(&str, &str, &[&str])] = &[
     ("SlotInfo", "alb", &["alb0", "alb1"]),
     ("SunUniform", "sunset.info", &["sunset"]),
     ("StandFrame", "map_axes", &["map_e", "map_n", "map_u"]),
+    ("StandFrame", "map_i", &["map_i0", "map_i1"]),
+    ("StandFrame", "map_j", &["map_j0", "map_j1"]),
 ];
 
 /// (shader file, bindings) that share one slot on purpose: different entry points of one module.
