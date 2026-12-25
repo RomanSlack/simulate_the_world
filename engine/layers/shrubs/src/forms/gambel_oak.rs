@@ -169,8 +169,8 @@ impl OakClone {
         let area = nib(b[0], 0) as i32;
         let t = nib(b[0], 1) as i32 + if area >= 12 { 1 } else if area < 4 { -1 } else { 0 };
         Some(OakClone {
-            cx: (a[1] >> 16) as i32 * CELL >> 16,
-            cy: (a[2] >> 16) as i32 * CELL >> 16,
+            cx: ((a[1] >> 16) as i32 * CELL) >> 16,
+            cy: ((a[2] >> 16) as i32 * CELL) >> 16,
             v,
             top_cm: TOP_CM[t.clamp(0, 15) as usize],
             tone_q8: TONE[nib(b[0], 2)],
@@ -233,7 +233,7 @@ impl OakClone {
                 if a[0] >> 16 >= keep {
                     continue;
                 }
-                let (x, y) = (gx * G + ((a[1] >> 16) as i32 * G >> 16), gy * G + ((a[2] >> 16) as i32 * G >> 16));
+                let (x, y) = (gx * G + (((a[1] >> 16) as i32 * G) >> 16), gy * G + (((a[2] >> 16) as i32 * G) >> 16));
                 if !self.inside(x, y) {
                     continue;
                 }

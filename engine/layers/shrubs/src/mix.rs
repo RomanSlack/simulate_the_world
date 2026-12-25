@@ -21,7 +21,7 @@ pub const BAND_M: f32 = 125.0;
 pub const BANDS: usize = 12;
 const ASPECTS: usize = 3;
 const CLASSES: usize = 4;
-/// Row 0 is plain oak everywhere: outside the cover grid, and `STW_SHRUB_KINDS=0`.
+/// Row 0 is plain oak everywhere: outside the cover grid, and without `STW_SHRUB_KINDS=1`.
 pub const ROWS: usize = 1 + COMMS * BANDS * ASPECTS;
 /// Bounds (m) of the lidar height classes.
 const CLASS_M: [[f32; 2]; CLASSES] = [[0.5, 2.0], [2.0, 3.0], [3.0, 6.0], [6.0, 10.0]];
@@ -33,9 +33,10 @@ pub const AT_SIZE: usize = AT_NORM + ROWS * CLASSES * NORM;
 pub const AT_TINT: usize = AT_SIZE + KINDS * CLASSES * 2;
 pub const TABLE_WORDS: usize = AT_TINT + BANDS * KINDS * 3;
 
-/// Whether crowns take their kind from the mix (`STW_SHRUB_KINDS=0`: oak everywhere, as before).
+/// Whether crowns take their kind from the mix. Off by default until pictures of this build are judged;
+/// `STW_SHRUB_KINDS=1` turns it on, otherwise oak everywhere, as before.
 pub fn on() -> bool {
-    std::env::var("STW_SHRUB_KINDS").as_deref() != Ok("0")
+    std::env::var("STW_SHRUB_KINDS").as_deref() == Ok("1")
 }
 
 pub fn comm_of(name: &str) -> Comm {

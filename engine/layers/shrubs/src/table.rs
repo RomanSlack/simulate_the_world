@@ -5,7 +5,7 @@ use crate::forms::*;
 use crate::kinds::*;
 
 /// Where, how tall and when from the measured table; stems, bark and leaf colour stay as drawn before,
-/// so that `STW_SHRUB_KINDS=0` is the old picture and oak itself does not change with the mix.
+/// so that the switch off (`mix::cell_rows`) is the old picture and oak itself does not change with the mix.
 const OAK: ShrubKind = ShrubKind {
     name: "Gambel oak",
     height_m: gambel_oak::GAMBEL_OAK.height_m,

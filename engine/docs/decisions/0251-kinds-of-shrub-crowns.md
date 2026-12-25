@@ -28,7 +28,7 @@ season. The lidar cover, the height classes and the measured canopy colour of ea
    Oak and maple (0 and 1) keep their summer colour there, because ADR 0130 turns them.
 6. The tables sit behind the cover grid in the same storage buffer: no new binding.
 
-Sagebrush stays out (`SAGE_ON` false; `sage` and `materials` own it). `STW_SHRUB_KINDS=0` draws oak everywhere.
+Sagebrush stays out (`SAGE_ON` false; `sage` and `materials` own it). `STW_SHRUB_KINDS=1` turns the kinds on; the default is oak everywhere, as before.
 
 ## Alternatives considered
 

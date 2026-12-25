@@ -247,8 +247,8 @@ mod tests {
             h.sort_by(f32::total_cmp);
             let mean = h.iter().sum::<f32>() / h.len() as f32;
             let q = [h[h.len() / 10], mean, h[h.len() * 9 / 10]];
-            for i in 0..3 {
-                assert!(near(q[i], k.height_m[i], 0.04), "{} {i}: {} for {}", k.name, q[i], k.height_m[i]);
+            for (i, q) in q.iter().enumerate() {
+                assert!(near(*q, k.height_m[i], 0.04), "{} {i}: {q} for {}", k.name, k.height_m[i]);
             }
             assert!(h[0] > 0.5 && h[h.len() - 1] < h_max);
             assert!(p.iter().all(|p| p.width < w_max && p.width <= 1.2 * p.h));
@@ -343,7 +343,7 @@ mod tests {
         let cherry = f([0.066, 0.093, 0.039]);
         for (k, ratio, se) in [(&SASKATOON, [1.06, 1.004, 0.941], [0.10, 0.055, 0.10]), (&UTAH, [0.936, 0.901, 1.095], [0.06, 0.04, 0.10])] {
             let c = f(k.refl);
-            for i in 0..3 {
+            for (i, q) in q.iter().enumerate() {
                 assert!((c[i] / cherry[i] - ratio[i]).abs() < 2.0 * se[i], "{} {i}: {}", k.name, c[i] / cherry[i]);
             }
         }

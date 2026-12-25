@@ -303,7 +303,7 @@ pub fn leaflet(kind: &ShrubKind, n: u32, i: u32) -> Leaflet {
     let u = (i / 2) as f32 / pairs as f32;
     // longest at the middle pairs, shorter at the foot and the end
     let size = l * kind.leaf_m[0] * (1.0 - 0.9 * (u - 0.42) * (u - 0.42));
-    Leaflet { t: bare + (1.0 - bare) * u, side: if i % 2 == 0 { -1 } else { 1 }, angle, len: size, wid: size * w }
+    Leaflet { t: bare + (1.0 - bare) * u, side: if i.is_multiple_of(2) { -1 } else { 1 }, angle, len: size, wid: size * w }
 }
 
 /// Area of a leaf (one side, m^2).
