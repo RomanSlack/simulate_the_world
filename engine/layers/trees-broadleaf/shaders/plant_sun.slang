@@ -36,7 +36,8 @@ float disc_hidden<let Fine : bool, let Half : int>(float3 q, float texel, float2
         for (int x = 0; x < 2 * Half; x++)
         {
             int2 t = base + int2(x, y);
-            float d = (sun_map<Fine>(t) - q.z) * SUN_MAP_DEPTH_M;
+            float z = sun_map<Fine>(t);
+            float d = z > 0.0 ? (z - q.z) * SUN_MAP_DEPTH_M : 0.0; // 0: empty, also for ground past the map's depth
             float r = clamp(SUN_RADIUS / texel * d, 0.5, float(Half) - 0.5);
             float w = disc_weight(r, length(float2(t) - uv)) * smoothstep(bias.x, bias.y, d);
             hidden += w;
