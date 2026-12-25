@@ -359,6 +359,12 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
     metered_luminance(hist, 0.05, 0.95)
 }
 
+/// Exposure of a daylit Earth from orbit. Metering a clear disc against space opens up
+/// until the ocean (6% reflectance with the air above it) turns pale grey; a photographer
+/// holds sunlit cloud instead: sunny 16, EV100 14.6 (camera-optics README). A blind review
+/// found 15.3 about a stop too dark (terrain-0038).
+pub const ORBIT_EV100: f64 = 14.6;
+
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
 /// aperture-priority handheld program, smoothed in log space.
@@ -441,12 +447,14 @@ impl Exposure {
     }
 
     /// Lock the daylight exposure above the planet, where black space dominates
-    /// the histogram. Hand back to the continuously adapting meter on descent.
-    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64) {
-        let u = ((distance_m - 1.0e6) / 2.0e6).clamp(0.0, 1.0);
+    /// the histogram. Hand back to the continuously adapting meter on descent, in log
+    /// distance (the frame fills with haze-lit ground by degrees). `day` 0 keeps the meter.
+    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64, day: f64) {
+        let u = ((distance_m / 1.5e5).ln() / 20f64.ln()).clamp(0.0, 1.0);
+        let u = u * u * (3.0 - 2.0 * u) * day;
         self.fixed = (u > 0.0).then(|| {
             let metered = self.program.settings_for(self.log_l.exp()).ev100();
-            let stops = metered + u * u * (3.0 - 2.0 * u) * (ev - metered);
+            let stops = metered + u * (ev - metered);
             CameraSettings { f_number: 8.0, shutter_s: 64.0 / stops.exp2(), iso: 100.0 }
         });
     }
@@ -801,12 +809,14 @@ pub struct Engine {
     /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
     /// camera position, and a pending history reset.
     taa: Option<wgpu::Buffer>,
-    taa_prev: Option<(glam::DMat4, DVec3)>,
+    pub taa_prev: Option<(glam::DMat4, DVec3, f64)>,
     pub taa_reset: bool,
     meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
+    /// Clip near rest (`taau::REST`); `STW_TAA_REST=gamma,px` overrides.
+    taa_rest: [f32; 2],
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).
     pub ref_spp: u64,
@@ -1058,6 +1068,7 @@ impl Engine {
                 let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground), stw_trees_broadleaf::pass::tree_shadows());
                 graph.set_timing_group(stw_shrubs::near::SUN_PASS, "shrubs_near");
+                graph.set_timing_group(stw_shrubs::near::SUN_FINE_PASS, "shrubs_near");
                 graph.set_timing_group(stw_shrubs::near::NEAR_PASS, "shrubs_near");
                 n
             }),
@@ -1500,6 +1511,10 @@ impl Engine {
                 let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
                 [v[0], v[1], v[2], v[3]]
             }),
+            taa_rest: std::env::var("STW_TAA_REST").map_or(stw_render_core::taau::REST, |s| {
+                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA_REST gamma,px")).collect();
+                [v[0], v[1]]
+            }),
         })
     }
 
@@ -1588,10 +1603,31 @@ impl Engine {
             .map_or(6000., |l| l.top_m + 250.)
     }
 
+    /// The orbital exposure at `pos` (`ev`, default [`ORBIT_EV100`]), on the day side only.
+    pub fn meter_orbit(&mut self, ev: Option<f64>, pos: DVec3, distance_m: f64) {
+        let sin_el = self.celestial.sun_dir_from(pos).dot(pos.normalize());
+        let day = ((sin_el + 0.05) / 0.25).clamp(0.0, 1.0);
+        self.exposure.meter_orbit(ev.unwrap_or(ORBIT_EV100), distance_m, day * day * (3.0 - 2.0 * day));
+    }
+
     /// Reject delayed meter samples from before a time jump.
     pub fn reset_light_history(&mut self) {
         self.meter_after = Some(self.frame);
         self.taa_reset = true;
+    }
+
+    /// Takes over what runs on from `old`, the engine this one replaces (season reload): the
+    /// clouds stay where they drifted and the exposure stays adapted.
+    pub fn carry_on(&mut self, old: &mut Engine) {
+        std::mem::swap(&mut self.exposure, &mut old.exposure);
+        self.weather = old.weather;
+        self.cloud_time_s = old.cloud_time_s;
+        self.grass_time_s = old.grass_time_s;
+        self.wind_epoch = old.wind_epoch;
+        self.wind_before = old.wind_before;
+        self.debug_levels = old.debug_levels;
+        self.ref_spp = old.ref_spp;
+        self.overlay_on.set(old.overlay_on.get());
     }
 
     /// Everything that carries over from earlier frames back to its state at startup, so each
@@ -1602,6 +1638,7 @@ impl Engine {
         self.sun_cache = None;
         self.albedo_cache = None;
         self.wind_epoch = None;
+        self.wind_before = None;
         self.grass_time_s = 0.0;
         (self.cloud_time_s, self.weather) = self.scene_start;
     }
@@ -1974,6 +2011,7 @@ impl Engine {
             },
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
+            tree_near: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         if let Some(m) = &self.micro {
@@ -2001,6 +2039,7 @@ impl Engine {
             }
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
+            rp.tree_near = t.near_projection(cam.pos, &vp, sun).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }
@@ -2014,6 +2053,7 @@ impl Engine {
                 sun_w: sw,
                 sky_w: light.sky,
                 sun_proj: self.trees.as_ref().filter(|_| stw_trees_broadleaf::pass::tree_shadows()).map(|t| t.sun_projection(cam.pos, sun)),
+                sun_fine: self.trees.as_ref().map_or(glam::DMat4::ZERO, |t| t.near_projection(cam.pos, &vp, sun)),
                 wind_field,
             });
         }
@@ -2332,10 +2372,10 @@ impl Engine {
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {
-            let (vp_prev, delta, reset) = match self.taa_prev {
+            let (vp_prev, delta, reset, pre_prev) = match self.taa_prev {
                 // teleports (more than 1 km in a frame) drop the history
-                Some((v, p)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0),
-                _ => (vp_unjit, DVec3::ZERO, 1.0),
+                Some((v, p, e)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0, e),
+                _ => (vp_unjit, DVec3::ZERO, 1.0, pre),
             };
             let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
             let tp = stw_render_core::taau::TaauParams {
@@ -2346,10 +2386,16 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 0.0],
+                tune: [
+                    self.taa_tune[2],
+                    self.taa_tune[3],
+                    if std::env::var("STW_TAA_MOTION").as_deref() == Ok("0") { 0.0 } else { 1.0 },
+                    (pre / pre_prev) as f32,
+                ],
+                rest: [self.taa_rest[0], self.taa_rest[1], 0.0, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
-            self.taa_prev = Some((vp_unjit, cam.pos));
+            self.taa_prev = Some((vp_unjit, cam.pos, pre));
         }
         // Clouds also consume this flag, even when temporal AA is off.
         self.taa_reset = false;

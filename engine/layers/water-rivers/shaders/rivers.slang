@@ -51,6 +51,7 @@ struct RiverPassFrame
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 [[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
+[[vk::binding(10, 0)]] Texture2D<float> local_sun; // stones' and plants' shade
 [[vk::binding(8, 0)]] Texture2D<float> ground_depth; // terrain and stones, no plants
 
 [[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
@@ -139,7 +140,8 @@ float2 river_foam(Bedform b, RiverSample s, float t, float foot, float2 drift, f
     }
     // 0.75: a third to half of a rapid stays clear water (photos of Wasatch creeks, by eye).
     float p = saturate(0.75 * lerp(far, near, keep) * gate);
-    p += (1.0 - p) * churn;
+    // Even the densest roller shows dark gaps between its strands.
+    p = min(p + (1.0 - p) * churn, 0.8);
     if (p < 0.002)
         return 0.0;
     // Strands along the flow (0.5 s x 22 cm and 0.0625 s x 5 cm), torn by the 18, 5 and 2 cm eddies.
@@ -591,7 +593,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     // At the foot of a jet, overlapping aerated layers still scatter
     // beneath gaps in the surface bubbles. Let that layer thin downstream.
-    float cloud = submerged * saturate(.72 + 1.1 * boil + .82 * smallPacket);
+    float cloud = .5 * submerged * saturate(.72 + 1.1 * boil + .82 * smallPacket);
     aer += (1. - aer) * cloud;
     // A wet dark chute behind the jet should not show through as
     // dry vegetation. Thin, incompletely aerated areas retain the
@@ -617,6 +619,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
 
     // Light.
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+    vis *= pf.cam_h.y > 0.5 ? local_sun.Load(int3(px, 0)) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n) * pf.sky_ratio.rgb;
     float n_w = pf.rrs.w;
