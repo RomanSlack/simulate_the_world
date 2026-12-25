@@ -1524,20 +1524,20 @@ impl Engine {
             column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
         } else { 1. };
         let (rain, snow) = (rain * region * rain_edge, snow * region);
-        if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
-            if timed_deck || adjusting {
-                let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
-                let deck = forecast * base + coverage;
-                let mut st = state.lock().unwrap();
-                // A static density cache cannot follow changing coverage.
-                st.settings.clip.enabled = false;
-                st.params.deck_fraction = deck;
-                let deck = 1. + (deck - 1.) * region;
-                for layer in &mut col.layers {
-                    layer.cover *= f64::from(deck);
-                    layer.cover_lod0 *= f64::from(deck);
-                    layer.water_path_g_m2 *= f64::from(deck);
-                }
+        if let (Some(state), Some(col)) = (&self.clouds, &mut column)
+            && (timed_deck || adjusting)
+        {
+            let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
+            let deck = forecast * base + coverage;
+            let mut st = state.lock().unwrap();
+            // A static density cache cannot follow changing coverage.
+            st.settings.clip.enabled = false;
+            st.params.deck_fraction = deck;
+            let deck = 1. + (deck - 1.) * region;
+            for layer in &mut col.layers {
+                layer.cover *= f64::from(deck);
+                layer.cover_lod0 *= f64::from(deck);
+                layer.water_path_g_m2 *= f64::from(deck);
             }
         }
         let mut water_sky = None;
