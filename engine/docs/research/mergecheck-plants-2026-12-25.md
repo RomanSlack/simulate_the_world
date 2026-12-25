@@ -71,7 +71,7 @@ Question: did a function, constant, binding, test, flag or graph pass vanish in 
 | Names (`fn`, `const`, `struct`, `#[test]`, `STW_*`, flags, bindings, resource strings) that a parent has and the result lacks | 277 merges and all plain commits, `d5687d569..217f56070` | 119 names gone; each traced to its owner's commit or a titled withdrawal; foreign ones only in the three files |
 | The same against the later tips 4361d187b, 5d9e9faa3, dce250f47 | their new merges | `expose_pixel` (b78f200d2), `CAMERA_SATURATION` (4fbfa6c0f), `SUN_FADE_DEG` (4bdd221de), `set_clean_summer_sky` (2de936dd4), all by their owners |
 | Definitions that lost their last use | 272 unused names, 466 merge parents | none lost in a merge |
-| Code lines dropped by a merge resolution and absent on the tip | 1,041 lines to 217f56070, then S8's own merges | read in part: code lines only, at most 26 per merge (S8: 40), without comments and without `rivers.slang`. The doubtful ones, about 20, compared with the tip: newer forms, or withdrawn by title |
+| Code lines dropped by a merge resolution and absent on the tip | 1,041 lines to 217f56070, then S8's own merges | none lost. 851 code lines (comments left out) passed through a filter: 100 name a variable that its file no longer has; those were read, and the doubtful ones compared with the tip: newer forms, or withdrawn by title. Of S8's own lines, at most 40 per merge were read |
 | Plain commits removing another line's text | 138 pairs of commits; the ten doubtful ones read | replacements by title |
 | Simulated merge of every branch newer than 23:30 into 5d9e9faa3 | 593 branches | tip names a branch would remove: traced by sample (33 cases) to a commit of the lane |
 
