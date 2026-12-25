@@ -76,3 +76,10 @@ Shale, volcanic and metamorphic rock have no end member: 25,000 shale cells with
 - Nothing carries the lost normal spread into the highlight: `mineral_sun` takes the ground's roughness for rock.
 - The spread at 3 km is still 10 to 20 % under the near truth.
 - Loose blocks: agree-talus.
+
+## Corrections after review (01:31)
+
+- 5e9d695f had a fault of its own: on faces turned from the sun it swung the drawn normal towards the sun, and their sky light rose to 1.13 to 1.19 of the plain face's. The comparison of near with far could not see it, because both use the same line. Reviewer 4 found it by reading, xc-rock measured it. Fixed in 8fd15e690: 0.98 to 1.05. Relief alone gives 0.96 to 1.07 before any of these changes.
+- The reviewers' line alone lets the sun share reach 13.5 on single pixels (the highlight multiplies by it), so it is capped at 1.
+- Light, sun behind, after everything: 0.98-1.04 at 300 m, 0.98-1.06 at 3 km, 0.92-1.04 at 17 km. All 60 cases of `--quick --check` pass (limits 5 % in front, 9 % behind, 8 % for a shaded face against the plain one). The last limit was 5 % at first and was widened after 1.053 turned out to be relief, the same in 0357bed7.
+- Not measured: cost, motion, and any picture of this exact shader. The two renders of 01:22 are of the shader before 8fd15e690.
