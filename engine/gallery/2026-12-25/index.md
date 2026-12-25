@@ -58,3 +58,4 @@ Live engine stills, L40S, 1920x1080, vegetation off, `layers/clouds/tools/photo/
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- [clouds-13-no-lone-eggs-lowsun.jpg](clouds-13-no-lone-eggs-lowsun.jpg), [owner](clouds-13-no-lone-eggs-owner.jpg): live engine, before the swarm clouds, the version on hold, and now. Small lone cumulus are removed in the coverage field, fine lines on lit flanks are gone.
