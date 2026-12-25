@@ -22,28 +22,29 @@ set -euo pipefail
 LOCAL_DATA=${STW_DATA:-/data/stw}
 CFG=$LOCAL_DATA/runpod/ssh_config
 SSH="ssh -F $CFG -o ConnectTimeout=15"
+POD=${STW_POD:-stw-pod}   # host alias in ssh_config: STW_POD=stw-pod2 picks a second pod
 ROOT=$(git rev-parse --show-toplevel)/engine
 NAME=$(basename "$(dirname "$ROOT")")
 # STW_REMOTE_WT moves the synced copy off the pod's small persistent volume (disposable).
 RDIR=${STW_REMOTE_WT:-/workspace/wt}/$NAME
 EXCL=(--exclude=/target --exclude=.git --exclude=/.claude --exclude=/gallery)
 
-$SSH stw-pod "mkdir -p $RDIR /workspace/stw"
-rsync -az --delete "${EXCL[@]}" -e "$SSH" "$ROOT/" "stw-pod:$RDIR/"
+$SSH $POD "mkdir -p $RDIR /workspace/stw"
+rsync -az --delete "${EXCL[@]}" -e "$SSH" "$ROOT/" "$POD:$RDIR/"
 for p in ${STW_PUSH_DATA:-}; do
-  $SSH stw-pod "mkdir -p /workspace/stw/$(dirname "$p")"
-  rsync -az -e "$SSH" "$LOCAL_DATA/$p" "stw-pod:/workspace/stw/$(dirname "$p")/"
+  $SSH $POD "mkdir -p /workspace/stw/$(dirname "$p")"
+  rsync -az -e "$SSH" "$LOCAL_DATA/$p" "$POD:/workspace/stw/$(dirname "$p")/"
 done
 
 CMD=$(printf '%q ' "$@")
 set +e
-$SSH -t stw-pod ". /workspace/env.sh && cd $RDIR && export CARGO_TARGET_DIR=/workspace/target/$NAME && $CMD"
+$SSH -t $POD ". /workspace/env.sh && cd $RDIR && export CARGO_TARGET_DIR=/workspace/target/$NAME && $CMD"
 rc=$?
 set -e
 
-rsync -az --update "${EXCL[@]}" -e "$SSH" "stw-pod:$RDIR/" "$ROOT/"
+rsync -az --update "${EXCL[@]}" -e "$SSH" "$POD:$RDIR/" "$ROOT/"
 for p in ${STW_PULL_DATA:-}; do
   mkdir -p "$LOCAL_DATA/$(dirname "$p")"
-  rsync -az --update -e "$SSH" "stw-pod:/workspace/stw/$p" "$LOCAL_DATA/$(dirname "$p")/"
+  rsync -az --update -e "$SSH" "$POD:/workspace/stw/$p" "$LOCAL_DATA/$(dirname "$p")/"
 done
 exit $rc
