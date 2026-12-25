@@ -101,6 +101,7 @@ struct Clump
 [[vk::binding(7, 0)]] StructuredBuffer<Species> species;
 [[vk::binding(8, 0)]] StructuredBuffer<Profile> profiles;
 [[vk::binding(9, 0)]] StructuredBuffer<Clump> clumps_ro;
+[[vk::binding(17, 0)]] StructuredBuffer<uint> clump_order; // far to near within a bucket (order.slang)
 [[vk::binding(10, 0)]] Texture2D<float> depth_tex;
 // grass.emergent (ADR 0038 amendment 1): EMERGENT_N^2 cells of EMERGENT_CELL_M in anchor-local
 // (east, north) metres, centred on the anchor; per cell the tallest emergent tuft packed as
@@ -671,14 +672,28 @@ void emergent_clear_cs(uint3 tid : SV_DispatchThreadID)
         emergent[tid.x] = 0u;
 }
 
-// Clamp instance counts to the capacity (after placement).
+// Clamp instance counts to the capacity (after placement) and write the indexed draws:
+// DrawIndexedIndirectArgs per bucket behind the counters. The index buffer (src/lib.rs
+// blade_indices) shares the 2 vertices per level of a blade between its segments.
 [shader("compute")]
 [numthreads(4, 1, 1)]
 void clamp_cs(uint3 tid : SV_DispatchThreadID)
 {
     uint b = tid.x;
     if (b < BUCKETS)
-        args[b * 4u + 1u] = min(args[b * 4u + 1u], CAPACITY);
+    {
+        uint n = min(args[b * 4u + 1u], CAPACITY);
+        args[b * 4u + 1u] = n;
+        uint first = 0u;
+        for (uint k = 0u; k < b; k++)
+            first += BUCKET_BLADES[k] * BUCKET_SEGS[k] * 6u;
+        uint a = BUCKETS * 4u + b * 5u;
+        args[a + 0u] = args[b * 4u];
+        args[a + 1u] = n;
+        args[a + 2u] = first;
+        args[a + 3u] = 0u;
+        args[a + 4u] = 0u;
+    }
 }
 
 // ------------------------------------------------------------------ grass.draw
@@ -868,15 +883,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
 {
     BladeOut o;
     uint segs = BUCKET_SEGS[bucket];
-    uint per_blade = segs * 6u;
+    // indexed strip (src/lib.rs blade_indices): 2 vertices per level, segs + 1 levels per blade
+    uint per_blade = 2u * (segs + 1u);
     uint blade = vid / per_blade;
     uint rest = vid - blade * per_blade;
-    uint seg = rest / 6u;
-    uint corner = rest - seg * 6u;
-    // triangles (0,1,2) (2,1,3) of the segment quad: (side, level)
-    uint2 cs = corner == 0u ? uint2(0u, 0u) : corner == 1u ? uint2(1u, 0u) : corner == 2u ? uint2(0u, 1u) : corner == 3u ? uint2(0u, 1u) : corner == 4u ? uint2(1u, 0u) : uint2(1u, 1u);
+    uint level = rest >> 1u;
+    uint seg = min(level, segs - 1u);
+    uint2 cs = uint2(rest & 1u, level - seg); // (side, level within the segment)
 
-    Clump c = clumps_ro[bucket * CAPACITY + inst];
+    Clump c = clumps_ro[bucket * CAPACITY + clump_order[bucket * CAPACITY + inst]];
     uint sp = c.info.x & 0xffu;
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
@@ -1391,6 +1406,12 @@ float cuticle_spec(float3 n, float3 v, float3 L)
     return PI * D * G * F / (4.0 * nv);
 }
 
+#include "../../lighting-gi/shaders/foliage_light.slang"
+// Where the pixel sits in its tuft, and how far lighting.sun's contact rays and lighting.local
+// resolve single blades there (1) instead of the stand's mean (0). Set by the entry points.
+static float tuft_h = 1.0;
+static float tuft_near = 0.0;
+
 // One leaf or culm element in terrain's forward-shade units: S (direct weight) times the
 // element's response plus K (sky weight) times its sky response. n: ribbon normal (either
 // side), t: axis, v: to the eye, R reflectance, T transmittance scale, round: cylinder.
@@ -1426,7 +1447,9 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
         float nu = dot(n, up) * face;
         sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
     }
-    return fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky;
+    // lighting.local brings the first bounce where it sees the neighbours: keep half here.
+    float3 gain = lerp(foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h), 1.0, 0.5 * tuft_near);
+    return (fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky) * gain;
 }
 
 // Same, also returning the direct-sun part (for grass.surface's direct share).
@@ -1439,8 +1462,8 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
-float tuft_vis_sun(float hf) { return lerp(0.38, 1.0, smoothstep(0.0, 0.62, hf)); } // light's contact rays add the resolved part
-float tuft_vis_sky(float hf) { return lerp(0.44, 1.0, smoothstep(0.0, 0.78, hf)); }
+float tuft_vis_sun(float hf) { return lerp(foliage_sun(hf, dot(fr.sun.xyz, fr.basis_u.xyz)), 1.0, tuft_near); }
+float tuft_vis_sky(float hf) { return lerp(foliage_sky(hf), 1.0, tuft_near); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -1562,6 +1585,8 @@ BladeTargets blade_fs(BladeOut i)
     // horizontal cut here leaves detached stems on the downhill side.
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
+    tuft_h = hf;
+    tuft_near = 1.0 - smoothstep(0.002, 0.012, length(i.rel) / fr.anchor_rel.w);
     float3 refl = i.refl;
     // Snow cap: the tuft holds snow just above the surface, thinning upward, and on the
     // upward faces of its leaves.
@@ -1855,6 +1880,8 @@ float4 canopy_main(FsIn i, out float share)
     float3 rel_l = loc - fr.cam_local.xyz;
     float d = length(rel_l);
     float dh = length(rel_l.xy);
+    if (d >= 8500.0) // fully faded below: same output, none of the work (ADR 0111)
+        return float4(0.0, 0.0, 0.0, 0.0);
 
     // ecology shares: near window if inside, else far window (bilinear, continuous)
     float montane = 0.;
@@ -1911,6 +1938,8 @@ float4 canopy_main(FsIn i, out float share)
             wet = nw * saturate(-div * 15.0);
         }
     }
+    if (nw <= 0.0) // outside the normal window the canopy's alpha is 0 (last line)
+        return float4(0.0, 0.0, 0.0, 0.0);
     float3 vdir = normalize(p);
     float3 v = -vdir;
     float mu_v = max(dot(v, gn), 0.02);    // cos view zenith over the local ground
@@ -1922,6 +1951,7 @@ float4 canopy_main(FsIn i, out float share)
     // averaged over leaf azimuths and the profile's lean, at the heights a view at this
     // zenith sees (grazing views see the upper part of the tufts).
     float hv = lerp(0.45, 0.75, saturate(tan_v / 4.0));
+    tuft_h = hv;
     float3 ea = fr.basis_e.xyz, no = fr.basis_n.xyz;
 
     // Clump-scale patchiness of the residual canopy: the placement's own patch field (same
@@ -2049,7 +2079,9 @@ float4 canopy_main(FsIn i, out float share)
             // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
             float wsum = 0.0;
             float3 ms = float3(0.0);
-            for (uint k = 0u; k < 16u; k++)
+            // no residual clumps here (inside the blades' full range): the mean leaf is unused
+            uint azimuths = cq > 0.0 ? 16u : 0u;
+            for (uint k = 0u; k < azimuths; k++)
             {
                 float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
                 float3 dir = ea * cos(phi) + no * sin(phi);

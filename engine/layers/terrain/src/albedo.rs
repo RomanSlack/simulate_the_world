@@ -21,10 +21,13 @@ use rustc_hash::FxHashMap;
 use stw_planet_shape::cube::normal_to_key;
 use stw_planet_shape::normal_from_geodetic;
 
-use crate::pages::{PageKey, PageStore, SIDE};
+use crate::pages::{PageKey, PageStore, SIDE, check_set, warn_once};
 
 /// u16 words per page (68 x 68 samples x rgba).
 const PAGE_U16: usize = (SIDE * SIDE * 4) as usize;
+const MAGIC: &[u8; 8] = b"STWAPG01";
+/// Directory entry (face, pi, pj) and samples of one page in a level file.
+const PAGE_BYTES: u64 = 12 + 2 * PAGE_U16 as u64;
 /// Diffuse albedo of water (ADR 0016: Payne 1972), for the share of a region without land.
 pub const WATER_ALBEDO: f32 = 0.06;
 
@@ -54,9 +57,20 @@ pub struct AlbedoStore {
 /// illumination of the overpass removed, preferred over both (ties go to the earlier entry);
 /// v5-june (terrain-0033) is v4-june with the lidar cover un-mix, preferred over v4-june, and
 /// v5-july (terrain-0035) the same recipe on 4 to 20 Jul (MODIS windows 190 and 196), so world
-/// days 183 to 233 take July. The first entry is the default when no date is given.
-pub const SEASONS: [(&str, u32); 6] =
-    [("v1", 274), ("v5-july", 193), ("v5-june", 173), ("v4-june", 173), ("v3-june", 173), ("v2-june", 173)];
+/// days 183 to 233 take July. The v6 sets (terrain-0038, `tools/wide_build.py`) are v1, v5-july
+/// and v5-june with measured 3 km to 130 m colour for the land outside the Wasatch, preferred
+/// over them. The first entry present is the default when no date is given.
+pub const SEASONS: [(&str, u32); 9] = [
+    ("v6-fall", 274),
+    ("v1", 274),
+    ("v6-july", 193),
+    ("v5-july", 193),
+    ("v6-june", 173),
+    ("v5-june", 173),
+    ("v4-june", 173),
+    ("v3-june", 173),
+    ("v2-june", 173),
+];
 
 /// Days between two days of the year, around the year end (365-day year).
 fn day_distance(a: u32, b: u32) -> u32 {
@@ -65,9 +79,9 @@ fn day_distance(a: u32, b: u32) -> u32 {
 }
 
 impl AlbedoStore {
-    /// `$STW_DATA/derived/terrain/albedo/v1`.
+    /// The set for the fall ([`Self::dir_for_day`] without the override), else v1's path.
     pub fn default_dir() -> PathBuf {
-        Self::data_root().join(SEASONS[0].0)
+        Self::pick(SEASONS[0].1).map_or_else(|| Self::data_root().join("v1"), |(p, _, _)| p)
     }
 
     fn data_root() -> PathBuf {
@@ -75,20 +89,38 @@ impl AlbedoStore {
         data.join("derived/terrain/albedo")
     }
 
+    /// What is wrong with each set of [`SEASONS`] (`None`: whole), looked up once per process.
+    fn problems() -> &'static [Option<String>] {
+        static P: std::sync::OnceLock<Vec<Option<String>>> = std::sync::OnceLock::new();
+        P.get_or_init(|| SEASONS.iter().map(|(name, _)| check_set(&Self::data_root().join(name), MAGIC, PAGE_BYTES).err()).collect())
+    }
+
+    /// The whole set nearest `doy`; warns when the build would rather have had another.
+    fn pick(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
+        let near = |i: &usize| day_distance(doy, SEASONS[*i].1);
+        let problems = Self::problems();
+        let best = (0..SEASONS.len()).min_by_key(near)?;
+        let got = (0..SEASONS.len()).filter(|&i| problems[i].is_none()).min_by_key(near);
+        if let Some(p) = &problems[best] {
+            let instead = got.map_or("no whole set, land is neutral grey".into(), |i| format!("the older {}", Self::data_root().join(SEASONS[i].0).display()));
+            warn_once(format!("land albedo {p}; using {instead}"));
+        }
+        got.map(|i| (Self::data_root().join(SEASONS[i].0), SEASONS[i].0, near(&i)))
+    }
+
     /// The set for world day of year `doy` (1..=366): the one whose window centre is nearest
-    /// among the sets present on disk (ties go to the earlier entry). Returns (directory, name,
+    /// among the whole sets on disk (ties go to the earlier entry). Returns (directory, name,
     /// days from the window centre); `None` if no set exists.
     /// `STW_ALBEDO_DIR` (an albedo set directory, e.g. terrain-0033's v5-june) overrides the
     /// choice for A/B runs.
     pub fn dir_for_day(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
-        if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from).filter(|p| p.join("index.json").exists()) {
-            return Some((p, "STW_ALBEDO_DIR", 0));
+        if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from) {
+            match check_set(&p, MAGIC, PAGE_BYTES) {
+                Ok(()) => return Some((p, "STW_ALBEDO_DIR", 0)),
+                Err(e) => warn_once(format!("STW_ALBEDO_DIR ignored: {e}")),
+            }
         }
-        SEASONS
-            .iter()
-            .filter(|(name, _)| Self::data_root().join(name).join("index.json").exists())
-            .min_by_key(|(_, c)| day_distance(doy, *c))
-            .map(|&(name, c)| (Self::data_root().join(name), name, day_distance(doy, c)))
+        Self::pick(doy)
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
@@ -234,7 +266,7 @@ pub fn srgb_encode(x: f32) -> f32 {
 
 fn read_level(path: &Path) -> Result<AlbedoLevel, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if bytes.len() < 20 || &bytes[..8] != b"STWAPG01" {
+    if bytes.len() < 20 || &bytes[..8] != MAGIC {
         return Err(format!("{}: bad magic", path.display()));
     }
     let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
@@ -272,9 +304,9 @@ mod tests {
         // (2016-07-06, day 188) are July; the Dive (1 Oct, day 274) and the snow scene (7 Dec,
         // day 341) are fall.
         let near = |d| SEASONS.iter().min_by_key(|(_, c)| day_distance(d, *c)).unwrap().0;
-        assert_eq!((near(177), near(186), near(188), near(274), near(341)), ("v5-june", "v5-july", "v5-july", "v1", "v1"));
-        assert_eq!((near(182), near(183)), ("v5-june", "v5-july")); // 183 is a tie: the earlier entry (July) wins
-        assert_eq!((near(233), near(234)), ("v5-july", "v1"));
+        assert_eq!((near(177), near(186), near(188), near(274), near(341)), ("v6-june", "v6-july", "v6-july", "v6-fall", "v6-fall"));
+        assert_eq!((near(182), near(183)), ("v6-june", "v6-july")); // 183 is a tie: the earlier entry (July) wins
+        assert_eq!((near(233), near(234)), ("v6-july", "v6-fall"));
     }
 
     fn store() -> Option<AlbedoStore> {
