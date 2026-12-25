@@ -69,6 +69,9 @@ struct SunUniform
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
     float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: and in footprints
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
+    float4 sunset;        // the setting sun by height (time-slider-0006): x step (m), y camera height above entry 0 (m), z |camera| (m), w 1 on
+    float4 sunset_centre; // xyz: camera from the Earth's centre (m)
+    float4 sunset_share[4]; // 16 heights
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SunUniform> su;
@@ -856,6 +859,21 @@ float3 vis_normal(uint2 px, float3 nd)
     return len > 0.0 ? nd / len : su.sun.xyz;
 }
 
+// Share of the frame's direct sun that reaches the height of `p` while the sun sets: the
+// valley floor loses the disc before the crests do.
+float sunset_share(float3 p)
+{
+    if (su.sunset.w < 0.5)
+        return 1.0;
+    // |p + C| - |C| without cancellation
+    float3 c = su.sunset_centre.xyz;
+    float dh = dot(p, 2.0 * c + p) / (length(p + c) + su.sunset.z);
+    float x = clamp((su.sunset.y + dh) / su.sunset.x, 0.0, 15.0);
+    uint i = min(uint(x), 14u);
+    uint j = i + 1u;
+    return lerp(su.sunset_share[i >> 2u][i & 3u], su.sunset_share[j >> 2u][j & 3u], x - float(i));
+}
+
 [shader("fragment")]
 FsOut fs_sun(VsOut i)
 {
@@ -961,6 +979,8 @@ FsOut fs_sun(VsOut i)
     // y: the cloud transmittance alone, for light that reaches the pixel by way of nearby
     // sunlit surfaces (it knows the cloud's shadow, not this pixel's own occluders). The
     // occluders' sun cosine (w) is scaled by it here.
+    // The setting sun's share goes with the cloud: both dim the beam before it reaches the ground.
+    vcloud *= sunset_share(p);
     o.sky_vis.y = vcloud;
     o.sky_vis.w *= vcloud;
 

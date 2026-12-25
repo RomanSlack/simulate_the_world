@@ -2042,9 +2042,11 @@ dependencies = [
  "glam",
  "pollster",
  "stw-core-coords",
+ "stw-ecology",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-water-rivers",
  "wgpu",
 ]
 

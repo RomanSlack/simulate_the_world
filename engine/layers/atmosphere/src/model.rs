@@ -209,6 +209,48 @@ pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &A
         .collect()
 }
 
+/// [`sun_by_height`] through sunset (time-slider-0006, ADR 0108): the true sun at each height,
+/// not lifted, times the share of its disc still above that height's own horizon. The disc's
+/// centre sets at a geometric elevation of -(horizontal refraction + 1.08 x the geometric dip)
+/// (refraction coefficient 0.13 along the dip arc): -0.5 deg on the 1.3 km valley floor, -2.0
+/// deg on a crest 2 km above it. The path runs to the middle of the visible part of the disc.
+/// From 0.5 deg up it is `sun_by_height` exactly.
+pub fn sunset_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
+    use rayon::prelude::*;
+    const R_SUN: f64 = 0.2667;
+    let (_, mu0) = r_mu(up, sun_dir);
+    let el = mu0.clamp(-1.0, 1.0).asin().to_degrees();
+    if el >= 0.5 {
+        return sun_by_height(up, sun_dir, solar_toa, p, step_m, n);
+    }
+    let m = Model::new(p);
+    let ground = p.ground_altitude_m as f64;
+    (0..n)
+        .into_par_iter()
+        .map(|i| {
+            let h = 1.0 + step_m * i as f64;
+            let r = m.bottom + h;
+            let dip = (m.bottom / r).acos().to_degrees();
+            let horizontal = 0.565 * (-ground / 8400.0).exp();
+            let set = -(horizontal + 1.08 * dip);
+            let x = el - set;
+            let u = (x / R_SUN).clamp(-1.0, 1.0);
+            let share = 0.5 + (u * (1.0 - u * u).sqrt() + u.asin()) / std::f64::consts::PI;
+            if share <= 0.0 {
+                return [0.0; 3];
+            }
+            let visible = if x < R_SUN { 0.5 * (x + R_SUN) } else { x };
+            let el_c = set + visible;
+            // refraction from the horizon's value (the ray then grazes the sphere) to the usual one at 0.5 deg
+            let t = (visible / (0.5 - set)).clamp(0.0, 1.0);
+            let bend = (horizontal + 0.08 * dip) * (1.0 - t) + refraction_deg(el_c.max(-1.0), h + ground) * t;
+            let path = (el_c + bend).max(-dip + 1e-4).to_radians().sin();
+            let b = band_transmittance_path(&m, r, path);
+            gamut_floor([b[0] * solar_toa[0], b[1] * solar_toa[1], b[2] * solar_toa[2]]).map(|e| e * share as f32)
+        })
+        .collect()
+}
+
 /// Smallest channel of the sun as a share of its luminance (see [`gamut_floor`]).
 pub const SUN_GAMUT_FLOOR: f32 = 0.02;
 
@@ -267,7 +309,6 @@ pub fn sun_band_transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams
 }
 
 fn band_transmittance(m: &Model, pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams) -> [f32; 3] {
-    use crate::sun_band_table::{BAND_NM, BAND_NO2, BAND_OZ, BAND_RAY, BAND_W};
     let (r0, mu0) = r_mu(pos, dir);
     if r0 > m.top {
         return transmittance(pos, dir, p); // from space: the monochromatic path (not the low-sun case)
@@ -275,6 +316,12 @@ fn band_transmittance(m: &Model, pos: [f64; 3], dir: [f64; 3], p: &AtmospherePar
     let el = mu0.clamp(-1.0, 1.0).asin();
     let h_sea = r0 - m.bottom + p.ground_altitude_m as f64;
     let mu = (el + refraction_deg(el.to_degrees(), h_sea).to_radians()).sin();
+    band_transmittance_path(m, r0, mu)
+}
+
+/// [`band_transmittance`] along the straight path (r0, mu) (refraction already in `mu`).
+fn band_transmittance_path(m: &Model, r0: f64, mu: f64) -> [f32; 3] {
+    use crate::sun_band_table::{BAND_NM, BAND_NO2, BAND_OZ, BAND_RAY, BAND_W};
     let d = m.distance_to_ground(r0, mu).unwrap_or_else(|| m.distance_to_top(r0, mu));
     // columns (density integrals, m) of Rayleigh, aerosol and absorber along the path
     let n = 4000usize;
