@@ -17,6 +17,10 @@ python3 bench/motion/measure.py --table OUT_DIR [OUT_DIR_BEFORE]
 | `walk` | owner pose: jog, turn 180 degrees in 0.75 s, twice |
 | `strafe` | owner pose: sideways at 2 m/s past grass, shrubs and cottonwoods |
 | `cshadow` | `olympus` 30.8 to 35 s: its third cloud shadow map publish lands on frame 3468, the worst one measured (A/B loops) |
+| `smoke` | 85 frames of `approach` with one publish: does this build run at all |
+
+After changing a shader on the pod, `touch` it before building: cargo keeps the old compiled shader when the file's time is
+older than the last build (easy to hit with rsync or an A/B file swap), and `STW_SKIP_GPU=1` tests do not notice.
 
 The camera is a pure function of the frame, so two builds see the same views. `STW_MOTION_DUMP=PREFIX` makes stw write each
 frame's luma, half-resolution depth and camera. `measure.py` moves every pixel of a frame into the frame before with its own
