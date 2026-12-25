@@ -14,6 +14,8 @@ use crate::{Rivers, SegmentGpu};
 /// Bankfull half width of the regenerated river (m): Jordan section geometry, 21 m.
 pub const HALF_WIDTH: f64 = 11.0;
 const STEP: f64 = 6.0;
+/// Smallest distance between two arms, centre to centre.
+const NECK_M: f64 = 48.0;
 /// Segments at least this half-width belong to the valley river in the bake.
 const JORDAN_HW: f32 = 8.5;
 
@@ -185,7 +187,9 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         path.push([p[0] - t[1] * y * fade, p[1] + t[0] * y * fade]);
     }
     let pts: Vec<[f64; 3]> = path.iter().map(|p| [p[0], p[1], 0.0]).collect();
-    let pts = resample(&blur(&resample(&pts, STEP), 2), STEP);
+    let mut pts = resample(&blur(&resample(&pts, STEP), 2), STEP);
+    let loops = neck_cutoffs(&mut pts);
+    let pts = resample(&blur(&pts, 1), STEP);
     // Water profile: a valley-long fall under the floodplain, never rising downstream.
     let gr: Vec<f64> = {
         use rayon::prelude::*;
@@ -224,7 +228,7 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         let k = turn / (0.5 * (u[0].hypot(u[1]) + v[0].hypot(v[1]))).max(1.0);
         let chain = i as f64 * STEP;
         // Wider at the apex, narrower at the crossings, with a slow drift.
-        let hw = HALF_WIDTH * (0.84 + 0.30 * smooth1(chain / 173.0, 931) + 1.6 * (k * HALF_WIDTH).abs().min(0.2));
+        let hw = HALF_WIDTH * (0.70 + 0.55 * smooth1(chain / 173.0, 931) + 1.9 * (k * HALF_WIDTH).abs().min(0.25));
         course.push(CoursePoint { e: p[0], n: p[1], h: level(i), half_width: hw, bend: k * HALF_WIDTH, chain });
     }
     let mut h = f64::MAX;
@@ -232,8 +236,31 @@ pub fn generate(r: &Rivers, ground: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Planfo
         h = h.min(p.h);
         p.h = h;
     }
-    let oxbows = cutoffs(&course);
+    let mut oxbows = cutoffs(&course);
+    for (k, l) in loops.iter().enumerate() {
+        let m = l[l.len() / 2];
+        let c = course.iter().min_by(|a, b| (a.e - m[0]).hypot(a.n - m[1]).total_cmp(&(b.e - m[0]).hypot(b.n - m[1]))).unwrap();
+        oxbows.push(Oxbow { pts: l.iter().map(|p| (p[0], p[1], 0.9 * HALF_WIDTH)).collect(), h: c.h, fill: 0.5 * hash01(k as i64, 0, 951) });
+    }
     Planform { course, oxbows, marsh: None }
+}
+
+/// Where two arms of the river nearly touch, it breaks through: the loop between them leaves
+/// the course (returned with its ends silted shut) and lies beside it as a young oxbow.
+fn neck_cutoffs(pts: &mut Vec<[f64; 3]>) -> Vec<Vec<[f64; 3]>> {
+    let mut loops = Vec::new();
+    let mut i = 0;
+    while i < pts.len() {
+        let near = (i + 20..(i + 260).min(pts.len())).rev().find(|&j| (pts[j][0] - pts[i][0]).hypot(pts[j][1] - pts[i][1]) < NECK_M);
+        if let Some(j) = near {
+            let cut: Vec<_> = pts.drain(i + 1..j).collect();
+            if cut.len() > 24 {
+                loops.push(cut[5..cut.len() - 5].to_vec());
+            }
+        }
+        i += 1;
+    }
+    loops
 }
 
 /// Cut-off loops: omega-shaped arcs beside the course, in every state of filling.
@@ -426,6 +453,24 @@ mod tests {
         let (a, b) = p.geodetic(-7000.0, 21000.0);
         let (e, n) = p.project(stw_planet_shape::ellipsoid::geodetic_to_ecef(a.to_radians(), b.to_radians(), 1280.0));
         assert!((e + 7000.0).hypot(n - 21000.0) < 0.01);
+    }
+
+    #[test]
+    fn a_narrow_neck_is_cut_and_its_loop_kept() {
+        // A straight run with one omega loop whose feet are 30 m apart.
+        let mut p: Vec<[f64; 3]> = (0..100).map(|i| [6.0 * i as f64, 0.0, 0.0]).collect();
+        p.extend((0..=60).map(|i| {
+            let a = -1.4 + i as f64 / 60.0 * (std::f64::consts::PI + 2.8);
+            [609.0 + 80.0 * a.cos().mul_add(-1.0, 0.0), 79.0 + 80.0 * a.sin(), 0.0]
+        }));
+        p.extend((0..100).map(|i| [625.0 + 6.0 * i as f64, 0.0, 0.0]));
+        let loops = neck_cutoffs(&mut p);
+        assert_eq!(loops.len(), 1);
+        for i in 0..p.len() {
+            for j in i + 20..p.len() {
+                assert!((p[i][0] - p[j][0]).hypot(p[i][1] - p[j][1]) >= NECK_M);
+            }
+        }
     }
 
     #[test]

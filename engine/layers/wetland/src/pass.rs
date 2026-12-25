@@ -291,7 +291,7 @@ impl Wetland {
         let sin_el = f.sun_dir.dot(up);
         let (se, sn) = (f.sun_dir.dot(east), f.sun_dir.dot(north));
         let sl = se.hypot(sn).max(1e-6);
-        let h0 = self.placed.borrow().as_ref().map_or(0.0, |p| p.h0);
+        let (h0, origin) = self.placed.borrow().as_ref().map_or((0.0, (0.0, 0.0)), |p| (p.h0, p.origin));
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
@@ -304,7 +304,7 @@ impl Wetland {
             cam_q: [(e - tile.0 * TILE_M) as f32, (n - tile.1 * TILE_M) as f32, hc as f32, (h0 - hc) as f32],
             tile: [tile.0 as i32, tile.1 as i32, self.field.i0, self.field.j0],
             grid: [self.field.cols as i32, self.field.rows as i32, self.grid[0], self.grid[1]],
-            wind: [f.wind.dot(east) as f32, f.wind.dot(north) as f32, 0.0, 0.0],
+            wind: [f.wind.dot(east) as f32, f.wind.dot(north) as f32, (origin.0 - tile.0 * TILE_M) as f32, (origin.1 - tile.1 * TILE_M) as f32],
             sun_q: [(se / sl) as f32, (sn / sl) as f32, (sl / sin_el.max(0.02)) as f32, 0.0],
             lake: f.lake.map_or([0.0; 4], |l| [(l[0] - hc) as f32, ((l[1] - l[0]) / 1000.0) as f32, ((l[2] - l[0]) / 1000.0) as f32, 1.0]),
         };
@@ -317,8 +317,7 @@ impl Wetland {
         let origin = ((e / TILE_M).floor() * TILE_M, (n / TILE_M).floor() * TILE_M);
         let far = |p: &Placed| (p.at.0 - e).hypot(p.at.1 - n).hypot(p.at.2 - hc);
         let mut pending = self.pending.borrow_mut();
-        let wrong = |p: &Placed| p.origin != origin;
-        let stale = self.placed.borrow().as_ref().is_none_or(|p| far(p) > plants::STEP_M || wrong(p));
+        let stale = self.placed.borrow().as_ref().is_none_or(|p| far(p) > plants::STEP_M);
         if stale && pending.is_none() {
             let (field, h0) = (self.field.clone(), hc.floor());
             let (tx, rx) = mpsc::channel();
@@ -327,8 +326,7 @@ impl Wetland {
             });
             *pending = Some((Placed { at: (e, n, hc), h0, origin }, rx));
         }
-        // Positions count from the camera's tile, so a set from another tile cannot be drawn.
-        let must = self.placed.borrow().as_ref().is_none_or(|p| wrong(p) || far(p) > 40.0);
+        let must = self.placed.borrow().as_ref().is_none_or(|p| far(p) > 40.0);
         let Some((_, rx)) = pending.as_ref() else { return };
         let got = if must { rx.recv().ok() } else { rx.try_recv().ok() };
         let Some(p) = got else { return };

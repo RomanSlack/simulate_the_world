@@ -306,7 +306,7 @@ fn evaluate(e: f64, n: f64, segs: &[Seg], oxbows: &[&stw_water_rivers::planform:
     // Backswamp basins: rare up the valley, half of the ground by the lake.
     let north = step(9_000.0, 24_000.0, n);
     let cover = fbm(150.0, 961) + 0.14 * (noise(e / 31.0, n / 31.0, 963) - 0.5);
-    let basin = ((0.76 - 0.25 * north) + 0.5 * edge - cover) * 95.0 + 16.0 * step(30.0, 0.0, sd);
+    let basin = ((0.71 - 0.20 * north) + 0.5 * edge - cover) * 95.0 + 16.0 * step(30.0, 0.0, sd);
     if basin < still {
         // Join the two waters where a loop crosses a basin.
         let t = step(-6.0, 6.0, still - basin);
