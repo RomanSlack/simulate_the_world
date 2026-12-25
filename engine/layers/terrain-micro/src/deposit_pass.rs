@@ -175,6 +175,7 @@ impl DepositGpu {
             ready.extend(self.rx.recv());
         }
         ready.extend(self.rx.try_iter());
+        held.retain(|k, _| k.0 == cam.face && (k.1 as i64 - cam.i as i64).abs() <= half && (k.2 as i64 - cam.j as i64).abs() <= half);
         for (key, d) in ready {
             // it left the ring while it was made: its place belongs to another tile now
             if !held.contains_key(&key) {
@@ -198,7 +199,6 @@ impl DepositGpu {
                 held.insert(key, Some((point(key.0, ci, cj, h), frame_at(key.0, ci, cj, h, unit / 2))));
             }
         }
-        held.retain(|k, _| k.0 == cam.face && (k.1 as i64 - cam.i as i64).abs() <= half && (k.2 as i64 - cam.j as i64).abs() <= half);
         let mut tiles = vec![GpuTile::default(); RING * RING];
         let v = |a: DVec3| a.as_vec3().extend(0.0).to_array();
         for (k, p) in held.iter() {
