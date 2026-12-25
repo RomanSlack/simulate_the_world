@@ -63,10 +63,10 @@ struct Habit {
 
 fn habit(sp: &Species) -> Habit {
     match sp.symbol {
-        "POFR2" => Habit { lobes: (17, 26), lobe_r: (0.24, 0.42), flat: 0.72, hang: 0.25, points: 2600 },
-        "POAN3" => Habit { lobes: (15, 22), lobe_r: (0.34, 0.55), flat: 1.0, hang: -0.2, points: 1900 },
-        "ACNE2" => Habit { lobes: (14, 22), lobe_r: (0.28, 0.46), flat: 0.7, hang: 0.35, points: 1900 },
-        "SAAM2" => Habit { lobes: (12, 20), lobe_r: (0.28, 0.48), flat: 0.85, hang: 0.5, points: 1700 },
+        "POFR2" => Habit { lobes: (11, 17), lobe_r: (0.28, 0.56), flat: 0.72, hang: 0.3, points: 3600 },
+        "POAN3" => Habit { lobes: (10, 16), lobe_r: (0.36, 0.66), flat: 1.0, hang: -0.1, points: 2500 },
+        "ACNE2" => Habit { lobes: (10, 16), lobe_r: (0.32, 0.58), flat: 0.7, hang: 0.4, points: 2700 },
+        "SAAM2" => Habit { lobes: (9, 14), lobe_r: (0.32, 0.6), flat: 0.85, hang: 0.55, points: 2400 },
         "SAEX" => Habit { lobes: (9, 14), lobe_r: (0.3, 0.5), flat: 1.25, hang: -0.6, points: 900 },
         _ => Habit { lobes: (12, 20), lobe_r: (0.28, 0.46), flat: 0.75, hang: 0.0, points: 1300 },
     }
@@ -105,14 +105,17 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let n_lobes = hb.lobes.0 + rng.u32() % (hb.lobes.1 - hb.lobes.0 + 1);
     let mut lobes = Vec::new();
     let az0 = rng.range(0.0, tau);
+    // Shade or an old break thins one side.
+    let weak = rng.range(0.0, tau);
+    let loss = rng.range(0.1, 0.5);
     for i in 0..n_lobes {
-        let u = (i as f32 + rng.f()) / n_lobes as f32;
+        let u = ((i as f32 + rng.range(-0.8, 1.8)) / n_lobes as f32).clamp(0.0, 1.0);
         let z = -0.8 + 1.72 * u;
         let e = if z > 0.0 { sp.crown_top_exp } else { 2.0 };
         let side = (1.0 - z.abs().min(1.0).powf(e)).max(0.02).sqrt();
         let az = az0 + i as f32 * 2.399_963 + rng.range(-0.5, 0.5);
         let r = rxy * rng.range(hb.lobe_r.0, hb.lobe_r.1) * (0.75 + 0.35 * side);
-        let reach = (side * rxy - 0.75 * r).max(0.0) * rng.range(0.7, 1.12);
+        let reach = (side * rxy - 0.7 * r).max(0.0) * rng.range(0.6, 1.25) * (1.0 - loss * (0.5 + 0.5 * (az - weak).cos()).powi(3));
         let rzz = (r * hb.flat).min(0.6 * rz);
         let zc = (c.z + z * (rz - 0.6 * rzz)).max(rzz * 0.9 + 0.02 * h);
         lobes.push(Lobe { c: Vec3::new(c.x + reach * az.cos(), c.y + reach * az.sin(), zc.min(h - 0.9 * rzz)), r: Vec3::new(r, r, rzz) });
@@ -156,6 +159,7 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
         let mut d = (Vec3::Z + side * lean).normalize();
         let mut parent = usize::MAX;
         let top = fork * rng.range(0.85, 1.15);
+        let mut tip = None;
         while p.z < top {
             nodes.push(Node { p, parent, d, kids: 0 });
             parent = nodes.len() - 1;
@@ -165,13 +169,32 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
             }
             d = (d + rng.unit() * 0.10 + Vec3::Z * 0.05).normalize();
             p += d * step;
+            tip = Some((parent, p, d));
+        }
+        // Heavy scaffold limbs leave the fork together and curve up.
+        let Some((fork_node, _, _)) = tip.filter(|_| sp.stem_spread == 0.0) else { continue };
+        let limbs = sp.scaffolds.0 + rng.u32() % (sp.scaffolds.1 - sp.scaffolds.0 + 1);
+        let az1 = rng.range(0.0, tau);
+        for k in 0..limbs {
+            let az = az1 + (k as f32 + rng.range(-0.25, 0.25)) * tau / limbs as f32;
+            let ang = (sp.scaffold_deg * rng.range(0.55, 1.15)).to_radians();
+            let mut d = (nodes[fork_node].d * ang.cos() + Vec3::new(az.cos(), az.sin(), 0.0) * ang.sin()).normalize();
+            let mut parent = fork_node;
+            let len = rng.range(0.14, 0.30) * h;
+            for _ in 0..(len / step) as u32 {
+                let p = nodes[parent].p + d * step;
+                nodes[parent].kids += 1;
+                nodes.push(Node { p, parent, d, kids: 0 });
+                parent = nodes.len() - 1;
+                d = (d + rng.unit() * 0.16 + Vec3::Z * 0.06).normalize();
+            }
         }
     }
     // Nearest live node of every point, kept up to date as nodes appear.
     let mut near: Vec<(usize, f32)> = points
         .iter()
         .map(|q| {
-            nodes.iter().enumerate().filter(|(_, n)| n.p.z > 0.55 * fork).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
+            nodes.iter().enumerate().filter(|(_, n)| n.p.z > 0.9 * fork).map(|(i, n)| (i, (n.p - *q).length_squared())).fold((usize::MAX, f32::MAX), |a, b| if b.1 < a.1 { b } else { a })
         })
         .collect();
     for _ in 0..260 {
@@ -295,11 +318,11 @@ pub fn grow_crown(species: u8, variant: u32, h: f32) -> Crown {
     let one = sp.blade_m * sp.blade_m * sp.blade_w * 0.5;
     let count = (sp.crown_lai * crown_area / one) as usize;
     let leafy: Vec<usize> = (0..n).filter(|&i| tips[i] <= 5 && nodes[i].parent != usize::MAX && nodes[i].p.z > 0.05 * h).collect();
-    let shoot_len = (0.55 * step + 0.2).min(0.45);
+    let shoot_len = (0.8 * step + 0.2).min(0.6);
     // (position, blade direction, normal, size)
     let mut raw: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count + 32);
     // Vigour differs from twig to twig, so the foliage breaks into clusters.
-    let vigour: Vec<f32> = leafy.iter().map(|_| rng.f().powi(2) * 1.6 + 0.25).collect();
+    let vigour: Vec<f32> = leafy.iter().map(|_| if rng.f() < 0.06 { 0.0 } else { rng.f() * 1.2 + 0.4 }).collect();
     let total: f32 = vigour.iter().sum();
     for (&i, &w) in leafy.iter().zip(&vigour) {
         let want = w / total * count as f32;
