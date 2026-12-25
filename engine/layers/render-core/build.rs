@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const SLANG_VERSION: &str = "2026.23.1"; // pinned in ADR 0001
-const INCLUDES: &[&str] = &["common.slang"];
+const INCLUDES: &[&str] = &["common.slang", "halfres.slang"];
 
 fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("shaders");

@@ -18,6 +18,7 @@ mod timer;
 
 pub mod memory;
 pub mod cull;
+pub mod halfres;
 pub mod ladder;
 pub mod scene;
 pub mod taau;
