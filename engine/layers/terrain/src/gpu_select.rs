@@ -161,9 +161,13 @@ const STILL_GUARD_PX: f64 = 4.0;
 /// selection, so it cannot add up.
 const STILL_M: f64 = 1e-6;
 
-/// What a selection depends on besides the resident set, and whether that set changed with it.
+/// The camera a selection was made for. While it rests the same planes are selected with
+/// again, so frames in flight cannot hide that nothing changes: readbacks trail the frames
+/// by a few, and any one from the unbroken run of equal, clean selections speaks for all.
+#[derive(Clone, Copy)]
 struct LastSelect {
-    frame: u64,
+    /// First frame of the run of selections with this camera and nothing changed.
+    since: u64,
     pos: DVec3,
     ppr: f64,
     target_px: f64,
@@ -172,6 +176,39 @@ struct LastSelect {
     planes: [DVec4; 4],
     /// No table edit, page or generation job went to the GPU in that frame.
     clean: bool,
+}
+
+impl LastSelect {
+    /// The selection of `frame` for `cam`; the caller sets `clean`.
+    fn next(last: Option<&LastSelect>, cam: &CameraState, params: &SelectParams, frame: u64) -> LastSelect {
+        let exact = LastSelect {
+            since: frame,
+            pos: cam.pos,
+            ppr: cam.px_per_rad(),
+            target_px: params.target_px,
+            max_level: params.max_level,
+            planes: frustum_planes(cam),
+            clean: false,
+        };
+        let slack = STILL_GUARD_PX / cam.px_per_rad();
+        match last {
+            Some(l) if still_on() && l.covers(cam, params, 0.0) => LastSelect { since: if l.clean { l.since } else { frame }, ..*l },
+            // at rest, but turned by the TAA jitter: open the frustum once for all of them
+            Some(l) if still_on() && l.covers(cam, params, slack) => LastSelect { planes: open_planes(cam, exact.planes, slack), ..exact },
+            _ => exact,
+        }
+    }
+    fn covers(&self, cam: &CameraState, params: &SelectParams, slack: f64) -> bool {
+        self.pos.distance_squared(cam.pos) <= STILL_M * STILL_M
+            && self.ppr == cam.px_per_rad()
+            && self.target_px == params.target_px
+            && self.max_level == params.max_level
+            && frustum_inside(cam, &self.planes, slack)
+    }
+    /// Selecting for `cam` again would repeat this one, whose readback `rb_frame` is in.
+    fn holds(&self, cam: &CameraState, params: &SelectParams, rb_frame: u64) -> bool {
+        self.clean && rb_frame >= self.since && self.covers(cam, params, 0.0)
+    }
 }
 
 /// Every view ray of `cam` lies inside `planes` opened by `slack` radians.
@@ -947,20 +984,10 @@ impl GpuSelect {
 }
 
 impl GpuSelect {
-    /// The last selection was made from this camera (up to a turn its planes cover), found
-    /// everything resident and nothing changed with it or since: selecting again would give
-    /// the same instance list.
+    /// The last selection was made for this camera, found everything resident and nothing
+    /// changed with it or since: selecting again would give the same instance list.
     fn is_still(&self, cam: &CameraState, params: &SelectParams) -> bool {
-        self.last.as_ref().is_some_and(|l| {
-            l.clean && self.quiet && self.rb_frame == l.frame && self.pending_req.is_empty() && self.pending_preq.is_empty()
-                && l.at(cam, params) && frustum_inside(cam, &l.planes, 0.0)
-        })
-    }
-}
-
-impl LastSelect {
-    fn at(&self, cam: &CameraState, params: &SelectParams) -> bool {
-        self.pos.distance_squared(cam.pos) <= STILL_M * STILL_M && self.ppr == cam.px_per_rad() && self.target_px == params.target_px && self.max_level == params.max_level
+        self.quiet && self.pending_req.is_empty() && self.pending_preq.is_empty() && self.last.as_ref().is_some_and(|l| l.holds(cam, params, self.rb_frame))
     }
 }
 
@@ -1329,12 +1356,8 @@ impl TerrainGpu {
         let cell = CameraCell::new(cam.pos, CAMERA_CELL_LEVEL, h_cam);
         let b: DMat3 = cell.basis;
         let view = View::new(cam);
-        // a resting camera still turns by the TAA jitter: select once for all of them
-        let slack = STILL_GUARD_PX / cam.px_per_rad();
-        let resting = still_on() && self.gsel().last.as_ref().is_some_and(|l| l.at(cam, params) && frustum_inside(cam, &l.planes, slack));
-        let sides = frustum_planes(cam);
-        let sides = if resting { open_planes(cam, sides, slack) } else { sides };
-        let planes = sides.map(|p| {
+        let mut selected = LastSelect::next(self.gsel().last.as_ref(), cam, params, frame);
+        let planes = selected.planes.map(|p| {
             let n = b.transpose() * p.truncate();
             [n.x as f32, n.y as f32, n.z as f32, p.w as f32]
         });
@@ -1399,15 +1422,8 @@ impl TerrainGpu {
             sh.rb = free.then_some((cur, gs.slot_ws, gs.page_ws));
             out.readback_skipped = !free;
         }
-        gs.last = Some(LastSelect {
-            frame,
-            pos: cam.pos,
-            ppr: cam.px_per_rad(),
-            target_px: params.target_px,
-            max_level: params.max_level,
-            planes: sides,
-            clean: gs.edits.is_empty() && gs.bounds_list.is_empty() && self.jobs.is_empty() && uploads == 0,
-        });
+        selected.clean = gs.edits.is_empty() && gs.bounds_list.is_empty() && self.jobs.is_empty() && uploads == 0;
+        gs.last = Some(selected);
         gs.bounds_list.drain(..nb);
         gs.edits.clear();
         if !self.jobs.is_empty() {
@@ -1874,16 +1890,57 @@ mod tests {
                 assert!(frustum_inside(b, &exact, STILL_GUARD_PX * px));
                 assert!(frustum_inside(b, &open, 0.0));
             }
-            let last = LastSelect { frame: 1, pos, ppr: cam.px_per_rad(), target_px: 4.0, max_level: 29, planes: open, clean: true };
+            let last = LastSelect { planes: open, clean: true, ..LastSelect::next(None, a, &SelectParams::default(), 1) };
             let moved = |m: f64| {
                 let mut c = *a;
                 c.pos += up * m;
-                last.at(&c, &SelectParams::default())
+                last.covers(&c, &SelectParams::default(), 0.0)
             };
             assert!(moved(0.0) && moved(2e-9) && !moved(1e-5));
             for t in [turned(20.0, 0.0), turned(-20.0, 0.0), turned(0.0, 20.0), turned(0.0, -20.0)] {
                 assert!(!frustum_inside(&t, &open, 0.0) && !frustum_inside(&t, &exact, STILL_GUARD_PX * px));
             }
+        }
+    }
+
+    /// With readbacks trailing by `lag` frames, a jittered camera at rest stops selecting as
+    /// soon as the first of its equal selections is back, and any change starts over.
+    #[test]
+    fn a_resting_camera_stops_selecting_with_frames_in_flight() {
+        if !still_on() {
+            return;
+        }
+        let pos = stw_planet_shape::geodetic_to_ecef(0.71, -1.95, 2_000.0);
+        let up = pos.normalize();
+        let cam = CameraState::look_to(pos, DVec3::Z.cross(up).normalize(), up, 0.9, glam::UVec2::new(1920, 1080), 0.1);
+        let params = SelectParams::default();
+        let at = |frame: u64| {
+            let (x, y) = stw_render_core::taau::taa_jitter(frame);
+            let k = 1.0 / cam.px_per_rad();
+            let mut c = cam;
+            c.rot = c.rot * glam::DQuat::from_rotation_y(-x * k) * glam::DQuat::from_rotation_x(-y * k);
+            c
+        };
+        for lag in 1..=RING as u64 {
+            let mut last: Option<LastSelect> = None;
+            // frame 20 makes an edit, as a page that arrives late does
+            let mut rested = Vec::new();
+            for frame in 1..60 {
+                let c = at(frame);
+                let rb = frame.saturating_sub(lag);
+                if frame != 20 && last.as_ref().is_some_and(|l| l.holds(&c, &params, rb)) {
+                    rested.push(frame);
+                    if frame < 20 {
+                        continue;
+                    }
+                    break;
+                }
+                let mut l = LastSelect::next(last.as_ref(), &c, &params, frame);
+                l.clean = frame != 20;
+                last = Some(l);
+            }
+            // frame 1 exact, frame 2 opened, back `lag` frames later; the edit at 20: clean from 21
+            assert_eq!((rested.first(), rested.last()), (Some(&(2 + lag)), Some(&(21 + lag))), "lag {lag}");
         }
     }
 

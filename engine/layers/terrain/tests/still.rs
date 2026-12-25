@@ -47,11 +47,11 @@ fn a_resting_camera_draws_the_selected_picture() {
             c.rot = c.rot * DQuat::from_rotation_y(-x * k) * DQuat::from_rotation_x(-y * k);
             c
         };
+        // no `graph.finish` here: with frames in flight the readbacks trail, as in the app
         let mut n = 0u64;
         while !frame(&mut tg, &mut graph, &jittered(n)).still {
             n += 1;
-            assert!(n < 2_000, "pose {at}: never at rest");
-            graph.finish(&gpu);
+            assert!(n < 20_000, "pose {at}: never at rest");
         }
         eprintln!("pose {at}: at rest after {n} frames");
         for k in 1..=8 {
@@ -74,6 +74,10 @@ fn a_resting_camera_draws_the_selected_picture() {
         assert!(leaves.iter().all(|l| kept_leaves.contains(l)), "pose {at}: a visible cluster is not in the kept list");
         let diff = kept.iter().zip(&fresh).filter(|(a, b)| a != b).count();
         assert_eq!(diff, 0, "pose {at}: {diff} colour bytes differ");
+        // everything is resident: at rest again as soon as a readback of the new run is in
+        let again = (0..200).position(|k| frame(&mut tg, &mut graph, &jittered(n + 9 + k)).still);
+        eprintln!("  at rest again after {again:?} frames");
+        assert!(again.is_some_and(|k| k <= 16), "pose {at}: selecting on at rest");
     }
     let errors = gpu.take_errors();
     assert!(errors.is_empty(), "wgpu errors: {errors:?}");
