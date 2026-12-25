@@ -74,6 +74,14 @@ void shade_main(uint3 id : SV_DispatchThreadID)
 
 // ---- the march ----
 
+// Cloud textures come at the march size or at the render size: the texel over march texel `id`.
+int3 cloud_texel(int2 id)
+{
+    uint2 n;
+    cloud_rad.GetDimensions(n.x, n.y);
+    return int3(int2((float2(id) + 0.5) * float2(n) / sf.size.zw), 0);
+}
+
 float ray_end(float2 px, out float3 dir)
 {
     float z = scene_depth.Load(int3(int2(px), 0));
@@ -122,8 +130,8 @@ void march_main(uint3 id : SV_DispatchThreadID)
     float stop = end;
     if (rise > 1e-4)
         stop = min(stop, max(ceiling - sf.up.w, 0.0) / rise);
-    float cd = cloud_depth.Load(int3(id.xy, 0));
-    float ct = sf.grid.w > 0.0 ? cloud_rad.Load(int3(id.xy, 0)).a : 1.0; // no clouds: 1 x 1 stand-ins
+    float cd = cloud_depth.Load(cloud_texel(int2(id.xy)));
+    float ct = sf.grid.w > 0.0 ? cloud_rad.Load(cloud_texel(int2(id.xy))).a : 1.0; // no clouds: 1 x 1 stand-ins
 
     float nu = dot(dir, atmo_frame.sun.xyz);
     float ph_r = rayleigh_phase(nu);
@@ -142,6 +150,8 @@ void march_main(uint3 id : SV_DispatchThreadID)
     float3 lost[2] = { float3(0.0), float3(0.0) };
     float3 all[2] = { float3(1e-12), float3(1e-12) };
     float3 depth = 0.0; // optical depth so far (delta-M)
+    float3 across = normalize(cross(sf.sun.xyz, sf.up.xyz));
+    float3 along = cross(across, sf.sun.xyz);
     const uint STEPS = 28u;
     float prev = 0.0;
     for (uint i = 1u; i <= STEPS; i++)
@@ -162,11 +172,20 @@ void march_main(uint3 id : SV_DispatchThreadID)
         float dt_km = dt * 1e-3;
         float dark = 1.0 - air_lit(p, q, z);
         float mu_s = clamp((r * atmo_frame.sun.w + t_km * nu) / (atmo.radii.x + hs), -1.0, 1.0);
-        float3 direct = sun_transmittance_dm_h(hs, mu_s) * (med.sca_ray * ph_r + med.sca_mie * ph_m);
+        float3 beam = sun_transmittance_dm_h(hs, mu_s);
+        float3 direct = beam * (med.sca_ray * ph_r + med.sca_mie * ph_m);
+        // The delta-M beam includes light the aerosol turned by a few degrees on its way in.
+        // Over tens of km that strays by kilometres: it carries the light of the neighbourhood,
+        // one place 1 to 5 km off the beam per step, and fills narrow shade.
+        float3 strayed = saturate(1.0 - sun_transmittance_h(hs, mu_s) / max(beam, 1e-9));
+        float turn = 6.2832 * frac(0.618034 * float(i) + jitter);
+        float3 off = (across * cos(turn) + along * sin(turn)) * (1000.0 + 4000.0 * frac(0.7549 * float(i) + 5.0 * jitter));
+        float dark_near = 1.0 - air_lit(p + off, q + float2(dot(off, sf.east.xyz), dot(off, sf.north.xyz)), z + dot(off, sf.up.xyz));
+        float3 shaded = lerp(float3(dark), float3(dark_near), strayed);
         float3 many = multiscatter_h(hs, mu_s) * (med.sca_ray + (1.0 - fwd) * med.sca_mie);
         float3 weight = exp(-depth) * (1.0 - exp(-ext * dt_km)) / ext;
         uint part = t > cd ? 1u : 0u;
-        lost[part] += weight * direct * dark;
+        lost[part] += weight * direct * shaded;
         all[part] += weight * (direct + many);
         depth += ext * dt_km;
     }
@@ -218,7 +237,7 @@ float4 shafts_fs(VsOut i) : SV_Target0
         float d = abs(v.a - here);
         float w = wx * wy * exp2(-10.0 * d);
         if (sf.grid.w > 0.0)
-            w *= exp2(-12.0 * abs(cloud_rad.Load(int3(q, 0)).a - cloud_here)); // clear sky loses far more than a cloud
+            w *= exp2(-12.0 * abs(cloud_rad.Load(cloud_texel(q)).a - cloud_here)); // clear sky loses far more than a cloud
         sum += v.rgb * w;
         total += w;
         if (d < near_d)

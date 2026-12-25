@@ -92,6 +92,8 @@ pub struct Shafts {
     height: GroundFn,
     anchor: Option<(f64, f64)>,
     pending: Option<mpsc::Receiver<Survey>>,
+    /// A frame has been drawn: from here on nothing waits for the survey.
+    started: bool,
 }
 
 fn axes(lat: f64, lon: f64) -> (DVec3, DVec3, DVec3) {
@@ -231,33 +233,37 @@ impl Shafts {
         for p in [MARCH_PASS, COMPOSITE_PASS] {
             graph.set_timing_group(p, MARCH_PASS);
         }
-        Shafts { s, height, anchor: None, pending: None }
+        Shafts { s, height, anchor: None, pending: None, started: false }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShaftFrame) {
         let mut s = self.s.borrow_mut();
         let (lat, lon, h) = ecef_to_geodetic(f.camera);
         s.active = h < TOP_M && f.strength > 0.0;
+        let first = !std::mem::replace(&mut self.started, true);
         if !s.active {
             return;
         }
         let snap = |x: f64| (x.to_degrees() / ANCHOR_DEG).round() * ANCHOR_DEG;
         let want = (snap(lat), snap(lon));
-        // The survey runs on a worker. Only the first view waits for it.
+        // The survey runs on a worker. Only the first frame of a run waits for it.
         if self.anchor != Some(want) && self.pending.is_none() {
             let (tx, rx) = mpsc::channel();
             let height = self.height.clone();
             std::thread::spawn(move || tx.send(survey(&height, want)));
             self.pending = Some(rx);
         }
-        if let Some((at, h)) = self.pending.as_ref().and_then(|rx| if self.anchor.is_none() { rx.recv().ok() } else { rx.try_recv().ok() }) {
+        if let Some((at, h)) = self.pending.as_ref().and_then(|rx| if first { rx.recv().ok() } else { rx.try_recv().ok() }) {
             self.pending = None;
             let texels: Vec<[u16; 4]> = h.iter().map(|&v| [half(v), 0, 0, 0]).collect();
             upload(gpu, &s.ground, &texels);
             self.anchor = Some(at);
             s.built = None;
         }
-        let Some(at) = self.anchor else { return };
+        let Some(at) = self.anchor else {
+            s.active = false;
+            return;
+        };
         let (east, north, up) = axes(at.0, at.1);
         let rel = f.camera - geodetic_to_ecef(at.0.to_radians(), at.1.to_radians(), 0.0);
         let v = |d: DVec3, w: f64| [d.x as f32, d.y as f32, d.z as f32, w as f32];
