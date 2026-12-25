@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
-use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
+use stw_render_core::{GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, Resources};
 
 use crate::field::CloudField;
 use crate::pass::{bind_key, compute_pipeline, spirv, uniform_entry, SharedCloudState, CLIPMAP};
@@ -60,7 +60,10 @@ const READS: &[ResourceId] = &[
     stw_atmosphere::sky_pass::AP_TRANSMITTANCE,
 ];
 
-pub struct SkyPass {
+/// The update itself. `clouds.march` runs it inside its own compute pass ([`joined`]): 2,048
+/// threads leave the GPU idle while they wait for their samples, so alone they held up every
+/// fourth frame by 0.3 to 0.9 ms (L40S). Nothing it reads or writes depends on the march.
+pub(crate) struct SkyUpdate {
     state: SharedCloudState,
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
@@ -72,6 +75,21 @@ pub struct SkyPass {
     frame: u64,
     /// Frame of the last history reset: copies from before it are dropped.
     reset_frame: u64,
+    /// Ring slot of the update recorded in this frame's march, not copied yet.
+    recorded: Option<usize>,
+}
+
+/// `clouds.sky`: records the update, or with the update joined to the march only its copy.
+pub struct SkyPass {
+    update: SharedSky,
+    joined: bool,
+}
+
+pub(crate) type SharedSky = Arc<std::sync::Mutex<SkyUpdate>>;
+
+/// Whether the march records the update (`STW_CLOUD_SKY_JOIN=0`: a compute pass of its own).
+pub(crate) fn joined() -> bool {
+    std::env::var("STW_CLOUD_SKY_JOIN").map_or(true, |v| v != "0")
 }
 
 type SkySample = (u64, [f32; 3], Vec<[f32; 4]>);
@@ -106,7 +124,13 @@ fn directions(v: &[[f32; 4]], old: &mut Option<Box<[[f32; 4]; 256]>>, dt: f64) {
 }
 
 impl SkyPass {
-    pub fn new(gpu: &GpuContext, state: SharedCloudState) -> SkyPass {
+    pub(crate) fn new(update: SharedSky) -> SkyPass {
+        SkyPass { update, joined: joined() }
+    }
+}
+
+impl SkyUpdate {
+    pub(crate) fn new(gpu: &GpuContext, state: SharedCloudState) -> SkyUpdate {
         let dev = &gpu.device;
         let cs = wgpu::ShaderStages::COMPUTE;
         let mut entries = CloudField::layout_entries(cs);
@@ -137,7 +161,7 @@ impl SkyPass {
                 (b, Arc::new(AtomicU8::new(FREE)), 0)
             })
             .collect();
-        SkyPass { state, pipeline, layout, atmo_layout, out, ring, bind: None, frame: 0, reset_frame: 0 }
+        SkyUpdate { state, pipeline, layout, atmo_layout, out, ring, bind: None, frame: 0, reset_frame: 0, recorded: None }
     }
 
     /// Maps copies from earlier (submitted) frames; returns the newest ratio that arrived and
@@ -166,7 +190,60 @@ impl SkyPass {
         }
         newest
     }
+
+    /// Takes in what earlier updates brought back and, on the frames that update, returns the
+    /// pipeline and bind groups to dispatch (`GROUPS` workgroups), then `copy`.
+    pub(crate) fn begin(&mut self, gpu: &GpuContext, res: &Resources, generation: u64) -> Option<(&wgpu::ComputePipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
+        self.frame += 1;
+        let got = self.collect(gpu);
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.frames <= 1 {
+                // history reset (path start, teleport): drop the ratio and what is in flight
+                self.reset_frame = self.frame;
+                st.sky_ratio = None;
+                st.sky_directions = None;
+            }
+            // dt since the last arrival: EVERY frames of this frame's dt
+            let dt = st.frame.frame_dt_s * EVERY as f64;
+            if let Some((_, r, v)) = got.filter(|g| g.0 >= self.reset_frame) {
+                directions(&v, &mut st.sky_directions, dt);
+                st.sky_ratio = Some(smooth(st.sky_ratio, r, dt));
+            }
+        }
+        if self.frame % EVERY != 1 && self.state.lock().unwrap().sky_ratio.is_some() {
+            return None;
+        }
+        let Some(k) = self.ring.iter().position(|r| r.1.load(Ordering::SeqCst) == FREE) else { return None };
+        let key = bind_key(generation, self.state.lock().unwrap().field_gen);
+        if self.bind.as_ref().is_none_or(|b| b.0 != key) {
+            let st = self.state.lock().unwrap();
+            let mut entries = st.field.bind_entries();
+            let clip = st.clipmap.as_ref().expect("cloud_passes creates the clipmap");
+            entries.push(wgpu::BindGroupEntry { binding: 6, resource: st.uniform.as_ref().unwrap().as_entire_binding() });
+            entries.push(wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(res.view(CLIPMAP)) });
+            entries.push(wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::Sampler(&clip.sampler) });
+            entries.push(wgpu::BindGroupEntry { binding: 27, resource: clip.uniform.as_entire_binding() });
+            entries.push(wgpu::BindGroupEntry { binding: 28, resource: self.out.as_entire_binding() });
+            let bg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(SKY_PASS), layout: &self.layout, entries: &entries });
+            let ag = consumer_bind_group(gpu, res, &self.atmo_layout);
+            self.bind = Some((key, bg, ag));
+        }
+        self.recorded = Some(k);
+        let (_, bg, ag) = self.bind.as_ref().unwrap();
+        Some((&self.pipeline, bg, ag))
+    }
+
+    /// Copies the update dispatched this frame into its readback buffer.
+    fn copy(&mut self, enc: &mut wgpu::CommandEncoder) {
+        let Some(k) = self.recorded.take() else { return };
+        enc.copy_buffer_to_buffer(&self.out, 0, &self.ring[k].0, 0, BYTES);
+        self.ring[k].1.store(COPIED, Ordering::SeqCst);
+        self.ring[k].2 = self.frame;
+    }
 }
+
+pub(crate) const GROUPS: u32 = (DIRS * PARTS as u64).div_ceil(64) as u32;
 
 /// Cloudy over clear sky irradiance from `sky_main`'s output: per direction `PARTS` pieces
 /// (radiance, transmittance) front to back, then the clear sky.
@@ -209,54 +286,18 @@ impl Pass for SkyPass {
         PassDesc { name: SKY_PASS, kind: PassKind::Copy, reads: READS, writes: &[], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
-        self.frame += 1;
-        let got = self.collect(ctx.gpu);
+        let mut u = self.update.lock().unwrap();
+        let (gpu, res, generation) = (ctx.gpu, ctx.resources, ctx.generation);
+        if !self.joined
+            && let Some((pipeline, bg, ag)) = u.begin(gpu, res, generation)
         {
-            let mut st = self.state.lock().unwrap();
-            if st.frames <= 1 {
-                // history reset (path start, teleport): drop the ratio and what is in flight
-                self.reset_frame = self.frame;
-                st.sky_ratio = None;
-                st.sky_directions = None;
-            }
-            // dt since the last arrival: EVERY frames of this frame's dt
-            let dt = st.frame.frame_dt_s * EVERY as f64;
-            if let Some((_, r, v)) = got.filter(|g| g.0 >= self.reset_frame) {
-                directions(&v, &mut st.sky_directions, dt);
-                st.sky_ratio = Some(smooth(st.sky_ratio, r, dt));
-            }
-        }
-        if self.frame % EVERY != 1 && self.state.lock().unwrap().sky_ratio.is_some() {
-            return;
-        }
-        let Some(k) = self.ring.iter().position(|r| r.1.load(Ordering::SeqCst) == FREE) else { return };
-        let key = bind_key(ctx.generation, self.state.lock().unwrap().field_gen);
-        if self.bind.as_ref().is_none_or(|b| b.0 != key) {
-            let res = ctx.resources;
-            let st = self.state.lock().unwrap();
-            let mut entries = st.field.bind_entries();
-            let clip = st.clipmap.as_ref().expect("cloud_passes creates the clipmap");
-            entries.push(wgpu::BindGroupEntry { binding: 6, resource: st.uniform.as_ref().unwrap().as_entire_binding() });
-            entries.push(wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(res.view(CLIPMAP)) });
-            entries.push(wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::Sampler(&clip.sampler) });
-            entries.push(wgpu::BindGroupEntry { binding: 27, resource: clip.uniform.as_entire_binding() });
-            entries.push(wgpu::BindGroupEntry { binding: 28, resource: self.out.as_entire_binding() });
-            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(SKY_PASS), layout: &self.layout, entries: &entries });
-            let ag = consumer_bind_group(ctx.gpu, res, &self.atmo_layout);
-            self.bind = Some((key, bg, ag));
-        }
-        let (_, bg, ag) = self.bind.as_ref().unwrap();
-        let enc = ctx.encoder();
-        {
-            let mut c = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(SKY_PASS), timestamp_writes: None });
-            c.set_pipeline(&self.pipeline);
+            let mut c = ctx.encoder().begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(SKY_PASS), timestamp_writes: None });
+            c.set_pipeline(pipeline);
             c.set_bind_group(0, bg, &[]);
             c.set_bind_group(1, ag, &[]);
-            c.dispatch_workgroups((DIRS * PARTS as u64).div_ceil(64) as u32, 1, 1);
+            c.dispatch_workgroups(GROUPS, 1, 1);
         }
-        enc.copy_buffer_to_buffer(&self.out, 0, &self.ring[k].0, 0, BYTES);
-        self.ring[k].1.store(COPIED, Ordering::SeqCst);
-        self.ring[k].2 = self.frame;
+        u.copy(ctx.encoder());
     }
 }
 

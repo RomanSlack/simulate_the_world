@@ -604,6 +604,8 @@ pub struct MarchPass {
     layout: wgpu::BindGroupLayout,
     atmo_layout: wgpu::BindGroupLayout,
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    /// The sky update that runs beside the march (None: `clouds.sky` runs it alone).
+    sky: Option<crate::sky::SharedSky>,
 }
 
 const MARCH_READS: &[ResourceId] = &[
@@ -623,7 +625,7 @@ const MARCH_WRITES: &[ResourceId] = &[MARCH_FAR, MARCH_NEAR, MARCH_AUX, MARCH_FD
 
 impl Pass for MarchPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: MARCH_PASS, kind: PassKind::Compute, reads: MARCH_READS, writes: MARCH_WRITES, max_dispatches: 2 }
+        PassDesc { name: MARCH_PASS, kind: PassKind::Compute, reads: MARCH_READS, writes: MARCH_WRITES, max_dispatches: 3 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let (g, size, key) = {
@@ -653,6 +655,7 @@ impl Pass for MarchPass {
             self.bind = Some((key, bg, ag));
         }
         let (_, bg, ag) = self.bind.as_ref().unwrap();
+        let (gpu, res, generation) = (ctx.gpu, ctx.resources, ctx.generation);
         let mut c = ctx.compute();
         c.set_pipeline(&self.pipeline);
         c.set_bind_group(0, bg, &[]);
@@ -661,6 +664,16 @@ impl Pass for MarchPass {
         if sparse {
             c.set_pipeline(&self.far_pipeline);
             c.dispatch_workgroups(size.0.div_ceil(16), size.1.div_ceil(16), 1);
+        }
+        // After the march: the march's own textures change state before its dispatch, and that
+        // barrier would hold the march until a sky update recorded first had finished.
+        if let Some(sky) = &self.sky
+            && let Some((pipeline, sky_bg, sky_ag)) = sky.lock().unwrap().begin(gpu, res, generation)
+        {
+            c.set_pipeline(pipeline);
+            c.set_bind_group(0, sky_bg, &[]);
+            c.set_bind_group(1, sky_ag, &[]);
+            c.dispatch_workgroups(crate::sky::GROUPS, 1, 1);
         }
     }
 }
@@ -823,7 +836,9 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
     ]);
     let march_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(MARCH_PASS), entries: &entries });
     let atmo_layout = consumer_layout(dev);
+    let sky = Arc::new(Mutex::new(crate::sky::SkyUpdate::new(gpu, state.clone())));
     let march = MarchPass {
+        sky: crate::sky::joined().then(|| sky.clone()),
         state: state.clone(),
         pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_main", &[&march_layout, &atmo_layout]),
         far_pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_far_main", &[&march_layout, &atmo_layout]),
@@ -909,7 +924,7 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
     });
     let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
     let shadow = crate::shadow::ShadowPass::new(gpu, state.clone());
-    let sky = crate::sky::SkyPass::new(gpu, state.clone());
+    let sky = crate::sky::SkyPass::new(sky);
     vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(sky), Box::new(reconstruct), Box::new(composite)]
 }
 
