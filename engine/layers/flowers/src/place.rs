@@ -16,7 +16,7 @@ use crate::species::{NUM_HABITATS, SPECIES, bloom, elevation, habitat};
 /// Bloom window: texels per side and finest-unit shift (35 m texels, about 9 km across).
 pub const WINDOW: u32 = 256;
 pub const WINDOW_SHIFT: u32 = 14;
-pub const WINDOW_LAYERS: usize = 4;
+pub const WINDOW_LAYERS: usize = 3;
 /// Placement cell, finest units (power of two).
 pub const CELL: i64 = 128;
 /// Height grid around the anchor: texels per side, finest units per texel (0.55 m).
@@ -182,7 +182,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                 let (ui, uj) = (ci * CELL + CELL / 2, cj * CELL + CELL / 2);
                 // bloom and cell area of the 8 x 8 cells around: by their address, never the anchor's
                 if x == -half || ci.rem_euclid(8) == 0 {
-                    let mid = |c: i64| (c.div_euclid(8) * 8 + 4).max(0) * CELL; // a face edge can lie within reach
+                    let mid = |c: i64| (c.div_euclid(8) * 8 + 4) * CELL;
                     let at = OffsetAnchor::enu(face, mid(ci) as u64, mid(cj) as u64, 0.0);
                     block = (win.at(mid(ci), mid(cj)), (unit_to_local(&at).determinant().abs() * (CELL * CELL) as f64) as f32);
                 }
@@ -222,9 +222,6 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, (face, i0, j0): 
                     return None;
                 }
                 let l = u2l * DVec2::new(fi as f64, fj as f64);
-                if l.length() > radius_m {
-                    return None;
-                }
                 let scale = 0.50 + 0.92 * r(g[0]);
                 Some(Plant {
                     pos: [l.x as f32, l.y as f32, (z - h_ref) as f32 - 0.012, scale],

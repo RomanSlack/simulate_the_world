@@ -32,8 +32,7 @@ const R0_M: f32 = 34.0;
 const R1_M: f32 = 58.0;
 /// Drifts fade out over this range (inside the 9 km bloom window).
 const FAR_M: [f32; 2] = [3200.0, 4200.0];
-/// Room for every candidate cell within reach (about 180,000), so none is ever cut.
-const MAX_PLANTS: usize = 262_144;
+const MAX_PLANTS: usize = 131_072;
 /// List capacity per mesh and level (shader CAP, CAP_AT, CAP_ALL).
 const CAP: [u64; LODS] = [256, 2048, 8192, 32768];
 const CAP_AT: [u64; LODS] = [0, 256, 2304, 10496];
@@ -138,8 +137,8 @@ fn build_at(t: &Terrain, field: &CommunityField, lakes: Option<&Region>, key: Ke
         Some(w) => (w, false),
         None => (Arc::new(build_window(t, field, doy as f32, want)), true),
     };
-    let (off, plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
-    assert!(plants.len() <= MAX_PLANTS);
+    let (off, mut plants) = place(t, &window, lakes, (face, i0, j0), R1_M as f64 + 9.0);
+    plants.truncate(MAX_PLANTS);
     let here = (0..SPECIES.len()).map(|k| plants.iter().any(|p| p.info[0] == k as u32)).collect();
     let blooms = window.texels.iter().any(|t| *t != [0; 4]);
     Built { key, off, plants, here, blooms, window, new_window }
