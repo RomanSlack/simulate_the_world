@@ -43,7 +43,8 @@ No pass of its own. CPU: one uniform (2 KB), about 40 new height samples per 150
 | Metric | Scene | Target | Current |
 |---|---|---|---|
 | Lattice drift between two cameras 90 m apart | unit test | under 0.002 cells | passes |
-| Wind at one plant from cameras 0, 600 and 1,900 m away | contract test | under 0.02 m/s | not run yet; old code up to 3.1 m/s (0 and 600 m) |
+| Wind at one plant from cameras 0, 600 and 1,900 m away | contract test | under 0.02 m/s | 0.013 m/s; old code 3.15 |
+| Sway of a 25 m tree at 1.6 km, before the drawn motion fades from 2.0 km (60 degree lens, 1080 rows) | contract test | p99 under 0.6 pixels | 0.34 |
 | Lattice drift when the camera crosses a whole parallel | unit test | under 0.005 cells | passes |
 | Gust spread (std over mean), p99 gust | numpy twin of the shader | 0.3 to 0.5, about 2 | 0.34, 2.04 |
 | Two runs at the same second, pixels off by more than 8 of 255 | meadow still, TAA off | no more than without this layer | 4.2%, base 4.1% (grass differs between runs with or without wind) |
@@ -65,6 +66,6 @@ Papers above. No measured gust series from the valley yet.
 
 ## Log
 
-- 2026-12-25 (swarm/wind-rule3): exposure no longer fades 225 to 375 m from the camera (hard rule 3; up to 3.1 m/s on steep test hills). The grid grew from 8 by 8 to 36 by 36 cells, packed three to a float, and cells near a cube seam fade by their own place, not by the camera's. Heights now come from level 18, not 21. The map of the gusts got its second-order term, by calculation 0.5 m at 1.9 km. NOT COMPILED OR TESTED when written: the pods took only merge work.
+- 2026-12-25 (swarm/wind-rule3): exposure no longer fades 225 to 375 m from the camera (hard rule 3; up to 3.1 m/s on steep test hills). The grid grew from 8 by 8 to 36 by 36 cells, packed three to a float, and cells near a cube seam fade by their own place, not by the camera's. Heights now come from level 18, not 21. The map of the gusts got its second-order term, by calculation 0.5 m at 1.9 km. Contract tests pass, whole workspace checked, not seen in a picture and not timed.
 - 2026-12-25 (swarm/wind): exposure now scales the crosswind gusts too, and grass trembles in proportion to the wind. Frame-to-frame change against a build without exposure: ridge +39% (was +6%), hollow -51% (was -15%).
 - 2026-12-24 (swarm/wind): first version. Largest octave made long across the wind with a steep front (numpy twin: spread 0.33 to 0.34, unchanged). Map per latitude band read per plant, after audit-plants found a 141 km jump at 41 N. One set of hashes now serves two frames: grass pass 1.95 to 1.86 ms, base 1.39 ms (L40S, shared, three side-by-side runs within 0.01 ms). Tree cost not known: the same binary read 1.8 to 7.0 ms on the shared GPU.

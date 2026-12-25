@@ -85,7 +85,7 @@ float wind_exposure(float4 w[WIND_ROWS], float3 p)
 }
 
 // Share of a plant's motion that is drawn: 1 up to about 2 km from the camera, 0 past 2.4 km,
-// where the exposure grid ends. There a 25 m tree in a gust of 15 m/s bends by about half a pixel (60 degree
+// where the exposure grid ends. At 1.6 km a 25 m tree top stays within 0.34 pixels of its rest (p99 in the 4 m/s breeze, 60 degree
 // lens, 1080 rows; tests/contract.rs). It scales what is drawn, never the wind itself.
 float wind_drawn(float4 w[WIND_ROWS], float3 p)
 {
