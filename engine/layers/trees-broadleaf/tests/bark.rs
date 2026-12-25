@@ -39,7 +39,7 @@ fn bark_looks_the_same_for_a_fraction_of_the_searches() {
     }
 }
 
-/// Wood triangles per level, and those of stems over 18 cm: 22 sides only where the lumps are seen.
+/// Wood triangles per level, and those of stems over 18 cm: six sides where the lumps are not seen.
 #[test]
 fn stems_have_sides_by_their_width_on_screen() {
     for c in library() {
@@ -59,13 +59,16 @@ fn stems_have_sides_by_their_width_on_screen() {
             }
             (thick, widest as f32 * 0.001)
         };
-        let n: Vec<_> = [22, 8, 6].into_iter().enumerate().map(|(l, side)| (a.bark[l].triangles(), count(&a.bark[l].vertices, side))).collect();
+        let n: Vec<_> = [22, 11, 6].into_iter().enumerate().map(|(l, side)| (a.bark[l].triangles(), count(&a.bark[l].vertices, side))).collect();
         let r = n[0].1.1;
+        if r <= 0.18 {
+            continue;
+        }
         eprintln!(
             "{:22} v{} stem {:.2} m, {:4.1} px at 350 px, {:3.1} at 70; wood {:?}, stems {:?}, with 22, 11, 11 sides {:?}",
             SPECIES[a.species as usize].name, a.variant, 2.0 * r, 700.0 * r / a.height_m, 140.0 * r / a.height_m,
             n.iter().map(|x| x.0).collect::<Vec<_>>(), n.iter().map(|x| x.1.0).collect::<Vec<_>>(),
-            [n[0].1.0, n[1].1.0 * 11 / 8, n[2].1.0 * 11 / 6]
+            [n[0].1.0, n[1].1.0, n[2].1.0 * 11 / 6]
         );
     }
 }
