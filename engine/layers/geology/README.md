@@ -141,7 +141,7 @@ Straight cut edges between rock and plants came from two values stored per 38 m 
 
 ### 2026-12-25, hold-front: no 38 m squares
 
-`tests/class_edges.rs` runs `sample_level` of the shipped `rock.slang` on the CPU: the rock share does not jump at a cell edge, and the borders of rest class and rock type stray from it. Fixed: two rock types of the same parity (2 and 4) got the noise both or neither, so their border lay on the cell edge.
+`tests/class_edges.rs` runs `sample_level` of the shipped `rock.slang` on the CPU: the rock share does not jump at a cell edge, and the borders of rest class and rock type stray from it. Fixed: two rock types of the same parity (2 and 4) got the noise both or neither, so their border lay on the cell edge. An odd against an even type now strays twice as far as before (5.6 m rms, was 2.9), like the rest class (5.5). Pictures not compared yet.
 
 ### 2026-12-24, swarm lane view-olympus: scrub over the lower ribs
 
