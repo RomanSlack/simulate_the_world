@@ -422,7 +422,7 @@ fn pack(species: u8, variant: u32, h: f32, (c, crown_r): (Vec3, Vec3), shoot_len
 
     let volume = 4.0 / 3.0 * std::f32::consts::PI * crown_r.x * crown_r.y * crown_r.z;
     let blades = raw.iter().filter(|l| l.3 > 0.0).count();
-    let leaf_area = blades as f32 * one;
+    let leaf_area = raw.iter().map(|l| l.3 * l.3).sum::<f32>() * one;
     let mid = Vec3::new(0.0, 0.0, 0.5 * h);
     let bound_r = raw.iter().map(|l| (l.0 - mid).length()).fold(wood_r, f32::max) + 0.3;
     Crown {
@@ -514,7 +514,7 @@ fn grow_herb(species: u8, variant: u32, h: f32) -> Crown {
         let parsnip = species == COW_PARSNIP;
         let lobes = 5;
         let leaflets = if parsnip { 3 } else { 1 };
-        let leaves = (area / (one * (lobes * leaflets) as f32)).round().max(stems as f32) as u32;
+        let leaves = (area / (0.79 * one * (lobes * leaflets) as f32)).round().max(stems as f32) as u32;
         let foot: Vec<(Vec3, Vec3)> = (0..stems)
             .map(|s| {
                 let az = az0 + (s as f32 + rng.range(-0.4, 0.4)) * 2.4;

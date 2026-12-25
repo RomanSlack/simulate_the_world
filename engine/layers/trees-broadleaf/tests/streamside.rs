@@ -36,7 +36,7 @@ fn species_follow_the_water_outward() {
     };
     let order = [COYOTE_WILLOW, REDOSIER_DOGWOOD, THINLEAF_ALDER, WATER_BIRCH, NARROWLEAF_COTTONWOOD, BIGTOOTH_MAPLE].map(mean);
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
-    [LADY_FERN, THIMBLEBERRY, COW_PARSNIP].map(mean);
+    let _ = [LADY_FERN, THIMBLEBERRY, COW_PARSNIP].map(mean);
 }
 
 #[test]
