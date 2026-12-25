@@ -298,3 +298,14 @@ At Lake Blanche, in x >= 520 and y < 510 of the 1600 by 900 standing frame, 8,81
 - Review views: `layers/weather/tools/set.sh OUT all`.
 
 Limits: fog does not dim the sun on the ground under it. Wetness is one value for the view, not a record of where a shaft passed. The deck amount is prescribed, not a forecast.
+
+## Winter cold-air pool (2026-12-25)
+
+[ADR 0303](../../docs/decisions/0303-cold-air-pool.md), [measured table](../../docs/research/air/air-inversion.md). Code: `src/pool.rs`, `shaders/pool.slang`.
+
+- `pool::at(day, hour, winter)`: height of the flat top over the valley floor (m), haze and cloud extinction (1/m), base of the cloud (m). Zero when the date has no pool. Part of the default `--weather auto`.
+- Dates to look at: 2013-01-23 (measured top near 500 m, haze only), 2013-01-18 and 2013-02-05 before 10:00 (fog up to the top).
+- Overrides: `top=500` puts a hazy pool of that height there (0 removes it), `cloud=1` after it fills it with fog. `auto,cloud=1` keeps the height of the date.
+- The layer is integrated in closed form per march step. Do not go back to point samples: its edge is thinner than a step.
+- Under the cloud the engine turns the sun into sky light for the whole view (`LocalAir::roof`).
+- Limits: one top for every basin on the map, no second shallow inversion at dawn.
