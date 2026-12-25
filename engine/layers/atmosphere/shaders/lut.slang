@@ -196,8 +196,7 @@ void multiscatter_main(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float nd = float(MS_DIRS * MS_DIRS);
         float3 k = seed ? 1.0 / (nd - shared_f[0]) : float3(1.0, 1.0, 1.0) / nd;
         bool scratch = ms_pass.y == 0;
-        if (scratch)
-            k *= MS_SCRATCH_SCALE;
+        k *= scratch ? MS_SCRATCH_SCALE : MULTISCATTER_SCALE;
         multiscatter_out.Store(uint3(gid.xy, 0), float4(shared_l[0] * k, 1.0));
         multiscatter_out.Store(uint3(gid.xy, 1), float4(shared_g[0] * k, 1.0));
         if (scratch)
