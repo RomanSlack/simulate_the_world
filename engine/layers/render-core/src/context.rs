@@ -180,9 +180,27 @@ fn trusted_module(device: &wgpu::Device, desc: wgpu::ShaderModuleDescriptor) -> 
     }
 }
 
+/// Release builds drop wgpu's checks of indirect arguments. The check is GPU work: one extra
+/// dispatch and three extra barriers before every indirect dispatch (terrain.select chains about
+/// ten, grass sorts with two), and one extra compute pass before every render pass with an
+/// indirect draw. It guards two rules, which our own shaders keep by construction: workgroup
+/// counts within `maxComputeWorkGroupCount` (VUID-VkDispatchIndirectCommand-x-00417 and the
+/// two after it) and index ranges inside the bound index buffer. New writers of indirect
+/// arguments must clamp them; debug builds keep the check, `WGPU_VALIDATION_INDIRECT_CALL=1`
+/// brings it back in release. `WGPU_VALIDATION=1 WGPU_DEBUG=1` turn on the Vulkan validation
+/// layers (with synchronization validation) and object names.
+fn instance_flags() -> wgpu::InstanceFlags {
+    let mut flags = wgpu::InstanceFlags::default();
+    if !cfg!(debug_assertions) {
+        flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+    }
+    flags.with_env()
+}
+
 fn new_instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN,
+        flags: instance_flags(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     })
 }
