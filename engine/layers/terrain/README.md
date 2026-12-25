@@ -389,13 +389,61 @@ No default change. Sixteen Python tests passed. Five sampled patches
 across three overlays had at most 4.752 mm shared edge and 3.651 mm
 parent delta error. No budget claim.
 
+### 2026-12-24, terrain-0038, measured land around the Dive (orbit lane)
+
+Cause of the smear and of the flat blue square over Colorado: missing data, not shading. Outside
+39 to 42 N, 113 to 110 W the heights stopped at level 11 (3 km) and the albedo at level 10 (6 km);
+where a page had neither coverage nor height above the geoid it drew the ocean stand-in.
+
+- **Heights v6** (`tools/wide_build.py heights`, then `reborder_pages.py --levels 6-16`): v4 with
+  Copernicus GLO-30 at levels 12 to 16. Level 16 (132 m) over 38.9 to 42.4 N, 114.1 to 109.3 W;
+  level 14 over 36 to 45.6 N, 118.6 to 104 W; level 13 over 32.4 to 48.6 N, 123.6 to 101 W. Levels
+  17 to 23 are v4's files.
+- **Albedo v6-fall, v6-june, v6-july**: MODIS 500 m to level 13; Sentinel-2 at 160 m for levels 14
+  to 16, with the overpass sun's shading removed. MODIS sets the colour at 6 km and up. Levels 17
+  and 18 are v1's, v5-june's and v5-july's files.
+- **No built world**: WorldCover's cropland and built-up cells take the colour of flat, dry, natural
+  ground around them. The first build printed Provo's blocks and the Bear River farms from 50 km.
+  Reservoirs are still in the measured albedo (open).
+- The new pages are scaled to the kept level 17 pages' broad colour where they meet, over about 5 km.
+- Sources: Copernicus DEM GLO-30 (free licence, credit DLR and Airbus, provided under Copernicus by the
+  EU and ESA), Sentinel-2 L2A (Copernicus open data), MODIS MCD43A4 v6.1 (NASA LP DAAC, public domain),
+  ESA WorldCover 2021 v200 (CC BY 4.0).
+- Rebuild, from `layers/terrain/tools` with numpy, scipy, rasterio, pyproj, requests, h5py and pillow, the
+  EGM2008 2.5 minute grid (`us_nga_egm08_25.tif`) in `$STW_DATA/proj`, `D=/dev/shm/orbit` and
+  `T=$STW_DATA/derived/terrain`: `wide_fetch.py dem`, `cover`, then `modis` and `s2` each with
+  `--season fall` and `--season june` (about 1 GB, 10 minutes); `wide_build.py heights --base $T/v4 --out
+  $D/v6raw`; `reborder_pages.py $D/v6raw $D/v6 --levels 6-16`; `wide_build.py albedo --season fall --base
+  $T/albedo/v1 --out $D/v6-fall`; the same with `--season june` for `v5-june` to `v6-june` and `v5-july`
+  to `v6-july` (5 to 10 minutes each).
+- Install on a machine (tested on pod 3 in a separate folder, 9 s; it checks `tools/v6.sha256` and never
+  touches a folder that exists):
+  `layers/terrain/tools/install_v6.sh SRC $STW_DATA/derived/terrain`, where SRC holds `v6`, `v6-fall`,
+  `v6-june` and `v6-july`. The desktop copy is `/home/roman/stw-swarm-keep/orbit`; copy it to a pod
+  with `rsync -a --no-links --include='/v6/***' --include='/v6-*/***' --exclude='*'`.
+  In the installed `v6`, levels 17 to 23 and `checkpoints.bin` are links to `../v4`.
+- With terrain-a's cliffs: give the folder of the build named in `tools/rock1.sha256` as a third argument.
+  That adds `v6-rock1`, which the engine takes only through `STW_TERRAIN_PAGES` while ADR 0092 is Proposed.
+  Do not run `wide_build.py heights --base ROCK1` for this: it ignores the overlays that hold rock1's
+  changes and writes an index naming files it does not make.
+- When a set that the build prefers is missing or cut short, the engine prints one line,
+  `stw: WARNING: terrain pages PATH: ...; using the older PATH`, and `bench/swarm_set.sh` repeats it.
+- Forcing each 500 m cell to MODIS was tried first and dropped: MODIS's gridding blurs over 1 to 2 km
+  and that blur replaced the detail.
+- The sea stand-in has open-water colour and a Cox-Munk sun glint with a planet-fixed wind field
+  (`sea_glint`). It is a stopgap until ocean-0009 puts the ocean in `water.surface`.
+- Open: rows of bright dots at 1,761 km where only level 11 exists (also in v4; not the lakes and not
+  `light.sun_vis`). Not timed; the albedo atlas grows from 3,583 to about 12,000 tiles.
+
 ### 2026-12-24, terrain-0047 joint-block cliffs
 
 [ADR 0092](../../docs/decisions/0092-joint-block-cliffs.md). `tools/wasatch_rock.py`
 rebuilds the bedrock of Olympus, Twin Peaks and Lone Peak as stacks of joint blocks, down to
 L24 (0.5 m cells). Blind reviewers preferred it to the survey terrain at vv014 (narrowly),
 olympus-air (moderately) and Twin Peaks from the west (by a hair). At L21 to L23, shared edges
-agree within 12.1 mm and parents within 5.7 mm. The page set had no measurable pass cost at
+agree within 12.1 mm and parents within 5.7 mm. A second build added ledges
+(`--ledges`) and limited cliffs to measured bare rock (`--rock-field`). It won by a hair at Twin
+Peaks (fewer cracks on soil) but lost narrowly at vv014 (shallower clefts), so both stay options. The page set had no measurable pass cost at
 olympus-air (L40S, shared runs, indicative).
 
 Pages are data, so they are not in git. Build them from the v4 survey pages, about 360 MB on
@@ -404,11 +452,12 @@ top of v4 and a few minutes on 12 threads. The app uses `derived/terrain/rock1` 
     NUMBA_NUM_THREADS=12 python -B layers/terrain/tools/wasatch_rock.py \
         $STW_DATA/derived/terrain/v4 $STW_DATA/derived/terrain/rock1
 
-`--preview --window face` writes grey CPU stills in about a minute, for exploring.
+Check with `sha256sum -c` against `tools/rock1.sha256` in the page directory. A build on another
+machine may differ, because joints pass through floating-point noise. `--preview --window face` writes grey CPU stills in about a minute, for exploring.
 
 The near sun march now plans up to 7 page levels and 40 steps, so at vv014 it reaches L23
 instead of L22. `lighting.sun` p50 at vv014 went from 0.53 to 0.65 ms (L40S, shared runs,
 indicative). On survey terrain alone a blind reviewer called that change a tie.
 
-Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, some
-cracks land on steep soil, and there is no talus at the foot of the walls.
+Still wrong: ribs run parallel down the fall line, cross ledges are weak from the valley, a few
+cracks still land on steep soil, and there is no talus at the foot of the walls.
