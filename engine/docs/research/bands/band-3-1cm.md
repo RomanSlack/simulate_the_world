@@ -61,7 +61,7 @@ So crumbs in this band are right within a third: nothing to do. The error lies b
 | after, quartzite (measured 0.135) | 0.122 | 0.120 |
 | after, limestone (0.053), granite (0.085), shale (0.02) | 0.060, 0.081, 0.029 | |
 
-Mean luminance 1.3891 and 1.3899 against 1.3892 before. Shale's 0.029 is the edges of the drawn blocks.
+Mean luminance 1.3891 and 1.3899 against 1.3892 before. Shale's 0.029 is the edges of the drawn blocks. The same test passes on the merge with swarm/agree-rock (0.122, 0.121). Slope variance per axis of the two larger cells and the pits, for whoever mixes them into sub-pixel light: quartzite 0.0104, granite 0.0037, limestone 0.0021 (ran).
 
 Cost (read, not timed): within about 8 m up to three more gradient noises and two hashes per rock pixel; beyond, nothing. Not seen in the engine: no app build was allowed. A shaded CPU close-up (48 cm wide, before and after) was looked at: faces read as weathered stone instead of flat panes, no grid visible.
 
