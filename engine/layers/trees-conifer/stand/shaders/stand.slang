@@ -772,17 +772,26 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // drops its leaves on the solved ground.
                     float4 season = season_canopy.Load(int3(px, 0));
                     float4 season_g = season_ground.Load(int3(px, 0));
+                    uint aut_kind = AUT_NONE;
+                    float aut_days = 0.0;
+                    float3 aut_summer = rho_c, aut_mean = rho_c;
                     if (F.refl.y < 0.5 && (season.a < 0.996 || any(abs(season_g.rgb - 1.0) > 0.004)))
                     {
-                        float days;
-                        uint kind = autumn_unpack(season_g.a, days);
-                        float keep = autumn_mean(kind, days, 3.0, 0.5, 1.0).keep;
+                        aut_kind = autumn_unpack(season_g.a, aut_days);
+                        dec += dec > 0.004 ? (1.0 - dec) * autumn_aspen_share(alb, hh) : 0.0;
+                        float keep = autumn_mean(aut_kind, aut_days, 3.0, 0.5, 1.0).keep;
+                        aut_summer = rho_c;
                         c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER) * (1.0 - keep);
                         c_s = surface_cover(c_in, dot(n, up));
                         fr = stand_fractions(c_s, form, v, l, n, up);
                         rho_c = lerp(rho_c, autumn_over(rho_c, season.rgb, season.a), dec);
                         tau_c = lerp(tau_c, autumn_over(tau_c, season.rgb, season.a) * keep, dec);
-                        rg *= season_g.rgb;
+                        aut_mean = rho_c;
+                        // The ground takes the turned terrain's hue at its own brightness: the
+                        // per-channel solve above can leave a gap far greener than the terrain.
+                        float3 lum = float3(0.2126, 0.7152, 0.0722);
+                        float3 turned_g = alb * season_g.rgb * (dot(rg, lum) / max(dot(alb, lum), 1e-5));
+                        rg = lerp(rg * season_g.rgb, turned_g, 1.0 - season.a);
                         tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
                         tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
                         lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
@@ -904,6 +913,21 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
                             dbg_cls = dot(ns, l) > 0.0 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            if (aut_kind != AUT_NONE)
+                            {
+                                // Each crown is one tree: an evergreen, or a broadleaf with its own
+                                // days and hue. Their mean stays the statistics' colour.
+                                float u = frac((hv.tint - 0.85) * 213.3), g = 1.0 - season.a;
+                                float dark = lerp(1.0, 0.7, g);
+                                float3 own = aut_summer * dark;
+                                if (u < dec)
+                                {
+                                    float r = u / dec;
+                                    AutumnPlant a = autumn_plant(aut_kind, aut_days + (r - 0.5) * 12.0, frac(r * 7.0));
+                                    own = autumn_over(aut_summer, a.rest, a.green) * min((1.0 - (1.0 - dec) * dark) / dec, 1.6);
+                                }
+                                lp *= own / max(aut_mean, float3(1e-4, 1e-4, 1e-4));
+                            }
                             lp_rock = lp;
                             a_exp = 1.0;
                         }

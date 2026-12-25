@@ -148,6 +148,12 @@ void season_main(uint3 id : SV_DispatchThreadID)
             w[0] += wc * s0.x; w[1] += wc * s0.y; w[2] += wc * s0.z; w[3] += wc * s0.w;
             w[4] += wc * s1.x; w[5] += wc * s1.y; w[6] += wc * s1.z;
         }
+        float3 den = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.05) + F.sky_w.rgb;
+        float3 july = max(surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6)), float3(1e-4, 1e-4, 1e-4));
+        // The table's shares leave the rest to evergreens only where some broadleaf is listed.
+        float aspen = w[1] > 0.004 && F.sun.w > 0.0 ? w[0] * autumn_aspen_share(july, hh) : 0.0;
+        w[1] += aspen;
+        w[0] -= aspen;
         float wood = w[1] + w[2] + w[3] + w[4] + w[5];
         if (wood + w[6] > 0.004)
         {
@@ -204,11 +210,8 @@ void season_main(uint3 id : SV_DispatchThreadID)
             float total = max(w[0] + wood + w[6], 1e-3);
             float4 whole = (float4(0.0, 0.0, 0.0, w[0]) + wood * canopy + w[6] * herb) / total;
             // Only what was green in July turns: brown slopes, rock and roofs keep their colour.
-            float3 den = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.05) + F.sky_w.rgb;
-            float3 july = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
             float green = 1.0 - smoothstep(1.12, 1.42, july.r / max(july.g, 1e-5));
             float far = 1.0 - smoothstep(FADE_M.x, FADE_M.y, foot);
-            july = max(july, float3(1e-4, 1e-4, 1e-4));
             float3 floor_col = autumn_over(july, herb.rgb, herb.a) * lerp(float3(1.0, 1.0, 1.0), float3(1.30, 1.12, 0.95), fallen * saturate(wood * 1.5));
             float3 now = lerp(floor_col, autumn_over(july, whole.rgb, whole.a), smoothstep(2.0, 9.0, foot)) / july;
             ground.rgb = lerp(float3(1.0, 1.0, 1.0), clamp(now, 0.1, 6.0), green * far);

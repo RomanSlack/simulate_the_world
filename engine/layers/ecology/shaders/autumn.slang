@@ -102,6 +102,14 @@ AutumnPlant autumn_mean(uint kind, float days, float spread, float u, float w)
     return a;
 }
 
+// Broadleaf share of the evergreen part of a mixed mountain forest. The 30 m community map says "mixed
+// conifer" where the July albedo shows either; aspen is about twice as bright as fir and spruce.
+float autumn_aspen_share(float3 july, float elevation_m)
+{
+    float lum = dot(july, float3(0.2126, 0.7152, 0.0722));
+    return smoothstep(0.033, 0.046, lum) * (1.0 - smoothstep(1.04, 1.20, july.r / max(july.g, 1e-4))) * smoothstep(1900.0, 2150.0, elevation_m);
+}
+
 // Rubber rabbitbrush flowers late: share of its shoot tips in gold flower. It opens in the last days
 // of August and is in full gold through September and early October, a week earlier per 500 m up
 // (USDA Fire Effects Information System: August to October); then the heads stand on as grey-tan
