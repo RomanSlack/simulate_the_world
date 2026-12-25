@@ -19,6 +19,9 @@ for d in sys.argv[2:]:
         a = np.degrees(np.arctan(np.hypot(gx, gy)))
         r = H[k] - H["truth"]
         print("  %-7s slope q10..q99 %s  rms to lidar %.2f" % (k, np.nanquantile(a[m], [.1, .25, .5, .75, .9, .99]).round(1).tolist(), np.nanstd(r[m])))
+        if k == "full":
+            a, b = (H[k] - H["coarse"])[m], (H["truth"] - H["coarse"])[m]
+            print("  added relief against what the page lacks: correlation %.2f, best gain %.2f, RMS %.2f of %.2f m" % (np.corrcoef(a, b)[0, 1], a @ b / (a @ a), a.std(), b.std()))
         im.append(np.asarray(Image.fromarray(shade(np.nan_to_num(H[k][::-1]))).resize((480, 480))))
         im.append(np.full((480, 6), 255, np.uint8))
     rows += [np.hstack(im), np.full((6, 4 * 486), 255, np.uint8)]

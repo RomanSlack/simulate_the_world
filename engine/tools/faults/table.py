@@ -18,9 +18,9 @@ from scan import DIRS, tile
 FACE, KT, BLUR, STEP, x = .70, 8.0, 10.6, 20.0, np.arange(-45, 46.0)
 G = lambda u, s: u * .5 * (1 + erf(u / s / 2 ** .5)) + s * np.exp(-u * u / 2 / s / s) / (2 * np.pi) ** .5
 s = (2 * KT + BLUR ** 2) ** .5
-A = np.c_[np.ones(len(x)), x]
-OUT = np.eye(len(x)) - A @ np.linalg.pinv(A)           # takes the far slope out
-HF = [(H, f) for H in np.arange(.5, 36, .5) for f in (-8, 0, 8)]   # traces are drawn to about 8 m
+A = np.c_[np.ones(len(x)), x, G(x, s)]                 # height, slope, and a bend at the foot: a mountain foot is no scarp
+OUT = np.eye(len(x)) - A @ np.linalg.pinv(A)           # takes the slopes above and below out
+HF = [(H, f) for H in np.arange(.5, 36, .5) for f in range(-12, 13, 4)]   # traces are drawn to about 10 m
 RUN = lambda H: max(H / FACE, 1)
 FITS = np.array([-H * (G(x - f + RUN(H), s) - G(x - f, s)) / RUN(H) for H, f in HF]) @ OUT
 
@@ -29,7 +29,7 @@ def offset(z):
     z = OUT @ z
     e = np.sum((z - FITS) ** 2, 1)
     k = int(np.argmin(e))
-    return HF[k][0] if e[k] < .7 * np.sum(z * z) else 0.0
+    return HF[k] if e[k] < .7 * np.sum(z * z) else (0.0, 0)
 
 
 if __name__ == "__main__":
@@ -66,7 +66,10 @@ if __name__ == "__main__":
             for v, d in zip(q, side):
                 w = v + d * x[:, None]
                 z = map_coordinates(np.nan_to_num(b, nan=-1e6), [(w[:, 1] + M) / dx - .5, (w[:, 0] + M) / dx - .5], order=1, cval=-1e6)
-                o.append(offset(z) if z.min() > 0 else 0.0)
+                o.append(offset(z) if z.min() > 0 else (0.0, 0))
+            o, foot = np.array(o, float).T
+            foot = np.array([np.median(foot[max(0, i - 3):i + 4]) for i in range(len(o))])
+            q = q + side * np.convolve(np.pad(foot, 1, "edge"), [.25, .5, .25], "valid")[:, None]   # onto the foot the surface shows
             o = np.array([np.median(o[max(0, i - 2):i + 3]) for i in range(len(o))])
             o = np.convolve(np.pad(o, 1, "edge"), [.25, .5, .25], "valid")
             o = np.minimum(o, .35 * np.minimum(t, t[-1] - t))   # ends run out, no step
