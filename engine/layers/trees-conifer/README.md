@@ -2,7 +2,7 @@
 
 **Maturity:** M1 (Specced). Crate `stw-trees-conifer` holds the growth simulation (`growth@1` = S5, `growth@2` = S5b/S5c changes plus the trees-conifer-0002 climb, `growth@3` = growth@2's engine with measured needle area, stems sized from foliage and refitted neighbour shading, trees-conifer-0009; `growth@4` = denser crown on the fixed ruler and the captured-neighbour model, trees-conifer-0011; `growth@5` = growth@4 with limb-axis extension by depth and a limiting branch reach, toward the bullet-shaped crown, trees-conifer-0014) behind world-state's `Sim`, and evaluation-only measurement and renders; nothing renders in The Dive yet. Spikes: S5 ([spikes/s5-tree-growth](../../spikes/s5-tree-growth/README.md), growth cost and replay), S5b ([spikes/s5b-conifer-realism](../../spikes/s5b-conifer-realism/README.md), realism score and first climb) and S5c ([spikes/s5c-crown-density](../../spikes/s5c-crown-density/README.md), crown density).
 **Bands:** B1-B6. B1 only through `ecology`'s far-field material baked from this layer's trees; B2 to B5 as geometry; B6 handed to `micro-plant` on this layer's needle and bark surface lattices.
-**Depends on:** `ecology` (`PlantInstance`: species, age, target height and crown radius; local stand density), `procgen-core` (`seed4`, `ObjectKey`, `PartKey`, `generator_version`), `world-state` (`EventView`, `Sim` trait, `Summary`), `terrain` (ground height and slope under the stem), `render-core` (cluster raster, compute splat, material resolve), `core-coords` (`SimTime`). Later: `wind` and `plant-motion` (skeleton for sway), `snow-ice` (snow load), `materials` (needle and bark BSDFs).
+**Depends on:** `ecology` (`PlantInstance`: species, age, target height and crown radius; local stand density), `procgen-core` (`seed4`, `ObjectKey`, `PartKey`, `generator_version`), `world-state` (`EventView`, `Sim` trait, `Summary`), `terrain` (ground height and slope under the stem), `render-core` (cluster raster, compute splat, material resolve), `core-coords` (`SimTime`), `trees-broadleaf` (shared tree frame, placed and culled near trees: its README, Outputs). Later: `wind` and `plant-motion` (skeleton for sway), `snow-ice` (snow load), `materials` (needle and bark BSDFs).
 **Depended on by:** `ecology` (crown area, gap fraction, far-field bakes), `world-state` (the `trees-conifer/growth@N` simulation for promoted trees, Two Trees), `micro-plant` (needle and bark surface lattices at B6), `ground-litter` (needle, cone and branch fall), `plant-motion` (skeleton), `sound-wind` (needle-crown roughness), `bench`.
 
 ## Purpose
@@ -156,6 +156,11 @@ impl Sim for Growth { id: "trees-conifer/growth@N", kinds: [grow, grow-stand, br
 pass trees_conifer.generate   // proxies, cluster selection, shoot volumes, needles; writes render-core cluster and splat queues
 ```
 
+Built today for the near conifers (crate `stw-trees-conifer-stand`, ADR 0106, inside the handover of `pass::handover_m()`, 300 to 420 m):
+
+- `shoots::Shoots`: passes `trees_conifer.shoots` and `trees_conifer.shoots_sun`. They add wood and needles to `trees_broadleaf.surface`, `vis.depth`, `vis.motion` and `trees_broadleaf.sun_depth`, under the contract in the [trees-broadleaf README](../trees-broadleaf/README.md) (Outputs, proposed [ADR 0310](../../docs/decisions/0310-near-plants-share-one-tree-frame.md)). Needs `--trees`. Call its `set_frame` after `TreesBroadleaf::set_frame`, with the same input.
+- `shoots::archetype_of(species, variant, height_m)`: the only valid way to an index into `shoots::library()`, which `NearPlacement::extra_trees` hands to trees-broadleaf. `species` is the index in `near::CONIFERS` (the snag comes after the last). Used by the app's alpine tree islands. Computing the index by hand gave them the wrong species once (fixed in 0dae93d8a).
+
 Guarantees:
 
 1. Same `ObjectKey`, `library@N` and `generator_version` give the same tree on every machine (discrete choices from integer hashing; ADR 0008 for the simulation).
@@ -185,6 +190,7 @@ A hermetic `grow` carries its non-promoted neighbours as `[dE_mm, dN_mm, height_
 The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mph-100m` placed over the Big Cottonwood subalpine forest) and the B4 landing among krummholz.
 
 - **GPU time: <= 1.0 ms p99** at the worst point, split: generation <= 0.30 ms (inside the 1.5 ms generation line, which after terrain 0.3 and ecology 0.25 leaves 0.95 ms for all plant layers), visibility and splat <= 0.45 ms (2.0 ms line), material resolve <= 0.25 ms (1.5 ms line, after water 0.4 and ecology 0.3). This takes part of the 0.9 ms the clouds split freed below 1 km for vegetation; the division between `grass`, `shrubs` and conifers needs the lead's decision when those specs exist (Open questions 6).
+- Measured in the night to 2026-12-25 (L40S, exclusive, 1920x1080, camera still, p50 / p99 ms, perf lane at e08097b9; (a) at 1e2b7bcb, (b) at 40c8a450): `stand` Dive at 88 m 1.26 / 1.28, at 1.7 km 2.25 / 2.28 (b), olympus-air 1.70 / 1.74, blanche 1.63 / 1.66, vv014 0.95 / 0.97, vv001 0.91 / 0.93, owner 0.29 / 0.30; `shoots` at 88 m 1.80 / 1.82; `shoots_sun` at 88 m 2.78 / 2.82. At 40c8a450 the last two read 0.86 and 1.27 p50, perhaps because that run missed trees (perf, not bisected). The RTX 4070 SUPER has not been timed on this build.
 - **CPU:** no per-frame simulation. Cold replay of one promoted 80-year tree <= 1 s on one core (world-state failure criterion; S5 0.39 s idle; S5b 0.9 to 1.3 s on a heavily loaded machine). `growth@2` (207k segments, twice S5's) measured 2026-12-11 at load average 33 to 45 on 16 cores: 1.06 s of CPU time per replay (3 replays, 3.19 s user), 1.6 to 7.7 s wall; growth@1's Two Trees fir took 1.73 s wall in the same conditions (0.39 s idle in S5). Not verified on an idle machine; likely just over the line. `growth@4` trees are larger (318k nodes vs 200k for growth@3, foliated shoot length +35%): one 80-year open-grown tree on 1 thread took 0.95 s (growth@3 0.65 s) at load average 22, measured 2026-12-11; right at the 1 s line.
 - **VRAM: <= 256 MB:** resident archetype clusters 128 MB, needle and shoot-volume transient buffers 64 MB, proxies and summaries 32 MB, grown-tree pool 32 MB.
 - **Disk:** archetype library <= 3 GB per `library@N` (5 species x 3 site x 3 competition x 8 age x 32 variants = 11,520 archetypes; at S5's 0.59 MB per 80-year tree about 3.4 GB at full size, less for young classes; computed upper bound, to be measured).
@@ -362,7 +368,7 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 - Not yet: spires on the skyline, scrub under the trees on rock, broken tops, trees beyond the 5.5 km window.
 ### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
 
-[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.
+[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. Pass times from shared runs only (RTX 4090, p50, view plus sun map, old cards against shoots): 2.64 to 4.30 ms in a dense stand (40.6319, -111.7228), 2.39 to 2.11 ms on a slope at 80 to 500 m. They need an exclusive timing. Blind critic: new over the cards in all four views asked.
 
 What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
 
@@ -377,7 +383,7 @@ Open: limber pine needs a species id in the map. The card generator `grow_conife
 
 ### 2026-12-24, volume crowns in the stand (lane conifer-b)
 
-[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.35 pixels radius (was 0.7). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
+[ADR 0091](../../docs/decisions/0091-volume-crowns.md) (Proposed). Crowns the tree map (ADR 0090) does not draw are cones and domes traced through the 4 m lattice along the view ray and then the sun ray, instead of ellipses on the ground with a sphere's shading. They are drawn from 0.5 pixels radius (was 0.7; 0.35 in the first step). Trees on rock gather in 30 m hollows and 7 m cracks (0029's measurement) and vary 0.45 to 1.25 in size. Three blind verdicts picked the new image (vv014, vv001, owner telephoto). Cost, shared L40S p50 and so indicative: vv014 0.76 to 2.39 ms before the tree map was merged; the pass is more than 1.5 times dearer in forested telephoto views.
 
 Blue foliage: with exposure fixed, vv014's dark foliage leaves the surface at b/g 0.36 to 0.42 (green) and arrives at about 1.0, because path radiance (b/g 1.5 to 1.6) is half of its signal at 2 to 3 km. Needle albedo is not the cause of the blue. The camera's toe and saturation account for the photo's 0.48.
 
@@ -395,3 +401,16 @@ Open: even spacing of specks on far slopes, a small sparkle in vv001's darkest g
 What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
 
 Open: limber pine needs a species id in the map. The card generator `grow_conifer` in `near.rs` is now used only by `examples/conifer_dump.rs`. The litter on the ground belongs to `scout-understory`.
+Second step, same night. All flicker numbers are mean 8-bit change between registered frames of a slow owner telephoto pan (0.0125 degrees per frame, L40S); the slope without forest reads 1.11.
+
+| Crowns drawn from (pixels of radius) | one sample per pixel | with pixel coverage |
+|---|---|---|
+| 0.7 to 2.0 | 1.41 | 1.28 |
+| 0.5 to 1.2 | not run | 1.52 (default) |
+| 0.35 to 0.9 | 2.34 | 1.71 |
+
+- A ray stands for a pixel: a crown and its shadow grow by half a pixel and count by the share they cover. Fading a crown by its depth over the pixel size was tried first and thinned the forest to a quarter.
+- Shares and light come from materials' `veg_view` (lane scout-farfield), leaf optics are measured (CABO), and the stand's mean is no longer pinned to Lambert at the current view. Shares at the reference geometry are a table behind the forms, because the rock cover solve called `veg_view` 10 times per pixel.
+- Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
+
+Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
