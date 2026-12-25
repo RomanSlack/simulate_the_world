@@ -148,3 +148,19 @@ fn cumulus_field_keeps_the_cover_without_lone_scraps() {
     println!("cloudy points outside the coarse outline: {lone_old} before, {lone_new} after");
     assert!(lone_new * 20 < lone_old);
 }
+
+/// The march skips every sample farther from a cumulus dome than the largest outward puff push.
+#[test]
+fn puff_push_stays_within_its_bound() {
+    use stw_clouds::noise::{PUFF_AMP_M, PUFF_MAX_M};
+    let n = common::noise();
+    let push: f64 = PUFF_AMP_M
+        .iter()
+        .map(|amp| {
+            let at = |t: &[u8]| (0..3).map(|c| amp[c] * (f64::from(t[c]) / 255.0 - n.puff_mean[c])).sum::<f64>();
+            n.puffs.chunks_exact(4).map(at).fold(0.0, f64::max)
+        })
+        .sum();
+    println!("largest outward puff push {push:.1} m, bound {PUFF_MAX_M} m");
+    assert!(push <= PUFF_MAX_M && push > PUFF_MAX_M - 25.0);
+}

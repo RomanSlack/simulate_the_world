@@ -430,8 +430,8 @@ pub fn density_at(
                 }
             } else {
                 let (ex, body) = noise.cumulus_excess(l, (x_cov - shift).to_array(), c.cover, noise_offset);
-                // Below the largest puff push (0.156 in e).
-                if ex > -0.16 {
+                // Puffs push nothing outward from 120 m outside the outline (cumulus_sigma).
+                if ex > -120.0 * CU_GRAD {
                     let dome = CU_S0_SMALL_M + (CU_S0_M - CU_S0_SMALL_M) * smoothstep(0.0, CU_BODY, body);
                     let (s0, hz) = (ex / CU_GRAD, h - c.base_m);
                     let reach = cumulus_reach(s0, hz, c.top_m - c.base_m, dome);

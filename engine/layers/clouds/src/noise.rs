@@ -46,8 +46,9 @@ pub const PUFF_CELLS: [u32; 3] = [8, 16, 32];
 pub const PUFF_LAMBDA_M: [f64; 3] = [1600.0, 200.0, 25.0];
 /// Displacement (m) of each puff octave: 0.2 to 0.5 of its wavelength, more for the small ones.
 pub const PUFF_AMP_M: [[f64; 3]; 3] = [[420.0, 330.0, 170.0], [80.0, 42.0, 22.0], [12.0, 6.5, 0.0]];
-/// Bound on the outward puff displacement (m).
-pub const PUFF_MAX_M: f64 = 460.0;
+/// Bound on the outward puff displacement (m): the largest texel of each fetch, summed
+/// (`puff_push_stays_within_its_bound`).
+pub const PUFF_MAX_M: f64 = 482.0;
 /// Cumulus coverage: the 2 and 1 km octaves may add cloud only near the 8 + 4 km field's own clouds.
 /// Their outward push grows from zero to full over this range of the coarse field's excess (noise units).
 pub const CU_GATE: [f64; 2] = [-0.06, 0.12];

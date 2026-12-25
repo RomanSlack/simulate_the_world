@@ -74,7 +74,7 @@ static const float CL_CU_BILLOW_AMP = 0.2;
 static const float3 CL_PUFF_AMP0 = float3(420.0, 330.0, 170.0);
 static const float3 CL_PUFF_AMP1 = float3(80.0, 42.0, 22.0);
 static const float3 CL_PUFF_AMP2 = float3(12.0, 6.5, 0.0);
-static const float CL_PUFF_MAX = 460.0;
+static const float CL_PUFF_MAX = 482.0;
 static const float CL_CIRRUS_TAU = 0.35;
 static const float2 CL_CIRRUS_MEAN = float2(0.187, 0.504); // density.rs
 static const uint CL_PUFF_MEAN = 32u + 51u * 15u;
@@ -526,8 +526,8 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         {
             float2 e = cl_cumulus_excess(l, dcov_geom - shift, L.cc, L.off);
             float ex = e.x;
-            // Below the largest puff push.
-            if (ex > -0.16)
+            // Puffs push nothing outward from 120 m outside the outline (cl_cumulus_sigma).
+            if (ex > -120.0 * CL_CU_GRAD)
             {
                 // Where the 8 + 4 km field barely makes a cloud, it stays low.
                 float dome = lerp(CL_CU_S0_SMALL, CL_CU_S0, cl_smoothstep(0.0, CL_CU_BODY, e.y));
