@@ -312,3 +312,12 @@ Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and
 ### 2026-12-24, single-leaf crowns and groves (proposed [ADR 0094](../../docs/decisions/0094-single-leaf-crowns.md))
 
 `src/crown.rs` replaces the card generator for this layer's species, `shaders/leaves.slang` draws the leaves. Six review poses: `tools/tree_set.sh OUT ""` on the pod. Near trees read well only in sun, so all poses but `tele` run without clouds. Earlier poses under a cloud hid the sunlit response.
+
+### 2026-12-24, aspen groves by clone (proposed [ADR 0113](../../docs/decisions/0113-aspen-clones.md))
+
+Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark and leaf season: `shaders/aspen.slang`; clones and season: `layers/ecology` (`clones.rs`, `clones.slang`, `season.slang`). Review views on the pod: `tools/aspen_set.sh OUT "inside edge top far" "jun sep jan"`, one engine start per date.
+
+- Cost is the open problem: 6 to 12 ms for the tree draw plus 3 to 6 ms for the tree sun map in and above groves (L40S, shared runs, indicative), about 0.1 ms before. Not timed on the reference machine.
+- A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
+- Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
+- Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
