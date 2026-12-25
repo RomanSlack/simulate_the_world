@@ -31,6 +31,7 @@ Mean wind (m/s east, north) resolved by the app: `STW_WIND`, else the weather ev
 ## Outputs (contract)
 
 - Rust: `stw_wind::field_rows` builds `FieldRows` (28 rows of 4 floats) once per frame; `Heights::exposure` and `Heights::field` give the terrain grids.
+- Evaluate the wind once per plant and frame (it depends on the root only), not per vertex: `trees_broadleaf.air` is the example (one compute pass, one float4 per instance, read by the camera pass and the sun map). Grass, flowers and shrubs also multiply it by `wind_fraction` (ADR 0075, `weather/shaders/shelter.slang`).
 - Slang: `#include "../../wind/shaders/wind.slang"`, put `float4 wind_field[WIND_ROWS]` in the uniform, call `wind_velocity(rows, p, 0, lag)` with `p` in camera-relative ECEF metres. `wind_pair` gives this frame and the last at about the price of one. `wind_beat` gives oscillations whose phase survives the clock's wrap.
 - Guarantees: the same second shows the same gust in every run, a paused clock gives the same field for this frame and the last, and zero wind returns zero. Within 60 m of a whole parallel gusts fade to the mean, because the map changes there.
 

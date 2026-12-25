@@ -352,3 +352,7 @@ Species 6 to 9: quaking aspen, bigtooth maple, water birch, chokecherry. Bark an
 - A stem's fade-in must use the unclamped distance ratio. With the clamped one, 1 in 6 stems beside the camera was hair-thin.
 - Autumn colour is its own reflectance and transmittance. Multiplying the green optics made the pale underside reflect twice the light it met.
 - Season days are estimates and ignore elevation. Standing dead stems (21% measured) and clumped spacing are not in yet.
+
+### 2026-12-25: wind once per tree (`trees_broadleaf.air`)
+
+`wind_pair` depends on a tree's root only, but ran at every vertex of wood and leaves, and again for the sun map. A compute pass now writes it once per instance (float4: this frame's wind and the last's), and both draws read it as a per-instance attribute. Canopy tiles keep a wind per vertex, because their root changes along the tile. `STW_TREE_AIR=0` brings the old path back.
