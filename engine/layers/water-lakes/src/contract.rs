@@ -509,7 +509,7 @@ fn reflectance_is_fresnels_from_0_to_90_degrees() {
 }
 
 fn norm_cdf(x: f32) -> f32 {
-    let z = x.abs() * 0.707_106_8;
+    let z = x.abs() * std::f32::consts::FRAC_1_SQRT_2;
     let t = 1.0 / (1.0 + 0.327_591_1 * z);
     let e = 1.0 - ((((1.061_405_4 * t - 1.453_152) * t + 1.421_413_7) * t - 0.284_496_74) * t + 0.254_829_6) * t * (-z * z).exp();
     0.5 + 0.5 * if x < 0.0 { -e } else { e }
