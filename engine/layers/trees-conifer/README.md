@@ -350,3 +350,11 @@ In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in t
 ### 2026-12-13, crown gusts (weather-0010)
 
 [ADR 0076](../../docs/decisions/0076-crown-gusts.md) passes two additional four-float rows to the stand. The view and light queries use the same wind pressure at the ground sample. This approximates the actual stem location, so phase may differ near the mesh handover. Cell hashes and occupancy stay fixed.
+
+### 2026-12-24, single needles on twigs (ADR 0106, conifer-near)
+
+[ADR 0106](../../docs/decisions/0106-conifer-shoots.md). The conifers inside the 300 to 420 m handover are now wood, twigs and single needles from `stand/src/shoots.rs` and `stand/shaders/shoots.slang`. The tree map still decides every tree. In a dense stand (40.6319, -111.7228) one view draws about 20,700 chunks of 128 shoots, 5.7 million quads, plus 2.9 million caster quads in the sun map. Pass times from shared runs only (L40S, other renders on the card): `trees_conifer.shoots_sun` p50 0.93 ms. They need an exclusive timing.
+
+What did not work: bark built from Voronoi plates looked like giraffe skin at every size. Furrows from the zero lines of a stretched noise fork and rejoin like real ones. A cell count taken from the local radius cut the bark into rings, so it now comes from the radius at the foot of each tube.
+
+Open: limber pine needs a species id in the map. The card generator `grow_conifer` in `near.rs` is now used only by `examples/conifer_dump.rs`. The litter on the ground belongs to `scout-understory`.
