@@ -35,7 +35,7 @@ Inside the plant passes. Costs in the log.
 
 | Metric | Scene | Target | Current |
 |---|---|---|---|
-| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | 9.30 with, 10.36 without (error 11.43, 12.64) |
+| Shimmer against a supersampled reference | `wind/tools/clip.sh` meadow | lower with `vis.motion` than without | being measured again: the first reference was a single sample per frame |
 | Sway frequency of a 20 m stem | equation | 0.2 to 0.3 Hz | 0.21 to 0.27 |
 | Root displacement | equation | 0 | 0 |
 
