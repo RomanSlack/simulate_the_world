@@ -1466,7 +1466,7 @@ float cuticle_spec(float3 n, float3 v, float3 L)
 }
 
 #include "../../lighting-gi/shaders/foliage_light.slang"
-// Where the pixel sits in its tuft, and how far lighting.sun's contact rays and lighting.local
+// Where the pixel sits in its tuft, and how far lighting.sun's contact rays
 // resolve single blades there (1) instead of the stand's mean (0). Set by the entry points.
 static float tuft_h = 1.0;
 static float tuft_near = 0.0;
@@ -1507,8 +1507,9 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
         float nu = dot(n, up) * face;
         sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
     }
-    // lighting.local brings the first bounce where it sees the neighbours: keep half here.
-    float3 gain = lerp(foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h), 1.0, 0.5 * tuft_near);
+    // lighting.local is off by default (engine.rs), so the whole gain and the sky shade stay here;
+    // with it on, near blades would give it half the gain and all of the sky shade (tuft_near).
+    float3 gain = foliage_gain(R + Tc, float3(0.20, 0.16, 0.11), tuft_h);
     direct_part = fr.sun_w.rgb * vis_sun * direct * gain;
     return direct_part + fr.sky_w.rgb * vis_sky * sky * gain;
 }
@@ -1516,7 +1517,7 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
 float tuft_vis_sun(float hf) { return lerp(foliage_sun(hf, dot(fr.sun.xyz, fr.basis_u.xyz)), 1.0, tuft_near); }
-float tuft_vis_sky(float hf) { return lerp(foliage_sky(hf), 1.0, tuft_near); }
+float tuft_vis_sky(float hf) { return foliage_sky(hf); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -2364,6 +2365,9 @@ float4 canopy_main(FsIn i, out float share)
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
+    // ADR 0104: past the tufts, slopes keep terrain's slope cover (the same weight, slope_weight in
+    // slope_cover.slang); this canopy is one pigment per community and painted them flat.
+    fade *= 1.0 - smoothstep(0.010, 0.030, 1.0 - dot(gn, up)) * smoothstep(70.0, 200.0, d);
     return float4(c, opacity * fade * support);
 }
 

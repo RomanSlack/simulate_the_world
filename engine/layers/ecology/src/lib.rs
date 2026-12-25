@@ -25,6 +25,7 @@ pub mod pages;
 pub mod phenology;
 pub mod pyramid;
 pub mod season;
+pub mod stand;
 pub mod table;
 
 pub use field::{
