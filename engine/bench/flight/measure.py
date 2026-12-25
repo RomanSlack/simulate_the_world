@@ -94,7 +94,7 @@ def sheet(new, old, ev, out, names):
 
 def mp4(c, name, commit, out):
     sec = c.n / 33.0; fr = Image.new("RGBA", (c.w, 26), (0, 0, 0, 150)); ImageDraw.Draw(fr).text((8, 4), f"Simulate the World, headless output of the live engine, build {commit}, flight check: {name}" + (" (played at twice the Dive speed)" if name in ("dive", "drop") else ""), fill=(255, 255, 255, 255), font=font(15))
-    cap = out + ".cap.png"; fr.save(cap); br = int(min(7000, 36000 / sec))
+    cap = out + ".cap.png"; fr.save(cap); br = int(min(7000, 31000 / sec))
     p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{c.w}x{c.h}", "-r", "33", "-i", "-", "-i", cap, "-filter_complex", f"overlay=0:{c.h - 26}",
         "-c:v", "libx264", "-preset", "medium", "-threads", "4", "-b:v", f"{br}k", "-maxrate", f"{int(br * 1.2)}k", "-bufsize", f"{br}k", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
     for t in range(c.n): p.stdin.write(c.C[t].tobytes())
