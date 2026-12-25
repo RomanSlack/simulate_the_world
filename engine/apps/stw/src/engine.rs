@@ -1841,6 +1841,7 @@ impl Engine {
             },
             block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
+            tree_far: [[0.0; 4]; 4],
             sun_h: beam.colour,
         };
         if let Some(m) = &self.micro {
@@ -1868,6 +1869,7 @@ impl Engine {
                 },
             );
             rp.roots = t.root_contacts();
+            rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }
