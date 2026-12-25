@@ -155,7 +155,7 @@ def write_constants(out):
         rs.append(f"/// {v['label'].replace('*', '')}.")
         for key, suffix in (("rgb", "R"), ("trans", "T")):
             if key in v:
-                c = ", ".join(repr(round(max(x, 0.0), 4)) for x in v[key])
+                c = ", ".join(repr(round(max(0.0, x), 4)) for x in v[key])
                 rs.append(f"pub const {k.upper()}_{suffix}: [f32; 3] = [{c}];")
                 sl.append(f"static const float3 MO_{k.upper()}_{suffix} = float3({c});")
     RS.write_text("\n".join(rs) + "\n")

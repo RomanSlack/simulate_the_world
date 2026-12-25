@@ -75,6 +75,9 @@ Use these numbers instead of guessing. Every value is a **measured spectrum** ta
 | `litter_fir` | white fir needles, dry | **0.199 / 0.131 / 0.079** | 0.196 / 0.129 / 0.077 to 0.213 / 0.141 / 0.086 | - | 45, +5, +16 | 3 | [ECOSTRESS](https://speclib.jpl.nasa.gov/) |
 | `litter_pine` | pine needles, dry (ponderosa, sugar, Coulter) | **0.240 / 0.140 / 0.077** | 0.170 / 0.109 / 0.063 to 0.279 / 0.163 / 0.089 | - | 47, +8, +19 | 9 | [ECOSTRESS](https://speclib.jpl.nasa.gov/) |
 | `twigs_dead` | shrub branches and twigs | **0.157 / 0.127 / 0.098** | 0.121 / 0.102 / 0.080 to 0.185 / 0.143 / 0.111 | - | 43, +2, +8 | 7 | [ECOSTRESS](https://speclib.jpl.nasa.gov/) |
+| `wood_fresh` | fresh sawn cedar and pine, a new break | **0.363 / 0.204 / 0.110** | 0.247 / 0.123 / 0.057 to 0.423 / 0.299 / 0.193 | - | 55, +10, +23 | 2 | [USGS splib07](https://doi.org/10.3133/ds1035) |
+| `wood_weathered_grey` | cedar weathered grey, medium to high: snags, logs, fence rails | **0.142 / 0.105 / 0.074** | 0.131 / 0.091 / 0.059 to 0.150 / 0.121 / 0.091 | - | 40, +3, +10 | 2 | [USGS splib07](https://doi.org/10.3133/ds1035) |
+| `wood_weathered_moss` | cedar, heavily weathered, with moss | **0.105 / 0.088 / 0.063** | one sample | - | 36, +1, +9 | 1 | [USGS splib07](https://doi.org/10.3133/ds1035) |
 | `bark_fir` | white fir bark | **0.129 / 0.102 / 0.074** | 0.104 / 0.084 / 0.061 to 0.155 / 0.120 / 0.086 | - | 39, +2, +9 | 2 | [ECOSTRESS](https://speclib.jpl.nasa.gov/) |
 | `bark_ponderosa` | ponderosa pine bark | **0.224 / 0.194 / 0.167** | 0.194 / 0.170 / 0.147 to 0.255 / 0.218 / 0.186 | - | 52, +2, +6 | 2 | [ECOSTRESS](https://speclib.jpl.nasa.gov/) |
 | `bark_pine` | other pine bark (Coulter, sugar, eastern white) | **0.116 / 0.090 / 0.069** | 0.086 / 0.071 / 0.055 to 0.133 / 0.097 / 0.075 | - | 37, +3, +8 | 6 | [ECOSTRESS](https://speclib.jpl.nasa.gov/) |
@@ -130,6 +133,7 @@ Use these numbers instead of guessing. Every value is a **measured spectrum** ta
 | `soil_mountain_dry` | mountain soils, dry (9 series: Agassiz, Lucky Star, ...) | **0.089 / 0.059 / 0.036** | 0.089 / 0.059 / 0.034 to 0.300 / 0.200 / 0.123 | - | 30, +4, +12 | 9 | [NRCS series descriptions](https://casoilresource.lawr.ucdavis.edu/sde/) |
 | `soil_mountain_wet` | mountain soils, moist | **0.045 / 0.028 / 0.015** | 0.045 / 0.028 / 0.015 to 0.099 / 0.057 / 0.025 | - | 20, +4, +11 | 9 | [NRCS series descriptions](https://casoilresource.lawr.ucdavis.edu/sde/) |
 | `playa_mud_dry` | playa mud, dry (Stonewall Playa NV) | **0.484 / 0.343 / 0.213** | 0.475 / 0.337 / 0.207 to 0.493 / 0.350 / 0.220 | - | 67, +5, +20 | 2 | [USGS splib07](https://doi.org/10.3133/ds1035) |
+| `salt_clean` | clean salt powders (halite, thenardite): the bright limit of a salt crust, real ones hold mud | **0.864 / 0.839 / 0.789** | 0.810 / 0.764 / 0.677 to 0.895 / 0.861 / 0.815 | - | 93, -0, +3 | 10 | [USGS splib07](https://doi.org/10.3133/ds1035) |
 | `burnt_ground` | burnt ground surface | **0.035 / 0.030 / 0.026** | 0.032 / 0.028 / 0.025 to 0.039 / 0.032 / 0.026 | - | 20, +1, +3 | 2 | [USGS splib07](https://doi.org/10.3133/ds1035) |
 
 ### Snow and ice

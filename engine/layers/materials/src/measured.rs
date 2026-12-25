@@ -91,7 +91,7 @@ pub const GRASS_WET_MEADOW_R: [f32; 3] = [0.1109, 0.1468, 0.0564];
 pub const GRASS_WET_MEADOW_T: [f32; 3] = [0.0829, 0.1056, 0.0037];
 /// cattail.
 pub const LEAF_CATTAIL_R: [f32; 3] = [0.0857, 0.1172, 0.0605];
-pub const LEAF_CATTAIL_T: [f32; 3] = [0.0137, 0.0215, -0.0];
+pub const LEAF_CATTAIL_T: [f32; 3] = [0.0137, 0.0215, 0.0];
 /// cottongrass sedge (Eriophorum).
 pub const SEDGE_COTTONGRASS_R: [f32; 3] = [0.0884, 0.1042, 0.036];
 pub const SEDGE_COTTONGRASS_T: [f32; 3] = [0.0253, 0.0315, 0.0036];
@@ -115,6 +115,12 @@ pub const LITTER_FIR_R: [f32; 3] = [0.199, 0.1313, 0.0793];
 pub const LITTER_PINE_R: [f32; 3] = [0.2402, 0.1404, 0.0774];
 /// shrub branches and twigs.
 pub const TWIGS_DEAD_R: [f32; 3] = [0.1566, 0.1272, 0.0981];
+/// fresh sawn cedar and pine, a new break.
+pub const WOOD_FRESH_R: [f32; 3] = [0.3626, 0.2043, 0.1097];
+/// cedar weathered grey, medium to high: snags, logs, fence rails.
+pub const WOOD_WEATHERED_GREY_R: [f32; 3] = [0.1419, 0.1055, 0.0738];
+/// cedar, heavily weathered, with moss.
+pub const WOOD_WEATHERED_MOSS_R: [f32; 3] = [0.1053, 0.0885, 0.0633];
 /// white fir bark.
 pub const BARK_FIR_R: [f32; 3] = [0.1287, 0.102, 0.0737];
 /// ponderosa pine bark.
@@ -195,6 +201,8 @@ pub const SOIL_MOUNTAIN_DRY_R: [f32; 3] = [0.089, 0.0594, 0.0356];
 pub const SOIL_MOUNTAIN_WET_R: [f32; 3] = [0.0451, 0.0277, 0.0152];
 /// playa mud, dry (Stonewall Playa NV).
 pub const PLAYA_MUD_DRY_R: [f32; 3] = [0.4842, 0.3434, 0.2132];
+/// clean salt powders (halite, thenardite): the bright limit of a salt crust, real ones hold mud.
+pub const SALT_CLEAN_R: [f32; 3] = [0.8639, 0.8393, 0.7887];
 /// burnt ground surface.
 pub const BURNT_GROUND_R: [f32; 3] = [0.0353, 0.0302, 0.0256];
 /// pure snow, fine grains (modelled by the library below 2.08 um wavelength).

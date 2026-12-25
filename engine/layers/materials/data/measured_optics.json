@@ -2431,6 +2431,101 @@
    "nonphotosyntheticvegetation.branches.salvia.leucophylla.vswir.vh292.ucsb.asd"
   ]
  },
+ "wood_fresh": {
+  "label": "fresh sawn cedar and pine, a new break",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.3626,
+   0.2043,
+   0.1097
+  ],
+  "lo": [
+   0.2468,
+   0.1233,
+   0.0575
+  ],
+  "hi": [
+   0.4231,
+   0.2986,
+   0.1934
+  ],
+  "band": [
+   0.353,
+   0.2244,
+   0.1498
+  ],
+  "n": 2,
+  "spectra": [
+   "Cedar_Shake_GDS357_Fresh_ASDFRa_AREF",
+   "Wood_Beam_GDS363_Nw_Pine_2X4_ASDFRa_AREF"
+  ]
+ },
+ "wood_weathered_grey": {
+  "label": "cedar weathered grey, medium to high: snags, logs, fence rails",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1419,
+   0.1055,
+   0.0738
+  ],
+  "lo": [
+   0.1308,
+   0.0906,
+   0.059
+  ],
+  "hi": [
+   0.1495,
+   0.1211,
+   0.0912
+  ],
+  "band": [
+   0.1446,
+   0.1098,
+   0.0836
+  ],
+  "n": 2,
+  "spectra": [
+   "Cedar_Shake_GDS359_MedWeathr_ASDFRa_AREF",
+   "Cedar_Shake_GDS361_HiWeather_ASDFRa_AREF"
+  ]
+ },
+ "wood_weathered_moss": {
+  "label": "cedar, heavily weathered, with moss",
+  "group": "Autumn, cured and dead plant matter",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.1053,
+   0.0885,
+   0.0633
+  ],
+  "lo": [
+   0.1053,
+   0.0885,
+   0.0633
+  ],
+  "hi": [
+   0.1053,
+   0.0885,
+   0.0633
+  ],
+  "band": [
+   0.1035,
+   0.0915,
+   0.0701
+  ],
+  "n": 1,
+  "spectra": [
+   "Cedar_Shake_GDS360_H_Weamoss_ASDFRa_AREF"
+  ]
+ },
  "bark_fir": {
   "label": "white fir bark",
   "group": "Autumn, cured and dead plant matter",
@@ -3824,6 +3919,46 @@
   "spectra": [
    "Stonewall_Playa_CU93-52A_a11_BECKa_AREF",
    "Stonewall_Playa_Dry_Mud_2001_ASDFRa_AREF"
+  ]
+ },
+ "salt_clean": {
+  "label": "clean salt powders (halite, thenardite): the bright limit of a salt crust, real ones hold mud",
+  "group": "Soil, crust, mud and salt",
+  "src": [
+   "splib"
+  ],
+  "rgb": [
+   0.8639,
+   0.8393,
+   0.7887
+  ],
+  "lo": [
+   0.8102,
+   0.7641,
+   0.6775
+  ],
+  "hi": [
+   0.8951,
+   0.8608,
+   0.8151
+  ],
+  "band": [
+   0.8659,
+   0.8427,
+   0.7954
+  ],
+  "n": 10,
+  "spectra": [
+   "Halite_HS433.1B_ASDFRa_AREF",
+   "Halite_HS433.2B_ASDFRa_AREF",
+   "Halite_HS433.3B_ASDFRa_AREF",
+   "Halite_HS433.3B_BECKa_AREF",
+   "Halite_HS433.4B_ASDFRa_AREF",
+   "Thenardite_HS450.1B_ASDFRc_AREF",
+   "Thenardite_HS450.2B_ASDFRc_AREF",
+   "Thenardite_HS450.3B_ASDFRc_AREF",
+   "Thenardite_HS450.3B_BECKc_AREF",
+   "Thenardite_HS450.4B_ASDFRc_AREF"
   ]
  },
  "burnt_ground": {

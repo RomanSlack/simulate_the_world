@@ -86,6 +86,9 @@ ENTRIES = [
     E("litter_fir", A, "white fir needles, dry", "eco", **eco("nonphotosyntheticvegetation.needles.abies")),
     E("litter_pine", A, "pine needles, dry (ponderosa, sugar, Coulter)", "eco", **eco("nonphotosyntheticvegetation.needles.pinus")),
     E("twigs_dead", A, "shrub branches and twigs", "eco", **eco("nonphotosyntheticvegetation.branches.[acs]")),
+    E("wood_fresh", A, "fresh sawn cedar and pine, a new break", "splib", **splib("Cedar_Shake_GDS357*", "Wood_Beam*")),
+    E("wood_weathered_grey", A, "cedar weathered grey, medium to high: snags, logs, fence rails", "splib", **splib("Cedar_Shake_GDS359*", "Cedar_Shake_GDS361*")),
+    E("wood_weathered_moss", A, "cedar, heavily weathered, with moss", "splib", **splib("Cedar_Shake_GDS360*")),
     E("bark_fir", A, "white fir bark", "eco", **eco("nonphotosyntheticvegetation.bark.abies")),
     E("bark_ponderosa", A, "ponderosa pine bark", "eco", **eco("nonphotosyntheticvegetation.bark.pinus.ponderosa")),
     E("bark_pine", A, "other pine bark (Coulter, sugar, eastern white)", "eco", **eco("nonphotosyntheticvegetation.bark.pinus.[cls]")),
@@ -129,6 +132,7 @@ ENTRIES = [
     E("soil_mountain_dry", S, "mountain soils, dry (9 series: Agassiz, Lucky Star, ...)", "nrcs", [("soil", "mountain|dry")]),
     E("soil_mountain_wet", S, "mountain soils, moist", "nrcs", [("soil", "mountain|wet")]),
     E("playa_mud_dry", S, "playa mud, dry (Stonewall Playa NV)", "splib", **splib("Stonewall_Playa*")),
+    E("salt_clean", S, "clean salt powders (halite, thenardite): the bright limit of a salt crust, real ones hold mud", "splib", **splib("Halite_HS433.[1-4]*AREF*", "Thenardite_HS450*AREF*")),
     E("burnt_ground", S, "burnt ground surface", "splib", **splib("BurnArea*")),
 
     E("snow_fine", W, "pure snow, fine grains (modelled by the library below 2.08 um wavelength)", "eco", **eco("water.snow.finegranular")),
