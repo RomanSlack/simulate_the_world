@@ -37,10 +37,10 @@ fn no_shadow_is_the_clear_air_and_full_shadow_leaves_scattered_light() {
     let p = pieces(&m, &l, pos, v, s, &b, 1);
     let (clear, _) = aerial_perspective(&m, &l, pos, v, s, 40_000.0, 400);
     let all = deficit(&p, ph, 1, |_| 0.0);
-    for c in 0..3 {
+    for (c, clear) in clear.iter().enumerate() {
         let ms: f64 = p.iter().map(|p| p.ms[c]).sum();
         let sum = all.last().unwrap()[c] + ms;
-        assert!((sum / clear[c] - 1.0).abs() < 1e-9, "channel {c}: {sum} vs {}", clear[c]);
+        assert!((sum / clear - 1.0).abs() < 1e-9, "channel {c}: {sum} vs {clear}");
         assert_eq!(deficit(&p, ph, 1, |_| 1.0).last().unwrap()[c], 0.0);
     }
 }
