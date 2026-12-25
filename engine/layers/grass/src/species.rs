@@ -30,7 +30,7 @@ pub struct ProfileGpu {
     pub canopy: [f32; 4],
     pub geom: [f32; 4],
     /// rgb: change of `canopy` per unit change of every species' cured share (the canopy's
-    /// cured vs green patches); w: 0.
+    /// cured vs green patches); w: share of the late June green dried since.
     pub cure: [f32; 4],
 }
 
@@ -41,7 +41,8 @@ pub struct Species {
     /// Green leaf reflectance (linear Rec.709) and transmittance scale.
     pub green: [f32; 3],
     pub green_t: f32,
-    /// Cured leaf reflectance and the share of leaves cured on 25 June.
+    /// Cured leaf reflectance and the share of leaves cured on 25 June. Negative: a forest
+    /// floor plant, which the steppe's dry patches (up to +0.6 in grass.slang) do not cure.
     pub cured: [f32; 3],
     pub cured_share: f32,
     /// Culm and seed head reflectance.
@@ -86,7 +87,10 @@ pub const SPECIES: &[Species] = &[
     Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.229, 0.107], cured_share: 0.20, head: [0.305, 0.220, 0.101], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false, head_type: 1 },
     Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.238, 0.114], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false, head_type: 1 },
     Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.246, 0.120], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true, head_type: 2 },
-    Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: 0.15, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false, head_type: 1 },
+    Species { code: "CAGE2", name: "Geyer’s sedge", green: [0.088, 0.110, 0.040], green_t: 0.09, cured: [0.26, 0.19, 0.081], cured_share: -0.85, head: [0.19, 0.14, 0.064], leaf_m: 0.29, culm_m: 0.38, width_m: 0.0026, base_r_m: 0.061, lean: [0.22, 0.65], droop: 1.1, crown_r_m: 0.18, leaves: 48, culms: 16, involute: false, head_type: 1 },
+    // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
+    // A negative share: the steppe's dry patches do not cure a forest floor.
+    Species { code: "BRMA4", name: "mountain brome", green: GREEN, green_t: 0.11, cured: [0.30, 0.215, 0.100], cured_share: -0.85, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 4, involute: false, head_type: 1 },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -107,14 +111,15 @@ pub const PROFILES: [Profile; NUM_PROFILES] = [
     Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065] },
     Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15] },
     Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.18, 0.15, 0.105] },
-    Profile { name: "montane riparian understory", slots: [("CAGE2", 0.55), ("PSSP6", 0.25), ("POSE", 0.20), ("POSE", 0.0)], density: 10.0, ground: [0.12, 0.092, 0.057] },
+    // Also under aspen (Mueggler 1988, USDA FS GTR INT-250: sedge and brome among forbs).
+    Profile { name: "montane riparian and aspen understory", slots: [("CAGE2", 0.50), ("BRMA4", 0.38), ("POSE", 0.12), ("POSE", 0.0)], density: 26.0, ground: [0.12, 0.092, 0.057] },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer
 /// does not draw (forest, barren, water) get none.
 pub fn community_profile(name: &str) -> Option<(usize, u8)> {
     let n = name.to_ascii_lowercase();
-    if n.starts_with("rocky mountain ") && n.contains("montane riparian") {
+    if n.starts_with("rocky mountain ") && (n.contains("montane riparian") || n.contains("aspen forest")) {
         Some((4, 255))
     } else if n.contains("riparian") {
         Some((1, 255))
@@ -153,6 +158,9 @@ pub fn species_gpu(cured: f32) -> Vec<SpeciesGpu> {
 pub fn clump_cure_slope(s: &Species) -> [f32; 3] {
     let nl = s.leaves as f32 * s.leaf_m * s.width_m;
     let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
+    if s.cured_share < 0.0 {
+        return [0.0; 3];
+    }
     std::array::from_fn(|c| (s.cured[c] - s.green[c]) * (1.0 - WEATHERED_SHARE) * nl / (nl + nc))
 }
 
@@ -160,7 +168,8 @@ pub fn clump_reflectance(s: &Species) -> [f32; 3] {
     let nl = s.leaves as f32 * s.leaf_m * s.width_m;
     let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
     std::array::from_fn(|c| {
-        let leaf = (s.green[c] * (1.0 - s.cured_share) + s.cured[c] * s.cured_share) * (1.0 - WEATHERED_SHARE) + WEATHERED[c] * WEATHERED_SHARE;
+        let share = s.cured_share.max(0.0);
+        let leaf = (s.green[c] * (1.0 - share) + s.cured[c] * share) * (1.0 - WEATHERED_SHARE) + WEATHERED[c] * WEATHERED_SHARE;
         (leaf * nl + s.head[c] * nc) / (nl + nc)
     })
 }
@@ -210,7 +219,7 @@ pub fn profiles_gpu(cell_area_m2: f64, cured: f32) -> Vec<ProfileGpu> {
                 ground: [p.ground[0], p.ground[1], p.ground[2], p.density],
                 canopy: [refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, 0.5],
                 geom: [r, h / wsum, t, lean],
-                cure: [cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, 0.0],
+                cure: [cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, cured],
             }
         })
         .collect()

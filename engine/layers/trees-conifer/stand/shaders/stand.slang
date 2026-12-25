@@ -20,7 +20,7 @@
 #define ECO_SET 1
 #include "ecology.slang"
 #include "rock_unmix.slang"
-#include "autumn.slang"
+#include "aspen_far.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
@@ -61,7 +61,7 @@ struct StandFrame
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
-    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
+    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper, w day of year
     float4 crown_gust[2];
     float4 crowns_v;      // trees-conifer-0091: x direct gain, y share of the sky and fill at the crown foot
     // The tree map (ADR 0090, spires.slang)
@@ -606,6 +606,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
             if (id0 < ECO_W_WATER)
             {
+                // Aspen groves by clone (ADR 0113): the June albedo of a grove or its glade.
+                AspenFar asp;
+                asp.grove = 0.0;
+                asp.season = float3(1.0, 1.0, 1.0);
+                float asp_share = max(-forms[id0 * FORM_STRIDE + 7u].w, 0.0) * w0 + (id1 < ECO_W_WATER ? max(-forms[id1 * FORM_STRIDE + 7u].w, 0.0) * (1.0 - w0) : 0.0);
+                if (asp_share > 0.0 && !on_rock)
+                {
+                    asp = aspen_far(key, asp_share, foot, F.crown_sway.w, hh);
+                    alb = lerp(alb, ASPEN_JUNE, 0.8 * asp.grove);
+                }
                 float4 f0 = forms[id0 * FORM_STRIDE];
                 float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
                 float4 c0 = forms[id0 * FORM_STRIDE + 1u];
@@ -664,6 +674,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+                    // The canopy closes behind the drawn aspen stems, which thin with distance.
+                    w = max(w, asp.grove * smoothstep(240.0, 700.0, dist));
 
                     // Clumps (step 3).
                     // On rock too (ADR 0091): the lidar cover is a 38 m mean, and within it the
@@ -871,9 +883,17 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // albedo is June's); the deciduous share then keeps LEAF_OFF_COVER of its
                     // cover as bare stems at bark reflectance (not scaled by the June pins),
                     // opaque. The solved ground stays.
+                    if (asp.grove > 0.0 && F.refl.y < 0.5)
+                    {
+                        float3 k = lerp(float3(1.0, 1.0, 1.0), asp.season, asp.grove);
+                        rho_c *= k;
+                        tau_c *= k;
+                        rg *= lerp(float3(1.0, 1.0, 1.0), k, 0.6); // litter and small stems
+                        lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    }
                     float dec = lerp(dec0, dec1, t1);
                     // Autumn (ADR 0130): the deciduous share turns, thins to the leaf-off cover and
-                    // drops its leaves on the solved ground.
+                    // drops its leaves on the solved ground. A grove's clones have turned above.
                     float4 season = season_canopy.Load(int3(px, 0));
                     float4 season_g = season_ground.Load(int3(px, 0));
                     uint aut_kind = AUT_NONE;
@@ -888,14 +908,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER) * (1.0 - keep);
                         c_s = surface_cover(c_in, dot(n, up));
                         fr = stand_fractions(c_s, form, v, l, n, up);
-                        rho_c = lerp(rho_c, autumn_over(rho_c, season.rgb, season.a), dec);
-                        tau_c = lerp(tau_c, autumn_over(tau_c, season.rgb, season.a) * keep, dec);
+                        float other = dec * (1.0 - asp.grove);
+                        rho_c = lerp(rho_c, autumn_over(rho_c, season.rgb, season.a), other);
+                        tau_c = lerp(tau_c, autumn_over(tau_c, season.rgb, season.a) * keep, other);
                         aut_mean = rho_c;
                         // The ground takes the turned terrain's hue at its own brightness: the
                         // per-channel solve above can leave a gap far greener than the terrain.
                         float3 lum = float3(0.2126, 0.7152, 0.0722);
                         float3 turned_g = alb * season_g.rgb * (dot(rg, lum) / max(dot(alb, lum), 1e-5));
-                        rg = lerp(rg * season_g.rgb, turned_g, 1.0 - season.a);
+                        rg = lerp(lerp(rg * season_g.rgb, turned_g, 1.0 - season.a), rg, asp.grove);
                         tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
                         tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
                         lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
@@ -1026,7 +1047,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                     AutumnPlant a = autumn_plant(aut_kind, aut_days + (u - 0.5) * 12.0, frac(u * 7.0));
                                     own = autumn_over(aut_summer, a.rest, a.green) * min((1.0 - (1.0 - dec) * dark) / dec, 1.6);
                                 }
-                                lp *= own / max(aut_mean, float3(1e-4, 1e-4, 1e-4));
+                                lp *= lerp(own / max(aut_mean, float3(1e-4, 1e-4, 1e-4)), float3(1.0, 1.0, 1.0), asp.grove);
                             }
                             lp_rock = lp;
                             a_exp = 1.0;

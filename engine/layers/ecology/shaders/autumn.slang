@@ -48,6 +48,12 @@ static const float3 AUT_LEAF1[7] = {
     float3(0.30, 0.20, 0.10), float3(0.51, 0.327, 0.013), float3(0.40, 0.230, 0.030), float3(0.28, 0.190, 0.070),
     float3(0.45, 0.320, 0.030), float3(0.47, 0.385, 0.030), float3(0.295, 0.201, 0.100) };
 
+// Transmittance of a turned, still moist leaf (an estimate: no turned leaf was measured in transmission).
+float3 autumn_leaf_trans(float3 refl) { return refl * float3(0.72, 0.62, 0.45); }
+
+// World days with an autumn of their own (CPU twin: phenology.rs AUTUMN).
+static const float2 AUT_WINDOW = float2(234.0, 335.0);
+
 struct AutumnPlant
 {
     float turned; // 0 green, 1 full colour

@@ -75,7 +75,7 @@ struct Profile
     float4 ground;    // rgb: interspace ground reflectance; w: clump density per m^2
     float4 canopy;    // rgb: mean visible clump reflectance; w: clump fill (porosity factor)
     float4 geom;      // (mean crown radius m, mean height m, mean transmittance, 0)
-    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves); w: 0
+    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves); w: share of the late June green dried since
 };
 
 struct Clump
@@ -819,7 +819,7 @@ BladeOut wisp_vertex(Clump c, uint strip, uint2 cs)
     float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2;
     float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz, up));
     float tone = hashf(hash4(c.info.y, c.info.z, 9u, 1u).x);
-    float cured = saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55 * delay);
+    float cured = saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55 * delay);
     float3 rho = lerp(S.green.rgb * 1.1, lerp(S.cured.rgb, WEATHERED, .25), cured);
     if (stalk) rho = lerp(S.head.rgb * 1.12, S.green.rgb * 1.35, .79 * delay);
     o.refl = rho * float3(1.07, 1.02, 1.12) * (.74 + .52 * hashf(k.y));
@@ -924,7 +924,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         lean0 = lerp(S.lean.x, S.lean.y, r5);
         float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2; // cured vs green patches
         // Whole tussocks differ: some fully alive, some cured, some mixed (mean shift about 0).
-        bool cured = r7 < saturate(S.cured.w + cure_bias + tussock_cure(tone) - .55*delay);
+        bool cured = r7 < saturate(S.cured.w + (cure_bias + tussock_cure(tone)) * (1.0 - .9 * S.head.w) - .55*delay);
         // Dead leaves of earlier years stay in the crown, bleached grey, and lie outward as a
         // skirt of thatch over the bare ground (reference photos c25124556, c67168535).
         bool dead = r9 < weathered_share(age);
@@ -1716,6 +1716,7 @@ float vnoise(float2 x, uint2 origin)
 }
 
 #include "../../ground-litter/shaders/steppe_floor.slang"
+#include "../../ground-litter/shaders/forest_floor.slang"
 
 // Tufts standing round a ground point (anchor-local metres): x sun reaching it through their
 // crowns, y open sky, z dead leaves and litter held round their feet.
@@ -1936,7 +1937,7 @@ float4 canopy_main(FsIn i, out float share)
             float3 m = float3(0.0, 0.0, 0.0);
             // Include the greener culms in the residual mean. Retain a
             // pigment floor in wet profiles that were already green.
-            float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
+            float3 rho = max(P.canopy.rgb + P.cure.rgb * (cure_bias * (1.0 - .9 * P.cure.w)), 0.);
             rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
             float lean = P.geom.w;
             // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
@@ -1991,6 +1992,14 @@ float4 canopy_main(FsIn i, out float share)
     float2 low2 = float2(dot(fr.l2f.xy, sun_l.xy), dot(fr.l2f.zw, sun_l.xy)) / (per_m * max(sun_l.z, .3));
     // Average across and along the footprint: thin things vanish at grazing views first.
     SteppeFloor fl0 = steppe_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05), ground, foot_light.z, low2);
+    if (montane > 0.0)
+    {
+        float wood = montane / grass_share;
+        SteppeFloor fl1 = forest_floor(gp, origin, max(foot * per_m * lerp(1.0, rsqrt(mu_v), .8), .05));
+        fl0.rho = lerp(fl0.rho, fl1.rho, wood);
+        fl0.slope = lerp(fl0.slope, fl1.slope, wood);
+        fl0.open = lerp(fl0.open, fl1.open, wood);
+    }
     float3 gcol = fl0.rho * (1.0 + 0.16 * nv);
     // slope is per finest-unit axis; the lattice axes are not east and north
     float2 sl = float2(dot(float2(fr.l2f.x, fr.l2f.z), fl0.slope), dot(float2(fr.l2f.y, fr.l2f.w), fl0.slope)) / per_m;

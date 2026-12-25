@@ -671,6 +671,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             ((height - h_ref) as f32, (bare * 255.).round() as u8)
         })
         .unzip();
+    let aspen: Vec<bool> = stw_ecology::communities().iter().map(|c| c.name.contains("Aspen Forest")).collect();
+    let aspen = |id: u16| aspen.get(id as usize).copied().unwrap_or(false);
     let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
         let level = (32 - shift) as u8;
         let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
@@ -688,7 +690,19 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
                 let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
                 let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
                 let mut out = [0f32; NUM_PROFILES];
-                let w0 = c.w0_q8 as f32 / 255.0;
+                let mut w0 = c.w0_q8 as f32 / 255.0;
+                // Aspens end at a crisp edge (ADR 0113): the floor follows the trees, not the blend.
+                if shift == ECO_NEAR_SHIFT && aspen(c.ids[0]) != aspen(c.ids[1]) {
+                    let first = aspen(c.ids[0]);
+                    let share = if first { c.w0_q8 as u32 } else { 255 - c.w0_q8 as u32 };
+                    let q = 1u32 << (shift - 2);
+                    let inside = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .iter()
+                        .filter(|(a, b)| stw_ecology::clones::aspen_edge(face as u32, i - q + 2 * q * a, j - q + 2 * q * b, share))
+                        .count() as f32
+                        / 4.0;
+                    w0 = if first { inside } else { 1.0 - inside };
+                }
                 for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
                     if let Some(Some((p, s))) = cp.get(id as usize) {
                         out[*p] += w * *s as f32 / 255.0;

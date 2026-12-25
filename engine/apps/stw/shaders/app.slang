@@ -669,7 +669,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         int3 origin = int3(floor(rp.camera.xyz));
         float3 q = rp.duff.xyz + p;
         float drift = 0.5 + 0.5 * chip_plane(q * 2.0, origin * 2).w;
-        float share = fallen * (0.05 + 0.10 * drift + 0.75 * saturate(litter)) * (1.0 - smoothstep(0.03, 0.08, footprint));
+        // A crown carries about three layers of leaves, so the ground is covered early in the fall.
+        float share = (1.0 - exp(-3.0 * fallen)) * (0.16 + 0.42 * drift * drift + 0.42 * saturate(litter)) * (1.0 - smoothstep(0.03, 0.08, footprint));
         if (share > 0.004)
         {
             float3 up = normalize(p + rp.camera.xyz);
