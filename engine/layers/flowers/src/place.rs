@@ -99,7 +99,7 @@ fn open_ground(share: &mut [f32; NUM_HABITATS], [r, g, _]: [f32; 3], h: f32) {
 
 pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj): (u8, i64, i64)) -> Window {
     let hab: Vec<Option<usize>> = stw_ecology::communities().iter().map(|c| habitat(&c.name).map(|h| h as usize)).collect();
-    let old = std::env::var_os("STW_MEADOW_OLD").is_some();
+    let open = std::env::var_os("STW_OPEN_MEADOW").is_some();
     let n = (WINDOW * WINDOW) as usize;
     let rows: Vec<[u8; 4 * WINDOW_LAYERS]> = (0..n)
         .into_par_iter()
@@ -118,7 +118,7 @@ pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj
             let mut out = [0u8; 4 * WINDOW_LAYERS];
             if share.iter().any(|&s| s > 0.0) {
                 let h = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).0.round() as f32;
-                if let Some((rgb, _)) = t.albedo.as_ref().filter(|_| !old).and_then(|a| a.at_normal(stw_planet_shape::finest_to_normal(face, i as u64, j as u64), 32)) {
+                if let Some((rgb, _)) = t.albedo.as_ref().filter(|_| open).and_then(|a| a.at_normal(stw_planet_shape::finest_to_normal(face, i as u64, j as u64), 32)) {
                     open_ground(&mut share, rgb, h);
                 }
                 for (s, o) in SPECIES.iter().zip(&mut out) {
