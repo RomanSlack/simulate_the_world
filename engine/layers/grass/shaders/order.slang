@@ -14,8 +14,8 @@ struct Clump
     uint4 info;
 };
 
-static const uint BUCKETS = 4u;
-static const uint CAPACITY = 262144u; // src/lib.rs CAPACITY
+static const uint BUCKETS = 9u;
+static const uint CAPACITY = 131072u; // src/lib.rs CAPACITY
 static const uint BINS = 2048u;       // src/order.rs BINS
 
 [[vk::binding(0, 0)]] StructuredBuffer<Clump> clumps;
@@ -58,7 +58,9 @@ void order_start_cs(uint3 tid : SV_DispatchThreadID)
         bins[tid.x] = 0u;
     if (tid.x == 0u)
     {
-        uint n = args[1] + args[5] + args[9] + args[13];
+        uint n = 0u;
+        for (uint b = 0u; b < BUCKETS; b++)
+            n += args[b * 4u + 1u];
         groups[0] = (n + 255u) / 256u;
         groups[1] = 1u;
         groups[2] = 1u;

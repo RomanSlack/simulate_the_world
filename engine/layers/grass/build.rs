@@ -40,7 +40,7 @@ fn main() {
     entries.sort();
     for src in entries {
         let name = src.file_name().unwrap().to_string_lossy().to_string();
-        if !name.ends_with(".slang") {
+        if !name.ends_with(".slang") || name == "tussock.slang" {
             continue;
         }
         let spv = out.join(name.replace(".slang", ".spv"));

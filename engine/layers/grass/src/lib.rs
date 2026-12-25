@@ -29,6 +29,7 @@
 mod contact;
 mod order;
 pub mod species;
+mod tussock;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -92,8 +93,11 @@ pub const CLUMP_LAYER: u16 = 24;
 pub const PLACEMENT_VERSION: u32 = 1;
 pub const WORLD_SEED: u64 = stw_terrain::height::WORLD_SEED;
 
-const BUCKETS: u64 = 4;
-const CAPACITY: u64 = 262_144;
+/// Four of blades, small forbs and far wisps, then one per tussock level (tussock.rs).
+const BUCKETS: u64 = 9;
+const CAPACITY: u64 = 131_072;
+/// Buckets far to near (order.rs sorts within one).
+const DRAW_ORDER: [usize; BUCKETS as usize] = [3, 8, 7, 2, 6, 5, 1, 4, 0];
 const CLUMP_BYTES: u64 = 32;
 const GRID: u32 = 256;
 /// Finest units per height texel (level 24, about 0.55 m).
@@ -250,6 +254,10 @@ struct Shared {
     ppr_scale: f32,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
+    /// Tussock library (ADR 0175) and whether it is drawn (`STW_TUSSOCK=1`).
+    tuft_strips: wgpu::Buffer,
+    tuft_lists: wgpu::Buffer,
+    tussocks: bool,
     profiles: wgpu::Buffer,
     anchor: Option<Anchor>,
     /// Profile shares of every community id.
@@ -378,6 +386,10 @@ impl Grass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let library = tussock::library();
+        let storage = |label, contents: &[u8]| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage: wgpu::BufferUsages::STORAGE });
+        let tuft_strips = storage("grass.tuft_strips", bytemuck::cast_slice(&library.strips));
+        let tuft_lists = storage("grass.tuft_lists", bytemuck::cast_slice(&library.lists));
         let species = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grass.species"),
             contents: bytemuck::cast_slice(&species::species_gpu()),
@@ -444,6 +456,9 @@ impl Grass {
                 ..Default::default()
             }),
             species,
+            tuft_strips,
+            tuft_lists,
+            tussocks: std::env::var("STW_TUSSOCK").as_deref() == Ok("1"),
             profiles,
             anchor: None,
             comm_profile,
@@ -617,7 +632,7 @@ impl Grass {
             eco: [ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j0)],
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
-            wind: [0.6, -0.8, 0.0, 0.0], // fixed growth lean
+            wind: [0.6, -0.8, s.tussocks as u32 as f32, 0.0], // fixed growth lean
             debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
@@ -946,6 +961,8 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             16 => wgpu::BindingResource::TextureView(&views[6]),
             17 => s.order.order.as_entire_binding(),
+            18 => s.tuft_strips.as_entire_binding(),
+            19 => s.tuft_lists.as_entire_binding(),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -972,7 +989,7 @@ impl Pass for PlacePass {
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
-            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 16])];
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13, 19]), mk(&self.clamp, &[6]), mk(&self.clear, &[13]), mk(&self.place_far, &[0, 2, 5, 6, 16])];
             let o = s.order.bind(ctx.gpu, ctx.resources.buffer(CLUMPS), ctx.resources.buffer(ARGS));
             self.bind = Some((ctx.generation, b, o));
         }
@@ -1088,7 +1105,7 @@ struct DrawPass {
 impl DrawPass {
     fn new(gpu: &GpuContext, g: &Grass) -> Self {
         let m = &g.module;
-        let pipelines = ["vs_b0", "vs_b1", "vs_b2", "vs_b3"]
+        let pipelines = ["vs_b0", "vs_b1", "vs_b2", "vs_b3", "vs_t0", "vs_t1", "vs_t2", "vs_t3", "vs_t4"]
             .iter()
             .map(|vs| {
                 gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1132,7 +1149,7 @@ impl Pass for DrawPass {
             kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
             reads: &[CLUMPS, ARGS, stw_terrain::gpu::SNOW_BED],
             writes: &[],
-            max_dispatches: 4,
+            max_dispatches: BUCKETS as u32,
         }
     }
     fn record(&mut self, ctx: &mut PassContext) {
@@ -1145,14 +1162,19 @@ impl Pass for DrawPass {
             let bgs = self
                 .pipelines
                 .iter()
-                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 8, 9, 14, 17]) }))
+                .enumerate()
+                .map(|(b, p)| {
+                    let wanted: &[u32] = if b < 4 { &[0, 1, 4, 7, 8, 9, 14, 17] } else { &[0, 1, 7, 9, 17, 18, 19] };
+                    ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
+                })
                 .collect();
             self.bind = Some((ctx.generation, bgs));
         }
         let args = ctx.resources.buffer(ARGS).clone();
         let mut e = ctx.raster();
         // far buckets first, as the clumps inside each (order.rs)
-        for (b, p) in self.pipelines.iter().enumerate().rev() {
+        for b in DRAW_ORDER {
+            let p = &self.pipelines[b];
             e.set_pipeline(p);
             e.set_bind_group(0, &self.bind.as_ref().unwrap().1[b], &[]);
             e.draw_indirect(&args, b as u64 * 16);

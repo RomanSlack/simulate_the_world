@@ -19,7 +19,8 @@
 #include "../../plant-motion/shaders/sway.slang"
 import planet_shape;
 
-static const uint BUCKETS = 4u;
+static const uint BUCKETS = 9u;
+static const uint TUFT_BUCKET = 4u; // tussocks (tussock.slang), one bucket per level
 static const uint NUM_PROFILES = 5u;
 static const uint MAX_SPECIES = 16u;
 static const float PI = 3.14159265;
@@ -44,7 +45,7 @@ struct Frame
     int4 eco;             // near ecology window: (texels, finest units per texel log2, first dI, first dJ)
     int4 eco_far;         // far ecology window: same layout
     uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
-    float4 wind;          // xy: growth lean; zw unused
+    float4 wind;          // xy: growth lean; z: 1 draws library tussocks (ADR 0175)
     float4 debug; // xy: debug and legacy AA, z: forest floor study, w: anchor altitude
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
@@ -114,7 +115,7 @@ struct Clump
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
 
-static const uint CAPACITY = 262144u;
+static const uint CAPACITY = 131072u;
 // Blades and segments per bucket (bucket 0 nearest).
 static const uint BUCKET_BLADES[4] = { 128u, 64u, 16u, 6u };
 static const uint BUCKET_SEGS[4] = { 6u, 4u, 2u, 1u };
@@ -436,6 +437,14 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint sp_pick = a.y & 0xffffu;
             uint slot = sp_pick < P.cum.x ? 0u : (sp_pick < P.cum.y ? 1u : (sp_pick < P.cum.z ? 2u : 3u));
             uint sp = P.ids[slot];
+            // Dry patches turn to cheatgrass between the bunches, moist ones to wheatgrass sod.
+            bool tuft = fr.wind.z > .5 && !forest && !sage;
+            if (tuft && sp >= 1u && sp <= 3u)
+            {
+                uint pick = a.w & 255u;
+                if (pc > 140u && pick < (pc - 140u) * 5u) sp = tuft_lists[14];
+                else if (sp == 1u && pc < 112u && pick < (112u - pc) * 5u) sp = tuft_lists[15];
+            }
             Species S = species[sp];
             float hs = (0.75 + 0.5 * hashf(a.z)) * (1.0 - 0.69 * water.y); // plant size
             if (sage) hs = .65 + hashf(a.z) * .70;
@@ -510,11 +519,11 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     fl = ceil(float(nl) * keep);
                     fcn = nc == 0u ? 0.0 : ceil(float(nc) * keep);
                 }
-                float over = (fl + fcn) / capf;
-                if (over > 1.0)
+                float excess = (fl + fcn) / capf;
+                if (excess > 1.0)
                 {
-                    fl /= over;
-                    fcn /= over;
+                    fl /= excess;
+                    fcn /= excess;
                 }
                 fl = max(fl, 0.5);
                 uint dl_n = min(uint(ceil(fl)), nl);
@@ -540,6 +549,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     fl = float(dl_n);
                     fcn = 0.;
                 }
+                float over = 0.0;
+                if (tuft) bucket = TUFT_BUCKET + tuft_level(lod_d, asfloat(tuft_lists[sp]) * hs, hashf(a.y), over);
                 uint slot_i;
                 InterlockedAdd(args[bucket * 4u + 1u], 1u, slot_i);
                 if (slot_i < CAPACITY)
@@ -569,6 +580,8 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     }
                     // w: plant size (1/16384) and kept culms (1/256), 16 bits each
                     o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u) | (pc << 24u), a.z, a.w, uint(hs * 16384.0 + 0.5) | (min(uint(fcn * 256.0 + 0.5), 0xffffu) << 16u));
+                    if (tuft)
+                        o.info.x = sp | ((a.w >> 8u) % TUFT_VARIANTS << 8u) | (uint(over * 255.0 + .5) << 16u) | (pc << 24u);
                     if (fallen)
                     {
                         // Store span instead of plant counts. The radius
@@ -650,13 +663,14 @@ void place_far_cs(uint3 tid : SV_DispatchThreadID)
 }
 
 [shader("compute")]
-[numthreads(4, 1, 1)]
+[numthreads(16, 1, 1)]
 void reset_cs(uint3 tid : SV_DispatchThreadID)
 {
     uint b = tid.x;
     if (b < BUCKETS)
     {
-        args[b * 4u + 0u] = BUCKET_BLADES[b] * BUCKET_SEGS[b] * 6u;
+        args[b * 4u + 0u] = b < TUFT_BUCKET ? BUCKET_BLADES[b] * BUCKET_SEGS[b] * 6u
+                                              : TUFT_STRIPS[b - TUFT_BUCKET] * TUFT_SEGS[b - TUFT_BUCKET] * 6u;
         args[b * 4u + 1u] = 0u;
         args[b * 4u + 2u] = 0u;
         args[b * 4u + 3u] = 0u; // first instance (the vertex shader adds the bucket base)
@@ -674,7 +688,7 @@ void emergent_clear_cs(uint3 tid : SV_DispatchThreadID)
 
 // Clamp instance counts to the capacity (after placement).
 [shader("compute")]
-[numthreads(4, 1, 1)]
+[numthreads(16, 1, 1)]
 void clamp_cs(uint3 tid : SV_DispatchThreadID)
 {
     uint b = tid.x;
@@ -1367,6 +1381,8 @@ BladeOut vs_b1(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { 
 BladeOut vs_b2(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(2u, vid, inst); }
 [shader("vertex")]
 BladeOut vs_b3(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(3u, vid, inst); }
+
+#include "tussock.slang"
 
 // Diffuse Lambert cylinder seen across its axis: mean of max(n.l, 0) over the visible half,
 // weighted by n.v, for light and view at azimuth difference alpha around the axis:

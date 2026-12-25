@@ -91,6 +91,9 @@ pub const SPECIES: &[Species] = &[
     // Tall leafy grasses of the aspen understory (mountain brome, blue wildrye): green through July.
     // A negative share: the steppe's dry patches do not cure a forest floor.
     Species { code: "BRMA4", name: "mountain brome", green: GREEN, green_t: 0.11, cured: [0.30, 0.215, 0.100], cured_share: -0.85, head: [0.16, 0.165, 0.075], leaf_m: 0.42, culm_m: 0.75, width_m: 0.008, base_r_m: 0.07, lean: [0.15, 0.60], droop: 1.1, crown_r_m: 0.24, leaves: 34, culms: 4, involute: false, head_type: 1 },
+    // Drawn only as tussocks (tussock.rs): the place shader swaps them in by patch.
+    Species { code: "BRTE", name: "cheatgrass", green: GREEN, green_t: 0.11, cured: [0.315, 0.215, 0.118], cured_share: 0.92, head: [0.335, 0.225, 0.128], leaf_m: 0.11, culm_m: 0.33, width_m: 0.002, base_r_m: 0.05, lean: [0.20, 0.80], droop: 1.1, crown_r_m: 0.12, leaves: 40, culms: 18, involute: false, head_type: 3 },
+    Species { code: "PASM", name: "western wheatgrass (sod)", green: GLAUCOUS, green_t: 0.09, cured: STRAW, cured_share: 0.35, head: [0.327, 0.238, 0.114], leaf_m: 0.19, culm_m: 0.45, width_m: 0.003, base_r_m: 0.17, lean: [0.10, 0.45], droop: 0.5, crown_r_m: 0.20, leaves: 60, culms: 3, involute: false, head_type: 1 },
 ];
 
 #[derive(Clone, Copy, Debug)]

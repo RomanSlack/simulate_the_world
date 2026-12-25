@@ -56,7 +56,7 @@ impl ClumpOrder {
             e.set_pipeline(p);
             e.set_bind_group(0, b, &[]);
             match i {
-                0 => e.dispatch_workgroups((BUCKETS * BINS / 256) as u32, 1, 1),
+                0 => e.dispatch_workgroups((BUCKETS * BINS).div_ceil(256) as u32, 1, 1),
                 2 => e.dispatch_workgroups(BUCKETS as u32, 1, 1),
                 _ => e.dispatch_workgroups_indirect(&self.groups, 0),
             }
@@ -91,12 +91,12 @@ mod tests {
             return;
         }
         let gpu = GpuContext::headless().unwrap();
-        let counts = [700u32, 0, 5000, 60_001];
+        let counts = [700u32, 0, 5000, 60_001, 3, 0, 900, 2000, 40_000];
         let buf = |size, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let clumps = buf(BUCKETS * CAPACITY * 32, wgpu::BufferUsages::STORAGE);
         let args = buf(BUCKETS * 16, wgpu::BufferUsages::STORAGE);
-        let mut dist = vec![Vec::new(); 4];
-        for b in 0..4u32 {
+        let mut dist = vec![Vec::new(); BUCKETS as usize];
+        for b in 0..BUCKETS as u32 {
             let c: Vec<[f32; 8]> = (0..counts[b as usize])
                 .map(|k| {
                     let h = (k ^ 0x5bd1).wrapping_mul(0x9e37_79b1).wrapping_add(b * 77);
@@ -120,7 +120,7 @@ mod tests {
         read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let all: Vec<u32> = bytemuck::cast_slice(&read.slice(..).get_mapped_range().expect("mapped")).to_vec();
-        for b in 0..4 {
+        for b in 0..BUCKETS as usize {
             let list = &all[b * CAPACITY as usize..][..counts[b] as usize];
             let mut seen = list.to_vec();
             seen.sort_unstable();
