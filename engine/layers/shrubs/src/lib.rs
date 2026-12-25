@@ -72,7 +72,7 @@ pub const CROWN_RESOLVE_PX: [f32; 2] = [0.8, 1.6];
 /// Wyoming and basin big sagebrush stands hold 10 to 25% shrub cover (LANDFIRE BpS 11250).
 pub const SAGE_COVER: f32 = 0.16;
 pub const SAGE_OCC: f32 = 0.62;
-pub const SAGE_H_M: f32 = 0.69;
+pub const SAGE_H_M: f32 = 0.85;
 /// Distance over which crowns pass from leaves (`shrubs.near`) to `shrubs.surface` (m).
 pub const NEAR_FADE_M: [f32; 2] = [160.0, 110.0];
 pub const SAGE_FADE_M: [f32; 2] = [300.0, 240.0];

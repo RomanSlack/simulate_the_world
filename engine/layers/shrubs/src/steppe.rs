@@ -36,6 +36,8 @@ const LEVELS: usize = 12;
 const MAX_PLANTS: usize = 1 << 16;
 /// Plants within this distance cast into the trees' sun depth map (25 cm texels, 256 m).
 const CASTER_M: f32 = 200.0;
+/// Community id of a cell without data (ecology's state word).
+const NODATA: u32 = 1023;
 const CASTER_LEAVES: [f32; 2] = [110.0, 26.0];
 /// The placement re-runs when the camera has moved this far (m).
 const REPLACE_M: f64 = 32.0;
@@ -100,7 +102,7 @@ fn phi_inv(p: f32) -> f32 {
     (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
 }
 
-/// Species of a steppe crown. One in four is rabbitbrush, as in the far crowns' colour; the rest
+/// Species of a steppe crown (`rabbit`: the 1 in 16 that is rabbitbrush); the rest
 /// changes with height (ellipsoidal m) and moisture (hollows positive, about -1 to 1).
 /// LANDFIRE BpS 11250 and 11260 (basin and montane big sagebrush steppe): bitterbrush joins on
 /// the benches, snowberry and serviceberry in the montane belt and in moist hollows.
@@ -125,12 +127,17 @@ pub fn species(rabbit: bool, u: f32, h_m: f32, moist: f32) -> Kind {
     }
 }
 
-/// Height and radius of a species where the lattice has a sagebrush crown (h, r).
-fn size_of(kind: Kind, h: f32, r: f32) -> (f32, f32) {
+/// Height and radius of a species where the lattice has a sagebrush crown (h, r), at a height above
+/// the ellipsoid. Medians of Utah DWR's range trend sites (2006 to 2012, 86 sites of the Wasatch and
+/// Oquirrh winter range): sagebrush 0.60 m tall on the benches, 0.80 m on deep floor soils;
+/// bitterbrush 0.88 of its height and 1.35 of its width, browsed low.
+fn size_of(kind: Kind, h: f32, r: f32, h_m: f32) -> (f32, f32) {
+    let bench = step(FLOOR_M - 60.0, FLOOR_M + 60.0, h_m);
+    let (h, r) = (h * (0.94 - 0.24 * bench), r * (0.94 - 0.14 * bench));
     match kind {
         Kind::Sagebrush => (h, r),
-        Kind::Rabbitbrush => (0.92 * h, 0.95 * r),
-        Kind::Bitterbrush => (1.15 * h, 1.2 * r),
+        Kind::Rabbitbrush => (1.03 * h, r),
+        Kind::Bitterbrush => (0.88 * h, 1.35 * r),
         Kind::Snowberry => (0.68 * h, 1.15 * r),
         Kind::Serviceberry => (2.3 * h, 1.45 * r),
     }
@@ -141,11 +148,18 @@ pub struct SteppePlacement {
     pub field: Arc<CommunityField>,
     pub height: HeightFn,
     forms: Vec<[f32; 4]>,
+    /// `landcover::shares` per community: what the materials' standing steppe is made from.
+    shares: Vec<[f32; 4]>,
+    /// Its community pages (level 18, the whole valley), for ground outside `field`'s crop.
+    wide: Option<stw_ecology::PageSet>,
 }
 
 impl SteppePlacement {
     pub fn new(cover: ShrubCover, field: Arc<CommunityField>, height: HeightFn) -> Self {
-        Self { cover, field, height, forms: forms_table() }
+        let shares = stw_ecology::table::communities().iter().map(|c| stw_ecology::landcover::shares(&c.name)).collect();
+        let wide = CommunityField::default_dir().join("S18.pages");
+        let wide = stw_ecology::PageSet::read(&wide).map_err(|e| eprintln!("shrubs.steppe: no plants outside the community crop: {}: {e}", wide.display())).ok();
+        Self { cover, field, height, forms: forms_table(), shares, wide }
     }
 
     /// Steppe plants within `radius` of `centre`: the lattice's steppe crowns, and in cells it
@@ -180,7 +194,10 @@ impl SteppePlacement {
             let (lat, lon, hh) = ecef_to_geodetic(g);
             let up = normal_from_geodetic(lat, lon);
             let (key, _) = normal_to_key(up, 32);
-            let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
+            let mut wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
+            if wd & 1023 == NODATA {
+                wd = self.wide.as_ref().and_then(|w| w.cell(key.face as u32, key.i >> 14, key.j >> 14)).map_or(wd, |c| c[0]);
+            }
             let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
             if id0 >= W_WATER {
                 return None;
@@ -189,7 +206,15 @@ impl SteppePlacement {
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
-            let site = Site::of_with([f0, f1], w0, cv, hh as f32, true)?;
+            let site = Site::of_with([f0, f1], w0, cv, hh as f32, true).or_else(|| {
+                // Open ground the layer has no shrubs for (greasewood, salt desert, grassland): at
+                // the share the materials' steppe draws past 300 m, against its sagebrush at 0.50.
+                let of = |id: u32| self.shares.get(id as usize).copied().unwrap_or([0.0; 4]);
+                let [shrub, steppe] = [0, 3].map(|k| of(id0)[k] * w0 + of(id1)[k] * (1.0 - w0));
+                let gentle = 1.0 - step(0.05, 0.10, 1.0 - n.dot(up) as f32);
+                let keep = ((0.85 * shrub / steppe.max(1e-3) + 0.03) / 0.455).min(1.0) * gentle;
+                (steppe > 0.5 && keep > 0.0).then_some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 })
+            })?;
             let e = DVec3::Z.cross(up).normalize();
             let no = up.cross(e);
             let ring: Option<Vec<DVec3>> = (0..8)
@@ -218,6 +243,7 @@ impl SteppePlacement {
                 return None; // oak, maple, mahogany: shrubs.near and shrubs.surface
             }
             let h3 = pcg3d([h2[0] ^ 0x5361_6765, h2[1], hs[2]]);
+            // rabbitbrush: 1 plant in 16 (3% at the DWR sites, 6 to 18% of the cover in AIM plots)
             // species come in drifts of 8 to 30 m
             let drift = noise_cdf(gnoise3(&lp, 12, &OctaveSeed3 { s: oct[2].2.s.map(|v| v ^ 0x9e37), off: oct[2].2.off }).v / GNOISE3_RMS);
             let us = (0.55 * u24(h3[0]) + 0.45 * drift).clamp(0.0, 1.0);
@@ -228,16 +254,16 @@ impl SteppePlacement {
             let tint = [lum * (1.0 + warm), lum, lum * (1.0 - warm)];
             let (kind, h, r) = if here {
                 let cr = Crown::of(c, hs, h2, seed, &site, pp, z - zt);
-                let kind = species(hs[1] >> 30 == 0, us, hh as f32, moist);
-                let (h, r) = size_of(kind, cr.h, cr.r);
+                let kind = species(hs[1] >> 28 == 0, us, hh as f32, moist);
+                let (h, r) = size_of(kind, cr.h, cr.r, hh as f32);
                 (kind, h, r)
             } else if site.sage {
                 // seedlings and young plants
-                if u24(h3[0]) > 0.38 {
+                if u24(h3[0]) > 0.38 * site.keep {
                     return None;
                 }
                 let k = 0.16 + 0.30 * u24(h3[1]).powi(2);
-                (if hs[1] >> 30 == 0 { Kind::Rabbitbrush } else { Kind::Sagebrush }, k, k * (0.55 + 0.3 * u24(h3[2])))
+                (if hs[1] >> 28 == 0 { Kind::Rabbitbrush } else { Kind::Sagebrush }, k, k * (0.55 + 0.3 * u24(h3[2])))
             } else {
                 // openings of the oak belt: snowberry at the edge of the mottes, sage beyond
                 let edge = step(0.03, 0.45, pp);
@@ -252,10 +278,10 @@ impl SteppePlacement {
                 } else if u < 0.55 * edge + 0.30 {
                     Kind::Bitterbrush
                 } else {
-                    species(hs[1] >> 30 == 0, us, hh as f32, moist)
+                    species(hs[1] >> 28 == 0, us, hh as f32, moist)
                 };
                 let h = SAGE_H_M * (0.45 + 0.75 * u24(hs[2]));
-                let (h, r) = size_of(kind, h, h * 0.66);
+                let (h, r) = size_of(kind, h, h * 0.66, hh as f32);
                 (kind, h, r)
             };
             Some(Spot { base, up: up.as_vec3(), kind, h, r, tint, seed: hs[1] ^ h2[2] ^ h3[0], u: near_u(h2) })
@@ -300,9 +326,9 @@ struct State {
     pending: Option<(u64, DVec3, std::sync::mpsc::Receiver<Vec<Spot>>)>,
     centre: DVec3,
     list: Vec<Spot>,
-    /// (wood, cut shapes, vertices, instances)
-    draws: Vec<(bool, bool, std::ops::Range<u32>, std::ops::Range<u32>)>,
-    casters: Vec<(bool, bool, std::ops::Range<u32>, std::ops::Range<u32>)>,
+    /// (wood, cut shapes, indices, first vertex, instances)
+    draws: Vec<(bool, bool, std::ops::Range<u32>, i32, std::ops::Range<u32>)>,
+    casters: Vec<(bool, bool, std::ops::Range<u32>, i32, std::ops::Range<u32>)>,
 }
 
 struct Pipes {
@@ -324,6 +350,8 @@ struct Shared {
     grid: wgpu::TextureView,
     sampler: wgpu::Sampler,
     inst: wgpu::Buffer,
+    /// Two triangles per leaf or piece of wood, for the longest of the plants.
+    quads: wgpu::Buffer,
     lib: Vec<Lib>,
     state: RefCell<State>,
 }
@@ -373,8 +401,10 @@ impl SteppeShrubs {
             lib.push(Lib { kind: p.kind, h: p.h, r: p.r, leaf, seg, radii: p.segs.iter().map(|s| s.ra).collect(), leaf_len: own.iter().sum::<f32>() / own.len() as f32 });
         }
         eprintln!("shrubs.steppe: {} plants grown, {} leaves, {} wood pieces, {:.1} MB, {:.0} ms", slices, leaves.len(), segs.len(), (leaves.len() * 32 + segs.len() * 48) as f64 / 1e6, t0.elapsed().as_secs_f64() * 1e3);
-        let store = |label: &str, data: &[u8]| {
-            let b = dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: data.len() as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let longest = lib.iter().map(|l| l.leaf[1].max(l.seg[1])).max().unwrap_or(0);
+        let quads: Vec<u32> = (0..longest).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|c| 4 * q + c)).collect();
+        let store = |label: &str, data: &[u8], usage: wgpu::BufferUsages| {
+            let b = dev.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: data.len() as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             gpu.queue.write_buffer(&b, 0, data);
             b
         };
@@ -448,9 +478,10 @@ impl SteppeShrubs {
             layout,
             frame: buf("shrubs.steppe.frame", std::mem::size_of::<Frame>() as u64, uni),
             sun_frame: buf("shrubs.steppe.sun_frame", std::mem::size_of::<Frame>() as u64, uni),
-            archs: store("shrubs.steppe.archs", bytemuck::cast_slice(&archs)),
-            leaves: store("shrubs.steppe.leaves", bytemuck::cast_slice(&leaves)),
-            segs: store("shrubs.steppe.wood", bytemuck::cast_slice(&segs)),
+            archs: store("shrubs.steppe.archs", bytemuck::cast_slice(&archs), wgpu::BufferUsages::STORAGE),
+            leaves: store("shrubs.steppe.leaves", bytemuck::cast_slice(&leaves), wgpu::BufferUsages::STORAGE),
+            segs: store("shrubs.steppe.wood", bytemuck::cast_slice(&segs), wgpu::BufferUsages::STORAGE),
+            quads: store("shrubs.steppe.quads", bytemuck::cast_slice(&quads), wgpu::BufferUsages::INDEX),
             grid: tex.create_view(&Default::default()),
             sampler,
             inst: buf("shrubs.steppe.instances", (2 * MAX_PLANTS * std::mem::size_of::<Inst>()) as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
@@ -539,7 +570,7 @@ impl SteppeShrubs {
             let bound = (s.h.max(2.0 * s.r) * 0.8) as f64;
             let c = rel + s.up.as_dvec3() * 0.5 * s.h as f64;
             if f.sun_proj.is_some() && (dist as f32) < CASTER_M {
-                let k = CASTER_LEAVES[((dist as f32) > 40.0) as usize].min(full);
+                let k = (CASTER_LEAVES[0] + (CASTER_LEAVES[1] - CASTER_LEAVES[0]) * step(30.0, 80.0, dist as f32)).min(full);
                 let mut j = i;
                 j.rot[2] = k;
                 j.rot[3] = (l.radii.partition_point(|r| *r > 0.006) as f32).min(48.0);
@@ -574,7 +605,7 @@ impl SteppeShrubs {
             let n = ((n >> lv) + 1).min(n);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
             all.extend_from_slice(list);
-            let d = (wood, pass == 1, 6 * start..6 * (start + n), inst);
+            let d = (wood, pass == 1, 0..6 * n, 4 * start as i32, inst);
             if pass >= 3 { st.casters.push(d) } else { st.draws.push(d) }
         }
         if !all.is_empty() {
@@ -642,9 +673,10 @@ impl Pass for SteppePass {
         let mut e = ctx.raster();
         e.set_bind_group(0, &*bind, &[]);
         e.set_vertex_buffer(0, sh.inst.slice(..));
-        for (wood, cut, verts, inst) in if self.sun { &st.casters } else { &st.draws } {
+        e.set_index_buffer(sh.quads.slice(..), wgpu::IndexFormat::Uint32);
+        for (wood, cut, index, base, inst) in if self.sun { &st.casters } else { &st.draws } {
             e.set_pipeline(if *wood { &pipes.wood } else if *cut { pipes.shape.as_ref().unwrap_or(&pipes.leaf) } else { &pipes.leaf });
-            e.draw(verts.clone(), inst.clone());
+            e.draw_indexed(index.clone(), *base, inst.clone());
         }
     }
 }
@@ -675,6 +707,8 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 20, "{seen} plants compared");
+        // vv001: greasewood, no sagebrush community, but the far steppe has shrubs there
+        assert!(p.place(geodetic_to_ecef(40.604731f64.to_radians(), (-111.93496f64).to_radians(), 1312.0), 60.0).len() > 20);
     }
 
     /// Flowers and berries keep to their season.

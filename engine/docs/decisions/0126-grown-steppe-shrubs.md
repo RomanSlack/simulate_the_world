@@ -13,7 +13,7 @@ Sagebrush, rabbitbrush, bitterbrush, snowberry and serviceberry cover the valley
 1. **Grown individuals.** `src/grow.rs` grows a few plants per species (19 in all) from integer hashes when the engine starts: trunks, boughs, twigs, leaves on shoots, dead wood, bark strips, flower stalks. Every plant on the ground is one of them, turned, scaled and tinted by its lattice hash. No file is stored or read.
 2. **One plant at every distance.** The leaves are in hash order. A level draws the first k of n at sqrt(n / k) times the size, and the k thickest pieces of wood. Leaf area, form and colour stay, from half a metre to 300 m.
 3. **Light through its own leaves.** Each individual has a 20^3 leaf area density grid. Every leaf marches it toward the sun. Sky access is computed from the same grid when the plant is grown.
-4. **Same placement as the far pass.** The steppe crowns of the layer's lattice (`Site`, `Crown`) are these plants. `shrubs.surface` draws the same crowns from 240 to 300 m on. Empty cells may hold young plants, or shrubs of the openings in the oak belt.
+4. **Same placement as the far pass.** The steppe crowns of the layer's lattice (`Site`, `Crown`) are these plants. Empty cells may hold young plants, or shrubs of the openings in the oak belt. Open ground without a sagebrush community takes the shrub share of `landcover::shares`, which the materials' standing steppe (ADR 0103) is made from. From 240 to 300 m the plants thin out by hash and `Materials::sage_near` brings in the standing steppe's sagebrush. Cover and size agree there on average; single plants do not coincide (two lattices). In snow these plants are off and the standing steppe draws all of it.
 5. **Species** follow height above sea level, hollows and aspect, in drifts of 8 to 30 m.
 6. **Seasons.** Leaf fall, bloom and fruit are shares per element type and day of the year. The wood never changes.
 
@@ -27,9 +27,9 @@ Sagebrush, rabbitbrush, bitterbrush, snowberry and serviceberry cover the valley
 
 ## Consequences
 
-- Memory: 39.5 MB for leaves and wood (1.1 million leaves, 90,000 pieces of wood; logged at start), 0.2 MB for the density atlas.
+- Memory: 51.9 MB for leaves and wood (1.45 million leaves, 113,000 pieces of wood; logged at start), 0.2 MB for the density atlas, and an index buffer of 24 bytes per leaf of the largest plant. Growing takes 3 to 4.5 s at start on the shared pod.
 - 19 individuals repeat. Yaw, two scales and tint hide it at 16% cover; a stand of one species may show it.
-- Cost grows with the screen area of the shrubs, not with their number: about one leaf per two pixels.
+- Cost: at the owner view (67,000 plants placed) the `shrubs_steppe` group's fastest frames take 1.25 ms on an RTX 4090 shared with other renders (camera and sun map together). Not measured on the reference GPU.
 
 ## How we would know we were wrong
 
