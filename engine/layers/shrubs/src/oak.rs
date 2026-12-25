@@ -41,9 +41,9 @@ const MAX_CLUMPS: usize = 1 << 18;
 const REPLACE_M: f64 = 48.0;
 const APPLY_AFTER_FRAMES: u64 = 40;
 
-/// `STW_OAK=0` turns the clumps off (A/B).
+/// `STW_OAK=1` turns the clumps on. Off: at 120 m the leaf crowns won the blind review (oak-1).
 pub fn on() -> bool {
-    std::env::var("STW_OAK").as_deref() != Ok("0")
+    std::env::var("STW_OAK").as_deref() == Ok("1")
 }
 
 /// Crowns fade from clumps to `shrubs.surface` between the second and the first distance (m).

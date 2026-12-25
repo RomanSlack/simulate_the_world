@@ -150,3 +150,10 @@ ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camer
 - **Near.** `shrubs.near` draws the same crowns as stems and leaves within 110 to 160 m and into the trees' sun depth map within 45 to 60 m. Heights come from the cube-sphere's level-22 nodes, so two placements agree bit for bit where they overlap (`overlapping_rasters_agree`). Thicker stems and bare lower crowns after the scout-crowns measurements were tried and lost a blind review (experiments n11).
 - **Blind reviews against the base:** vv014, low flight, inside the oak (narrowly) and the sagebrush flat all picked the new version.
 - **Not yet:** vv009's far front still has patches (std over mean 0.21 against 0.10 in the photo; it was 0.27 before the far statistics came from `veg_view` and the openings from ADR 0122). Crowns at vv014's lower edge read as trees: about half the size would fit, which needs a finer lattice. Far conifers among the brush are not drawn. The patch shift is read from the depth buffer on the GPU and from the height grid on the CPU, so a few oak crowns at patch edges exist in only one of them. Shaded slopes: the albedo floor of `shade` darkens them (audit-light).
+
+### 2026-12-25, oak clumps as geometry (rival lane shrubs-b3, ADR 0180 proposed, off: `STW_OAK=1`)
+
+- **What.** `shrubs.oak` (`src/oak.rs`, `src/oak_grow.rs`, `shaders/oak.slang`): the same crowns as `shrubs.near` and `shrubs.surface`, within 250 to 400 m, as eight grown multi-stem forms. A compute pass culls and picks a level (leaves, shoot cards, tuft domes); each level is one indirect draw.
+- **Verdicts.** First version against the leaf crowns: won at 25 m above the brush (lobed sprays, dark inside), lost at 120 m (one size of element, no single shrub). Attempts oak-1 onward in `experiments.jsonl`.
+- **Cost** (RTX PRO 4500, shared, indicative): `shrubs_near` 2.2 ms at 120 m (0.1 without) and 5.1 ms at 25 m (8.5 without) after oak-2.
+- **Open.** One placement of about 141,000 clumps takes 0.3 to 0.5 s in the background; past 400 m of movement it blocks. Very fast flight can outrun it at the far rim.

@@ -12,7 +12,7 @@ Between about 110 and 400 m the Gambel oak thickets are spheroids found by a ray
 
 - **Plants.** Eight forms are grown once at start from integer hashes (`src/oak_grow.rs`): 5 to 9 ramets from one root patch, crooked, leaning out, 3 to 12 cm across at the foot; boughs to 62 tufts on the skin of the canopy; 512 shoots; eight leaves at each shoot tip. Three forms for tall thicket (bare below), two for middle height, one low, two for a clone's rim (leafy to the ground).
 - **Placement.** Unchanged: the crowns of `NearPlacement::place`, so the lattice, hashes, cover, patches, clone heights and tints are those of `shrubs.surface`. In the foothill zone a crown on a conifer grove's ground (`shrub_owns` under 0.5) is not drawn.
-- **Drawing.** One compute pass culls up to 65,536 placed clumps and picks a level; one indirect draw per level pulls records by vertex index. Leaves as bent cards, shoot rosettes as cut cards, tufts as low domes that together close the shell. Within a level the first k records are drawn, grown to keep the leaf area.
+- **Drawing.** One compute pass culls up to 262,144 placed clumps and picks a level; one indirect draw per level pulls records by vertex index. Leaves as bent cards, shoot rosettes as cut cards, tufts as low domes that together close the shell. Within a level the first k records are drawn, grown to keep the leaf area.
 - **Light.** Each record carries its optical depth by direction and its sky share, marched through its own form's leaf area once at start. Leaves use `materials/foliage.slang` resolved, cards and domes its random cluster. Clumps cast into the trees' sun depth map.
 - **Handover.** Each crown passes to `shrubs.surface` at its own hash between 250 and 400 m.
 
@@ -26,8 +26,10 @@ Between about 110 and 400 m the Gambel oak thickets are spheroids found by a ray
 
 ## Consequences
 
-The far pass skips its view walk inside 250 m. New memory: 1.2 MB of forms, 4 MB of lists, 4 MB of placements. The placed disc has a radius of 472 m, and placing it takes much longer than the 160 m one did.
+The far pass skips its view walk inside 250 m. New memory: 1.2 MB of forms, 17 MB of lists, 17 MB of placements. The placed disc has a radius of 472 m, and placing it takes much longer than the 160 m one did.
 
 ## How we would know we were wrong
+
+It is off by default (`STW_OAK=1`): its first version won a blind review at 25 m above the brush and lost one at 120 m.
 
 A ring at 250 to 400 m in a flight over oak; a blind review that prefers the leaf crowns; `shrubs_near` above its share of the frame on the reference machine.
