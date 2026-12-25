@@ -73,7 +73,7 @@ The slow rise in the first row comes from tall patches being larger; inside patc
 | Colour in autumn | orange-yellow, yellow or reddish brown | measured | both USU pages |
 | Leaves left, 2013 | 97, 92, 81, 57, 29, 1% on days 261, 273, 281, 291, 295, 302 | measured | Chalmers, table 2 |
 | Half fall by clone | day 279 to 296, mean 291, SD 5.7 | derived | interpolated in table 2, 11 columns. The genet explains most of it |
-| Turn day | 272 at 2,100 m, 8 days earlier per km up | measured | autumn lane's satellite fit (swarm/autumn, `phenology.rs`) |
+| Turn day | 272 at 2,100 m, 8 days earlier per km up | measured | autumn lane's satellite fit (swarm/autumn, `phenology.rs`); that leaf fall shifts by the same 8 days is an estimate |
 | Elevation | best 1,700 to 2,300 m in Utah; 4,000 to 8,000 ft | measured | Clary and Tiedemann 1993; USU range plants |
 
 ## The engine's constants
@@ -93,7 +93,7 @@ The slow rise in the first row comes from tall patches being larger; inside patc
 
 ## Tests
 
-`rustc --edition 2024 -O --test` on the pod, 9 pass (about 2,000 clones each): area and diameter; axis ratio 1.67 and hull ratio 0.83 on 1 m pixels; tops 1.5 / 2.6 / 5.3 m; rim by metre; 2.4 stems per m2 in low clones; leaf fall within 10 points of table 2; ground cover equals the wanted cover, and mean height the far mean, within 3%. Height and hull tests failed on their first, wrong numbers. Nothing here has been rendered.
+`rustc --edition 2024 -O --test` on the pod, 8 pass (about 2,000 clones each): area and diameter; axis ratio 1.67 and hull ratio 0.83 on 1 m pixels; tops 1.5 / 2.6 / 5.3 m; rim by metre; 2.4 stems per m2 in low clones; leaf fall within 10 points of table 2; ground cover equals the wanted cover, and mean height the far mean, within 3%. Height and hull tests failed on their first, wrong numbers. Nothing here has been rendered.
 
 ## Wiring
 
