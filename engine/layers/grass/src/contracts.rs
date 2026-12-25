@@ -3,8 +3,9 @@
 //! compiler builds it once per test run (5 s of CPU), and each test runs dispatches of it on made
 //! ground. No GPU and no data files. Skipped with a message without a C++ compiler.
 use super::*;
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// Entry points in the order of `run[]` in tests/contracts.cpp.
@@ -30,7 +31,7 @@ fn program() -> Option<&'static PathBuf> {
             let data = std::env::var_os("STW_DATA").map_or_else(|| "/data/stw".into(), PathBuf::from);
             data.join("tools/slang/2026.23.1/bin/slangc")
         });
-        let base = std::env::temp_dir().join(format!("stw-grass-contracts-{}", std::process::id()));
+        let base = PathBuf::from(env!("OUT_DIR")).join("contracts");
         let (cpp, exe) = (base.with_extension("cpp"), base.with_extension("exe"));
         let mut c = Command::new(slang);
         c.arg(layer.join("tests/contracts.slang")).args(["-target", "cpp", "-matrix-layout-column-major", "-stage", "compute"]);
@@ -57,7 +58,7 @@ fn program() -> Option<&'static PathBuf> {
         for (mark, name) in [
             ("g.FR", "fr"), ("g.SPECIES", "species"), ("g.PROFILES", "profiles"), ("g.OPT", "opt"), ("g.CLUMPS_RO", "clumps_ro"), ("g.TUFTS", "tufts_ro"),
             ("g.HEIGHTS", "heights"), ("g.ECO_NEAR", "eco_near"), ("g.ECO_FAR", "eco_far"), ("g.NORM", "norm_tex"), ("g.WET", "wet_tex"), ("g.FAR", "far_ground"),
-            ("g.DEPTH", "depth_tex"), ("g.BED", "snow_bed"), ("g.ARGS", "args"), ("g.EMERGENT", "emergent"), ("g.CLUMPS", "clumps"), ("g.PROBE", "probe"),
+            ("g.DEPTH", "depth_tex"), ("g.BED", "snow_bed"), ("g.ARGS", "args"), ("g.EMERGENT", "emergent"), ("g.CLUMPS", "clumps"), ("g.ORDER", "clump_order"), ("g.PROBE", "probe"),
         ] {
             driver = [(' ', ' '), ('.', '.'), (';', ';')].iter().fold(driver, |d, (end, _)| d.replace(&format!("{mark}{end}"), &format!("g.{}{end}", named(name))));
         }
@@ -66,7 +67,6 @@ fn program() -> Option<&'static PathBuf> {
         std::fs::write(&cpp, format!("{made}\n{driver}")).unwrap();
         let out = Command::new("c++").args(["-std=c++17", "-O1", "-w", "-o"]).arg(&exe).arg(&cpp).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let _ = std::fs::remove_file(&cpp);
         Some(exe)
     })
     .as_ref()
@@ -89,7 +89,8 @@ struct Scene {
     f: FrameGpu,
     profiles: Vec<species::ProfileGpu>,
     species: Vec<species::SpeciesGpu>,
-    opt: [u32; 2],
+    /// Vertex layout, bucket, clumps, layer height (mm): see tests/contracts.slang.
+    opt: [u32; 4],
     clumps: Vec<u8>,
     tufts: Vec<u32>,
     /// heights, eco near, eco far, normals, wet, far ground, depth, snow bed.
@@ -101,9 +102,6 @@ struct Out {
     emergent: Vec<u32>,
     clumps: [Vec<Clump>; 4],
 }
-
-/// Clumps are kept to this distance in the tests that need them all.
-const REACH: f32 = 30.0;
 
 impl Scene {
     /// Profile `q` everywhere, eye `eye` metres up.
@@ -140,14 +138,14 @@ impl Scene {
             f,
             profiles: species::profiles_gpu(cx * cy * ang.sin()),
             species: species::species_gpu(),
-            opt: [u32::from(!include_str!("../shaders/grass.slang").contains("uint per_blade = segs * 6u;")), 0],
+            opt: [layout(), 0, 0, 50],
             clumps: Vec::new(),
             tufts: Vec::new(),
             tex: [Tex::flat(1, &[0.0]), Tex::flat(1, &[0.0; 4]), Tex::flat(1, &[0.0; 4]), Tex::flat(1, &[0.0, 0.0, 1.0, 0.0]), Tex::flat(1, &[0.0; 2]), Tex::flat(1, &[0.0; 2]), Tex::flat(1, &[1.0]), Tex::flat(1, &[0.0; 4])],
         };
         s.light(45.0, NOON);
         s.shares(std::array::from_fn(|k| f32::from(u8::from(k == q))));
-        s.window([0, 0]);
+        s.look_at([0.0, 0.0], 60.0);
         s
     }
 
@@ -165,13 +163,22 @@ impl Scene {
         self.f.sky_w = [sky[0], sky[1], sky[2], 0.0];
     }
 
-    /// Candidate window round the camera cell `at` (cells from the anchor's).
-    fn window(&mut self, at: [i32; 2]) {
-        self.f.window = [at[0], at[1], (self.f.lod[1] * 1.1 / self.f.lod[2]).ceil() as i32 + 2, 6];
+    /// Looks for plants only within `r` metres of `at` (east, north; m from the anchor), wherever
+    /// the eye is: the same lattice cells, fewer of them.
+    fn look_at(&mut self, at: [f32; 2], r: f32) {
+        let cell = |k: usize| ((self.f.l2f[k] * at[0] + self.f.l2f[k + 1] * at[1]) / 64.0).floor() as i32;
+        self.f.window = [cell(0), cell(2), (r / self.f.lod[2]).ceil() as i32 + 1, 6];
+    }
+
+    /// Moves the eye to `at` (m from the anchor).
+    fn eye(&mut self, at: [f32; 3]) {
+        self.f.cam_local = [at[0], at[1], at[2], 0.0];
+        for k in 0..3 {
+            self.f.anchor_rel[k] = -(self.f.basis_e[k] * at[0] + self.f.basis_n[k] * at[1] + self.f.basis_u[k] * at[2]);
+        }
     }
 
     fn run(&self, entry: Entry, groups: [u32; 3], outs: usize) -> Out {
-        static JOB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let exe = program().unwrap();
         let mut job: Vec<u8> = bytemuck::cast_slice(&[entry as u32, groups[0], groups[1], groups[2], outs as u32]).to_vec();
         let mut put = |b: &[u8]| {
@@ -188,10 +195,9 @@ impl Scene {
             job.extend_from_slice(bytemuck::cast_slice(&[t.0, t.1, t.2]));
             job.extend_from_slice(bytemuck::cast_slice(&t.3));
         }
-        let file = exe.with_extension(format!("job{}", JOB.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        std::fs::write(&file, &job).unwrap();
-        let out = Command::new(exe).arg(&file).output().unwrap();
-        let _ = std::fs::remove_file(&file);
+        let mut child = Command::new(exe).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&job).unwrap(); // the driver reads all before it writes
+        let out = child.wait_with_output().unwrap();
         assert!(out.status.success(), "driver failed: {:?}", out.status);
         let w: Vec<u32> = out.stdout.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         let (probe, rest) = w.split_at(4 * outs);
@@ -221,19 +227,29 @@ impl Scene {
         [dot(self.f.basis_e), dot(self.f.basis_n)]
     }
 
-    /// The drawn elements of `clumps` (all in one bucket), summed per clump.
-    fn plants(&self, bucket: usize, clumps: &[Clump]) -> Vec<[[f32; 4]; 5]> {
+    /// This scene with `clumps` in `bucket`.
+    fn with(&self, bucket: usize, clumps: &[Clump]) -> Self {
         let mut s = self.clone();
         s.clumps = vec![0; bucket * CAPACITY as usize * 32];
         for c in clumps {
             s.clumps.extend_from_slice(bytemuck::bytes_of(&c.0));
             s.clumps.extend_from_slice(bytemuck::bytes_of(&c.1));
         }
-        // one group row per bucket: only the asked one has clumps, so ask for its row alone
-        s.opt[1] = 0;
-        let n = clumps.len() as u32;
-        let out = s.run(Entry::Plant, [n.max(1), bucket as u32 + 1, 1], 5 * clumps.len().max(1));
-        out.probe.chunks_exact(5).take(clumps.len()).map(|c| std::array::from_fn(|k| c[k])).collect()
+        s.opt = [s.opt[0], bucket as u32, clumps.len() as u32, s.opt[3]];
+        s
+    }
+
+    /// What `plant_probe` sums per clump.
+    fn plants(&self, bucket: usize, clumps: &[Clump]) -> Vec<Vec<[f32; 4]>> {
+        let s = self.with(bucket, clumps);
+        s.run(Entry::Plant, [clumps.len() as u32, 1, 1], 35 * clumps.len()).probe.chunks_exact(35).map(<[_]>::to_vec).collect()
+    }
+
+    /// One pixel in the middle of every element of `clumps`: colour, grass.surface.
+    fn pixels(&self, bucket: usize, clumps: &[Clump]) -> Vec<([f32; 4], [f32; 4])> {
+        let (n, blades) = (clumps.len(), [128, 64, 16, 6][bucket]);
+        let s = self.with(bucket, clumps);
+        s.run(Entry::Pixel, [n as u32, blades, 1], 2 * n * blades as usize).probe.chunks_exact(2).map(|c| (c[0], c[1])).collect()
     }
 
     /// Canopy and grass.surface over the ground rectangle centred `at` (east, north; m) with half
@@ -257,61 +273,308 @@ fn luma(c: &[f32]) -> f32 {
     c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
 }
 
-fn key(c: &Clump) -> [u32; 3] {
-    [c.1[0] & 0xff00_00ff, c.1[1], c.1[2]]
+
+fn mean(v: impl Iterator<Item = f32>) -> f32 {
+    let (s, n) = v.fold((0.0, 0.0), |(s, n), x| (s + x, n + 1.0));
+    s / f32::max(n, 1.0)
 }
 
+/// How grass.draw numbers its vertices (tests/contracts.slang, `corner`).
+fn layout() -> u32 {
+    let g = include_str!("../shaders/grass.slang");
+    if g.contains("blade += (group >> 18u)") { 2 } else { u32::from(!g.contains("uint per_blade = segs * 6u;")) }
+}
+
+/// What stays the same when the eye moves: species, cured patch and the two seeds.
+fn key(c: &Clump) -> [u32; 4] {
+    [c.1[0] & 0xff, c.1[0] >> 24, c.1[1], c.1[2]]
+}
+
+/// Tufts of grass (not forbs, forest plants or logs) within `r` metres of the anchor.
+fn tufts(s: &Scene, o: &Out, r: f32) -> Vec<Clump> {
+    let near = |c: &Clump| s.root(c)[0].hypot(s.root(c)[1]) < r;
+    o.clumps.iter().flatten().filter(|c| c.1[0] & 0xff < 128 && near(c)).copied().collect()
+}
+
+/// ADR 0096: b (and g on blades) is the direct sun's share of the shade: 1 without sky, 0 without
+/// sun, and the sun's and the sky's part add up to the whole, so nothing is lit twice.
 #[test]
-fn explore() {
+fn direct_and_sky_parts_add_up_at_every_sun_height() {
     if program().is_none() {
         return;
     }
-    let t = std::time::Instant::now();
-    for q in 0..NUM_PROFILES {
-        for eye in [1.7f32, 8.0] {
-            println!("profile {q} eye {eye}");
-            for d in [12.0f32, 18.0, 24.0, 32.0, 40.0, 50.0, 60.0, 80.0, 120.0] {
-                let half = [6.0f32, 4.0];
-                let area = 4.0 * half[0] * half[1];
-                let mut row = String::new();
-                // each alone at full weight, then as drawn
-                let mut b = Scene::new(q, eye);
-                let inside = |s: &Scene, c: &Clump| { let r = s.root(c); (r[0]).abs() < half[0] && (r[1] - d).abs() < half[1] };
-                let mu = eye / (eye * eye + d * d).sqrt();
-                let sum = |s: &Scene, o: &Out| {
-                    let mut t = [[0f32; 4]; 4];
-                    for k in 0..4 {
-                        let mine: Vec<_> = o.clumps[k].iter().filter(|c| inside(s, c)).copied().collect();
-                        if mine.is_empty() { continue; }
-                        for p in s.plants(k, &mine) {
-                            for (a, b) in t.iter_mut().zip(p) { for i in 0..4 { a[i] += b[i]; } }
-                        }
-                    }
-                    t
-                };
-                let show = |n: &str, t: [[f32; 4]; 4]| {
-                    let a = t[0][0].max(1e-9);
-                    format!(" | {n} tau {:.2} h {:.2} lit {:.3} {:.3} {:.3} g/r {:.3}", t[0][0] / area / mu, t[0][1] / a, t[1][0] / a, t[1][1] / a, t[1][2] / a, t[3][1] / t[3][0].max(1e-9))
-                };
-                if d < 65.0 {
-                    let o = b.place();
-                    row += &show("drawn", sum(&b, &o));
+    let none = [0.0; 3];
+    for (up, (sun, sky)) in [(5.0, LOW), (20.0, LOW), (45.0, NOON), (72.0, NOON)] {
+        for q in 0..NUM_PROFILES {
+            let mut s = Scene::new(q, 1.7);
+            let look = |s: &mut Scene, l| {
+                s.light(up, l);
+                s.ground([0.0, 45.0], [20.0, 25.0], 12)
+            };
+            let (both, day, dusk) = (look(&mut s, (sun, sky)), look(&mut s, (sun, none)), look(&mut s, (none, sky)));
+            for ((b, d), k) in both.iter().zip(&day).zip(&dusk) {
+                assert!(b.0[3] > 0.99, "ground of a grass community is covered: {}", b.0[3]);
+                for c in 0..3 {
+                    assert!((d.0[c] + k.0[c] - b.0[c]).abs() < 2e-3 * b.0[c], "profile {q}, sun {up}: {:?} + {:?} is not {:?}", d.0, k.0, b.0);
                 }
-                let o = b.place_far();
-                row += &show("wisps", sum(&b, &o));
-                for (n, lod) in [("canopy", [22.0, 54.0]), ("canopy full", [0.01, 0.02])] {
-                    (b.f.lod[0], b.f.lod[1]) = (lod[0], lod[1]);
-                    b.f.debug[0] = 3.0;
-                    let cov = b.ground([0.0, d], half, 24).iter().map(|p| -(1.0 - p.0[0]).max(1e-6).ln()).sum::<f32>() / 576.0;
-                    b.f.debug[0] = 6.0;
-                    let g = b.ground([0.0, d], half, 24);
-                    let c: Vec<f32> = (0..3).map(|k| g.iter().map(|p| p.0[k]).sum::<f32>() / 576.0 / (1.0 - (-cov).exp()).max(1e-6)).collect();
-                    row += &format!(" | {n} tau {cov:.2} lit {:.3} {:.3} {:.3}", c[0], c[1], c[2]);
-                }
-                println!("{d:5} {row}");
+                assert!(b.1[0] == 0.0 && b.1[1] == 0.0 && b.1[3] == b.0[3], "the canopy claims blades: {:?}", b.1);
+                assert!((b.1[2] - luma(&d.0) / luma(&b.0)).abs() < 2e-3, "profile {q}, sun {up}: share {} of {:?} over {:?}", b.1[2], d.0, b.0);
+                assert!((d.1[2] - 1.0).abs() < 1e-3 && k.1[2] == 0.0, "one light alone: {} and {}", d.1[2], k.1[2]);
             }
         }
     }
-    println!("{:.1} s", t.elapsed().as_secs_f32());
-    let _ = (key(&([0.0; 4], [0; 4])), LOW, REACH, luma(&[0.0; 3]), Entry::Pixel as u32);
+}
+
+/// The same on blades, wisps and forbs, which also must leave the canopy's channels alone
+/// (ADR 0101 rule 2: r coverage, g the share, b and a the canopy's).
+#[test]
+fn blades_publish_their_direct_share() {
+    if program().is_none() {
+        return;
+    }
+    let none = [0.0; 3];
+    let mut seen = 0;
+    for (up, (sun, sky)) in [(8.0, LOW), (45.0, NOON)] {
+        let mut s = Scene::new(0, 1.7);
+        s.light(up, (sun, sky));
+        s.look_at([0.0, 5.0], 2.0);
+        let o = s.place();
+        for (b, list) in o.clumps.iter().enumerate() {
+            let some: Vec<Clump> = list.iter().step_by(7).take(40).copied().collect();
+            let look = |s: &mut Scene, l| {
+                s.light(up, l);
+                s.pixels(b, &some)
+            };
+            let (both, day) = (look(&mut s, (sun, sky)), look(&mut s, (sun, none)));
+            for (x, d) in both.iter().zip(&day).filter(|(x, _)| x.0[3] > 0.0) {
+                seen += 1;
+                assert!(x.1[0] == 1.0 && x.1[2] == 0.0 && x.1[3] == x.0[3], "surface {:?}", x.1);
+                assert!((0.0..=1.0).contains(&x.1[1]));
+                let want = luma(&d.0) / luma(&x.0);
+                assert!((x.1[1] - want).abs() < 5e-3, "sun {up}: share {} but the sun gives {want}", x.1[1]);
+            }
+        }
+    }
+    assert!(seen > 500, "{seen} blade pixels looked at");
+}
+
+/// No leaf gives back more light than it gets, and more plants give more cover, not more light.
+#[test]
+fn leaves_do_not_make_light() {
+    for s in SPECIES {
+        // Reflected, and transmitted as leaf_shade passes it on (T times R, greener).
+        for c in 0..3 {
+            for (r, t) in [(s.green[c] * 1.36, s.green_t * 4.0), (s.cured[c] * 1.20, 0.35), (s.head[c] * 1.06, 0.25)] {
+                let back = r * 1.28 * (1.0 + t * [0.9, 1.25, 0.6][c]);
+                assert!(back < 1.0, "{} channel {c}: {back}", s.name);
+            }
+        }
+    }
+    if program().is_none() {
+        return;
+    }
+    let mut s = Scene::new(0, 8.0);
+    for up in [5.0, 20.0, 45.0, 72.0] {
+        let l = if up < 30.0 { LOW } else { NOON };
+        s.light(up, l);
+        let mut last = 0.0;
+        for density in [0.0, 4.0, 12.0, 23.0, 60.0] {
+            s.profiles[0].ground[3] = density;
+            s.f.debug[0] = 0.0;
+            let all = s.ground([0.0, 70.0], [15.0, 15.0], 12);
+            for (c, _) in &all {
+                for k in 0..3 {
+                    assert!(c[k] >= 0.0 && c[k] < l.0[k] + l.1[k], "sun {up}, {density} tufts per m2: {c:?} of {l:?}");
+                }
+            }
+            s.f.debug[0] = 3.0;
+            let cover = mean(s.ground([0.0, 70.0], [15.0, 15.0], 12).iter().map(|p| p.0[0]));
+            assert!(cover <= 1.0 && (density == 0.0 && cover == 0.0 || cover > last), "{density} tufts per m2 cover {cover}, fewer covered {last}");
+            last = cover;
+        }
+    }
+}
+
+/// How many tufts, where and which is decided by integers of the address: another eye position,
+/// lens, sun, wind and snow load find the same plants at the same spots.
+#[test]
+fn the_same_plants_from_anywhere() {
+    if program().is_none() {
+        return;
+    }
+    let mut a = Scene::new(0, 1.7);
+    a.look_at([0.0, 0.0], 6.0);
+    let mut b = a.clone();
+    b.eye([9.0, -7.0, 4.0]);
+    b.f.anchor_rel[3] = 2100.0;
+    b.light(9.0, LOW);
+    b.f.plant_snow = [0.8, 9.0, 3.0, 0.4];
+    let (oa, ob) = (a.place(), b.place());
+    let list = |s: &Scene, o: &Out| {
+        let mut v: Vec<_> = tufts(s, o, 5.0).iter().map(|c| (key(c), s.root(c), c.1[3] & 0xffff)).collect();
+        v.sort_by_key(|x| x.0);
+        v
+    };
+    let (la, lb) = (list(&a, &oa), list(&b, &ob));
+    assert!(la.len() > 500, "{} tufts", la.len());
+    assert_eq!(la.len(), lb.len());
+    for (x, y) in la.iter().zip(&lb) {
+        assert_eq!((x.0, x.2), (y.0, y.2), "another plant");
+        assert!((x.1[0] - y.1[0]).hypot(x.1[1] - y.1[1]) < 1e-3, "{:?} moved to {:?}", x.1, y.1);
+    }
+    assert_eq!(oa.emergent, ob.emergent);
+}
+
+/// The profile's density is what stands on the ground (the patches average to 1 over the planet,
+/// and all profiles share them here, so their ratio is exact but for chance).
+#[test]
+fn density_is_the_profiles() {
+    if program().is_none() {
+        return;
+    }
+    let r = 7.0f32;
+    let n: Vec<f32> = (0..NUM_PROFILES)
+        .map(|q| {
+            let mut s = Scene::new(q, 1.7);
+            s.look_at([0.0, 0.0], 8.0);
+            tufts(&s, &s.place(), r).len() as f32 / PROFILES[q].density
+        })
+        .collect();
+    let m = mean(n.iter().copied());
+    eprintln!("tufts per m2 over the profile's density: {:?}", n.iter().map(|n| n / (std::f32::consts::PI * r * r)).collect::<Vec<_>>());
+    for (q, n) in n.iter().enumerate() {
+        let chance = 4.0 / (n * PROFILES[q].density).sqrt();
+        assert!((n / m - 1.0).abs() < chance + 0.02, "profile {q}: {} of the others", n / m);
+    }
+}
+
+/// ADR 0044: no root in water or on rock (mask at or over half), near or far; the other bank
+/// keeps every plant it had.
+#[test]
+fn no_roots_in_water_or_rock() {
+    if program().is_none() {
+        return;
+    }
+    let mut dry = Scene::new(0, 1.7);
+    dry.look_at([0.0, 0.0], 6.0);
+    let mut wet = dry.clone();
+    // the half of the grid with the lower i is water
+    let half = |n: u32, v: f32| Tex(n, n, 2, (0..n * n).flat_map(|k| [if k % n < n / 2 { v } else { 0.0 }, 0.0]).collect());
+    wet.tex[4] = half(GRID, 1.0);
+    let east = |s: &Scene, c: &Clump| {
+        let [e, n] = s.root(c);
+        (s.f.l2f[0] * e + s.f.l2f[1] * n) / GRID_UNITS as f32 // height texels from the shore's texel
+    };
+    let (d, w) = (dry.place(), wet.place());
+    let (d, w) = (tufts(&dry, &d, 5.0), tufts(&wet, &w, 5.0));
+    let shore = w.iter().map(|c| east(&wet, c)).fold(f32::MAX, f32::min);
+    assert!(shore >= -0.51, "a root {shore} texels into the water");
+    let bank = |s: &Scene, l: &[Clump]| l.iter().filter(|c| east(s, c) > 0.0).map(key).collect::<std::collections::BTreeSet<_>>();
+    assert!(bank(&wet, &w).len() > 200);
+    assert_eq!(bank(&dry, &d), bank(&wet, &w), "the dry bank lost or gained plants");
+    // far tufts, on their own coarser grid
+    wet.tex[5] = Tex(FAR, FAR, 2, (0..FAR * FAR).flat_map(|k| [0.0, if k % FAR < FAR / 2 { 1.0 } else { 0.0 }]).collect());
+    let far = &wet.place_far().clumps[3];
+    let into = far.iter().map(|c| east(&wet, c) * GRID_UNITS as f32 / FAR_UNITS as f32).fold(f32::MAX, f32::min);
+    assert!(far.len() > 1000 && into > -0.66, "{} far tufts, {into} texels into the water", far.len());
+}
+
+/// ADR 0038 and 0047: a tuft stands out of the snow whole or is buried whole, none under deep
+/// snow; no wisps and none beyond 40 m, where the fitted snow cover holds them.
+#[test]
+fn deep_snow_buries_grass() {
+    if program().is_none() {
+        return;
+    }
+    let mut last = usize::MAX;
+    for depth in [0.0, 0.05, 0.15, 0.3, 1.2] {
+        let mut n = 0;
+        for q in 0..NUM_PROFILES {
+            let mut s = Scene::new(q, 1.7);
+            s.look_at([0.0, 0.0], 4.0);
+            s.f.snow[0] = depth;
+            let o = s.place();
+            for c in tufts(&s, &o, 4.0) {
+                let leaf = SPECIES[(c.1[0] & 0xff) as usize].leaf_m * (c.1[3] & 0xffff) as f32 / 16384.0;
+                assert!(leaf > 1.39 * depth, "a leaf of {leaf} m drawn in {depth} m of snow");
+                n += 1;
+            }
+            if depth > 0.0 {
+                assert!(s.place_far().clumps[3].is_empty(), "far tufts on snow");
+            }
+        }
+        assert!(n < last, "{n} tufts in {depth} m of snow, {last} in less");
+        last = n;
+    }
+    assert_eq!(last, 0, "grass in 1.2 m of snow");
+}
+
+/// `grass.emergent`, which snow and the ground between tufts read, holds plants that are drawn:
+/// each entry is the root and height of a tuft in its cell, and no cell with a tuft is empty.
+#[test]
+fn the_published_tufts_are_the_drawn_ones() {
+    if program().is_none() {
+        return;
+    }
+    for snow in [0.0, 0.1] {
+        let mut s = Scene::new(0, 1.7);
+        s.look_at([0.0, 0.0], 6.0);
+        s.f.snow[0] = snow;
+        let o = s.place();
+        let mut cells = std::collections::BTreeMap::<usize, Vec<([f32; 2], f32)>>::new();
+        for c in tufts(&s, &o, 5.5) {
+            let g = s.root(&c).map(|v| v / EMERGENT_CELL_M + (EMERGENT_N / 2) as f32);
+            let leaf = SPECIES[(c.1[0] & 0xff) as usize].leaf_m * (c.1[3] & 0xffff) as f32 / 16384.0;
+            cells.entry(g[1] as usize * EMERGENT_N as usize + g[0] as usize).or_default().push(([g[0].fract(), g[1].fract()], 0.8 * leaf - snow));
+        }
+        let mut n = 0;
+        for (at, mine) in &cells {
+            let e = [at % EMERGENT_N as usize, at / EMERGENT_N as usize].map(|v| (v as f32 - (EMERGENT_N / 2) as f32) * EMERGENT_CELL_M);
+            if e[0].hypot(e[1]) > 4.5 {
+                continue;
+            }
+            let tall = mine.iter().map(|t| t.1).fold(0.0, f32::max);
+            let k = o.emergent[*at];
+            if tall < 0.012 {
+                continue;
+            }
+            n += 1;
+            let (h, x, y) = ((k >> 22) as f32 * 0.002, (k >> 8 & 255) as f32 / 256.0, (k & 255) as f32 / 256.0);
+            assert!((h - tall).abs() < 0.0045, "snow {snow}: {h} m published, {tall} m drawn");
+            assert!(mine.iter().any(|t| (t.1 - h).abs() < 0.0045 && (t.0[0] - x).abs() < 0.012 && (t.0[1] - y).abs() < 0.012), "no such root in the cell");
+        }
+        assert!(n > 100, "{n} cells looked at");
+    }
+}
+
+/// ADR 0047: snow on blades needs snow at hand, goes with the thaw and thins in wind; the
+/// drivers never move a plant or change the ground depth.
+#[test]
+fn drivers_load_and_clear_the_blades() {
+    if program().is_none() {
+        return;
+    }
+    let mut s = Scene::new(0, 1.7);
+    s.look_at([0.0, 4.0], 1.5);
+    s.f.snow[0] = 0.05;
+    let o = s.place();
+    let (b, list) = o.clumps.iter().enumerate().max_by_key(|c| c.1.len()).unwrap();
+    let some: Vec<Clump> = list.iter().take(60).copied().collect();
+    let mut with = |d: [f32; 4]| {
+        s.f.plant_snow = d;
+        assert_eq!(s.place().clumps.iter().map(Vec::len).sum::<usize>(), o.clumps.iter().map(Vec::len).sum::<usize>(), "{d:?} changed the plants");
+        let p = s.plants(b, &some);
+        (mean(p.iter().map(|p| p[0][3])), p.iter().map(|p| p[2]).collect::<Vec<_>>())
+    };
+    let (dry, roots) = with([0.0; 4]);
+    let (half, _) = with([0.5, 0.0, 0.0, 0.0]);
+    let (full, same) = with([1.0, 0.0, 0.0, 0.0]);
+    let (blown, _) = with([1.0, 9.0, 3.0, 0.0]);
+    let (thawing, _) = with([1.0, 0.0, 0.0, 0.5]);
+    let (thawed, _) = with([1.0, 0.0, 0.0, 1.0]);
+    let (gale_dry, _) = with([0.0, 9.0, 3.0, 0.7]);
+    eprintln!("load: none {dry}, half {half}, full {full}, full in wind {blown}, half thawed {thawing}, thawed {thawed}");
+    assert!(dry == 0.0 && gale_dry == 0.0 && thawed == 0.0);
+    assert!(half > 0.0 && half < full && thawing < full && blown < 0.8 * full);
+    assert_eq!(roots, same);
 }
