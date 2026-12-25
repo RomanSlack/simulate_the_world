@@ -315,9 +315,9 @@ fn load_cover() -> Option<stw_ecology::landcover::LandCover> {
     Some(c)
 }
 
-/// Ground height (m above the ellipsoid) at the finest-unit lattice point (face, I, J), resolved to
-/// the given vertex level.
-pub type GroundHeight = Box<dyn Fn(u8, u64, u64, u8) -> f64>;
+/// Ground height (m above the ellipsoid) and normal at the finest-unit lattice point (face, I, J),
+/// resolved to the given vertex level.
+pub type GroundHeight = Box<dyn Fn(u8, u64, u64, u8) -> (f64, DVec3)>;
 
 /// Nodes per side of a ground grid (wrapped, so moving only fills the rows that come in).
 const GROUND_N: i64 = 512;
@@ -326,22 +326,24 @@ const GROUND_SHIFT: [u32; 2] = [10, 12];
 /// Above this height over the ground (m) every plant is under a pixel.
 const GROUND_CEILING_M: f64 = 1500.0;
 
+/// The face a grid is on and its first node.
+type GridAt = (u8, [i64; 2]);
+
 /// Smooth heights around the camera, on lattice nodes: a plant's foot is the same for every pixel.
 struct GroundGrid {
     height: GroundHeight,
     tex: wgpu::Texture,
     /// Plant densities on the nodes of the coarser grid.
     density: wgpu::Texture,
-    /// First node of each grid and the face it is on.
-    at: Cell<[Option<(u8, [i64; 2])>; 2]>,
+    at: Cell<[Option<GridAt>; 2]>,
 }
 
 impl GroundGrid {
     /// Fills the nodes that came into range; false when the camera is too high to need them.
-    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, cam_h: f64) -> bool {
+    fn update(&self, gpu: &GpuContext, cover: &stw_ecology::landcover::LandCover, face: u8, c: glam::DVec2, (up, cam_h): (DVec3, f64)) -> bool {
         let max = (1u64 << 32) - 1;
         let unit = |x: f64| x.clamp(0.0, max as f64) as u64;
-        if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18) > GROUND_CEILING_M {
+        if cam_h - (self.height)(face, unit(c.x), unit(c.y), 18).0 > GROUND_CEILING_M {
             return false;
         }
         let mut at = self.at.get();
@@ -365,9 +367,10 @@ impl GroundGrid {
                     let (mut row, mut plants) = (Vec::new(), Vec::new());
                     while x < o[0] + GROUND_N && !has(x, y) && (x == x0 || x.rem_euclid(GROUND_N) != 0) {
                         let n = |v: i64| ((v.max(0) as u64) << shift).min(max);
-                        row.push((self.height)(face, n(x), n(y), 32 - shift as u8) as f32);
+                        let (h, normal) = (self.height)(face, n(x), n(y), 32 - shift as u8);
+                        row.push(h as f32);
                         if l == 1 {
-                            plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32));
+                            plants.extend(steppe::densities(cover, n(x) as u32, n(y) as u32, 1.0 - normal.dot(up) as f32));
                         }
                         x += 1;
                     }
@@ -870,10 +873,10 @@ impl Materials {
         steppe_frame(&mut f, cam.pos, sun, self.steppe_near.get(), self.cover.as_ref());
         f.steppe_sage = [self.sage_near.get().0, self.sage_near.get().1, 0.0, 0.0];
         if let Some(g) = &*self.ground.borrow() {
-            let (_, _, h) = ecef_to_geodetic(cam.pos);
+            let (lat, lon, h) = ecef_to_geodetic(cam.pos);
             let face = f.steppe_ij[2] as u8;
             if let Some(cover) = self.cover.as_ref().filter(|c| c.face == face as u32)
-                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), h)
+                && g.update(gpu, cover, face, lattice_ij(face, cam.pos), (normal_from_geodetic(lat, lon), h))
             {
                 f.steppe_ej[3] = h as f32;
             }

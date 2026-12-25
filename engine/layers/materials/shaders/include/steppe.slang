@@ -27,6 +27,7 @@ struct SteppeOut
     float3 ratio;
     float3 n;
     float plant; // share of the pixel that is a plant (no ground relief there)
+    float solid; // share that is a plant the ray hit, wherever the ground behind it is
 };
 
 float cell_noise(int2 c, uint seed)
@@ -406,6 +407,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
     o.ratio = lerp(soil * 0.8, straw * 0.98, ft);
     o.n = normalize(lerp(n0, toward, 0.6 * ft));
     o.plant = ft;
+    o.solid = hs.hit * ws;
     float3 seen = p + up * 0.02; // the point the sun has to reach
     if (wt > 0.0 && !(hs.hit > 0.5 && ws >= 1.0)) // not where a shrub hides it
     {
@@ -435,6 +437,7 @@ SteppeOut steppe(int2 px, float3 p, float3 n0, float f)
         o.ratio = lerp(o.ratio, r, wt);
         o.n = normalize(lerp(o.n, nn, wt));
         o.plant = lerp(o.plant, h.hit, wt);
+        o.solid = max(o.solid, h.hit * wt);
     }
 
     float3 mean_r = lerp(o.ratio, sage * 1.02, fs);

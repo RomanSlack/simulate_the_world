@@ -358,24 +358,27 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     float comp = 1.0 / (1.0 - 0.5 * min(m.sigma2, 0.8));
     float3 ratio = clamp(m.ratio * comp, 0.25, 2.0);
     // Gentle ground carries standing plants; `w` over 1 tells the resolve by how much.
-    // The slope is the smooth ground's: a pixel's own relief switched the plants off row by row.
-    float stand = F.steppe_ij.w == 0u ? 0.0 : smooth01(F.steppe_up.w, F.steppe_sun.w, length(p)) * cover_at(lattice_uv(p), 0.0).w;
-    if (stand > 0.0)
+    float stand = 0.0;
+    float start = F.steppe_ij.w == 0u ? 0.0 : smooth01(F.steppe_up.w, F.steppe_sun.w, length(p));
+    if (start > 0.0)
     {
-        // Plants stand on banks up to about 25 degrees where the grid knows the ground; beyond it
-        // the slopes' own cover starts at 8 degrees.
-        float near = ground_known(lattice_uv(p));
+        // Up to about 28 degrees where the grid knows the ground; beyond it the slopes' own
+        // cover starts at 8 degrees. The slope is the smooth ground's: a pixel's own relief
+        // switched the plants off row by row.
+        float2 du = lattice_uv(p);
+        float near = ground_known(du);
         float tilt = 1.0 - dot(near > 0.0 ? ground_normal(p, 4.0) : n, F.steppe_up.xyz);
-        stand *= lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.060, 0.110, tilt), near);
-    }
-    if (stand > 0.0)
-    {
-        SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
-        // the painted detail stays on the open soil only
-        float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
-        ratio = lerp(ratio, clamp(st.ratio * bare, 0.12, 2.0), stand);
-        nn = normalize(lerp(nn, st.n, stand));
-        m.rough = lerp(m.rough, 1.0, stand);
+        stand = start * cover_at(du, 0.0).w * lerp(1.0 - smooth01(0.010, 0.030, tilt), 1.0 - smooth01(0.080, 0.120, tilt), near);
+        if (stand > 0.0 || near > 0.0)
+        {
+            SteppeOut st = steppe(int2(px), p, n, length(pl) * F.cam_sub.w);
+            stand = max(stand, start * st.solid); // a plant in front of other ground is whole
+            // the painted detail stays on the open soil only
+            float3 bare = lerp(float3(1.0, 1.0, 1.0), ratio, 0.6 * (1.0 - st.plant));
+            ratio = lerp(ratio, clamp(st.ratio * bare, 0.12, 2.0), stand);
+            nn = normalize(lerp(nn, st.n, stand));
+            m.rough = lerp(m.rough, 1.0, stand);
+        }
     }
     out_albedo.Store(px, float4(ratio, m.rough));
     out_normal.Store(px, float4(nn, 1.0 + stand));
