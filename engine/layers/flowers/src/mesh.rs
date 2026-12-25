@@ -778,6 +778,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_shared_list_holds_each_mesh_in_order() {
+        let all = meshes();
+        assert_eq!(all.len(), SPECIES.len() * VARIANTS * LODS);
+        for (k, v, lod) in [(0, 0, 0), (1, 2, 1), (SPECIES.len() - 1, VARIANTS - 1, LODS - 1)] {
+            let (a, b) = (&all[(k * VARIANTS + v) * LODS + lod], build(k, v, lod));
+            assert_eq!(bytemuck::cast_slice::<_, u8>(&a.vtx), bytemuck::cast_slice::<_, u8>(&b.vtx));
+            assert_eq!(a.idx, b.idx);
+        }
+    }
+
+    #[test]
     fn plants_are_finite_sized_and_lighter_with_distance() {
         for (i, s) in SPECIES.iter().enumerate() {
             let mut last = usize::MAX;
