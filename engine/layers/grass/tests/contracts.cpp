@@ -65,7 +65,7 @@ int main() {
     g.PROBE = {probe.data(), probe.size()};
     ComputeVaryingInput v = {};
     v.endGroupID = {gx, gy, gz};
-    void (*run[])(ComputeVaryingInput*, void*, void*) = {place_cs, place_far_cs, plant_probe, pixel_probe, ground_probe, number_probe};
+    void (*run[])(ComputeVaryingInput*, void*, void*) = {place_cs, place_far_cs, plant_probe, pixel_probe, ground_probe, number_probe, porous_probe};
     run[entry](&v, nullptr, &g);
     fwrite(probe.data(), 16, outs, stdout);
     fwrite(emergent.data(), 4, emergent.size(), stdout);

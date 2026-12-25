@@ -122,11 +122,21 @@ void ground_probe(uint3 tid : SV_DispatchThreadID)
     probe[at] = t.ldr; probe[at + 1u] = t.surf;
 }
 
-// Small functions: x is the input index.
+#include "resolve_part.slang" // sun_share and blade_sun of apps/stw (src/contracts.rs)
+
+// xyz: the resolve's share per channel for a published share x / 255, w: density of patch byte x.
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void number_probe(uint3 tid : SV_DispatchThreadID)
 {
-    float x = float(tid.x) / 255.0;
-    probe[tid.x] = float4(float(patch_density256(tid.x)), weathered_share(x), tussock_cure(x), cyl_lambert(PI * x));
+    probe[tid.x] = float4(sun_share(float(tid.x) / 255.0), float(patch_density256(tid.x)));
+}
+
+// Sun on a blade at pixel (12, 12) of a sun mask, 2, 20 and 60 m away.
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void porous_probe(uint3 tid : SV_DispatchThreadID)
+{
+    int2 px = int2(12, 12);
+    probe[tid.x] = blade_sun(px, depth_tex.Load(int3(px, 0)), tid.x == 0u ? 2.0 : tid.x == 1u ? 20.0 : 60.0);
 }

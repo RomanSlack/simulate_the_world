@@ -16,6 +16,8 @@ enum Entry {
     Plant,
     Pixel,
     Ground,
+    Number,
+    Porous,
 }
 
 /// The program, or None without a compiler.
@@ -33,12 +35,20 @@ fn program() -> Option<&'static PathBuf> {
         });
         let base = PathBuf::from(env!("OUT_DIR")).join("contracts");
         let (cpp, exe) = (base.with_extension("cpp"), base.with_extension("exe"));
+        // The two functions of the app's resolve that read grass.surface, as they are written.
+        let app = std::fs::read_to_string(layer.join("../../apps/stw/shaders/app.slang")).unwrap();
+        let text = |head: &str| {
+            let rest = &app[app.find(head).unwrap_or_else(|| panic!("app.slang has no {head}"))..];
+            rest[..rest.find("\n}\n").unwrap() + 3].replace("rp.", "fr.").replace("sun_vis.", "depth_tex.")
+        };
+        std::fs::write(base.with_file_name("resolve_part.slang"), text("float3 sun_share(") + &text("float blade_sun(")).unwrap();
         let mut c = Command::new(slang);
+        c.arg("-I").arg(env!("OUT_DIR"));
         c.arg(layer.join("tests/contracts.slang")).args(["-target", "cpp", "-matrix-layout-column-major", "-stage", "compute"]);
         for i in ["shaders", "../planet-shape/shaders", "../procgen-core/shaders"] {
             c.arg("-I").arg(layer.join(i));
         }
-        for e in ["place_cs", "place_far_cs", "plant_probe", "pixel_probe", "ground_probe", "number_probe"] {
+        for e in ["place_cs", "place_far_cs", "plant_probe", "pixel_probe", "ground_probe", "number_probe", "porous_probe"] {
             c.arg("-entry").arg(e);
         }
         let out = c.arg("-o").arg(&cpp).output().expect("slangc");
@@ -264,15 +274,15 @@ impl Scene {
     }
 }
 
-/// Direct and sky weights (S, K): clear noon and a low sun (colours of the order the app passes).
-const NOON: ([f32; 3], [f32; 3]) = ([2.6, 2.45, 2.2], [0.42, 0.55, 0.78]);
-const LOW: ([f32; 3], [f32; 3]) = ([1.2, 0.78, 0.40], [0.30, 0.38, 0.52]);
+/// Direct and sky weights (S, K) as apps/stw makes them (Lighting::new: S is the terrain's sun
+/// tint, K that times sky over sun irradiance): high sun, and a sun 5 to 12 degrees up.
+const NOON: ([f32; 3], [f32; 3]) = ([2.0, 1.92, 1.80], [0.14, 0.211, 0.36]);
+const LOW: ([f32; 3], [f32; 3]) = ([1.0, 0.96, 0.90], [0.35, 0.576, 1.26]);
 
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 fn luma(c: &[f32]) -> f32 {
     c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
 }
-
 
 fn mean(v: impl Iterator<Item = f32>) -> f32 {
     let (s, n) = v.fold((0.0, 0.0), |(s, n), x| (s + x, n + 1.0));
@@ -577,4 +587,65 @@ fn drivers_load_and_clear_the_blades() {
     assert!(dry == 0.0 && gale_dry == 0.0 && thawed == 0.0);
     assert!(half > 0.0 && half < full && thawing < full && blown < 0.8 * full);
     assert_eq!(roots, same);
+}
+
+/// ADR 0096 point 2 and ADR 0101 rule 2: from the one number grass publishes, the app's resolve
+/// (its own `sun_share`) finds the direct share of each colour channel again, so grass in shadow
+/// keeps its colour.
+#[test]
+fn the_resolve_finds_the_share_of_each_channel() {
+    if program().is_none() {
+        return;
+    }
+    let none = [0.0; 3];
+    for (up, (sun, sky)) in [(12.0, LOW), (45.0, NOON), (70.0, NOON)] {
+        for q in 0..NUM_PROFILES {
+            let mut s = Scene::new(q, 1.7);
+            let look = |s: &mut Scene, l| {
+                s.light(up, l);
+                s.ground([0.0, 45.0], [20.0, 25.0], 12)
+            };
+            let (day, both) = (look(&mut s, (sun, none)), look(&mut s, (sun, sky)));
+            let table = s.run(Entry::Number, [256, 1, 1], 256).probe;
+            assert!(table[0][..3] == [0.0; 3] && table.windows(2).all(|w| (0..3).all(|c| w[0][c] <= w[1][c] && w[1][c] <= 1.0)));
+            for c in 0..3 {
+                let off = mean(both.iter().zip(&day).map(|(b, d)| {
+                    let (at, f) = ((b.1[2] * 255.0) as usize, (b.1[2] * 255.0).fract());
+                    let share = table[at][c] * (1.0 - f) + table[(at + 1).min(255)][c] * f;
+                    share - d.0[c] / b.0[c]
+                }));
+                assert!(off.abs() < 0.04, "profile {q}, sun {up}: channel {c} gets {off} more sun than it has");
+            }
+        }
+    }
+}
+
+/// ADR 0096 point 3: one dark ray beside a blade does not blacken it, a shadow does.
+#[test]
+fn a_clump_is_porous_to_the_sun() {
+    if program().is_none() {
+        return;
+    }
+    let mut s = Scene::new(0, 1.7);
+    let mut look = |sun: &dyn Fn(i32, i32) -> f32| {
+        s.tex[6] = Tex(24, 24, 1, (0..24 * 24).map(|k| sun(k % 24, k / 24)).collect());
+        s.run(Entry::Porous, [3, 1, 1], 3).probe.iter().map(|p| p[0]).collect::<Vec<_>>() // 2, 20 and 60 m away
+    };
+    assert!(look(&|_, _| 1.0).iter().all(|v| (v - 1.0).abs() < 1e-6));
+    assert!(look(&|_, _| 0.0).iter().all(|v| *v == 0.0));
+    let hole = look(&|x, y| f32::from(u8::from((x, y) != (12, 12))));
+    assert!(hole.iter().all(|v| *v > 0.75), "one dark pixel: {hole:?}");
+    let ray = look(&|x, y| f32::from(u8::from((x, y) == (12, 12))));
+    assert!(ray[0] < 0.25, "one lit pixel in shadow: {ray:?}");
+}
+
+/// Patches thin and thicken the field about the profile's density.
+#[test]
+fn patches_keep_the_mean_density() {
+    if program().is_none() {
+        return;
+    }
+    let t: Vec<f32> = Scene::new(0, 1.7).run(Entry::Number, [256, 1, 1], 256).probe.iter().map(|p| p[3]).collect();
+    assert!(t.windows(2).all(|w| w[0] <= w[1]) && t[0] > 0.0);
+    assert!((mean(t.iter().copied()) / 256.0 - 1.0).abs() < 0.01, "mean {}", mean(t.iter().copied()));
 }
