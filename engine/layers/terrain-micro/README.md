@@ -55,6 +55,19 @@ On in the live app by default (`STW_TALUS=0` turns it off). Separate from the gr
 
 Review poses: `tools/boulder_views.sh`. Cover map: `cargo run -p stw-terrain-micro --bin talus-survey`.
 
+## Loose rock as a deposit (`terrain_micro.deposit`, ADR 0187, behind `STW_DEPOSIT=1`)
+
+Replaces the walks (`supply`) and the scree pass by one field with a cause (`src/deposit.rs`): walls release rock, chutes carry it, the slope below keeps it. Cells (4.7 m) are visited from high to low; the field holds cover, coarseness, age and rock type, in the 8 bits the shader reads.
+
+- **Apron.** `reach` is 1 under a wall some ten cells high and falls with the way rolled. Ground at 14 to 40 degrees with enough reach is covered whole, because fans are convex and today's flux runs down their flanks. Below about 2,500 m only where the map shows bare rock.
+- **Sizes.** `occupancy`: median b axis about 0.13 m under the wall and 0.35 m at the foot, about 5 % of the foot over 1 m (measured at the Sundial fan: `docs/research/talus-fans.md`, scout-talusfans).
+- **Age.** Each cell keeps the event that brought most of its rock, so fresh tongues follow the fall lines.
+- **Resting.** `rest` lays a block with its broad face on the lowest plane over all samples under it whose three contacts enclose its middle.
+- **Too small for solids.** `shaders/deposit.slang` rebuilds the stones of four octaves per pixel from the solids' own addresses, sizes and turns, with their shadows. It samples `terrain.depth` without declaring it: a declared read would order the pass after the solids.
+- **Alpha of `terrain.color`** on a stone, only with the switch on: 3 bits weathering, 3 bits shadow, 2 bits rock type (`shaders/include/loose.slang` `pack`, read in geology's `rock.slang`).
+
+Review: `tools/deposit_check.sh` (both methods from one binary).
+
 ## Scale consistency (AGENTS.md rule 4)
 
 The tables in `src/tables.rs` are measured from the same grain function the GPU evaluates (CPU twin `src/ground.rs`: `point_sample`, `grain_normal`, `sun_visibility`, which repeats the GPU's shadow march step for step), on 4,096 shared sample points (common random numbers), one row per level (15 for the talus recipe). Built in about 0.3 s at startup.
