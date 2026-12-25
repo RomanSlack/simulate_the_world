@@ -1,0 +1,202 @@
+//! `veg_aggregate` against brute force: every closed form is compared with ray traced crowns.
+#[path = "support/crowns.rs"]
+mod crowns;
+
+use glam::Vec3;
+use stw_materials::veg_aggregate::*;
+
+const UP: Vec3 = Vec3::Z;
+const OAK: VegForm = VegForm { r: 2.0, b: 1.8, hc: 2.2 };
+const SPRUCE: VegForm = VegForm { r: 2.0, b: 6.0, hc: 10.0 };
+const TUFT: VegForm = VegForm { r: 0.15, b: 0.2, hc: 0.22 };
+
+fn dir(zenith: f32, azimuth: f32) -> Vec3 {
+    let (z, a) = (zenith.to_radians(), azimuth.to_radians());
+    Vec3::new(z.sin() * a.sin(), z.sin() * a.cos(), z.cos())
+}
+
+fn d(v: Vec3) -> [f64; 3] {
+    [v.x as f64, v.y as f64, v.z as f64]
+}
+
+/// Ground normal of a slope and directions given relative to it.
+fn on_slope(slope: f32, v: (f32, f32), l: (f32, f32)) -> (Vec3, Vec3, Vec3) {
+    let n = dir(slope, 180.0);
+    let q = glam::Quat::from_rotation_arc(UP, n);
+    (n, q * dir(v.0, v.1), q * dir(l.0, l.1))
+}
+
+fn trace(f: VegForm, cover: f32, v: Vec3, l: Vec3, n: Vec3, side: usize, px: f64, vary: f64) -> crowns::Img {
+    crowns::trace(f.r as f64, f.b as f64, f.hc as f64, cover as f64, d(v), d(l), d(n), d(UP), side, side, px, 7, vary)
+}
+
+/// View and sun, zenith and azimuth: nadir at noon, then the valley's looks at the mountain
+/// (view zenith 72 to 86) with the sun behind, beside and in front of the camera.
+const LOOKS: [((f32, f32), (f32, f32)); 8] = [
+    ((0.0, 0.0), (18.0, 180.0)),
+    ((60.0, 180.0), (26.0, 180.0)),
+    ((60.0, 180.0), (26.0, 270.0)),
+    ((60.0, 180.0), (26.0, 0.0)),
+    ((74.0, 180.0), (26.0, 260.0)),
+    ((74.0, 180.0), (51.0, 200.0)),
+    ((74.0, 180.0), (65.0, 300.0)),
+    ((86.0, 180.0), (40.0, 270.0)),
+];
+
+#[test]
+fn stand_matches_ray_traced_crowns() {
+    let names = ["ground", "sunlit ground", "crown sun", "crown lit share", "crown sky", "shadow"];
+    let mut sum = [0.0f32; 6];
+    let mut worst = [(0.0f32, String::new()), (0.0, String::new()), (0.0, String::new()), (0.0, String::new()), (0.0, String::new()), (0.0, String::new())];
+    let (mut sphere, mut cases) = (0.0f32, 0.0f32);
+    for (name, f) in [("oak", OAK), ("spruce", SPRUCE), ("tuft", TUFT)] {
+        for cover in [0.2f32, 0.6, 0.85] {
+            for slope in [0.0f32, 30.0] {
+                for (v, l) in LOOKS {
+                    let (n, v3, l3) = on_slope(slope, v, l);
+                    let s = crowns::stat(&trace(f, cover, v3, l3, n, 90, f.r as f64 / 1.2, 0.0));
+                    let w = veg_view(veg_surface_cover(cover, n.z), f, v3, l3, n, UP);
+                    let got = [w.gv, w.kg, w.kc_dir, w.crown_lit, w.kc_sky, w.shadow()];
+                    let want = [s.gv, s.kg, s.kc_dir, s.crown_lit, s.kc_sky, 1.0 - s.kg - s.crown_lit];
+                    for i in 0..6 {
+                        let e = (got[i] - want[i] as f32).abs();
+                        sum[i] += e;
+                        if e > worst[i].0 {
+                            worst[i] = (e, format!("{name} cover {cover} slope {slope} view {v:?} sun {l:?}: {:.3} for {:.3}", got[i], want[i]));
+                        }
+                    }
+                    // what trees_conifer.stand uses: the mean of a whole lit sphere
+                    let xi = v3.dot(l3).clamp(-1.0, 1.0).acos();
+                    let ball = (1.0 - w.gv) * 2.0 / 3.0 * (xi.sin() + (std::f32::consts::PI - xi) * xi.cos()) / std::f32::consts::PI;
+                    sphere += (ball - s.kc_dir as f32).abs();
+                    cases += 1.0;
+                }
+            }
+        }
+    }
+    for i in 0..6 {
+        eprintln!("{:16} mean error {:.4}, worst {:.3} ({})", names[i], sum[i] / cases, worst[i].0, worst[i].1);
+    }
+    eprintln!("crown sun by a whole sphere without shadows between crowns: mean error {:.4}", sphere / cases);
+    let limit = [(0.012, 0.05), (0.012, 0.05), (0.025, 0.08), (0.03, 0.16), (0.04, 0.12), (0.03, 0.16)];
+    for i in 0..6 {
+        assert!(sum[i] / cases < limit[i].0 && worst[i].0 < limit[i].1, "{}: mean {} worst {:?}", names[i], sum[i] / cases, worst[i]);
+    }
+    assert!(sphere / cases > 3.0 * sum[2] / cases);
+}
+
+#[test]
+fn filtered_contrast_matches_ray_traced_crowns() {
+    let (mut sum, mut cases) = (0.0f32, 0.0f32);
+    for f in [OAK, SPRUCE] {
+        for cover in [0.2f32, 0.6] {
+            for (v, l) in [LOOKS[0], LOOKS[2], LOOKS[4], LOOKS[6]] {
+                let (n, v3, l3) = on_slope(0.0, v, l);
+                let side = 256usize;
+                let px = f.r as f64 / 4.0;
+                let im = trace(f, cover, v3, l3, n, side, px, 0.25);
+                let lum: Vec<f64> = (0..side * side).map(|i| match im.kind[i] { 0 => 0.2, 1 => 0.03, 2 => 0.1 * im.cosl[i] as f64 + 0.015, _ => 0.012 }).collect();
+                let sd = |k: usize| {
+                    let m = side / k;
+                    let blocks: Vec<f64> = (0..m * m).map(|b| (0..k * k).map(|i| lum[(b / m * k + i / k) * side + b % m * k + i % k]).sum::<f64>() / (k * k) as f64).collect();
+                    let mean = blocks.iter().sum::<f64>() / blocks.len() as f64;
+                    (blocks.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / blocks.len() as f64).sqrt()
+                };
+                let w = veg_view(cover, f, v3, l3, n, UP);
+                for k in [4usize, 8, 16] {
+                    let want = (sd(k) / sd(1)) as f32;
+                    let got = veg_keep(w.area, k as f32 * px as f32);
+                    eprintln!("r {} b {} cover {cover} view {v:?} sun {l:?} pixel {:.1} m: {got:.3} for {want:.3}", f.r, f.b, k as f64 * px);
+                    sum += (got - want).abs();
+                    cases += 1.0;
+                }
+            }
+        }
+    }
+    eprintln!("mean error {:.3}", sum / cases);
+    assert!(sum / cases < 0.08, "{}", sum / cases);
+}
+
+fn forest() -> VegMatter {
+    VegMatter { ground: Vec3::ZERO, crown: Vec3::new(0.030, 0.036, 0.016), leaf: Vec3::new(0.010, 0.013, 0.001) }
+}
+
+#[test]
+fn satellite_shadow_is_counted_once() {
+    // The albedo already holds the noon shadows. Seen again from above at noon, the stand must
+    // return that albedo, not a darker one, whatever the cover.
+    let cos_sun = 17.3f32.to_radians().cos();
+    let l = Vec3::new((1.0 - cos_sun * cos_sun).sqrt(), 0.0, cos_sun);
+    for f in [OAK, SPRUCE] {
+        for cover in [0.05f32, 0.3, 0.6, 0.85] {
+            for occ in [0.4f32, 1.0] {
+                for alb in [Vec3::new(0.026, 0.025, 0.015), Vec3::new(0.099, 0.075, 0.043)] {
+                    let w = veg_view(cover, f, UP, l, UP, UP);
+                    let m = veg_unshadow(alb, forest(), &w, cos_sun, occ, 0.01, 0.6);
+                    let lt = veg_ref_light(cos_sun);
+                    let p = veg_pixel(&w, &veg_terms(&w, lt, l, UP, UP, alb), &m);
+                    let open = veg_open_light(lt, l, UP, UP);
+                    let got = p.mean * occ + m.ground * open * (1.0 - occ);
+                    assert!((got / alb - Vec3::ONE).abs().max_element() < 1e-4, "{got} for {alb}");
+                    // and multiplying shadow onto the page instead would darken it by this much
+                    assert!(w.shadow() > 0.0);
+                    // the parts put the mean back together
+                    let sum = p.lit * p.share + p.shade * (1.0 - p.share);
+                    assert!((sum - p.mean).abs().max_element() < 1e-5 * p.mean.max_element().max(1.0));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn texture_keeps_the_mean_and_the_contrast() {
+    // unit normal deviates by quantile
+    let n = 4001;
+    let z: Vec<f32> = (0..n).map(|i| ((2.0 * (i as f32 + 0.5) / n as f32 - 1.0).atanh()) / 0.851).collect();
+    for share in [0.1f32, 0.35, 0.5, 0.8] {
+        for keep in [0.0f32, 0.2, 0.5, 0.9] {
+            let p: Vec<f32> = z.iter().map(|z| veg_lit_share(share, keep, *z)).collect();
+            let mean = p.iter().sum::<f32>() / n as f32;
+            let sd = (p.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / n as f32).sqrt();
+            let want = keep * (share * (1.0 - share)).sqrt();
+            assert!((mean - share).abs() < 0.012, "share {share} keep {keep}: mean {mean}");
+            assert!((sd - want).abs() < 0.03, "share {share} keep {keep}: sd {sd} for {want}");
+        }
+    }
+    // octaves of 2 px and longer add up to what survives a 1 px filter
+    for area in [0.02f32, 1.5, 12.0] {
+        for foot in [0.1f32, 0.65, 3.2] {
+            let v: f32 = (0..40).map(|o| veg_octave(area, 2.0 * foot * 2f32.powi(o)).powi(2)).sum();
+            assert!((v.sqrt() - veg_keep(area, foot)).abs() < 1e-3, "{} {}", v.sqrt(), veg_keep(area, foot));
+        }
+    }
+}
+
+#[test]
+fn skyline_matches_crowns_on_a_ridge() {
+    let mut rng = crowns::Rng(99);
+    let bend = 400.0f64;
+    for (f, cover) in [(SPRUCE, 0.3f32), (OAK, 0.6)] {
+        let (r, b, hc) = (f.r as f64, f.b as f64, f.hc as f64);
+        let lam = -(1.0 - cover as f64).ln() / (std::f64::consts::PI * r * r);
+        let reach = (2.0 * bend * (hc + b)).sqrt() + 1.0;
+        let width = 3000.0;
+        let list: Vec<(f64, f64)> = (0..(lam * width * 2.0 * reach) as usize).map(|_| (rng.f() * width, (rng.f() * 2.0 - 1.0) * reach)).collect();
+        for z in [0.0f64, 0.3, 0.6, 0.85] {
+            let h = z * (hc + b);
+            let rays = 1500;
+            let hit = (0..rays).filter(|i| {
+                let x = (*i as f64 + 0.5) / rays as f64 * width;
+                list.iter().any(|(cx, s)| {
+                    let k = (h + s * s / (2.0 * bend) - hc) / b;
+                    k.abs() < 1.0 && (x - cx).abs() < r * (1.0 - k * k).sqrt()
+                })
+            }).count() as f32 / rays as f32;
+            let got = veg_skyline(cover, f, h as f32, bend as f32);
+            eprintln!("skyline cover {cover} height {h:.1} m: {got:.3} for {hit:.3}");
+            assert!((got - hit).abs() < 0.07, "{got} for {hit}");
+        }
+        assert_eq!(veg_skyline(cover, f, f.hc + f.b + 0.1, 400.0), 0.0);
+    }
+}
