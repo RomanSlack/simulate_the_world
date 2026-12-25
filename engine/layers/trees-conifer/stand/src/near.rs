@@ -193,17 +193,18 @@ pub const SNAG: ConiferSpecies = ConiferSpecies {
     upturn: 0.1,
     missing: (0.55, 0.35),
     stubs: 0.9,
-    bark: [0.24, 0.22, 0.20],
+    bark: [0.17, 0.15, 0.13],
     ..CONIFERS[SUBALPINE_FIR as usize]
 };
 
 /// Crown radius at its base and the crown base's height (m) of a tree `h` m tall. Variants run
-/// from a slim pole of a packed stand to a broad open-grown tree clothed to the ground. Widths
-/// (diameter over height 0.13 to 0.32) span stand-grown subalpine fir to open Douglas fir
-/// (Silvics; Bechtold 2004 gives 0.29 to 0.31 for open-grown Douglas and white fir).
+/// from a slim pole of a packed stand to an open-grown tree clothed to the ground (2) and a
+/// bushy young or stunted one (3, short trees only). Diameter over height runs from 0.18 to
+/// 0.38 for trees and to 0.57 for the bushes (Bechtold 2004 gives 0.29 to 0.31 for open-grown
+/// Douglas and white fir).
 pub fn crown_dims(sp: &ConiferSpecies, variant: u32, h: f32) -> (f32, f32) {
     let v = (variant % VARIANTS) as usize;
-    ((sp.width * [0.85, 1.0, 1.18, 1.38][v] * h).min(4.0), [0.26, 0.17, 0.11, 0.05][v] * h)
+    ((sp.width * [0.85, 1.0, 1.22, 1.85][v] * h).min(4.0), [0.26, 0.17, 0.11, 0.05][v] * h)
 }
 
 /// Projected spray (shoot silhouette) area per unit crown top-view area. Assumed: crown
