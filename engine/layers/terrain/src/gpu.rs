@@ -622,6 +622,11 @@ impl TerrainGpu {
         gpu.queue.write_buffer(graph.resources().buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&self.draw_uniforms(cam_proj, cam_sel, look)));
     }
 
+    /// Live flight: a late drainage window is shown when it is there. Default: replays wait for it.
+    pub fn set_live(&mut self, live: bool) {
+        self.drainage.live = live;
+    }
+
     /// Keeps the drainage window around the camera (ADR 0104).
     pub(crate) fn update_drainage(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, cam: &CameraState) {
         let Some(px) = self.drainage.update(&t.store.root, cam.pos, self.frame) else { return };

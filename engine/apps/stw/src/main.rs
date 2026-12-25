@@ -716,6 +716,7 @@ impl Run {
             // deterministic fixed-frame apply).
             t.set_deterministic(!args.live());
         }
+        engine.tg.set_live(args.live()); // same rule for the slopes' drainage window
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
         }

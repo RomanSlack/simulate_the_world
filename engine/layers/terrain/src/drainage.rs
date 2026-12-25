@@ -12,7 +12,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::path::Path;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use glam::DVec3;
 use stw_planet_shape::cube::normal_to_key;
@@ -218,7 +218,12 @@ pub fn build(p: &PageStore, w: Window) -> Vec<[u8; 4]> {
 /// in a fixed number of frames later, so a replay shows the same frames.
 #[derive(Default)]
 pub struct Drainage {
+    /// None: no window, the shader stays neutral.
     pub window: Option<Window>,
+    /// Live flight never waits for a rebuild that is late; the old window serves until it is there.
+    pub live: bool,
+    /// The last window that could not be built (no pages): not tried again.
+    failed: Option<Window>,
     pending: Option<(Window, u64, Receiver<Texels>)>,
 }
 
@@ -232,7 +237,7 @@ impl Drainage {
     pub fn update(&mut self, root: &Path, pos: DVec3, frame: u64) -> Option<Texels> {
         if self.pending.is_none() {
             let want = Window::around(pos, self.window);
-            if self.window != Some(want) {
+            if self.window != Some(want) && self.failed != Some(want) {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let root = root.to_path_buf();
                 std::thread::spawn(move || {
@@ -243,13 +248,31 @@ impl Drainage {
                 self.pending = Some((want, frame, rx));
             }
         }
-        let due = self.pending.as_ref().is_some_and(|(_, start, _)| self.window.is_none() || frame >= start + SWAP_FRAMES);
-        if !due {
+        let (w, start, rx) = self.pending.as_ref()?;
+        let first = self.window.is_none();
+        if !first && frame < start + SWAP_FRAMES {
             return None;
         }
-        let (w, _, rx) = self.pending.take().expect("due");
-        self.window = Some(w);
-        rx.recv().ok()
+        let t = std::time::Instant::now();
+        let texels = if self.live && !first {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return None,
+                r => r.ok(),
+            }
+        } else {
+            rx.recv().ok()
+        };
+        if first {
+            eprintln!("terrain.drainage: first window waited for {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
+        if texels.is_some() {
+            self.window = Some(*w);
+        } else {
+            eprintln!("terrain.drainage: no window from {}, slopes keep neutral moisture", root.display());
+            self.failed = Some(*w);
+        }
+        self.pending = None;
+        texels
     }
 }
 
@@ -274,6 +297,90 @@ mod tests {
         assert_eq!(at(|x| 0.03 * x), 0.0); // an alluvial fan
         assert!(at(|x| 0.30 * x) > 0.99); // a mountain slope
         assert!(at(|x| -0.5 * x.abs()) > 0.9); // and its crest
+    }
+
+    /// Without pages there is no window: an all-zero texture would read as deep ground that falls
+    /// to the south-west. The failure is found once, not on every frame.
+    #[test]
+    fn without_pages_there_is_no_window() {
+        let p = stw_planet_shape::geodetic_to_ecef(40.656f64.to_radians(), (-111.79f64).to_radians(), 1500.0);
+        let mut d = Drainage::default();
+        for frame in 0..3 {
+            assert!(d.update(Path::new("/nonexistent"), p, frame).is_none());
+            assert!(d.window.is_none() && d.pending.is_none() && d.failed.is_some());
+        }
+    }
+
+    /// A rebuild that takes longer than the swap: replays wait for it, live flight does not.
+    #[test]
+    fn live_flight_does_not_wait_for_a_late_window() {
+        let p = stw_planet_shape::geodetic_to_ecef(40.656f64.to_radians(), (-111.79f64).to_radians(), 1500.0);
+        let new = Window::around(p, None);
+        let old = Window { i0: new.i0 - 2 * SNAP, ..new };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut d = Drainage { window: Some(old), live: true, pending: Some((new, 0, rx)), ..Default::default() };
+        let at = |d: &mut Drainage, frame| d.update(Path::new("/nonexistent"), p, frame);
+        assert!(at(&mut d, SWAP_FRAMES + 5).is_none());
+        assert_eq!(d.window, Some(old));
+        tx.send(vec![[7; 4]]).unwrap();
+        assert_eq!(at(&mut d, SWAP_FRAMES + 6), Some(vec![[7; 4]]));
+        assert_eq!(d.window, Some(new));
+        // a replay shows it on the same frame however long the build took
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut d = Drainage { window: Some(old), pending: Some((new, 0, rx)), ..Default::default() };
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let _ = tx.send(vec![[7; 4]]);
+        });
+        assert!(at(&mut d, SWAP_FRAMES - 1).is_none());
+        assert!(at(&mut d, SWAP_FRAMES).is_some());
+    }
+
+    /// Flight swaps one window for the next in a single frame. Where both are shown at full weight they
+    /// must agree, although each one cuts the streams that enter through its own edge.
+    #[test]
+    fn a_swap_keeps_the_ground_between_the_windows() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("no pages, skipped");
+            return;
+        };
+        let step = |a: f32, b: f32, x: f32| {
+            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        for (name, lat, lon) in [("Olympus", 40.656f64, -111.79f64), ("Big Cottonwood", 40.63, -111.66), ("Alta", 40.59, -111.60)] {
+            let p = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 1500.0);
+            let a = Window::around(p, None);
+            let ta = build(&store, a);
+            for (di, dj) in [(SNAP, 0), (0, SNAP), (-SNAP, 0), (0, -SNAP)] {
+                let tb = build(&store, Window { i0: a.i0 + di, j0: a.j0 + dj, ..a });
+                let edge = N as i64 / 10; // the shader fades to neutral here
+                let (mut wet, mut rest, mut n) = ([0u32; 3], 0i32, 0u32);
+                for y in 0..N as i64 {
+                    for x in 0..N as i64 {
+                        let (u, v) = (x - di, y - dj);
+                        if [x, y, u, v].iter().any(|c| !(edge..N as i64 - edge).contains(c)) {
+                            continue;
+                        }
+                        let (i, j) = ((y * N as i64 + x) as usize, (v * N as i64 + u) as usize);
+                        // slope_cover.slang's `wet` without its noise
+                        let w = [ta[i][0], tb[j][0]].map(|r| step(3.0, 7.5, r as f32 / 255.0 * 16.0));
+                        let d = (w[0] - w[1]).abs();
+                        for (k, t) in [0.02, 0.1, 0.5].iter().enumerate() {
+                            wet[k] += (d > *t) as u32;
+                        }
+                        for c in 1..4 {
+                            rest = rest.max((ta[i][c] as i32 - tb[j][c] as i32).abs());
+                        }
+                        rest = rest.max((ta[i + N * N][0] as i32 - tb[j + N * N][0] as i32).abs());
+                        n += 1;
+                    }
+                }
+                let pc = wet.map(|c| 100.0 * c as f32 / n as f32);
+                eprintln!("{name} ({di}, {dj}): wetness differs by over 0.02 / 0.1 / 0.5 on {:.3} / {:.3} / {:.3} % of {n} cells, other channels by at most {rest} of 255", pc[0], pc[1], pc[2]);
+                assert!(pc[1] < 0.5 && rest <= 2, "{name}: the ground jumps at a swap");
+            }
+        }
     }
 
     #[test]

@@ -685,7 +685,7 @@ pub struct Engine {
     pub height: u32,
     pub graph: FrameGraph,
     pub terrain: Arc<Terrain>,
-    tg: TerrainGpu,
+    pub tg: TerrainGpu,
     pub sel_params: SelectParams,
     /// Latest selection counters read back from the GPU.
     pub sel: SelCounters,
