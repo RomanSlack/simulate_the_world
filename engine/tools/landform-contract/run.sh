@@ -13,7 +13,8 @@ one() {
     if [ "$name" = self-test ]; then cp "$here/self_test.rs" "$d/main.rs"; else
         # Every way a lane may import site.rs becomes one shared module.
         sed -E '/^[[:space:]]*#\[path *= *"(\.\/)?site\.rs"\]/d; s/^([[:space:]]*)(pub(\([a-z]+\))? )?mod site;/\1#[allow(unused_imports)] use crate::site;/' "$2" > "$d/gen.rs"
-        printf '#![allow(dead_code)]\nmod site;\nmod contract;\nmod r#gen;\nfn main() { contract::main_for("%s", (r#gen::relief, r#gen::weight)) }\n' "$name" > "$d/main.rs"
+        raw=None; grep -qE "^ *pub fn raw\([a-z_]+: &Site, *[a-z_]+: \[u32; 4\]\) *-> *f32" "$d/gen.rs" && raw="Some(r#gen::raw)"
+        printf '#![allow(dead_code)]\nmod site;\nmod contract;\nmod r#gen;\nfn main() { contract::main_for("%s", (r#gen::relief, r#gen::weight, %s)) }\n' "$name" "$raw" > "$d/main.rs"
     fi
     cd "$d" || return 1
     nice -n 10 rustc --edition 2024 -C opt-level=0 -C debug-assertions=on main.rs -o o0 2> err0 & p=$!
@@ -21,7 +22,7 @@ one() {
     r=$?; wait $p || r=1
     if [ $r -ne 0 ]; then echo "$name: DOES NOT COMPILE"; grep -A6 '^error' err0 err3 | head -30; return 1; fi
     ./o0 dump bits > log 2>&1; ./o3 compare bits >> log 2>&1; ./o3 $mode >> log 2>&1
-    echo "== $name"; cat log
+    echo "== $name (raw: ${raw:-})"; cat log
 }
 if [ "$1" = --self-test ]; then one self-test; exit; fi
 for f in "$@"; do one "$(basename "$f" .rs)" "$(realpath "$f")"; done

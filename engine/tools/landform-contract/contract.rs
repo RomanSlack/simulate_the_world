@@ -6,7 +6,9 @@ use crate::site::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
-pub type Gen = (fn(&Site, [u32; 4]) -> Relief, fn(&Site) -> f32);
+/// `raw` is the height before the mean is taken out: form-sum blends it and takes one mean per cell.
+pub type Raw = fn(&Site, [u32; 4]) -> f32;
+pub type Gen = (fn(&Site, [u32; 4]) -> Relief, fn(&Site) -> f32, Option<Raw>);
 pub const SEED: [u32; 4] = [0x5EED, 54, 2026, 7];
 const FULL: f64 = 4_294_967_296.0;
 const UNIT: u32 = 14; // level-32 units per level-18 cell, log2
@@ -110,7 +112,7 @@ impl World {
 
 // ---------------------------------------------------------------- the checks
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Rule { SameBits, CellEdge, Jump, FaceEdge, ZeroMean, Finite, SmallChange, Ulp, FloatDecides, Panic, Address }
+pub enum Rule { SameBits, RawDiffers, CellEdge, Jump, FaceEdge, ZeroMean, Finite, SmallChange, Ulp, FloatDecides, Panic, Address }
 
 #[derive(Default)]
 pub struct Report { pub fails: Vec<(Rule, String)>, pub info: Vec<String> }
@@ -120,7 +122,8 @@ fn hex(s: &Site) -> String { format!("face {} i {:#x} j {:#x} {:?} elev {} grad 
 /// What reaches the ground: height, weight, loose debris, stone size.
 fn out(g: Gen, s: &Site) -> [f32; 4] {
     let (r, w) = ((g.0)(s, SEED), (g.1)(s));
-    [w * r.dh, w, w * r.loose, if w > 0.05 { r.d50 } else { 0.0 }]
+    let h = g.2.map_or(r.dh, |raw| raw(s, SEED) * s.face_fade());
+    [w * h, w, w * r.loose, if w > 0.05 { r.d50 } else { 0.0 }]
 }
 fn bits(g: Gen, s: &Site) -> [u32; 4] { let r = (g.0)(s, SEED); [r.dh, r.loose, r.d50, (g.1)(s)].map(f32::to_bits) }
 
@@ -220,6 +223,10 @@ pub fn check(g: Gen) -> Report {
         let turned = s0.iter().zip(&first).filter(|(s, f)| (g.0)(&Site { face: (s.face + 1) % 6, ..**s }, SEED).dh.to_bits() != f[0]).count();
         if active > 100 && turned * 2 < active { say(Rule::Address, 0.0, Ok((vec![(1.0, String::new())], 1)), "the cube face hardly changes the relief"); }
     }
+    if let Some(raw) = g.2 {
+        say(Rule::RawDiffers, 0.001, worst(400, |k| { let s = home[(k % wn) as usize].random(&mut Rng(k, 900));
+            vec![(((g.0)(&s, SEED).dh - zero_mean(&s, |p| raw(p, SEED))).abs(), hex(&s))] }), "relief().dh differs from zero_mean(raw), and only raw is built in, m");
+    }
     // 2. No step across cell edges: the change over one unit at the edge against its neighbours.
     for level in 17..=27u32 {
         say(if level == 18 { Rule::CellEdge } else { Rule::Jump }, JUMP, worst(wn, |k| { let w = &home[k as usize]; let r = &mut Rng(k, 1000 + level);
@@ -259,15 +266,18 @@ pub fn check(g: Gen) -> Report {
     for real in [false, true] {
         say(Rule::ZeroMean, 0.02, worst(32.min(inner), |k| { let w = &home[k as usize]; let r = &mut Rng(k, 4000);
             let (i0, j0) = (w.i >> UNIT << UNIT, w.j >> UNIT << UNIT);
-            let mid = w.at(i0 + 8192, j0 + 8192);
+            let mid = Site { curv: [0.0; 2], ..w.at(i0 + 8192, j0 + 8192) }; // a plane
             let (mut m, mut q) = (0.0f64, 0.0f64);
             for c in 0..1024u32 {
                 let (i, j) = (i0 + (c % 32) * 512 + (r.n() >> 23), j0 + (c / 32) * 512 + (r.n() >> 23));
-                let s = if real { w.at(i, j) } else { Site { i, j, ..mid } };
-                let h = f64::from((g.0)(&s, SEED).dh); m += h / 1024.0; q += h * h / 1024.0;
+                let s = if real { w.at(i, j) } else { mid.moved(i as i32 - mid.i as i32, j as i32 - mid.j as i32) };
+                let h = f64::from(match g.2 { Some(raw) if real => raw(&s, SEED), _ => (g.0)(&s, SEED).dh }); m += h / 1024.0; q += h * h / 1024.0;
             }
+            if let (true, Some(raw)) = (real, g.2) { for k in 0..64u32 { // the 64 places of site::zero_mean
+                m -= f64::from(raw(&w.at(i0 + (k << 8 | (k * 27 & 63) << 2 | 2), j0 + ((k * 19 & 63) << 8 | (k * 45 & 63) << 2 | 2)), SEED)) / 64.0;
+            } }
             if real { let mut t = rms.lock().unwrap(); t.0 += q; t.1 += 1; }
-            vec![((m.abs() - 0.1 * q.sqrt()).max(0.0) as f32, format!("mean {m:.3} rms {:.3} {}", q.sqrt(), hex(&mid)))] }), if real { "mean of a cell beyond 10% of its rms, real fields, m" } else { "mean of a cell beyond 10% of its rms, level fields, m" });
+            vec![((m.abs() - 0.1 * q.sqrt()).max(0.0) as f32, format!("mean {m:.3} rms {:.3} {}", q.sqrt(), hex(&mid)))] }), if real { "mean of a cell beyond 10% of its rms, real fields, m" } else { "mean of a cell beyond 10% of its rms, on a plane, m" });
     }
     // 6. Fields: no jump, small changes stay small, one unit in the last place does nothing.
     for (f, name) in FIELDS.iter().enumerate() {

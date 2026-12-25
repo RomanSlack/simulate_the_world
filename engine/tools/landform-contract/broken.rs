@@ -36,16 +36,22 @@ fn absolute(s: &Site, k: [u32; 4]) -> Relief { dh(good(s, k).dh + 0.1 * s.face_f
 fn edge_panic(s: &Site, k: [u32; 4]) -> Relief { let (i, _) = s.cell(20); if i == 0 { panic!("attempt to subtract with overflow") } good(s, k) }
 fn no_seed(s: &Site, _: [u32; 4]) -> Relief { good(s, [1, 2, 3, 4]) }
 fn no_face(s: &Site, k: [u32; 4]) -> Relief { good(&Site { face: 0, ..*s }, k) }
+fn good_raw(s: &Site, k: [u32; 4]) -> Relief { dh(zero_mean(s, |p| raw(p, k))) }
+fn bench(s: &Site, _: [u32; 4]) -> f32 { (s.elev / 9.0).sin() }
+/// Sized by one edge of the cell instead of by its width: joined on a square metric only.
+fn long_stamp(s: &Site, k: [u32; 4]) -> Relief { dh(zero_mean(s, |p| { let r = 1.5 * p.metric[0][0].hypot(p.metric[0][1]) / 4.0; let mut h = 0.0; for (i, j) in p.around(L) { let d = p.from_cell(L, i, j); let q = 1.0 - d[0].hypot(d[1]) / r; if q > 0.0 { h += q.sqrt() * (unit(hash(k, p.face, L, i, j, 1)[0]) - 0.5) } } h })) }
 fn over(s: &Site) -> f32 { s.slope() * 2.0 }
 fn sharp(s: &Site) -> f32 { if s.slope() > 0.4 { 1.0 } else { 0.0 } }
-pub const CASES: [(&str, Gen, &[Rule]); 22] = [
-    ("good", (good, w), &[]), ("state", (state, w), &[SameBits]), ("build", (build, w), &[]), ("edge18", (edge18, w), &[CellEdge]),
-    ("cut_off", (cut_off, w), &[Jump]), ("lifted", (lifted, w), &[ZeroMean]), ("held", (held, w), &[ZeroMean]), ("seam", (seam, w), &[FaceEdge]),
-    ("level", (level, w), &[Finite]), ("dry", (dry, w), &[Finite]), ("steep", (steep, w), &[Finite]), ("decides", (decides, w), &[FloatDecides]),
-    ("step_area", (step_area, w), &[FloatDecides]), ("phase", (phase, w), &[SmallChange, Ulp]), ("absolute", (absolute, w), &[Ulp]),
-    ("edge_panic", (edge_panic, w), &[Panic]), ("no_seed", (no_seed, w), &[Address]), ("no_face", (no_face, w), &[Address]),
-    ("over", (good, over), &[Finite]), ("sharp", (good, sharp), &[FloatDecides, Jump]),
-    ("debris", (debris, w), &[Jump, FloatDecides]), ("stones", (stones, w), &[FloatDecides]),
+pub const CASES: [(&str, Gen, &[Rule]); 26] = [
+    ("good", (good, w, None), &[]), ("state", (state, w, None), &[SameBits]), ("build", (build, w, None), &[]), ("edge18", (edge18, w, None), &[CellEdge]),
+    ("cut_off", (cut_off, w, None), &[Jump]), ("lifted", (lifted, w, None), &[ZeroMean]), ("held", (held, w, None), &[ZeroMean]), ("seam", (seam, w, None), &[FaceEdge]),
+    ("level", (level, w, None), &[Finite]), ("dry", (dry, w, None), &[Finite]), ("steep", (steep, w, None), &[Finite]), ("decides", (decides, w, None), &[FloatDecides]),
+    ("step_area", (step_area, w, None), &[FloatDecides]), ("phase", (phase, w, None), &[SmallChange, Ulp]), ("absolute", (absolute, w, None), &[Ulp]),
+    ("edge_panic", (edge_panic, w, None), &[Panic]), ("no_seed", (no_seed, w, None), &[Address]), ("no_face", (no_face, w, None), &[Address]),
+    ("over", (good, over, None), &[Finite]), ("sharp", (good, sharp, None), &[FloatDecides, Jump]),
+    ("good_raw", (good_raw, w, Some(raw)), &[]), ("raw_differs", (good, w, Some(raw)), &[RawDiffers]),
+    ("raw_held", (seam, w, Some(bench)), &[RawDiffers]), ("long_stamp", (long_stamp, w, None), &[Jump]),
+    ("debris", (debris, w, None), &[Jump, FloatDecides]), ("stones", (stones, w, None), &[FloatDecides]),
 ];
 fn debris(s: &Site, k: [u32; 4]) -> Relief { Relief { loose: if s.elev % 3.0 > 1.5 { 0.2 } else { 0.0 }, ..good(s, k) } }
 fn stones(s: &Site, k: [u32; 4]) -> Relief { Relief { d50: if s.slope() > 0.5 { 0.3 } else { 0.1 }, ..good(s, k) } }
