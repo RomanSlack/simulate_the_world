@@ -57,13 +57,24 @@ float3 sun_height_k(float3 p)
 {
     if (rp.sun_h_info.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
+    float h = rp.sun_h_info.y + dot(p, 2.0 * rp.camera.xyz + p) / (length(p + rp.camera.xyz) + rp.sun_h_info.w);
     float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
     uint i = min(uint(x), 14u);
     return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+
+// What is left of a finished shade (sun plus sky in terrain units, `share` of its luminance from
+// the sun) with the sun at `vis` and the sky at `sky`. Per channel: a scalar share left the low
+// sun's orange on grass and leaves in shadow and after sunset (time-slider-0006).
+float3 relight(float share, float vis, float3 sky)
+{
+    const float3 yw = float3(0.2126, 0.7152, 0.0722);
+    float3 a = rp.sun_w.rgb * (share / max(dot(rp.sun_w.rgb, yw), 1e-6));
+    float3 b = rp.sky_w.rgb * ((1.0 - share) / max(dot(rp.sky_w.rgb, yw), 1e-6));
+    return (a * vis + b * sky) / max(a + b, float3(1e-6));
+}
 #define DUFF_FRAME rp
 #include "../../../layers/ground-litter/shaders/stand_density.slang"
 #undef DUFF_FRAME
@@ -403,7 +414,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
             float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
-            return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
+            return float4(tr.rgb * relight(saturate(tr.a - 1.0), v, ambient) * rp.scale.rgb, 1.0);
         }
     }
     // Approximate forward transmission below a crown with the same
@@ -424,7 +435,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vis = rp.scale.w > .5 ? sunlight : 1.0;
         float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
-        return float4(blade * lerp(root_access, vis, saturate(gb.g)) * rp.scale.rgb, 1.0);
+        return float4(blade * relight(saturate(gb.g), vis, root_access) * rp.scale.rgb, 1.0);
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
@@ -449,7 +460,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (gb.r > 0.0)
             {
                 float share = saturate(gb.g / gb.r);
-                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access, vis, share);
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * relight(share, vis, root_access);
                 lit = lerp(lit, blades, gb.r);
             }
             return float4(lit * rp.scale.rgb, 1.0);
@@ -896,7 +907,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
-        f = lerp(f, float3(1.0, 1.0, 1.0) * lerp(root_access, vb, share), saturate(gb.r));
+        f = lerp(f, relight(share, vb, root_access), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
