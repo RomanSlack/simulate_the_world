@@ -330,8 +330,9 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float still_depth = level - bed_h;
     float edge = min(.02, max(.002, .6 * fwidth(still_depth))) + .002 * foot;
     // A tarn's lidar surface is the water of the survey day. Ground below it is not lake bed
-    // but the slope under the outlet, which the seasonal level must not flood.
-    if (b.level.z < .5 && b.level.y > 0.0 && still_depth > b.level.y + .35 && t_fine < 1.0)
+    // but the slope under the outlet, in any month. Twin of LakeBody::is_spill: tarns have a
+    // steep synthesized bed, Utah Lake's flat one may lie deeper.
+    if (b.level.z < .5 && b.bed.x > .05 && still_depth > max(b.level.y, 0.0) + .35 && t_fine < 1.0)
         discard;
     float wet_px = smoothstep(-edge, edge, still_depth);
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
