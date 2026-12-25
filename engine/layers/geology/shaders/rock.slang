@@ -713,10 +713,7 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
     float3 n;
     if (tn.w > 0.5)
-    {
-        n = normalize(tn.xyz * 2.0 - 1.0);
-        n = dot(n, p) > 0.0 ? -n : n; // facing the camera
-    }
+        n = normalize(tn.xyz * 2.0 - 1.0); // may face slightly away on a ridge: never negate it (the resolve does not)
     else
         n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
