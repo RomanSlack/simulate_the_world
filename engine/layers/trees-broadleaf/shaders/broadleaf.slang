@@ -4,12 +4,13 @@
 // sky)), a = 1 + the direct share of the shade (the resolve applies light.sun_vis to it).
 // No `continue` or `break` in loops (they hung the L40S, docs/STATUS.md).
 
-#include "../../weather/shaders/crown.slang"
+#include "../../plant-motion/shaders/sway.slang"
+#include "aspen.slang"
 
 struct Frame
 {
     float4x4 view_proj; // camera-relative ECEF -> clip (rotation + reversed-Z projection)
-    float4 enu_e;       // xyz anchor ENU axes in ECEF, e.w/n.w filtered wind (m/s)
+    float4 enu_e;       // xyz anchor ENU axes in ECEF
     float4 enu_n;
     float4 enu_u;
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
@@ -17,7 +18,7 @@ struct Frame
     float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
     float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: 1 = broadleaf species are bare
     float4 plant_snow;  // load, east/north wind in m/s, thaw
-    float4 crown_gust[2];
+    float4 wind_field[WIND_ROWS]; // layers/wind
 };
 
 struct Arch
@@ -61,6 +62,7 @@ struct VOut
     nointerpolation uint arch : ARCH;
     nointerpolation float scale : TREE_SCALE;
     nointerpolation float3 rot : ROT; // yaw and inverse horizontal stretch
+    float2 motion : MOTION;            // NDC, this frame to the last (vis.motion)
 };
 
 float3 yaw(float3 v, float2 r)
@@ -86,7 +88,14 @@ VOut tree_vs(VIn i)
     float2 rot = i.iarch == 0xffffffffu ? float2(1.0, 0.0) : i.irot;
     float3 local = i.pos;
     float spread = length(rot);
-    if (spread > 1.001)
+    // A thinned aspen stem (pass.rs) is wider as a whole, as leaves.slang draws its leaves.
+    bool thinned = spread > 1.001 && i.iarch != 0xffffffffu && uint(archs[i.iarch].crown_r.w) == SP_ASPEN;
+    if (thinned)
+    {
+        rot /= spread;
+        local.xy *= spread;
+    }
+    if (spread > 1.001 && !thinned)
     {
         // Grow the outer branches while keeping the bole at its original diameter.
         rot /= spread;
@@ -94,7 +103,7 @@ VOut tree_vs(VIn i)
     }
     // Each crown favours one open side. Vary the pitch of its limbs and
     // the lean of the bole together across mesh levels and shadow casters.
-    if (spread > 1.001)
+    if (spread > 1.001 && !thinned)
     {
         float2 bias = float2(i.iseed & 255u, (i.iseed >> 8) & 255u) / 255.0 - .5;
         float pitch = float((i.iseed >> 16) & 255u) / 255.0;
@@ -114,23 +123,48 @@ VOut tree_vs(VIn i)
         local.z -= .12 * overhang * smoothstep(.4, 1.8, local.z) * retention(float3(radial.xy, 0.0));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
-    // One bend field for wood, sprays and shadow casters. The squared
-    // height term pins both position and slope at each rooted base.
-    // Canopy tiles store measured height above ground in uv.x, and their
-    // positions are already ECEF. Use mean compliance at shared tile edges.
+    // One motion for wood, sprays and shadow casters (layers/plant-motion). Canopy tiles store
+    // measured height above ground in uv.x and are already ECEF; they move with a mean stem so
+    // that shared tile edges stay closed.
     bool patchVertex = i.iarch == 0xffffffffu;
-    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-    float height = max(0., patchVertex ? i.uv.x : local.z * i.ipos.w);
-    float flex = patchVertex ? .0016 : .0012 + .0008 * (float(i.iseed & 255u) / 255.);
-    float3 root = patchVertex ? w - height * fr.enu_u.xyz :
-        i.ipos.x * fr.enu_e.xyz + i.ipos.y * fr.enu_n.xyz + i.ipos.z * fr.enu_u.xyz;
-    float2 bend = crown_pressure(root, fr.crown_gust) * air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
+    float3 root, off;
+    float tall = 18.0;
+    float4 rnd = float4(0.5, 0.5, 0.0, 0.0);
+    bool conifer = true;
     if (patchVertex)
-        w += bend.x * fr.enu_e.xyz + bend.y * fr.enu_n.xyz;
+    {
+        float height = max(0., i.uv.x);
+        root = w - height * fr.enu_u.xyz;
+        off = float3(0.0, 0.0, height);
+    }
     else
-        w.xy += bend;
-    float3 e = patchVertex ? w : w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    {
+        root = i.ipos.x * fr.enu_e.xyz + i.ipos.y * fr.enu_n.xyz + i.ipos.z * fr.enu_u.xyz;
+        off = w - i.ipos.xyz;
+        Arch a = archs[i.iarch];
+        tall = max((a.crown_c.z + a.crown_r.z) * i.ipos.w, 0.5);
+        conifer = uint(specs[uint(a.crown_r.w)].refl.w) == 4u;
+        rnd = float4(h01(i.iseed), h01(i.iseed + 1u), h01(i.iseed + 2u), h01(i.iseed + 3u));
+    }
+    float4 air = wind_pair(fr.wind_field, root, conifer ? 0.9 : 1.2);
+    float3 sway = tree_sway_in(fr.wind_field, 0u, air.xy, off, tall, rnd, conifer);
+    float3 swayed = tree_sway_in(fr.wind_field, 1u, air.zw, off, tall, rnd, conifer);
+    float3 e, was;
+    if (patchVertex)
+    {
+        e = w + sway.x * fr.enu_e.xyz + sway.y * fr.enu_n.xyz + sway.z * fr.enu_u.xyz;
+        was = w + swayed.x * fr.enu_e.xyz + swayed.y * fr.enu_n.xyz + swayed.z * fr.enu_u.xyz;
+        w = e;
+    }
+    else
+    {
+        float3 b = w + swayed;
+        w += sway;
+        e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+        was = b.x * fr.enu_e.xyz + b.y * fr.enu_n.xyz + b.z * fr.enu_u.xyz;
+    }
     o.pos = mul(fr.view_proj, float4(e, 1.0));
+    o.motion = object_motion(fr.view_proj, e, was);
     o.lp = i.pos;
     o.scale = i.ipos.w;
     o.n = yaw(i.nrm, rot);
@@ -379,15 +413,17 @@ float spray_cover(float wn)
 struct FsOut
 {
     float4 shade : SV_Target0;
+    float2 motion : SV_Target1;
 };
 
-FsOut pack(float3 direct, float3 sky)
+FsOut pack(float3 direct, float3 sky, float2 motion)
 {
     FsOut o;
     float3 t = direct + sky;
     float ld = dot(direct, float3(0.25, 0.6, 0.15));
     float lt = max(dot(t, float3(0.25, 0.6, 0.15)), 1e-8);
     o.shade = float4(t, 1.0 + saturate(ld / lt));
+    o.motion = motion;
     return o;
 }
 
@@ -467,7 +503,7 @@ FsOut canopy_fs(VOut i)
     }
     float sun_path = exp(-1.58 * (1.0 - access) / max(fr.sun.z, .25));
     return pack(rho * fr.sun_w.rgb * light * i.uv.y * sun_path,
-                rho * fr.sky_w.rgb * (0.16 + 0.84 * access));
+                rho * fr.sky_w.rgb * (0.16 + 0.84 * access), i.motion);
 }
 
 [shader("fragment")]
@@ -665,7 +701,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         direct = lerp(direct, snow_sun, cap);
         sky = lerp(sky, snow_sky, cap);
     }
-    return pack(direct, sky);
+    return pack(direct, sky, i.motion);
 }
 
 // A continuous field in each tree's own coordinates. No cylinder seam
@@ -752,6 +788,18 @@ FsOut bark_fs(VOut i)
     float depth = .32 + .68*s.bark.w;
     float split = plate.x * (.8 + .38 * weather) + .76*chip.x;
     float relief = depth * (.0017 * plate.y - .004 * split + .00125 * grain);
+    bool white = s.bark.w < 0.0;
+    float4 aspen = float4(0.0, 0.0, 0.0, 0.0);
+    if (white)
+    {
+        float r = max(float(i.meta) * 0.001 * i.scale, 0.002);
+        float n1 = wood_noise(p * float3(5.0, 5.0, 2.2), i.seed + 5u);
+        float n2 = fp < 0.03 ? wood_noise(p * float3(55.0, 55.0, 30.0), i.seed + 9u) : 0.0;
+        aspen = aspen_bark(uv, r, p.z, fp, n1, n2, i.seed);
+        relief = aspen.w;
+        split = 0.0;
+        grain = n2;
+    }
     // Screen derivatives of physical height mapped back to a surface gradient.
     float3 a1 = cross(dy, n), axis_y = cross(n, dx);
     float det = dot(dx, a1);
@@ -760,6 +808,13 @@ FsOut bark_fs(VOut i)
     float wood = .90 + .20 * h01(i.seed + 3u);
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
+    if (white)
+    {
+        alb = aspen.rgb * wood;
+        // Dead stems weather grey and lose their bark in plates.
+        if (dead_stem(i.seed, i.scale))
+            alb = lerp(alb * float3(0.66, 0.66, 0.65), float3(0.15, 0.135, 0.115), smoothstep(0.05, 0.22, wood_noise(p * float3(3.0, 3.0, 0.9), i.seed + 21u)));
+    }
     bool bare = snag(i.seed);
     if (bare)
     {
@@ -820,5 +875,5 @@ FsOut bark_fs(VOut i)
     wet += (.32 - .14 * wet) * soil;
     direct *= 1.0 - wet;
     sky *= 1.0 - wet;
-    return pack(direct, sky);
+    return pack(direct, sky, i.motion);
 }
