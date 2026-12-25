@@ -892,6 +892,7 @@ impl Shared {
 }
 
 fn write_tex(gpu: &GpuContext, t: &wgpu::Texture, n: u32, bpp: u32, data: &[u8]) {
+    let _s = stw_render_core::spikes::section("grass.write_tex");
     gpu.queue.write_texture(
         t.as_image_copy(),
         data,
