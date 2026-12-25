@@ -172,6 +172,19 @@ def cell_metres(level, face, i, j):
     return float(dist(la0, lo0, la1, lo1)), float(dist(la0, lo0, la2, lo2))
 
 
+def axis_cos(level, face, i, j):
+    """Cosine of the angle between the i and the j axis on the ground around (i, j): cube cells are
+    skewed, 105 degrees at the Wasatch."""
+    la, lo = cell_latlon(face, level, np.array([i, i + 1, i]), np.array([j, j, j + 1]))
+    x, y = (lo[1:] - lo[0]) * np.cos(np.radians(la[0])), la[1:] - la[0]
+    return float((x[0] * x[1] + y[0] * y[1]) / (np.hypot(x[0], y[0]) * np.hypot(x[1], y[1])))
+
+
+def slope_deg(gx, gy, c):
+    """Slope (degrees) from the height gradients along the cell axes, c = axis_cos."""
+    return np.degrees(np.arctan(np.sqrt((gx * gx + gy * gy - 2.0 * c * gx * gy) / (1.0 - c * c))))
+
+
 HEIGHT_LEVELS = {}
 
 
@@ -216,7 +229,7 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
                 b = (h.shape[0] - PAGE) // 2
                 gx = (h[b:b + PAGE, b + 1:b + PAGE + 1] - h[b:b + PAGE, b - 1:b + PAGE - 1]) / (2 * dx)
                 gy = (h[b + 1:b + PAGE + 1, b:b + PAGE] - h[b - 1:b + PAGE - 1, b:b + PAGE]) / (2 * dy)
-                s = np.degrees(np.arctan(np.hypot(gx, gy)))  # [j][i]
+                s = slope_deg(gx, gy, axis_cos(L, face, pi * PAGE + 32, pj * PAGE + 32))  # [j][i]
                 q = s.copy()
                 st = int(round(CURV_M / dx))
                 if 1 <= st <= b:
@@ -273,12 +286,12 @@ def sub_q16(q, r, cells):
     return qc.repeat(16 // r, 2).repeat(16 // r, 3)
 
 
-def page_q(h, dx, dy):
+def page_q(h, dx, dy, c_ij):
     """Slope + CONV_W x convexity (deg) of a height page's 64 x 64 samples."""
     b = (h.shape[0] - PAGE) // 2
     gx = (h[b:b + PAGE, b + 1:b + PAGE + 1] - h[b:b + PAGE, b - 1:b + PAGE - 1]) / (2 * dx)
     gy = (h[b + 1:b + PAGE + 1, b:b + PAGE] - h[b - 1:b + PAGE - 1, b:b + PAGE]) / (2 * dy)
-    s = np.degrees(np.arctan(np.hypot(gx, gy)))
+    s = slope_deg(gx, gy, c_ij)
     st = int(round(CURV_M / dx))
     if 1 <= st <= b:
         c = h[b:b + PAGE, b:b + PAGE]
@@ -306,7 +319,7 @@ def lidar_page_cells(face, ci0, cj0, ni, nj, lidar_pages):
         r = 1 << (L - L_FIELD)
         cells = PAGE // r
         dx, dy = cell_metres(L, face, pi * PAGE + 32, pj * PAGE + 32)
-        q16 = sub_q16(page_q(h, dx, dy), r, cells)
+        q16 = sub_q16(page_q(h, dx, dy, axis_cos(L, face, pi * PAGE + 32, pj * PAGE + 32)), r, cells)
         fi0, fj0 = pi * cells - ci0, pj * cells - cj0
         jj, ii = np.arange(cells) + fj0, np.arange(cells) + fi0
         for a, cj in enumerate(jj):
@@ -688,8 +701,9 @@ def main():
     la2, lo2 = cell_latlon(face, L_FIELD, ci0 + ni // 2, cj0 + nj // 2 + 1)
     ei = np.array([(lo1 - lo) * np.cos(np.radians(la)), la1 - la]); ei /= np.linalg.norm(ei)
     ej = np.array([(lo2 - lo) * np.cos(np.radians(la)), la2 - la]); ej /= np.linalg.norm(ej)
-    ge = gxm * ei[0] + gym * ej[0]  # dh/d(east), dh/d(north)
-    gn = gxm * ei[1] + gym * ej[1]
+    inv = np.linalg.inv(np.stack([ei, ej]))  # the axes are skewed
+    ge = inv[0, 0] * gxm + inv[0, 1] * gym  # dh/d(east), dh/d(north)
+    gn = inv[1, 0] * gxm + inv[1, 1] * gym
     nrm = np.stack([-ge, -gn, np.ones_like(ge)], -1)
     nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
     el, az = np.radians(63.0), np.radians(118.0)
