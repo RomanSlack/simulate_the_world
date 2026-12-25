@@ -539,7 +539,7 @@ impl TreesBroadleaf {
         let mut leaf_archs = Vec::new();
         let crowns = library();
         let clock = std::time::Instant::now();
-        let light = crate::light::table(&crowns, std::env::var("STW_CROWN_LIGHT").as_deref() != Ok("0"));
+        let light = crate::light::table(&crowns, std::env::var("STW_CROWN_LIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0));
         eprintln!("trees-broadleaf: crown light table ({:.0} KB) in {:.0} ms", light.len() as f64 * 0.016, clock.elapsed().as_secs_f64() * 1e3);
         for c in crowns {
             let a = &c.arch;

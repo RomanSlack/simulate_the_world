@@ -25,13 +25,13 @@ fn local_access(l: &Leaf) -> f32 {
     0.44 * t(d, 16) + 0.12 * (t(c, 16) + t(c, 24) + t(d, 0) + t(d, 8)) + 0.08 * t(d, 24)
 }
 
-/// `on` false: a table that leaves the shader on its old terms.
-pub fn table(crowns: &[Crown], on: bool) -> Vec<[f32; 4]> {
+/// `on`: 0 leaves the shader on its old terms, 1 and 2 are the variants of ADR 0188.
+pub fn table(crowns: &[Crown], on: f32) -> Vec<[f32; 4]> {
     let mut out = vec![[0.0; 4]; CELLS + STRIDE * crowns.len()];
-    if !on {
+    if on <= 0.0 {
         return out;
     }
-    out[0][0] = 1.0;
+    out[0][0] = on;
     let k = &cl::BROAD;
     for (i, row) in cl::hot(k, PHOTONS, 9, SEED).iter().flatten().enumerate() {
         out[1 + i] = *row;
@@ -67,5 +67,7 @@ pub fn table(crowns: &[Crown], on: bool) -> Vec<[f32; 4]> {
             out[base + 80 + cell * 3 + 2] = Vec4::splat(mean[cell][0] / mean[cell][1]).to_array();
         }
     }
+    // An empty cell would be 0 / 0.
+    assert!(out.iter().flatten().all(|v| v.is_finite()), "crown light table");
     out
 }

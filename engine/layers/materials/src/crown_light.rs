@@ -261,15 +261,29 @@ fn trace(k: &Kind, tau: f32, dome: bool, photons: usize, seed: u64) -> (Cells, V
     (sum, area, caught, out)
 }
 
+/// `f(0)` to `f(n - 1)` in order, on at most four threads.
+fn spread<T: Send>(n: u64, f: impl Fn(u64) -> T + Sync) -> Vec<T> {
+    let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    let size = n.div_ceil(4).max(1) as usize;
+    std::thread::scope(|s| {
+        for (k, part) in out.chunks_mut(size).enumerate() {
+            let f = &f;
+            s.spawn(move || {
+                for (i, o) in part.iter_mut().enumerate() {
+                    *o = Some(f((k * size + i) as u64));
+                }
+            });
+        }
+    });
+    out.into_iter().flatten().collect()
+}
+
 /// Mean of `crowns` generated crowns, `photons` each.
 pub fn field(k: &Kind, tau: f32, dome: bool, photons: usize, crowns: u64, seed: u64) -> Field {
     let mut sum: Cells = vec![[[0.0; 3]; ORDERS]; N_RHO * N_MU];
     let mut area = vec![0.0f64; N_RHO * N_MU];
     let (mut caught, mut leaves) = (0.0, [0.0f64; ORDERS]);
-    let parts: Vec<_> = std::thread::scope(|s| {
-        let h: Vec<_> = (0..crowns).map(|c| s.spawn(move || trace(k, tau, dome, photons, seed.wrapping_mul(0x9e37_79b9).wrapping_add(c * 7919 + tau.to_bits() as u64)))).collect();
-        h.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let parts = spread(crowns, |c| trace(k, tau, dome, photons, seed.wrapping_mul(0x9e37_79b9).wrapping_add(c * 7919 + tau.to_bits() as u64)));
     for (s, a, c, o) in parts {
         for (x, y) in sum.iter_mut().flatten().flatten().zip(s.iter().flatten().flatten()) {
             *x += y;
@@ -307,48 +321,41 @@ pub type Hot = [[[f32; 4]; 7]; 8];
 
 pub fn hot(k: &Kind, rays: usize, crowns: u64, seed: u64) -> Hot {
     let mut n = vec![[0u32; 2]; 8 * 7 * 4];
-    let parts: Vec<_> = std::thread::scope(|s| {
-        let h: Vec<_> = (0..crowns)
-            .map(|c| {
-                s.spawn(move || {
-                    let tau = [2.0, 4.0, 6.0][c as usize % 3];
-                    let mut rng = Rng(seed + c * 104_729);
-                    let crown = Crown::new(k, tau, &mut rng);
-                    let mut n = vec![[0u32; 2]; 8 * 7 * 4];
-                    let depth = |p: V, d: V| {
-                        let b = dot(p, d);
-                        let c = dot(p, p) - 1.0;
-                        if c >= 0.0 { 0.0 } else { tau * ((b * b - c).sqrt() - b) }
-                    };
-                    for _ in 0..rays {
-                        let i = ((rng.f() * crown.discs.len() as f32) as usize).min(crown.discs.len() - 1);
-                        let (c, a) = crown.discs[i];
-                        let (u, v) = frame(a);
-                        let (s, t) = (k.leaf * rng.f().sqrt(), 2.0 * PI * rng.f());
-                        let p = add(add(c, u, s * t.cos()), v, s * t.sin());
-                        let e = rng.sphere();
-                        // seen area is what the eye projects
-                        if rng.f() > dot(a, e).abs() || crown.hit(p, e, i as u32, true).is_some() {
-                            continue;
-                        }
-                        let te = depth(p, e);
-                        let y = (0..3).take_while(|&j| te >= HOT_TE[j + 1]).count();
-                        let (u, v) = frame(e);
-                        for (x, deg) in HOT_DEG.iter().enumerate() {
-                            let (th, ph) = (deg.to_radians(), 2.0 * PI * rng.f());
-                            let l = add(add(e.map(|q| q * th.cos()), u, th.sin() * ph.cos()), v, th.sin() * ph.sin());
-                            let ts = depth(p, l);
-                            let z = (0..6).take_while(|&j| ts >= HOT_TS[j + 1]).count();
-                            let q = &mut n[(x * 7 + z) * 4 + y];
-                            q[0] += 1;
-                            q[1] += (crown.hit(p, l, i as u32, true).is_none()) as u32;
-                        }
-                    }
-                    n
-                })
-            })
-            .collect();
-        h.into_iter().map(|h| h.join().unwrap()).collect()
+    let parts = spread(crowns, |c| {
+        let tau = [2.0, 4.0, 6.0][c as usize % 3];
+        let mut rng = Rng(seed + c * 104_729);
+        let crown = Crown::new(k, tau, &mut rng);
+        let mut n = vec![[0u32; 2]; 8 * 7 * 4];
+        let depth = |p: V, d: V| {
+            let b = dot(p, d);
+            let c = dot(p, p) - 1.0;
+            if c >= 0.0 { 0.0 } else { tau * ((b * b - c).sqrt() - b) }
+        };
+        for _ in 0..rays {
+            let i = ((rng.f() * crown.discs.len() as f32) as usize).min(crown.discs.len() - 1);
+            let (c, a) = crown.discs[i];
+            let (u, v) = frame(a);
+            let (s, t) = (k.leaf * rng.f().sqrt(), 2.0 * PI * rng.f());
+            let p = add(add(c, u, s * t.cos()), v, s * t.sin());
+            let e = rng.sphere();
+            // seen area is what the eye projects
+            if rng.f() > dot(a, e).abs() || crown.hit(p, e, i as u32, true).is_some() {
+                continue;
+            }
+            let te = depth(p, e);
+            let y = (0..3).take_while(|&j| te >= HOT_TE[j + 1]).count();
+            let (u, v) = frame(e);
+            for (x, deg) in HOT_DEG.iter().enumerate() {
+                let (th, ph) = (deg.to_radians(), 2.0 * PI * rng.f());
+                let l = add(add(e.map(|q| q * th.cos()), u, th.sin() * ph.cos()), v, th.sin() * ph.sin());
+                let ts = depth(p, l);
+                let z = (0..6).take_while(|&j| ts >= HOT_TS[j + 1]).count();
+                let q = &mut n[(x * 7 + z) * 4 + y];
+                q[0] += 1;
+                q[1] += (crown.hit(p, l, i as u32, true).is_none()) as u32;
+            }
+        }
+        n
     });
     for p in parts {
         for (a, b) in n.iter_mut().zip(p) {

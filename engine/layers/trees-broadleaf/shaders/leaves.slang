@@ -308,12 +308,16 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
         // What the other leaves of the crown scatter, their gloss (0.02) included.
         float3 wl = min(lerp(s.refl.rgb + s.trans.rgb, season.refl + season.trans, season.turned) + 0.02, 0.95);
         float3 rho_g = lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w);
-        float3 ground = rho_g * 0.75 * (mix_r * fg.on(face, wl) + mix_t * fg.on(-face, wl));
-        o.fill_sun.rgb = near * fr.sun_w.rgb * (wl * (mix_r * fs.on(face, wl) + mix_t * fs.on(-face, wl)) + ground * max(fr.sun.z, 0.0));
-        o.fill_sky.rgb = near * fr.sky_w.rgb * (mix_r * fk.on(face, wl) + mix_t * fk.on(-face, wl) + ground);
+        // The ground under and beside a crown lies half in its own shadow.
+        float3 ground = rho_g * (mix_r * fg.on(face, wl) + mix_t * fg.on(-face, wl));
+        float ground_lit = light_tab[0].x > 1.5 ? 0.45 : 0.75;
+        o.fill_sun.rgb = near * fr.sun_w.rgb * (wl * (mix_r * fs.on(face, wl) + mix_t * fs.on(-face, wl)) + ground * (ground_lit * max(fr.sun.z, 0.0)));
+        o.fill_sky.rgb = near * fr.sky_w.rgb * (mix_r * fk.on(face, wl) + mix_t * fk.on(-face, wl) + ground * 0.75);
         o.fill_sun.w = 1.0;
         o.fill_sky.w = 0.62 + 0.38 * face.z;
-        o.light.y = min(near * fk.first(face), 1.0);
+        // Gloss mirrors the sky that lies the other way, so it asks for that side of the crown.
+        float3 mirror = 2.0 * dot(face, se) * face - se;
+        o.light.y = min(near * fk.first(light_tab[0].x > 1.5 ? mirror : face), 1.0);
     }
     return o;
 }
