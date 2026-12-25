@@ -99,6 +99,12 @@ float alp_noise2(float2 m, float2 scale, uint seed)
     return lerp(lerp(a, b, u.x), lerp(d, e, u.x), u.y) * 2.0 - 1.0;
 }
 
+float alp_groove(float2 m, float2 scale, uint seed, float keep)
+{
+    if (keep <= 0.0) return 0.0;
+    return alp_noise2(m, scale, seed) * keep;
+}
+
 // One size class of talus: the nearest block of a jittered lattice of 2^w units.
 // Returns the block's face normal, and in w the distance to its edge in cells (< 0: no block).
 float4 alp_block(int3 q, float3 sub, uint w, uint seed, float3 ns, float fill, out float tone)
@@ -402,9 +408,9 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             {
                 float4 ac = A.flow[(j + 2) & 3];
                 float along = A.flow[j].w + dot(A.flow[j].xyz, p), across = ac.w + dot(ac.xyz, p);
-                float g0 = alp_noise2(float2(across, along), float2(4.0, 0.125), 41u) * alp_keep(0.25, fp);
-                float g1 = alp_noise2(float2(across, along), float2(16.0, 0.5), 42u) * alp_keep(0.0625, fp);
-                float g2 = alp_noise2(float2(across, along), float2(64.0, 1.0), 43u) * alp_keep(0.0156, fp);
+                float g0 = alp_groove(float2(across, along), float2(4.0, 0.125), 41u, alp_keep(0.25, fp));
+                float g1 = alp_groove(float2(across, along), float2(16.0, 0.5), 42u, alp_keep(0.0625, fp));
+                float g2 = alp_groove(float2(across, along), float2(64.0, 1.0), 43u, alp_keep(0.0156, fp));
                 str += share * (0.5 * g0 + 0.35 * g1 + 0.3 * g2);
                 n_s += ac.xyz * (share * (0.10 * g0 + 0.10 * g1 + 0.09 * g2));
             }
@@ -437,7 +443,7 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
             {
                 float4 ac = A.flow[(f + 2) & 3];
                 float2 at = float2(ac.w + dot(ac.xyz, p), A.flow[f].w + dot(A.flow[f].xyz, p));
-                chute += share * alp_noise2(at, float2(0.25, 0.015625), 47u) * alp_keep(4.0, fp);
+                chute += share * alp_groove(at, float2(0.25, 0.015625), 47u, alp_keep(4.0, fp));
             }
         }
         [unroll] for (int k = 0; k < 4; ++k)
