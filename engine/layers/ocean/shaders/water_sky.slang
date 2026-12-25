@@ -16,3 +16,11 @@ float3 water_sky_light(float3 ray, float3 clear)
     float4 cloud = lerp(lo, hi, frac(ring));
     return cloud.rgb + cloud.w * clear;
 }
+
+// The sky a surface far below the eye mirrors and `sky_radiance` at the eye misses: air scatters
+// as 1 / sin(elevation), flattened near the horizon. Zero at the ground; from orbit it is all
+// the sky there is, and without it water darkened with the camera's height while land did not.
+float3 water_sky_below(float mu)
+{
+    return WATER_FRAME.sky_below.rgb / (6.2831853 * 0.9 * max(mu, 0.2));
+}

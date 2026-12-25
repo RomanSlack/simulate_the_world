@@ -24,6 +24,7 @@ import water_surface;
 struct LakeFrame
 {
     float4 sky_ratio;
+    float4 sky_below; // rgb: irradiance on level ground from the air and cloud below the eye
     float4 water_sky[256];
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
     float4x4 view_proj;
@@ -273,7 +274,7 @@ float3 fit_mirror_gain()
     depth_tex.GetDimensions(w, h);
     float3 me = lf.mirror_e.xyz, mn = lf.mirror_n.xyz, mu = cross(me, mn);
     float3 up = lf.up_c.xyz;
-    float3 e_sun = sun_radiance(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb;
+    float3 e_sun = sun_radiance(float3(0.0)), e_sky = sky_irradiance(up) * lf.sky_ratio.rgb + lf.sky_below.rgb;
     // A weak prior: forest and small shadows hold about 0.7 of the open surface's light.
     mirror_snow = lf.mirror_n.w;
     float3 seen = .07 * e_sky, held = .1 * e_sky;
@@ -528,7 +529,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     vis *= lf.fine.w > .5 ? local_sun.Load(int3(px, 0)) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
-    float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
+    float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb + lf.sky_below.rgb;
     float shore_m = cs.y * 255.0 * lf.region_size.w;
     float shelf = shore_m * b.bed.x;
     if (lf.mirror_rel.w > 0.0)
@@ -784,7 +785,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
         f = min(f / max(e_r, 1e-6), 1.0);
     }
     float3 facet = normalize(n - slope.x * east - slope.y * north);
-    l_sky = water_sky_light(reflect(-vw, facet), l_sky);
+    float3 mirror = reflect(-vw, facet);
+    l_sky = water_sky_light(mirror, l_sky) + water_sky_below(dot(mirror, n));
     if (lf.fine.w > .5 && dist < 9000.0)
     {
         // Unresolved ripples smear the image along the view: 3-node Gauss rule over their slope.

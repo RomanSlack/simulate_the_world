@@ -43,6 +43,7 @@ pub const GUST_AMPLITUDE: f32 = 0.6;
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct LakeFrame {
     sky_ratio: [f32; 4],
+    sky_below: [f32; 4],
     water_sky: [[f32; 4]; 256],
     inv_view_proj: [[f32; 4]; 4],
     view_proj: [[f32; 4]; 4],
@@ -116,6 +117,9 @@ pub struct Inflow {
 pub struct LakeFrameInput<'a> {
     pub water_sky: Option<[[f32; 4]; 256]>,
     pub sky_ratio: [f32; 3],
+    /// Skylight on level ground from the air and cloud between the eye and the ground
+    /// (W/m^2), which `sky_radiance` at the eye does not hold.
+    pub sky_below: [f32; 3],
     pub entrances: &'a [Inflow],
     pub inflow: Option<Inflow>,
     /// Strength, seconds from onset, inverse tile width and padding.
@@ -1007,6 +1011,7 @@ impl Lakes {
         u.rain_origin = f.rain_origin;
         u.wind_field = f.wind_field;
         u.sky_ratio = [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32];
+        u.sky_below = [f.sky_below[0], f.sky_below[1], f.sky_below[2], 0.0];
         if let Some(grid) = f.water_sky { u.water_sky = grid; }
         // Keep four mapped channels and one transient event. Fade against
         // the fifth distance so changing rank cannot pop a source in.

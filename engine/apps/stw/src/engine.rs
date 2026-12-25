@@ -264,13 +264,14 @@ fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data
     }
 }
 
-/// Lake raster for the world month: `m{MM}` if built, else the nearest built month
+/// Lake raster for the world month: `m{MM}` if built, else the built month nearest in level
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
 fn open_region(month: u32) -> Option<stw_water_lakes::Region> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
-    let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
+    let levels = built.first().and_then(|m| stw_water_lakes::level_by_month(&root.join(format!("m{m:02}"))).ok()).unwrap_or_default();
+    let Some(m) = stw_water_lakes::raster_month(month, &built, &levels) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
@@ -1761,6 +1762,8 @@ impl Engine {
         } else { ([1.0; 3], 0.0) };
         let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
         let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
+        let water_ratio = if water_sky.is_some() { sky_ratio } else { [1.; 3] };
+        let water_below: [f32; 3] = std::array::from_fn(|c| (e_sky[c] - e_sky_clear[c] * f64::from(water_ratio[c])).max(0.0) as f32);
         // The sliced shadow atlas spans several forecast hours during
         // accelerated forcing. Use the current column for the surface beam.
         let fade = if timed_deck {
@@ -2215,6 +2218,7 @@ impl Engine {
                 &stw_water_lakes::pass::LakeFrameInput {
                     water_sky,
                     sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
+                    sky_below: water_below,
                     inflow,
                     entrances: &self.entrances,
                     rain: rp.rain,
@@ -2263,6 +2267,7 @@ impl Engine {
                     air_velocity: velocity,
                     water_sky,
                     sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
+                    sky_below: water_below,
                     inlet: self.runoff.as_ref().and_then(|r| r.stream_inlet(rp.runoff[3])),
                     camera_ecef: cam.pos,
                     view_proj: vp,

@@ -383,7 +383,7 @@ float4 fs_fall(FallOut i) : SV_Target0
         wet *= i.sheet.y * i.flow.z;
         float grazing = 1. - saturate(abs(dot(grad, normalize(rel))) / max(1e-9, length(grad)));
         float spec = (.006 + .032 * pow(grazing, 4.)) * saturate(.75 + .48 * band.x);
-        float3 sky = sky_irradiance(i.up.xyz) * pf.sky_ratio.rgb;
+        float3 sky = sky_irradiance(i.up.xyz) * pf.sky_ratio.rgb + pf.sky_below.rgb;
         return float4(sky * (spec * wet * pf.cam.w / 3.14159265), .57 * wet);
     }
     if (i.pos.z <= depth)
@@ -434,7 +434,7 @@ float4 fs_fall(FallOut i) : SV_Target0
         }
         weight *= min(1.4, i.share);
         if (weight < .0001) discard;
-        float3 light = (sky_irradiance(up) * pf.sky_ratio.rgb) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
+        float3 light = (sky_irradiance(up) * pf.sky_ratio.rgb + pf.sky_below.rgb) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
         float3 rad = float3(0.43, 0.48, 0.50) * light / 3.14159265;
         return float4(rad * pf.cam.w * weight, weight);
     }
@@ -497,7 +497,7 @@ float4 fs_fall(FallOut i) : SV_Target0
     float3 m = normalize(base - side * (0.46 * thread.z + 0.33 * beads.z + 0.18 * lip.z)
         - along * (0.27 * burst.y + 0.35 * beads.y));
     float3 sun = sun_radiance(i.rel) * vis;
-    float3 sky = (sky_irradiance(up) * pf.sky_ratio.rgb);
+    float3 sky = (sky_irradiance(up) * pf.sky_ratio.rgb + pf.sky_below.rgb);
     float aer = saturate(0.24 + 0.61 * dispersed + 0.36 * impact + 0.24 * material);
     float3 diffuse = sky * (0.58 + 0.32 * dot(up, m))
         + sun * (0.20 * saturate(dot(up, pf.sun.xyz)) + 0.72 * saturate(dot(m, pf.sun.xyz)));

@@ -257,6 +257,7 @@ impl RiverBuffers {
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct PassFrameGpu {
     sky_ratio: [f32; 4],
+    sky_below: [f32; 4],
     water_sky: [[f32; 4]; 256],
     inv_view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
@@ -280,6 +281,9 @@ pub struct RiverFrameInput {
     pub air_velocity: DVec3,
     pub water_sky: Option<[[f32; 4]; 256]>,
     pub sky_ratio: [f32; 3],
+    /// Skylight on level ground from the air and cloud between the eye and the ground
+    /// (W/m^2), which `sky_radiance` at the eye does not hold.
+    pub sky_below: [f32; 3],
     /// Runoff centroid (ECEF), discharge (L/s), suspended load (g/s).
     pub inlet: Option<(DVec3, f32, f32)>,
     pub camera_ecef: DVec3,
@@ -581,6 +585,7 @@ impl RiversGpu {
         let rn = 6_378_137.0 / (1.0 - 0.006_694_379_990_14 * lat.sin().powi(2)).sqrt();
         let u = PassFrameGpu {
             sky_ratio: [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32],
+            sky_below: [f.sky_below[0], f.sky_below[1], f.sky_below[2], 0.0],
             water_sky: f.water_sky.unwrap_or([[0.; 4]; 256]),
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             cam: [c.x as f32, c.y as f32, c.z as f32, f.pre_exposure as f32],
@@ -900,6 +905,70 @@ mod tests {
                 let (got, want) = (mean_fresnel(cv, sigma2), sum / weight);
                 assert!((got - want).abs() < 0.0025 + 0.1 * want, "sigma2 {sigma2}, {deg} deg: {got} against {want}");
             }
+        }
+    }
+
+    fn hash3(x: i64, y: i64, s: u32) -> u32 {
+        let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ s.wrapping_add(0x9e37_79b9).wrapping_mul(0xcb1a_b31f);
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x7feb_352d);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x846c_a68b);
+        h ^ (h >> 16)
+    }
+
+    /// Gradient of `gnoise` in shaders/rivers.slang.
+    fn gnoise_grad(x: f64, y: f64, s: u32) -> [f64; 2] {
+        let (ix, iy) = (x.floor(), y.floor());
+        let (fx, fy) = (x - ix, y - iy);
+        let q = |f: f64| f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        let dq = |f: f64| 30.0 * f * f * (f * (f - 2.0) + 1.0);
+        let (ux, uy) = (q(fx), q(fy));
+        let c: [[f64; 3]; 4] = std::array::from_fn(|k| {
+            let (ox, oy) = ((k & 1) as f64, (k >> 1) as f64);
+            let a = f64::from(hash3((ix + ox) as i64, (iy + oy) as i64, s) & 0xffff) / 65536.0 * std::f64::consts::TAU;
+            [a.cos(), a.sin(), a.cos() * (fx - ox) + a.sin() * (fy - oy)]
+        });
+        let mix = |i: usize| (c[0][i] * (1.0 - ux) + c[1][i] * ux) * (1.0 - uy) + (c[2][i] * (1.0 - ux) + c[3][i] * ux) * uy;
+        let e = c[0][2] - c[1][2] - c[2][2] + c[3][2];
+        [mix(0) + dq(fx) * (uy * e + c[1][2] - c[0][2]), mix(1) + dq(fy) * (ux * e + c[2][2] - c[0][2])]
+    }
+
+    /// Twin of the short-wave rows of fs_rivers: slopes drawn at footprint `foot` plus the
+    /// roughness left must have one variance at every distance. Booking the waves at a third of
+    /// what they draw and dropping the rest made distant rapids 4 times too smooth.
+    #[test]
+    fn slope_variance_survives_the_footprint() {
+        let shader = include_str!("../shaders/rivers.slang");
+        let at = shader.find("GNOISE_MSS = ").expect("GNOISE_MSS") + "GNOISE_MSS = ".len();
+        let mss: f64 = shader[at..].split(';').next().unwrap().parse().unwrap();
+        let (ripple, agitation) = (0.96f64, 0.6f64);
+        let total = |foot: f64| {
+            let (mut drawn, mut booked, mut lost) = (0.0, 0.0, 0.0);
+            let mut lam = 0.6;
+            for (o, share) in [0.5f64, 0.25, 0.25].into_iter().enumerate() {
+                let keep = ((lam / foot - 2.0) * 0.5).clamp(0.0, 1.0);
+                let amp = (0.008 * share).sqrt() * ripple;
+                let lift = amp * (1.0 + 1.25 * agitation);
+                let n = 20_000;
+                drawn += (0..n)
+                    .map(|i| {
+                        let (x, y) = (f64::from(i) * 0.754_877_666 % 900.0, f64::from(i) * 0.569_840_291 % 900.0);
+                        let g = gnoise_grad(x, y, 11 + 2 * o as u32);
+                        (keep * lift).powi(2) * (g[0] * g[0] + g[1] * g[1])
+                    })
+                    .sum::<f64>()
+                    / f64::from(n);
+                booked += 0.25 * amp * amp;
+                lost += mss * lift * lift * (1.0 - keep * keep);
+                lam *= 0.3;
+            }
+            drawn + (0.0098 - booked).max(1e-3) + lost
+        };
+        let near = total(0.001);
+        for foot in [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 5.0] {
+            let v = total(foot);
+            assert!((v / near - 1.0).abs() < 0.05, "footprint {foot} m: slope variance {v:.4}, near {near:.4}");
         }
     }
 
