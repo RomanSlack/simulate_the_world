@@ -1017,6 +1017,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float exposed = (1.0 - shrubCover) * (1.0 - saturate(rock_m)) * (1.0 - saturate(litter));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        // blades thin out with distance and the canopy colour takes over their cover
+        exposed *= 1.0 - saturate(gb.a) * smoothstep(10.0, 34.0, length(p));
         outc = soil_ground(px, p, outc, saturate(gb.r), exposed, root_access, sunlight, bare, snow_out);
     }
     if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)

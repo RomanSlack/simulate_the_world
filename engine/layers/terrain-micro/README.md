@@ -44,10 +44,10 @@ The handoffs are not switches. Octaves of the same size form a group; a group is
 
 ## Near-ground soil (`soil.detail`, ADR 0128, Proposed)
 
-Bare ground within 28 m, on by default in the surface resolve (`STW_SOIL=0` turns it off).
+Bare ground within 56 m, on by default in the surface resolve (`STW_SOIL=0` turns it off).
 
 - **Generator** `shaders/include/soil_gen.slang`: height and reflectance from (integer cell, region seed, 16 soil parameters): swells, gopher mounds and ground-squirrel holes, trails with bared roots, deer and coyote prints, shrinkage cracks with curled plates, sand ripples, biological crust, salt bloom, stones 62 to 4 mm, clods 31 to 1 mm, straw, damp hollows.
-- **Tiles** `shaders/soil.slang` `soil_bake`: 6 levels, texel 0.49 mm to 16 mm, 2048 x 2048 texels each, about 190 MB; at most 128 tiles of 64 x 64 a frame, coarse first.
+- **Tiles** `shaders/soil.slang` `soil_bake`: 8 levels, texel 0.49 mm to 62 mm, 2048 x 2048 texels each, 268 MB; at most 128 tiles of 64 x 64 a frame, coarse first.
 - **March** `soil_main`: hit, normal, sky visibility (8 directions x 4 distances), own sun shadow with penumbra. Outputs `soil.surface` (ECEF normal x sky visibility, weight) and `soil.material` (reflectance, sun visibility).
 - **Parameters** `$STW_DATA/derived/soils/aoi-v1.bin` (or `$STW_SOIL_MAP`): 577 map units at 30 m. Rebuild with `tools/soil_sda.py`, `tools/osd_colours.py`, `tools/soil_map.py`.
 - **Tools** `tools/soil_lab.sh OUT` renders the relief alone on a level plane in seconds and prints its mean against flat ground (label its pictures "soil lab", they are not the engine). `tools/soil_views.sh OUT afternoon|low` takes the live engine's views.

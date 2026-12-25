@@ -8,7 +8,7 @@
 
 #include "include/soil_gen.slang"
 
-static const int LEVELS = 6;       // texel 0.49 mm x 2^level
+static const int LEVELS = 8;       // texel 0.49 mm x 2^level
 static const int SIZE = 2048;      // texels a side of a level (32 x 32 tiles)
 static const int TILE = 64;
 static const float TOP = 0.090;    // m above and below the terrain surface the relief stays in
@@ -31,7 +31,7 @@ struct Job { int4 at; Soil corner[4]; };   // level, tile x, tile y, region seed
 [[vk::binding(1, 0)]] StructuredBuffer<Job> jobs;
 [[vk::binding(2, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> height_w;
 [[vk::binding(3, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> colour_w;
-[[vk::binding(4, 0)]] Texture2D<float> height;          // levels stacked: 2 across, 3 down
+[[vk::binding(4, 0)]] Texture2D<float> height;          // levels stacked: 2 across, 4 down
 [[vk::binding(5, 0)]] Texture2D<float4> colour;         // sqrt of reflectance
 [[vk::binding(6, 0)]] StructuredBuffer<int4> pages;     // per level and slot: tile x, tile y, 1 = baked
 [[vk::binding(7, 0)]] Texture2D<float> vis_depth;

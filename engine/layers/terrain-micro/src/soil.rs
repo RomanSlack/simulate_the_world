@@ -1,4 +1,4 @@
-//! `soil.detail` (ADR 0128): bare ground as real relief within about 28 m of the camera.
+//! `soil.detail` (ADR 0128): bare ground as real relief within about 56 m of the camera.
 //!
 //! The generator (`shaders/include/soil_gen.slang`) is a pure function of integer cell address,
 //! region seed and the soil survey's parameters. It fills planet-fixed tiles of height and
@@ -26,7 +26,7 @@ pub const SURFACE: ResourceId = ResourceId::Shared("soil.surface");
 /// Rgba16Float: rgb reflectance of the ground, w sun visibility in the relief.
 pub const MATERIAL: ResourceId = ResourceId::Shared("soil.material");
 
-const LEVELS: usize = 6;
+const LEVELS: usize = 8;
 const TILES: i32 = 32; // a side of a level's window
 const TILE: i32 = 64; // texels
 /// Finest units (texels of level 0) per metre.
@@ -34,7 +34,7 @@ const UNITS: f64 = 2048.0;
 /// Tiles baked per frame at most.
 const BUDGET: usize = 128;
 /// Where the relief starts to give way to the ground drawn without it, and where it is gone (m).
-pub const FADE_M: [f32; 2] = [14.0, 28.0];
+pub const FADE_M: [f32; 2] = [26.0, 56.0];
 
 /// What the soil survey says about one place; same order as `Soil` in the shader.
 #[repr(C)]

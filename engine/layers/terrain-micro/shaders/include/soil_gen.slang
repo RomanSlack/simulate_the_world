@@ -388,7 +388,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     }
 
     // ---- salt bloom on rims and rises
-    float white = salt * smoothstep(-0.30, 0.60, 0.5 * n50 + 0.6 * n12 + 0.6 * n6 + 0.5 * n3 + 0.4 * salt - 0.35 * hollow) * (1.0 - wall);
+    float white = salt * smoothstep(-0.30, 0.60, 0.3 * n50 + 0.6 * n12 + 0.7 * n6 + 0.6 * n3 + 0.4 * salt - 0.35 * hollow) * (1.0 - wall);
     rgb = lerp(rgb, float3(0.56, 0.52, 0.45), 0.60 * white);
     h += 0.0012 * white * (1.0 + s_noise(p, 3u, seed ^ 0x91u) * s_keep(0.0039, t));
 
@@ -486,7 +486,7 @@ Ground soil_eval(int2 p, float t, Soil s, uint seed)
     // ---- moisture: hollows, cracks and prints stay dark (moist soil is 0.35 to 0.45 of dry,
     // measured-optics.md)
     g.rgb *= 1.0 - 0.65 * burrow;                       // the shaft below the relief's floor
-    float wet = saturate(s.dry.w * (0.45 + 0.8 * hollow + 0.35 * n6) + 0.25 * s.dry.w * wall + 0.3 * s.dry.w * max(trod, 0.0));
+    float wet = saturate(s.dry.w * (0.45 + lerp(0.8, 0.3, flat_) * hollow + 0.35 * n6) + 0.25 * s.dry.w * wall + 0.3 * s.dry.w * max(trod, 0.0));
     g.rgb *= lerp(float3(1.0), float3(0.42, 0.38, 0.35), wet);
     g.rgb = clamp(g.rgb, 0.008, 0.80);
     return g;
