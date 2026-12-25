@@ -515,7 +515,6 @@ impl SteppeShrubs {
         let mut lists: Vec<Vec<Inst>> = vec![Vec::new(); 5 * na * LEVELS];
         let first: Vec<usize> = KINDS.iter().map(|k| sh.lib.iter().position(|l| l.kind == *k).unwrap()).collect();
         let level = |n: f32, k: f32| ((n / (k + 1.0).min(n)).log2().floor().max(0.0) as usize).min(LEVELS - 1);
-        let nocast = std::env::var_os("STW_STEPPE_NOCAST").is_some(); // TEMP diagnosis
         let mut count = 0;
         for s in &st.list {
             let rel = s.base - f.camera_ecef;
@@ -525,7 +524,7 @@ impl SteppeShrubs {
             let l = &sh.lib[arch];
             let (sz, sr) = (s.h / l.h, s.r / l.r);
             let n = l.leaf[1] as f32;
-            let full = (n * sr * sr * sz.min(1.0).max(0.5)).min(n);
+            let full = (n * sr * sr * sz.clamp(0.5, 1.0)).min(n);
             let yaw = (s.seed & 0xffff) as f32 / 65536.0 * std::f32::consts::TAU;
             let mut i = Inst {
                 pos: [rel.x as f32, rel.y as f32, rel.z as f32, sz],
@@ -536,7 +535,7 @@ impl SteppeShrubs {
             };
             let bound = (s.h.max(2.0 * s.r) * 0.8) as f64;
             let c = rel + s.up.as_dvec3() * 0.5 * s.h as f64;
-            if f.sun_proj.is_some() && (dist as f32) < CASTER_M && !nocast {
+            if f.sun_proj.is_some() && (dist as f32) < CASTER_M {
                 let k = CASTER_LEAVES[((dist as f32) > 40.0) as usize].min(full);
                 let mut j = i;
                 j.rot[2] = k;
@@ -653,18 +652,19 @@ impl Pass for SteppePass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stw_planet_shape::geodetic_to_ecef;
 
     /// Two centres give the same plants where they overlap, nearest first. Needs the cover and
     /// community data; skipped without them.
     #[test]
     fn placement_does_not_depend_on_the_centre() {
-        let (Ok(cover), Ok(field)) = (ShrubCover::open(&ShrubCover::default_dir()), CommunityField::load(&CommunityField::default_dir())) else {
+        let (Ok(cover), Ok(field)) = (ShrubCover::open(&ShrubCover::default_dir()), CommunityField::load(&CommunityField::default_dir().join("wasatch"))) else {
             eprintln!("skipped: no cover or community data");
             return;
         };
-        let height: HeightFn = Arc::new(|lat, lon| 1500.0 + 6.0 * (lat * 9000.0).sin() + 4.0 * (lon * 7000.0).cos());
+        let height: HeightFn = Arc::new(|lat, lon| 1312.0 + 2.0 * (lat * 9000.0).sin() + 1.5 * (lon * 7000.0).cos());
         let p = SteppePlacement::new(cover, Arc::new(field), height);
-        let c = geodetic_to_ecef(40.6700f64.to_radians(), (-111.7900f64).to_radians(), 1500.0);
+        let c = geodetic_to_ecef(40.701214f64.to_radians(), (-111.858794f64).to_radians(), 1312.0); // valley floor steppe
         let e = DVec3::Z.cross(up_of(c)).normalize();
         let (a, b) = (p.place(c, 60.0), p.place(c + e * 32.0, 60.0));
         assert!(a.windows(2).all(|w| (w[0].base - c).length() <= (w[1].base - c).length()));

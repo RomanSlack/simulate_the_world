@@ -61,7 +61,7 @@ fn main() {
         Kind::Serviceberry => (2.3, 1.05),
     };
     // the individual is (seed >> 8) % variants
-    let seed = |v: u32, i: u32| (v << 8) | (i * 37 & 255);
+    let seed = |v: u32, i: u32| (v << 8) | ((i * 37) & 255);
     let mut list = Vec::new();
     let (eye, target, fov);
     match mode {

@@ -8,6 +8,8 @@
 //! North America (leaf 1 to 3 cm wedge with three teeth; 3 to 6 cm thread; 0.5 to 2 cm wedge;
 //! 1.5 to 3 cm oval; 2 to 3.5 cm round, toothed).
 
+use std::f32::consts::TAU;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 use stw_procgen_core::noise::pcg3d;
@@ -109,7 +111,7 @@ impl Rng {
     }
     fn sph(&mut self) -> Vec3 {
         let z = self.r(-1.0, 1.0);
-        let a = self.r(0.0, std::f32::consts::TAU);
+        let a = self.r(0.0, TAU);
         let r = (1.0 - z * z).max(0.0).sqrt();
         Vec3::new(r * a.cos(), r * a.sin(), z)
     }
@@ -161,8 +163,8 @@ impl Grower {
         let e = ax.any_orthonormal_vector();
         let f = ax.cross(e);
         let sign = if self.g.f() < 0.5 { -1.0 } else { 1.0 };
-        let (ph, turns) = (self.g.r(0.0, 6.28), self.g.r(0.5, 1.2) * sign);
-        let (ph2, turns2) = (self.g.r(0.0, 6.28), self.g.r(1.7, 2.8) * -sign);
+        let (ph, turns) = (self.g.r(0.0, TAU), self.g.r(0.5, 1.2) * sign);
+        let (ph2, turns2) = (self.g.r(0.0, TAU), self.g.r(1.7, 2.8) * -sign);
         let mut nodes = Vec::with_capacity(n + 1);
         for i in 0..=n {
             let t = i as f32 / n as f32;
@@ -171,7 +173,7 @@ impl Grower {
             if i > 0 && i < n {
                 // a slow twist with a quicker crook on it
                 let w = wander * len * (t * (1.0 - t) * 4.0).sqrt();
-                let (a1, a2) = (ph + turns * 6.28 * t, ph2 + turns2 * 6.28 * t);
+                let (a1, a2) = (ph + turns * TAU * t, ph2 + turns2 * TAU * t);
                 p += (e * a1.cos() + f * a1.sin()) * w * 0.75 + (e * a2.cos() + f * a2.sin()) * w * 0.32 + self.g.sph() * w * 0.10;
             }
             p.z = p.z.max(a.z.min(-0.02) * (1.0 - t));
@@ -218,7 +220,7 @@ impl Grower {
         let e = d.any_orthonormal_vector();
         let g = d.cross(e);
         let n = (len * f.per_m + self.g.f()) as u32;
-        let mut az = self.g.r(0.0, 6.28);
+        let mut az = self.g.r(0.0, TAU);
         for i in 0..n {
             let t = 1.0 - 0.92 * ((i as f32 + self.g.f()) / n as f32).powf(1.25);
             az += 2.4 + self.g.r(-0.35, 0.35);
@@ -289,8 +291,8 @@ struct Heads {
 fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
     let nh = g.g.n(f.heads[0], f.heads[1]);
     let nt = g.g.n(f.trunks[0], f.trunks[1]);
-    let az0 = g.g.r(0.0, 6.28);
-    let lean = Vec2::from_angle(g.g.r(0.0, 6.28)) * f.lean * f.r;
+    let az0 = g.g.r(0.0, TAU);
+    let lean = Vec2::from_angle(g.g.r(0.0, TAU)) * f.lean * f.r;
     let mut hs: Vec<(Vec3, f32, bool)> = Vec::new();
     for i in 0..nh {
         let q = (i as f32 + 0.5) / nh as f32;
@@ -306,15 +308,15 @@ fn heads(g: &mut Grower, f: &Heads, fo: &Foliage, kind: Kind) {
     let ns = (f.skirt * nh as f32) as u32;
     for i in 0..ns {
         let hr = f.head_r * f.r * g.g.r(0.65, 0.95);
-        let a = az0 + (i as f32 + g.g.r(0.1, 0.9)) / ns as f32 * 6.28;
+        let a = az0 + (i as f32 + g.g.r(0.1, 0.9)) / ns as f32 * TAU;
         let rr = f.r * g.g.r(0.60, 0.86);
         hs.push((Vec3::new(rr * a.cos(), rr * a.sin(), hr * g.g.r(0.62, 0.95)), hr, g.g.f() < f.dead));
     }
     // trunks: each takes the heads nearest its azimuth
-    let ta0 = g.g.r(0.0, 6.28);
+    let ta0 = g.g.r(0.0, TAU);
     let mut groups: Vec<Vec<usize>> = vec![Vec::new(); nt as usize];
     for (i, (p, ..)) in hs.iter().enumerate() {
-        let a = (p.y.atan2(p.x) - ta0).rem_euclid(6.2832) / 6.2832 * nt as f32;
+        let a = (p.y.atan2(p.x) - ta0).rem_euclid(TAU) / TAU * nt as f32;
         groups[(a as usize).min(nt as usize - 1)].push(i);
     }
     for list in groups.iter().filter(|l| !l.is_empty()) {
@@ -421,7 +423,7 @@ struct Broom {
 
 fn broom(g: &mut Grower, f: &Broom, fo: &Foliage, kind: Kind) {
     let n = g.g.n(f.stems[0], f.stems[1]);
-    let az0 = g.g.r(0.0, 6.28);
+    let az0 = g.g.r(0.0, TAU);
     for i in 0..n {
         let q = (i as f32 + 0.5) / n as f32;
         let a = az0 + 2.399_963 * i as f32 + g.g.r(-0.3, 0.3);
@@ -473,7 +475,7 @@ fn broom(g: &mut Grower, f: &Broom, fo: &Foliage, kind: Kind) {
 fn litter(g: &mut Grower, r: f32, n: u32, size: [f32; 2]) {
     for _ in 0..n {
         let d = r * 0.95 * g.g.f().powf(0.6);
-        let a = g.g.r(0.0, 6.28);
+        let a = g.g.r(0.0, TAU);
         let l = g.g.r(size[0], size[1]);
         let dir = g.g.sph() * Vec3::new(1.0, 1.0, 0.15);
         let n = Vec3::Z + g.g.sph() * 0.35;
@@ -636,7 +638,8 @@ mod tests {
                 println!("{k:?} {v}: {} leaves, {} segments, LAI {lai:.2}, top {top:.2} of {:.2}, radius {wide:.2} of {:.2}", p.leaves.len(), p.segs.len(), p.h, p.r);
                 assert!(lai > 0.4 && lai < 5.0, "{k:?} {v}: LAI {lai}");
                 assert!(top < 1.6 * p.h && wide < 1.5 * p.r, "{k:?} {v}: outgrew its crown");
-                assert!(p.leaves.len() < 90_000 && p.segs.len() < 16_000, "{k:?} {v}: {} {}", p.leaves.len(), p.segs.len());
+                // memory only (32 B a leaf): what is drawn follows the pixels covered
+                assert!(p.leaves.len() < 120_000 && p.segs.len() < 16_000, "{k:?} {v}: {} {}", p.leaves.len(), p.segs.len());
             }
         }
     }
