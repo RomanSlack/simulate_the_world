@@ -1986,7 +1986,7 @@ impl Engine {
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
-            sun_w: [sw[0], sw[1], sw[2], 0.0],
+            sun_w: [sw[0], sw[1], sw[2], std::env::var("STW_SUN_RULE").is_ok_and(|v| v == "1") as u32 as f32],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], self.talus.is_some() as u32 as f32],
             camera: v4(cam.pos),
             // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.

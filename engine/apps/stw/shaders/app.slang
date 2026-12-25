@@ -26,7 +26,7 @@ struct ResolveParams
     float4 scale;           // rgb: radiance per unit of terrain's shade x pre_exposure; w: sun_vis on
     float4x4 inv_view_proj; // camera-relative clip -> position
     float4 sun;             // xyz: unit direction to the sun terrain shades with
-    float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
+    float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint); w: 1 joins the trees' two sun maps by light_shares.slang
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
     float4 substrate;       // local camera ECEF, study strength
@@ -123,6 +123,7 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 [[vk::binding(35, 0)]] Texture2DArray<float4> tree_far;
 #include "../../../layers/trees-broadleaf/shaders/far_shadow_read.slang"
+#include "../../../layers/lighting-gi/shaders/include/light_shares.slang"
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
@@ -447,7 +448,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
     float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float mapped = direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
+    float sunlight = incident * mapped;
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -474,8 +476,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // Past the sun map the ground takes the broadleaves' shadow from their coarser rings.
     if (rp.tree_far[3][3] != 0.0)
     {
-        float2 m = abs(mul(rp.tree_sun, float4(p, 1.0)).xy);
-        sunlight *= lerp(far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz), 1.0, 1.0 - smoothstep(.84, .998, max(m.x, m.y)));
+        float share = sun_map_share(mul(rp.tree_sun, float4(p, 1.0)).xy);
+        float rings = far_tree_sun(tree_far, substrate_sampler, mul(rp.tree_far, float4(p, 1.0)).xyz);
+        if (rp.sun_w.w > 0.5) // one shadow: the map and the rings hold the same trees
+            sunlight += incident * (sun_past_plants(share, unfaded(mapped, share), 1.0, rings, 1.0) - mapped);
+        else
+            sunlight *= lerp(rings, 1.0, share);
     }
     float litter;
     float root_access = root_sky(p, litter);
