@@ -29,7 +29,7 @@ ADR 0103 put sagebrush and bunchgrass on integer lattices and finds them by marc
 
 ## Consequences
 
-- It is the default (`STW_STEPPE=2`). It needs `--trees` (its surface); without trees, or with `STW_STEPPE=1`, the march of ADR 0103 draws the steppe.
+- `STW_STEPPE=2` turns it on; it needs `--trees` (its surface). The march of ADR 0103 stays the default until the two failures under "Measured" are gone.
 - The far mean is fitted (`bench/tools/steppe_mean.py`) to the plants' size and element count. Who changes `TUFT_LEAVES` or the crowns' form fits it again.
 - 43 MB of video memory for instances.
 - The order in which plants land in a bucket differs from run to run. It decides nothing visible, except when a bucket is full: then the plants left out differ.
