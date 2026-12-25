@@ -1,7 +1,8 @@
 #!/bin/bash
 # View owner of photo pose vv001: the finished picture with every plant layer on (runs on the pod).
 #   STW_REMOTE_WT=/root/wt tools/remote bench/view_valley.sh OUT_DIR "VIEW ..." [extra stw flags...]
-# Views: vv001 (photo pose), steppe (its natural foreground), wide (same spot, phone lens), vv014, owner.
+# Views: vv001 (photo pose), steppe (its natural foreground), wide (same spot, phone lens), vv014, owner,
+# owner-lowsun, valley-trees, snow (as in swarm_set.sh).
 # Builds and keeps a copy of the binary in /root/view-valley-bin/<OUT name>, unless BUILD=0; NAMES="a b"
 # renders those kept binaries instead (before and after under one GPU lock). One process per view.
 set -uo pipefail
@@ -42,5 +43,8 @@ for v in $VIEWS; do
     vv*) one "$v" $(pose "$v") "$@" ;;
     wide) one wide --stand 40.605266,-111.933075,69.551,1 --fov 40 --utc 2015-07-05T23:21:50 --aod "$(pose vv001 | sed 's/.*--aod //')" "$@" ;;
     owner) one owner --stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00 --clouds "$@" ;;
+    owner-lowsun) one owner-lowsun --stand 40.701214,-111.858794,120,4 --utc 2012-06-26T01:45 --clouds "$@" ;;
+    valley-trees) one valley-trees --stand 40.701214,-111.858794,200,1 --fov 15 --utc 2012-06-25T21:00 --clouds "$@" ;;
+    snow) one snow --scene fresh-snow --clouds "$@" ;;
   esac
 done

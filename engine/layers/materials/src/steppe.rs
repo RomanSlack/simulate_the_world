@@ -53,7 +53,7 @@ pub fn densities(cover: &LandCover, i: u32, j: u32, tilt: f32) -> [u8; 4] {
     let s = 0x51a7;
     let x = field(i, j, 16, s) + 0.65 * field(i, j, 15, s + 1) + 0.45 * field(i, j, 14, s + 2) + 0.32 * field(i, j, 13, s + 3);
     let stand = x * 1.25 / (0.30 + x.abs());
-    let open = 1.0 - smoothstep(0.55, 0.85, lc[2] - 0.35 * stand);
+    let open = 1.0 - smoothstep(0.70, 1.00, lc[2] - 0.35 * stand);
     let size = (0.5 + 0.50 * field(i, j, 15, 0x51b0) + 0.35 * field(i, j, 14, 0x51b1) + 0.25 * field(i, j, 13, 0x51b2)).clamp(0.0, 1.0);
     let shrub = ((0.62 * lc[0] + 0.03) * (1.0 + 0.95 * stand)).clamp(0.0, 1.0) * open * lc[3] * gentle * (1.18 - 0.36 * size);
     let tuft = (0.62 + 0.35 * lc[1] - 0.25 * lc[2] - 0.12 * stand).clamp(0.0, 1.0) * (1.0 - 0.9 * (1.0 - open)) * lc[3] * gentle;
