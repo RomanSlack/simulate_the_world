@@ -420,6 +420,15 @@ float blade_sun(int2 px, float own, float dist)
     return lerp(lerp(sum / 8.0, own, .2), best, smoothstep(12.0, 40.0, dist));
 }
 
+// Straight and bounced sunlight in a leaf's shade, from an alpha of 4 or more (crown_shares in
+// layers/trees-broadleaf/shaders/crown_light.slang).
+float2 leaf_shares(float a)
+{
+    float code = floor((a - 4.0) * 256.0 + 0.5);
+    float hi = floor(code / 32.0);
+    return float2(hi, code - 32.0 * hi) / 31.0;
+}
+
 static float resolved_sun = 1.0; // the pixel's sun visibility, for ambient_share
 
 float4 resolve_surface(VsOut i)
@@ -463,8 +472,7 @@ float4 resolve_surface(VsOut i)
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             if (tr.a >= 4.0) // leaves state their straight and bounced sunlight (crown_light.slang)
             {
-                float code = floor((tr.a - 4.0) * 256.0 + 0.5);
-                float2 share = float2(floor(code / 32.0), fmod(code, 32.0)) / 31.0;
+                float2 share = leaf_shares(tr.a);
                 float around = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
                 float lost = dot(share, 1.0 - float2(v, around)) / max(share.x + share.y, 1e-3);
                 return float4(tr.rgb * (1.0 - lost * sun_share(min(share.x + share.y, 1.0))) * rp.scale.rgb, 1.0);
@@ -1215,7 +1223,7 @@ float ambient_share(int2 px, float3 p)
     if (tr.a >= 1.0)
     {
         plant = 1.0;
-        lit = tr.a - 1.0;
+        lit = tr.a >= 4.0 ? leaf_shares(tr.a).x : tr.a - 1.0;
         amount = 0.35; // the crown's own optical depth already holds most of it
     }
     else
