@@ -102,6 +102,10 @@ impl Look {
 /// AgX middle grey and log2 range (three.js `AgXToneMapping`: 2^-10 to 2^6.5 times 0.18).
 const AGX_MIN_EV: f32 = -12.47393;
 const AGX_MAX_EV: f32 = 4.026069;
+/// The highlight shoulder is for clouds and snow. Smallest over largest scene channel where it
+/// starts and where it is whole: turned leaves in the sun are under 0.17, a cloud in golden
+/// light (R/B 1.39) is at 0.72. Must match `optics.slang`.
+const LOOK_NEUTRAL: [f32; 2] = [0.15, 0.45];
 
 fn mul_cols(m: [[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|r| m[0][r] * v[0] + m[1][r] * v[1] + m[2][r] * v[2])
@@ -138,9 +142,13 @@ pub fn agx_display(rgb: [f32; 3], look: &Look) -> [f32; 3] {
     }
     let lum = |c: [f32; 3]| 0.212_672_9 * c[0] + 0.715_152_2 * c[1] + 0.072_175 * c[2];
     let stops = (lum(rgb) * look.exposure_stops.exp2()).max(1e-10).log2() - 0.18f32.log2();
-    let t = ((stops - start) / (end - start)).clamp(0.0, 1.0);
+    let smooth = |x: f32, a: f32, b: f32| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let neutral = rgb[0].min(rgb[1]).min(rgb[2]) / rgb[0].max(rgb[1]).max(rgb[2]).max(1e-10);
     let yl = lum(y).max(1e-10);
-    let yt = yl + (1.0 - yl) * strength * t * t * (3.0 - 2.0 * t);
+    let yt = yl + (1.0 - yl) * strength * smooth(stops, start, end) * smooth(neutral, LOOK_NEUTRAL[0], LOOK_NEUTRAL[1]);
     let c = y.map(|v| v * yt / yl);
     let m = c[0].max(c[1]).max(c[2]);
     let k = if m > 1.0 { (1.0 - yt) / (m - yt).max(1e-10) } else { 1.0 };

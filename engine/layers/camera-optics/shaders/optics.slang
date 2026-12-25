@@ -177,12 +177,17 @@ float3 agx_look(float3 x)
 // towards white by a smoothstep in scene stops over grey (start to end) times the strength;
 // the colour is scaled with its luminance (hue kept) and its chroma reduced only where a
 // channel would pass 1. Below the start the AgX result is untouched, so shadows do not lift.
+// It is for clouds and snow: a strongly coloured surface keeps AgX's colour, or a yellow leaf
+// facing a low sun turns white (season-autumn). LOOK_NEUTRAL: smallest over largest scene
+// channel where the shoulder starts and is whole (pass.rs `LOOK_NEUTRAL`).
+static const float2 LOOK_NEUTRAL = float2(0.15, 0.45);
 float3 highlight_shoulder(float3 y, float3 scene)
 {
     if (P.look_hl.z <= 0.0)
         return y;
     float stops = log2(max(dot(scene, REC709_Y), 1e-10) / 0.18);
     float h = P.look_hl.z * smoothstep(P.look_hl.x, P.look_hl.y, stops);
+    h *= smoothstep(LOOK_NEUTRAL.x, LOOK_NEUTRAL.y, min(scene.r, min(scene.g, scene.b)) / max(max(scene.r, max(scene.g, scene.b)), 1e-10));
     float yl = max(dot(y, REC709_Y), 1e-10);
     float yt = yl + (1.0 - yl) * h;
     float3 c = y * (yt / yl);

@@ -12,5 +12,11 @@ wgpu = { workspace = true, features = ["spirv"] }
 bytemuck.workspace = true
 pollster.workspace = true
 
+# Examples only: the light of a real date (none of these depends on this crate).
+[dev-dependencies]
+stw-atmosphere = { path = "../atmosphere" }
+stw-celestial = { path = "../celestial" }
+stw-planet-shape = { path = "../planet-shape" }
+
 [lints]
 workspace = true

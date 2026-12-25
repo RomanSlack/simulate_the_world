@@ -14,6 +14,7 @@
 
 mod cie_tables;
 pub mod demo;
+pub mod display;
 pub mod exposure;
 pub mod eye;
 pub mod pass;

@@ -1892,6 +1892,9 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "pollster",
+ "stw-atmosphere",
+ "stw-celestial",
+ "stw-planet-shape",
  "stw-render-core",
  "wgpu",
 ]
