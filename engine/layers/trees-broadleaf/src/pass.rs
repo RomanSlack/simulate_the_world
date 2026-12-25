@@ -379,6 +379,7 @@ struct Shared {
     leaves: wgpu::Buffer,
     leaf_archs: wgpu::Buffer,
     leaf_specs: wgpu::Buffer,
+    leaf_light: wgpu::Buffer,
     /// Two triangles per leaf over four pulled vertices.
     leaf_idx: wgpu::Buffer,
     frame: wgpu::Buffer,
@@ -536,7 +537,11 @@ impl TreesBroadleaf {
         let mut leaves: Vec<Leaf> = Vec::new();
         let mut leaf_ranges = Vec::new();
         let mut leaf_archs = Vec::new();
-        for c in library() {
+        let crowns = library();
+        let clock = std::time::Instant::now();
+        let light = crate::light::table(&crowns, std::env::var("STW_CROWN_LIGHT").as_deref() != Ok("0"));
+        eprintln!("trees-broadleaf: crown light table ({:.0} KB) in {:.0} ms", light.len() as f64 * 0.016, clock.elapsed().as_secs_f64() * 1e3);
+        for c in crowns {
             let a = &c.arch;
             let range = (leaves.len() as u32, c.leaves.len() as u32);
             leaf_archs.push(LeafArchU {
@@ -649,6 +654,7 @@ impl TreesBroadleaf {
         let leaves = buf("trees_broadleaf.leaves", bytemuck::cast_slice(&leaves), wgpu::BufferUsages::STORAGE);
         let leaf_archs = buf("trees_broadleaf.leaf_archetypes", bytemuck::cast_slice(&leaf_archs), wgpu::BufferUsages::STORAGE);
         let leaf_specs = buf("trees_broadleaf.leaf_species", bytemuck::cast_slice(&leaf_specs), wgpu::BufferUsages::STORAGE);
+        let leaf_light = buf("trees_broadleaf.crown_light", bytemuck::cast_slice(&light), wgpu::BufferUsages::STORAGE);
         let leaf_idx = buf("trees_broadleaf.leaf_indices", bytemuck::cast_slice(&leaf_idx), wgpu::BufferUsages::INDEX);
         let leaves_module = gpu.shader_module("trees_broadleaf.leaves", LEAVES_SPIRV);
         let leaves_pipe = pipeline(gpu, &leaves_module, "leaves_fs", None, false);
@@ -706,7 +712,7 @@ impl TreesBroadleaf {
                 leaf: pipeline(gpu, &module, "leaf_fs", None, true),
             }
         });
-        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, near_pipe, leaves, leaf_archs, leaf_specs, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
+        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, leaves_pipe, near_pipe, leaves, leaf_archs, leaf_specs, leaf_light, leaf_idx, frame, archs, specs, vbuf, ibuf, inst, state });
         if shared.shadow.is_some() {
             graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
         }
@@ -1122,7 +1128,7 @@ impl Pass for TreePass {
                 let entries: Vec<_> = buffers.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &p.get_bind_group_layout(0), entries: &entries })
             };
-            self.bind = Some([mk(bark, &[frame, &sh.archs, &sh.specs]), mk(leaves, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(near, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves]), mk(cards, &[frame, &sh.archs, &sh.specs])]);
+            self.bind = Some([mk(bark, &[frame, &sh.archs, &sh.specs]), mk(leaves, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves, &sh.leaf_light]), mk(near, &[frame, &sh.leaf_archs, &sh.leaf_specs, &sh.leaves, &sh.leaf_light]), mk(cards, &[frame, &sh.archs, &sh.specs])]);
         }
         let st = sh.state.borrow();
         let binds = self.bind.as_ref().unwrap();

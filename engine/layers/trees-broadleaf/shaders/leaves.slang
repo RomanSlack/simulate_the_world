@@ -42,6 +42,9 @@ struct Spec
 [[vk::binding(1, 0)]] StructuredBuffer<LeafArch> archs;
 [[vk::binding(2, 0)]] StructuredBuffer<Spec> specs;
 [[vk::binding(3, 0)]] StructuredBuffer<uint4> leaves;
+[[vk::binding(4, 0)]] StructuredBuffer<float4> light_tab;
+
+#include "crown_light.slang"
 
 struct VOut
 {
@@ -54,6 +57,8 @@ struct VOut
     nointerpolation float3 tint : TINT;
     nointerpolation float4 fall_refl : FALL_REFL; // autumn reflectance; w: share turned
     nointerpolation float3 fall_trans : FALL_TRANS;
+    nointerpolation float4 fill_sun : FILL_SUN; // light off other leaves and the ground, leaf colour in: from the sun; w: 1 = from the table
+    nointerpolation float4 fill_sky : FILL_SKY; // the same from the sky; w: 0.62 + 0.38 x up of the seen face
     nointerpolation uint species : SPECIES;
     nointerpolation uint twig : TWIG;
     float2 motion : MOTION;                  // NDC, this frame to the last (vis.motion)
@@ -269,6 +274,47 @@ VOut leaves_vs(uint vid : SV_VulkanVertexID,
     if (!season.on && !twig)
         o.pos = float4(2.0, 2.0, 0.5, 1.0);
     o.tint = twig ? float3(0.85 + 0.3 * h01(id)) : tint;
+    o.fill_sun = 0.0;
+    o.fill_sky = 0.0;
+    if (light_tab[0].x > 0.0 && fr.leaf.y == 0.0)
+    {
+        // The place in the unit crown, and the leaf's seen face in the crown's own frame.
+        float3 q0 = (lp - a.crown_c.xyz) / a.crown_r.xyz;
+        float rho0 = max(length(q0), 1e-3);
+        float3 rad = q0 / rho0;
+        float3 outw = normalize(rad / a.crown_r.xyz);
+        float3 se = normalize(yaw(-w, float2(irot.x, -irot.y)));
+        float3 face = dot(n_now, se) >= 0.0 ? n_now : -n_now;
+        bool over = dot(n_now, se) >= 0.0;
+        // Straight sunlight: gaps the eye looks through let the sun in too.
+        float3 eye_side = float3(se.x >= 0.0 ? dp.x : dn.x, se.y >= 0.0 ? dp.y : dn.y, se.z >= 0.0 ? dp.z : dn.z);
+        float te = dot(eye_side, se * se) + ext / 0.7 * max(crown_path(a, lp, se) - 1.0, 0.0);
+        float ts = depth + far / 0.7 * (1.0 - mapped);
+        clear = crown_lit(ts, te, dot(se, sl));
+        lit = smoothstep(-0.16, 0.16, clear - (0.08 + 0.84 * fleck));
+        o.light.x = lerp(clear, lit, 0.35 + 0.55 * resolved);
+        // Light from elsewhere, by order.
+        uint base = CL_CELLS + CL_STRIDE * iarch;
+        float3 up = float3(0.0, 0.0, 1.0);
+        float mu_sun = dot(rad, normalize(sl / a.crown_r.xyz));
+        CrownField fs = crown_field(base, 2u, rho0, mu_sun, outw, sl);
+        CrownField fk = crown_field(base + 80u, 3u, rho0, rad.z, outw, up);
+        CrownField fg = crown_field(base + 80u, 3u, rho0, -rad.z, outw, -up);
+        // Bunches and holes smaller than the cells: the leaf's own surroundings over their mean.
+        float near = 0.44 * exp(-0.8 * dp.z) + 0.12 * (exp(-0.8 * dp.x) + exp(-0.8 * dn.x) + exp(-0.8 * dp.y) + exp(-0.8 * dn.y)) + 0.08 * exp(-0.8 * dn.z);
+        near = clamp(near / fk.c.x, 0.3, 1.8);
+        float3 mix_r = twig ? s.bark.rgb + 0.04 : lerp((over ? s.refl.rgb : s.under.rgb), season.refl, season.turned) * o.tint;
+        float3 mix_t = twig ? float3(0.0) : lerp(s.trans.rgb, season.trans, season.turned) * o.tint;
+        // What the other leaves of the crown scatter, their gloss (0.02) included.
+        float3 wl = min(lerp(s.refl.rgb + s.trans.rgb, season.refl + season.trans, season.turned) + 0.02, 0.95);
+        float3 rho_g = lerp(float3(.20, .17, .11), float3(.81, .84, .86), fr.sky_w.w);
+        float3 ground = rho_g * 0.75 * (mix_r * fg.on(face, wl) + mix_t * fg.on(-face, wl));
+        o.fill_sun.rgb = near * fr.sun_w.rgb * (wl * (mix_r * fs.on(face, wl) + mix_t * fs.on(-face, wl)) + ground * max(fr.sun.z, 0.0));
+        o.fill_sky.rgb = near * fr.sky_w.rgb * (mix_r * fk.on(face, wl) + mix_t * fk.on(-face, wl) + ground);
+        o.fill_sun.w = 1.0;
+        o.fill_sky.w = 0.62 + 0.38 * face.z;
+        o.light.y = min(near * fk.first(face), 1.0);
+    }
     return o;
 }
 
@@ -333,6 +379,17 @@ FsOut leaves_fs(VOut i, bool front : SV_IsFrontFace)
     float sheen = 0.04 * (-1.04 * a004 + r4.z) + 1.04 * a004 + r4.w;
 
     float3 direct = fr.sun_w.rgb * i.light.x * (refl * nls + trans * saturate(-nl) + min(spec, 1.5));
+    if (i.fill_sun.w > 0.0)
+    {
+        // Table light (crown_light.slang). The fold of the blade turns the seen face a little.
+        float fold = clamp((0.62 + 0.38 * n.z) / max(i.fill_sky.w, 0.2), 0.6, 1.5) * (1.0 + 0.1 * rib);
+        float3 filled = i.fill_sun.rgb * fold;
+        float3 open = fr.sky_w.rgb * (i.fill_sky.rgb / max(fr.sky_w.rgb, 1e-6) * fold + i.light.y * 1.35 * sheen);
+        FsOut t;
+        t.shade = float4(direct + filled + open, crown_shares(direct, filled, open));
+        t.motion = i.motion;
+        return t;
+    }
     float3 around = refl * (0.62 + 0.38 * n.z) + trans * (0.62 - 0.38 * n.z);
     float3 sky = fr.sky_w.rgb * i.light.y * (around + 1.35 * sheen * (0.6 + 0.4 * n.z));
     float3 r = lerp(s.refl.rgb + s.trans.rgb, i.fall_refl.rgb + i.fall_trans, turned);

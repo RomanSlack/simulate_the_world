@@ -12,6 +12,7 @@
 pub mod crown;
 pub mod far_shadow;
 pub mod grow;
+pub mod light;
 pub mod pass;
 pub mod place;
 pub mod shore;
