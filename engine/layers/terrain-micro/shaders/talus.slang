@@ -25,16 +25,16 @@ struct TalusVertex { float4 p; float4 n; };
 [[vk::binding(3, 0)]] StructuredBuffer<float4> pages;   // page centre - camera (m), w unused
 
 static const uint PAGE = 64u;                 // pass.rs PAGE
-static const uint STRIDE = 3u * (3200u + 420u + 84u + 44u); // block_shape.rs LOD_TRIS
-// A block shrinks into the ground between these sizes on screen (px)
-static const float PX_GONE = 2.5;
-static const float PX_FULL = 5.0;
+static const uint STRIDE = 3u * (3200u + 560u + 84u + 44u); // block_shape.rs LOD_TRIS
+// A block shrinks into the ground between this size on screen (px) and twice it
+float px_gone(float b) { return b >= 0.57 ? 1.3 : 2.5; } // b axis (m); talus_pass.rs px_gone
 
 struct TalusOut
 {
     float4 pos : SV_Position;
     float3 n : NORMAL;
-    nointerpolation float4 tint : TINT; // tone, face hash, spall, age
+    nointerpolation float4 tint : TINT; // tone, face hash, unused, age
+    float edge : EDGE;                  // 0 mid-face to 1 at its edge, 1 on a spall
     nointerpolation uint lith : LITH;
 };
 
@@ -45,7 +45,8 @@ float4 place(uint vid, uint iid, out TalusBlock b, out float3 n, out float2 face
     b = blocks[iid];
     float3 c = b.p + pages[iid / PAGE].xyz;
     float px = 2.0 * b.half.y / (max(length(c), 1e-3) * F.up.w);
-    float s = smoothstep(PX_GONE, PX_FULL, px);
+    float gone = px_gone(2.0 * b.half.y);
+    float s = smoothstep(gone, 2.0 * gone, px);
     n = float3(0.0, 0.0, 1.0);
     face = 0.0;
     if (s <= 0.0)
@@ -63,6 +64,7 @@ TalusOut vs_talus(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     TalusBlock b;
     float2 face;
     o.pos = place(vid, iid, b, o.n, face);
+    o.edge = face.y;
     o.lith = (b.kind >> 8u) & 255u;
     o.tint = float4(float(b.kind >> 24u) / 255.0, face, float((b.kind >> 16u) & 255u) / 255.0);
     return o;
@@ -94,13 +96,14 @@ TalusPixel fs_talus(TalusOut i)
     float3 n = normalize(i.n);
     // each block its own tone, each face a little; spalled edges are fresh and paler
     float tone = 0.72 + 0.56 * i.tint.x + 0.16 * (i.tint.y - 0.5);
-    tone *= lerp(1.0, 1.16, i.tint.z);
+    tone *= lerp(1.0, 1.16, smoothstep(0.90, 1.0, i.edge));
     float3 light = F.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, F.sun.xyz), 0.0) + F.sky.w * F.sky.rgb * (0.6 + 0.4 * dot(n, F.up.xyz));
     // What this face has been through, for geology's stone faces (terrain.color alpha): 0 fresh
     // break, then iron stain, varnish, lichen crust. Every face of a block differs; old faces
     // turned to the sky have grown over.
     float past = frac(i.tint.y * 7.31 + i.tint.x * 3.17);
-    past = i.tint.z > 0.5 ? 0.15 * past : past * lerp(0.45, 1.0, i.tint.w) + 0.18 * i.tint.w * saturate(dot(n, F.up.xyz));
+    past = past * lerp(0.45, 1.0, i.tint.w) + 0.36 * i.tint.w * saturate(dot(n, F.up.xyz));
+    past *= 1.0 - 0.55 * smoothstep(0.88, 1.0, i.edge); // edges chip and stay pale
     TalusPixel o;
     o.color = float4(saturate(rock_mean(i.lith) * tone * light), saturate(past) * (127.0 / 255.0)); // above: walls (cliff.slang)
     o.normal = float4(n * 0.5 + 0.5, 2.0 / 3.0);
