@@ -36,9 +36,9 @@ pub const LAYERS: usize = CLASSES + 6 + 5;
 /// Lattice cells per tile side.
 pub const TILE: u32 = 32;
 
-const GRID: u32 = 21;
-const SUPPLY: u32 = 15;
-const N: usize = 1 << (GRID - SUPPLY);
+pub(crate) const GRID: u32 = 21;
+pub(crate) const SUPPLY: u32 = 15;
+pub(crate) const N: usize = 1 << (GRID - SUPPLY);
 /// Longest run of a stone (level-21 cells per axis, about 250 m).
 const REACH: i64 = N as i64;
 
@@ -73,8 +73,8 @@ struct Heights {
 
 /// Cover of small stones and of blocks per level-21 cell, and the lithology.
 pub struct Supply {
-    small: Vec<f32>,
-    big: Vec<f32>,
+    pub small: Vec<f32>,
+    pub big: Vec<f32>,
     lith: Vec<u8>,
     pub peak: f32,
 }

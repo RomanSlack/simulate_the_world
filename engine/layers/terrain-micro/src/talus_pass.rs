@@ -17,6 +17,7 @@ use stw_planet_shape::{cell_metrics, finest_to_normal, geodetic_from_normal, geo
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
 use crate::block_shape::{ARCHETYPES, LOD_TRIS, mesh};
+use crate::scree_pass::Scree;
 use crate::talus::{Block, LAYERS, GroundFn, RockFn, Talus, TileKey, class_size, size_class, tile_level};
 
 pub const TALUS_PASS: &str = "terrain_micro.talus";
@@ -125,6 +126,7 @@ pub struct TalusGpu {
     pages: wgpu::Buffer,
     tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
     rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
+    scree: Option<Scree>,
     pub deterministic: bool,
 }
 
@@ -134,6 +136,8 @@ fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -
 
 impl TalusGpu {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, ground: GroundFn, rock: RockFn, color: wgpu::TextureFormat, normal: wgpu::TextureFormat) -> Self {
+        // before the blocks, which stand on it; STW_SCREE=0 leaves the ground between them as it was
+        let scree = (std::env::var("STW_SCREE").as_deref() != Ok("0")).then(|| Scree::new(gpu, graph, color, normal));
         use wgpu::BufferUsages as B;
         let d = &gpu.device;
         let module = gpu.shader_module(TALUS_PASS, SPIRV);
@@ -193,7 +197,7 @@ impl TalusGpu {
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
-        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, scree, deterministic: true }
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
@@ -359,6 +363,9 @@ impl TalusGpu {
         let st = &mut *guard;
         st.frame += 1;
         let t0 = std::time::Instant::now();
+        if let Some(s) = &self.scree {
+            s.set_frame(gpu, &self.field, f, self.deterministic);
+        }
         let m = f.view_proj.transpose();
         let planes: Vec<DVec4> = [m.w_axis + m.x_axis, m.w_axis - m.x_axis, m.w_axis + m.y_axis, m.w_axis - m.y_axis]
             .iter()
