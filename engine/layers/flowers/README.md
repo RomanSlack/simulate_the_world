@@ -94,3 +94,5 @@ Writes the near-vegetation surface (ADR 0101). `SPECIES`, `bloom` and `elevation
   - A forb stands in leaf before and after its bloom (`leafy_days`); variant 3 of each mesh is the plant without flowers. Before, a plant vanished with its last flower.
   - Plant scale 0.71 to 1.26 instead of 0.50 to 1.42: it also scales the flowers, and three species agents found them outside the measured widths.
   - Not wired: three ages of balsamroot, pale blue columbines (one in 15), red autumn geraniums, bracken patches by `bracken_plant`.
+  - Withered leaves take their measured colour near and far (`dry_leaf`). Under aspen lupine, balsamroot and goldeneye are rare (Mueggler 1988, 2,137 stands).
+  - Open: a bloom date slope of its own for goldeneye; aster, fleabane and yarrow (the daisy shader would tint their rays orange).
