@@ -77,6 +77,9 @@ pub const CU_LEAN_S: f64 = 0.04;
 /// Klett 1997 range, value UNVERIFIED for this day). Extinction grows as (z - base)^(2/3)
 /// (adiabatic LWC with fixed droplet number: sigma ~ LWC^(2/3)).
 pub const CU_LWC1_KG_M3: f64 = 0.6e-3;
+/// Height (m) over which the mean water of a cumulus stops growing, tanh(z / this), as in our own convection
+/// solver and in Warner 1955 (docs/research/rivals-clouds-2026-12-25.md). `CloudParams::water_sat_m`.
+pub const CU_WATER_SAT_M: f64 = 500.0;
 pub const RHO_ICE: f64 = 917.0;
 
 /// Versioned density parameters (spec Outputs). A change is a world change.
@@ -105,6 +108,8 @@ pub struct CloudParams {
     /// question 12a; fine/coarse ratio 2.4 in `band_limiting_preserves_mean_extinction`), so
     /// only the Valley View profile, which never sees the coarse representation, enables them.
     pub fine_shapes: bool,
+    /// Cumulus water grows as tanh(z / this) instead of with height without end. 0: the old line.
+    pub water_sat_m: f32,
 }
 
 impl Default for CloudParams {
@@ -120,6 +125,7 @@ impl Default for CloudParams {
             ms_octave_count: 3,
             noise_periods_m: [128_000.0, 16_000.0, 12_800.0, 3_200.0],
             fine_shapes: false,
+            water_sat_m: 0.0,
         }
     }
 }
@@ -172,12 +178,18 @@ pub fn cumulus_reach(s0: f64, hz: f64, thick: f64, dome: f64) -> f64 {
     if s0 < 0.0 { reach.min(s0) } else { reach }
 }
 
+/// Mean liquid water of a cumulus `z` (m) above the condensation level, 1 = `CU_LWC1_KG_M3`.
+pub fn cumulus_water(z: f64, sat_m: f64) -> f64 {
+    let z = z.max(20.0);
+    if sat_m > 0.0 { (z / sat_m).tanh() } else { z / 1000.0 }
+}
+
 /// Cumulus extinction at height `hz` above the layer base: the dome (`reach`) displaced along its
 /// normal by the puffs, over a flat base lifted a little where lobes part. Crisp skin on growing
 /// towers; the thin rim of the base and scraps outside the outline (`s0` < 0) are mixing with
-/// dry air and fade out over a hundred metres. Droplet radius `r_liq` (m), footprint `fp`.
+/// dry air and fade out over a hundred metres. Droplet radius `r_liq` (m), footprint `fp`, `sat_m` as in `cumulus_water`.
 #[allow(clippy::too_many_arguments)]
-pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64) -> f64 {
+pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f64, fp: f64, r_liq: f64, sat_m: f64) -> f64 {
     let base = (80.0 - 0.45 * puff_coarse_m - 0.35 * (puff_m - puff_coarse_m)).clamp(0.0, 420.0);
     // Puffs belong to a parent: outside the outline their push fades out, so none float alone.
     let mut push = puff_m * (0.55 + 0.45 * smoothstep(0.0, 400.0, hz));
@@ -194,7 +206,7 @@ pub fn cumulus_sigma(s0: f64, reach: f64, puff_m: f64, puff_coarse_m: f64, hz: f
         + 0.6 * (1.0 - smoothstep(-50.0, 0.0, puff_m - puff_coarse_m)) * smoothstep(100.0, 700.0, hz);
     let edge = smoothstep(0.0, (1.5 * fp).max(25.0 + 110.0 * dry), s) * (0.06 + 0.94 * smoothstep(-200.0, 250.0, s0));
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
-    sig1 * ((hz - 0.5 * base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
+    sig1 * cumulus_water(hz - 0.5 * base, sat_m).powf(2.0 / 3.0) * edge
 }
 
 /// Nominal thickness (m) of the ice sheet at the margin.
@@ -422,7 +434,7 @@ pub fn density_at(
                     let reach = cumulus_reach(s0, hz, c.top_m - c.base_m, dome);
                     if reach > -crate::noise::PUFF_MAX_M {
                         let (b, bc) = noise.puff(l, (pos - d - shift).to_array(), footprint_m);
-                        cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq);
+                        cu = cumulus_sigma(s0, reach, b, bc, hz, footprint_m, r_liq, f64::from(p.water_sat_m));
                     }
                 }
             }
@@ -466,11 +478,11 @@ pub fn column_cover(
 
 #[cfg(test)]
 mod tests {
-    use super::{CU_S0_M, cumulus_reach, cumulus_sigma};
+    use super::{CU_LWC1_KG_M3, CU_S0_M, CU_WATER_SAT_M, cumulus_reach, cumulus_sigma, cumulus_water};
 
     #[test]
     fn puffs_move_the_cumulus_surface_along_its_normal() {
-        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0, CU_S0_M), puff, puff, hz, 2.0, 1e-5);
+        let sigma = |s0: f64, puff: f64, hz: f64| cumulus_sigma(s0, cumulus_reach(s0, hz, 2600.0, CU_S0_M), puff, puff, hz, 2.0, 1e-5, 0.0);
         assert_eq!(sigma(800.0, 200.0, -1.0), 0.0); // flat base
         assert!(sigma(800.0, 0.0, 700.0) > 0.0 && sigma(800.0, 0.0, 1100.0) == 0.0); // dome top at 980 m
         assert!(sigma(800.0, 300.0, 1100.0) > 0.0 && sigma(800.0, -300.0, 800.0) == 0.0); // turret, crease
@@ -478,5 +490,19 @@ mod tests {
         assert!(sigma(100.0, 300.0, 500.0) > 0.0 && sigma(100.0, 0.0, 500.0) == 0.0); // side bulge
         assert_eq!(sigma(-130.0, 460.0, 150.0), 0.0); // no fragments outside the outline
         assert_eq!(sigma(5000.0, 0.0, 2600.0), 0.0); // the cap holds below the layer top
+    }
+
+    /// The levelling water law against the mean water by height of our convection solver
+    /// (tools/cloudstats, 38 frames) and Warner 1955 (0.2 of the adiabatic value 1,524 m up).
+    #[test]
+    fn cumulus_water_levels_off() {
+        let water = |z: f64, sat: f64| CU_LWC1_KG_M3 * 1e3 * cumulus_water(z, sat);
+        for (z, solver) in [(220.0, 0.256), (420.0, 0.417), (620.0, 0.531), (820.0, 0.604), (1020.0, 0.646), (1420.0, 0.659)] {
+            let r = water(z, CU_WATER_SAT_M) / solver;
+            assert!((0.85..1.15).contains(&r), "{z} m: {r}");
+        }
+        // Aircraft find less water aloft than the solver, never more.
+        assert!(water(1524.0, 0.0) > 2.0 * 0.2 * 1.2 * 1.524);
+        assert!(water(1524.0, CU_WATER_SAT_M) < 0.7 * water(1524.0, 0.0));
     }
 }

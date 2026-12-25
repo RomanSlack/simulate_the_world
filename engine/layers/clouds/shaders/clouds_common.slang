@@ -366,6 +366,14 @@ float cl_cumulus_reach(float s0, float hz, float thick, float dome)
     return s0 < 0.0 ? min(reach, s0) : reach;
 }
 
+// density.rs cumulus_water. Parameter word 14: CloudParams::water_sat_m.
+float cl_cumulus_water(float z)
+{
+    float sat = cl_pf(14u);
+    z = max(z, 20.0);
+    return sat > 0.0 ? tanh(z / sat) : z / 1000.0;
+}
+
 float cl_cumulus_sigma(float s0, float reach, float dome, float puff, float coarse, float hz, float fp, float sig1)
 {
     // Condensation level: flat, lifted a little where the lobes part.
@@ -384,7 +392,7 @@ float cl_cumulus_sigma(float s0, float reach, float dome, float puff, float coar
     cl_rise = saturate(hz / clamp(sqrt(max(s0, 0.0) * dome), 350.0, 1000.0));
     // The even light under a base hides its creases.
     cl_openness = lerp(1.0, cl_openness, cl_smoothstep(50.0, 700.0, hz));
-    return sig1 * pow(max(hz - 0.5 * base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+    return sig1 * pow(cl_cumulus_water(hz - 0.5 * base), 2.0 / 3.0) * edge;
 }
 
 // density.rs sheet_sigma (high layer).

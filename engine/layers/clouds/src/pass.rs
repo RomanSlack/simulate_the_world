@@ -392,6 +392,11 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         params.ms_octaves = [v[0], v[1], v[2]];
         eprintln!("clouds: ms_octaves {:?}", params.ms_octaves);
     }
+    // Cumulus water that stops growing with height; `STW_CLOUDS_WATER=1`, for A/B until it is judged.
+    if std::env::var("STW_CLOUDS_WATER").is_ok_and(|v| v != "0") {
+        params.water_sat_m = crate::density::CU_WATER_SAT_M as f32;
+        eprintln!("clouds: cumulus water levels off over {} m", params.water_sat_m);
+    }
     let mut settings = CloudSettings::default();
     if let Ok(spec) = std::env::var("STW_CLOUDS_SETTINGS") {
         settings.apply_overrides(&spec);
