@@ -1942,7 +1942,29 @@ fn headless(args: Args) {
         // exposure settle), then write the presented image as PPM.
         std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
         run.ctl.looping = true;
-        for f in run.args.shots.clone() {
+        // `--poses NAME:LAT,LON,HEAD,PITCH:EYE:FOV;...` (with --stand, which sets the profile):
+        // the same shots at each pose, NAME-shot-FFFFF.ppm, for one start-up and one GPU slot.
+        let poses = std::env::args().skip_while(|a| a != "--poses").nth(1).unwrap_or_default();
+        let poses: Vec<&str> = poses.split(';').filter(|p| !p.is_empty()).collect();
+        let stills: Vec<(Option<&str>, u64)> = if poses.is_empty() {
+            run.args.shots.iter().map(|&f| (None, f)).collect()
+        } else {
+            poses.iter().flat_map(|&p| run.args.shots.iter().map(move |&f| (Some(p), f))).collect()
+        };
+        for (pose, f) in stills {
+            let mut name = String::new();
+            if let Some(p) = pose {
+                let v: Vec<&str> = p.split(':').collect();
+                let n = |s: &str| -> Vec<f64> { s.split(',').map(|x| x.trim().parse().expect("--poses number")).collect() };
+                let (at, eye, fov) = (n(v[1]), n(v[2])[0], n(v[3])[0]);
+                let path = stand_path((at[0], at[1], at[2], at[3]), eye, fov, &run.surface);
+                let end = path.frame_count();
+                run.ctl = Controller::new(path, 0, end, run.args.step, true);
+                run.engine.exposure.eye_reset = true;
+                run.engine.taa_reset = true;
+                name = format!("{}-", v[0]);
+            }
+            run.ctl.looping = true;
             run.ctl.path_frame = f;
             run.ctl.paused = true;
             // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
@@ -1962,7 +1984,7 @@ fn headless(args: Args) {
                 }
             }
             if dump_k > 0 {
-                let stem = run.args.shots_dir.join(format!("shot-{f:05}"));
+                let stem = run.args.shots_dir.join(format!("{name}shot-{f:05}"));
                 let res = run.engine.graph.resources();
                 let sv: Vec<u8> = sun_acc.iter().flat_map(|v| v.to_le_bytes()).collect();
                 std::fs::write(stem.with_extension("sunvis.f32"), sv).unwrap();
@@ -1979,7 +2001,7 @@ fn headless(args: Args) {
                 std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
-            let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
+            let p = run.args.shots_dir.join(format!("{name}shot-{f:05}.ppm"));
             let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
             write!(out, "P6\n{w} {h}\n255\n").unwrap();
             for px in pixels.chunks(4) {
