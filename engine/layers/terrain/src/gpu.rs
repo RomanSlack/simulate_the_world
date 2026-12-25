@@ -142,7 +142,7 @@ pub struct DrawUniforms {
     pub tint: [f32; 4],
     /// (px per radian / target px, S0, S1, 1 = morph on)
     pub morph: [f32; 4],
-    /// Selection camera minus projection camera, ECEF metres (metrics only).
+    /// Selection camera minus projection camera, ECEF metres (metrics only); w: the latter's distance from the planet's centre.
     pub eye: [f32; 4],
     /// Selection camera up (ECEF radial) and stand-in clearance in metres.
     pub up: [f32; 4],
@@ -657,7 +657,7 @@ impl TerrainGpu {
         du.tint[3] = std::env::var("STW_TERRAIN_FINE_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(FINE_PX);
         du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
         let e = cam_sel.pos - cam_proj.pos;
-        du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
+        du.eye = [e.x as f32, e.y as f32, e.z as f32, cam_proj.pos.length() as f32];
         du
     }
 
@@ -855,7 +855,7 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, 0.0],
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
-        eye: [0.0; 4],
+        eye: [0.0, 0.0, 0.0, cam.pos.length() as f32],
         bed: [[0.;4];2],
         cam_units: [cu.x as i32, cu.y as i32, cu.z as i32, slope_cover as i32],
         cam_sub: [cs.x as f32, cs.y as f32, cs.z as f32, (1.0 / cam.px_per_rad()) as f32],

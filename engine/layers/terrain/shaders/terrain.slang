@@ -445,7 +445,7 @@ struct DrawUniforms
     float4 haze;        // (sigma0 per metre at sea level, scale height m, camera height m, 0)
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
-    float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
+    float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics); w: projection camera's distance from the planet's centre (m)
     float4 up;          // selection up (ECEF radial) and local stand-in clearance (m)
     float4 bed[2];      // relative ECEF to local displacement UV
     int4 cam_units;     // projection camera ECEF, 2^-8 m units (floor); w: 1 slope_cover on (ADR 0104)
@@ -775,7 +775,7 @@ float4 fs_cover(float4 pos : SV_Position) : SV_Target0
     float2 ndc = float2(pos.x / float(w) * 2.0 - 1.0, 1.0 - pos.y / float(h) * 2.0);
     float4 q = mul(du.inv_view_proj, float4(ndc, max(c_depth.Load(px), 1e-9), 1.0));
     float3 rel = q.xyz / q.w;
-    float3 up = normalize(du.up.xyz + rel / 6371000.0);
+    float3 up = normalize(du.up.xyz * du.eye.w + rel); // from the planet's centre, so it holds from orbit too
     float a = land.a * slope_weight(dot(n, up));
     if (a <= 0.0)
         discard;

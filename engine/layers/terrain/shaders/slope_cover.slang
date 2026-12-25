@@ -119,7 +119,7 @@ float3 slope_cover(float3 rho, float4 dr, float3 rel, int3 cu, float3 cs, float3
     float half_w = 0.045 + 0.035 * chute.x + 0.030 * clump.x;
     float soft = 0.03 + foot / 90.0;
     float3 vg = vein.yzw - n * dot(vein.yzw, n);
-    stony *= smoothstep(0.45, 0.20, abs(dot(vg, down)) / max(length(vg), 1e-4)); // it runs down, not across
+    stony *= 1.0 - smoothstep(0.20, 0.45, abs(dot(vg, down)) / max(length(vg), 1e-4)); // it runs down, not across
     float stone = kl * stony * saturate((half_w + soft - abs(vein.x)) / (2.0 * soft)) * min(1.0, 0.09 / soft);
     c = lerp(c, float3(0.150, 0.133, 0.108) * (1.0 + 0.30 * tuft.x), stone);
     brush *= 1.0 - stone;
