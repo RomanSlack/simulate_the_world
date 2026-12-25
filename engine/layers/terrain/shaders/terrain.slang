@@ -721,7 +721,7 @@ float4 fs_color(VsOut i, float3 n)
             float2 e = 0.5 - abs(i.duv - 0.5);
             float dw = smoothstep(0.0, 0.1, min(e.x, e.y));
             float4 dr = drainage.SampleLevel(albedo_sampler, i.duv, 0.0);
-            rho = slope_cover(rho, a.rgb, float4(dr.xy, dr.zw * 2.0 - 1.0), dw, i.rel + du.eye.xyz, du.cam_units.xyz, du.cam_sub.xyz, n, up, normalize(du.sun.xyz), i.h_abs, foot);
+            rho = slope_cover(rho, a.rgb, float4(dr.xy, dr.zw * 2.0 - 1.0), dw, i.rel + du.eye.xyz, du.cam_units.xyz, du.cam_sub.xyz, n, up, normalize(du.sun.xyz), foot);
         }
         albedo = lerp(albedo, rho, a.a);
     }

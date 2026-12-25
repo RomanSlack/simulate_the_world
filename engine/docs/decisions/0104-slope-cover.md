@@ -17,7 +17,7 @@ From 100 m to 10 km everything on a mountain that is neither rock nor trees was 
 
 1. The bands are converted once, where terrain samples its albedo, with `bands_to_rgb` (materials, optics lane, ADR 0117). Every later reader (rock, stand, shrubs, resolve) sees linear Rec.709. Thresholds tuned on bands take the inverse.
 2. `rock_unmix` solves the rest in luminance and keeps the pixel's own hue.
-3. Slopes steeper than about 8 to 14 degrees get `slope_cover` (`layers/terrain/shaders/slope_cover.slang`): a mix of green forbs, curing grass, low brush and bare soil. The mix follows the measured greenness, the aspect, the drainage window and five octaves of planet-fixed noise, three of them averaged along the fall line. The measured luminance still sets the mean.
+3. Slopes steeper than about 8 to 14 degrees get `slope_cover` (`layers/terrain/shaders/slope_cover.slang`): a mix of green forbs, curing grass, low brush and bare soil. The mix follows the measured greenness, the aspect, the drainage window and six octaves of planet-fixed noise, three of them averaged along the fall line (chutes, rills, and thin stone chutes on steep dry ground); the two finest are crowns with dark creases between them. The measured luminance still sets the mean.
 4. `terrain.drainage`: a 1024 x 1024 window of level 19 cells around the camera with contributing area, relief and the 100 m fall line, computed at run time from the height pages. No new data product.
 5. The grass canopy gives way to the slope cover between 70 and 200 m on slopes. Flats belong to `valley-floor` with the complementary weight.
 
@@ -31,6 +31,8 @@ From 100 m to 10 km everything on a mountain that is neither rock nor trees was 
 | Fall line from the shading normal | It changes with the level of detail, so streaks turn while approaching |
 
 ## Consequences
+
+`AlbedoStore` on the CPU still returns the bands: a reader there converts them itself.
 
 Detail inside a texel is generated, not measured. The 30 m greenness and mean luminance (to the power 0.75) are kept, the hue inside is not. The window follows the camera in steps of 256 cells and fades to neutral at its edge, 8 to 10 km out.
 

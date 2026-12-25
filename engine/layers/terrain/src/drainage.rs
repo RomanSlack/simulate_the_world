@@ -35,15 +35,14 @@ pub struct Window {
 }
 
 impl Window {
-    /// The window around a surface point; stays put while the point is within 3/8 of its middle.
+    /// The window around a surface point; stays put while the point is within 3/16 of its width from the middle.
     pub fn around(pos: DVec3, current: Option<Window>) -> Window {
         let (k, _) = normal_to_key(pos.normalize(), 32);
         let (i, j) = (k.i as i64 >> SHIFT, k.j as i64 >> SHIFT);
         let half = N as i64 / 2;
-        if let Some(w) = current {
-            if w.face == k.face && (i - w.i0 - half).abs() < 3 * N as i64 / 16 && (j - w.j0 - half).abs() < 3 * N as i64 / 16 {
-                return w;
-            }
+        let near = |a: i64, a0: i64| (a - a0 - half).abs() < 3 * N as i64 / 16;
+        if let Some(w) = current.filter(|w| w.face == k.face && near(i, w.i0) && near(j, w.j0)) {
+            return w;
         }
         Window { face: k.face, i0: (i - half).div_euclid(SNAP) * SNAP, j0: (j - half).div_euclid(SNAP) * SNAP }
     }
@@ -206,15 +205,17 @@ pub fn build(p: &PageStore, w: Window) -> Vec<[u8; 4]> {
 #[derive(Default)]
 pub struct Drainage {
     pub window: Option<Window>,
-    pending: Option<(Window, u64, Receiver<Vec<[u8; 4]>>)>,
+    pending: Option<(Window, u64, Receiver<Texels>)>,
 }
+
+type Texels = Vec<[u8; 4]>;
 
 /// Frames between starting a rebuild and showing it (the build takes under a second).
 const SWAP_FRAMES: u64 = 90;
 
 impl Drainage {
     /// New texels to upload this frame, if any. The first window is waited for.
-    pub fn update(&mut self, root: &Path, pos: DVec3, frame: u64) -> Option<Vec<[u8; 4]>> {
+    pub fn update(&mut self, root: &Path, pos: DVec3, frame: u64) -> Option<Texels> {
         if self.pending.is_none() {
             let want = Window::around(pos, self.window);
             if self.window != Some(want) {
