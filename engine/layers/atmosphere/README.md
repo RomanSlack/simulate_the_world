@@ -265,3 +265,11 @@ with both the observer timing and lighting changes.
 - **Still open**: twilight overhead is 30% too red (r/g) at sun -6 deg, because three wavelengths stand in for the spectrum: with exact transport 630/550/445 nm alone read 60% too red there. Held-out fits (`band_matrix.py`), worst group error of r/g or b/g: shipping band factors 30%, 610/550/450 with a 3 x 3 matrix 14%, 620/560/460/440 with a 3 x 4 matrix 3.3%. Also open: horizon blue low at sun 0; at 1.7 km above the ground the 1 km profile nodes give half the reference's aerosol (OPAC ends in a step at 2 km), so horizontal paths at 3,000 m are 23 to 28% dark.
 - The LUT recompute goes from 2 to 4 dispatches and 24 times the multiple-scattering samples. It runs only when the atmosphere's parameters change. Not timed yet.
 - In the app (A/B builds that differ only in this layer): the 10 review views change by 1 to 2 codes on average. At sun -6.3 deg the sky opposite the sun is 2.1 times brighter in the picture; there the old LUT read 0.34 cd/m2 at 15 deg up, the new one 0.83, the reference 1.01. Auto exposure stayed at EV 1.9 in both.
+
+### 2026-12-24, twilight against measurements (time-slider-0006, ADR 0108, swarm night)
+
+- Deep twilight was up to 4 times too dark. The cause was the direction sampling of the scattering table, found and fixed by `scout-skylight`. A gain fitted to the measured zenith (Patat et al. 2006) was built first and removed again: with the fix it is not needed. Illuminance on level ground is now 1.3 to 1.9 times the USNO curve from -5 to -12 deg. `examples/twilight_table` prints it.
+- `atmosphere.multiscatter_lut` holds the factor times `MULTISCATTER_SCALE` (8192). Read it with `multiscatter_h` or `read_multiscatter`. Unscaled, half-float steps made the sky violet at -11 deg.
+- Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
+- `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
+- Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.

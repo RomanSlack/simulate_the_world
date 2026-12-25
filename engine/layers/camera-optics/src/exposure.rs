@@ -64,13 +64,44 @@ impl ExposureProgram {
     /// Settings for a metered average luminance (cd/m^2), reflected-meter rule
     /// N^2 / t = L S / K: shutter first, then ISO, then underexpose.
     pub fn settings_for(&self, metered_luminance: f64) -> CameraSettings {
-        let l = metered_luminance.max(1e-12) * 2f64.powf(self.compensation_ev);
+        let l = metered_luminance.max(1e-12) * 2f64.powf(-self.compensation_ev);
         let n2 = self.f_number * self.f_number;
         // At ISO_min: t = N^2 K / (L S).
         let t = (n2 * METER_K / (l * self.iso_min)).clamp(self.shutter_min_s, self.shutter_max_s);
         let iso = (n2 * METER_K / (l * t)).clamp(self.iso_min, self.iso_max);
         CameraSettings { f_number: self.f_number, shutter_s: t, iso }
     }
+}
+
+/// Incident-light meter constant C (lx s), ISO 2720, for a dome receptor (Sekonic: 340).
+pub const METER_C_DOME: f64 = 340.0;
+
+/// Scene luminance (cd/m^2) an incident-light meter stands for: a dome receptor held upright at
+/// the camera, averaged over the headings it could face. A dome takes `(1 + cos theta) / 2` of a
+/// beam, so the average over headings is half the beam whatever the sun's height, plus the
+/// sky's illuminance on a level card. The settings follow as for a reflected reading:
+/// `N^2 / t = E S / C`, so `L = E K / C`.
+pub fn incident_luminance(beam_normal_lux: f64, sky_lux: f64) -> f64 {
+    (0.5 * beam_normal_lux + sky_lux) * METER_K / METER_C_DOME
+}
+
+/// Share of the frame's departure from the light that the exposure follows inside
+/// [`STEADY_RANGE_STOPS`]. Measured on 92 daylight raw files against their own cameras' JPEGs
+/// (`tools/exposure_follow.py`): 0.75, 90% interval 0.68 to 0.80, the same for bright and dark frames.
+pub const STEADY_FOLLOW: f64 = 0.75;
+/// Compensation (stops) of those cameras where the frame reads what sunlight reads (EV100 14.4):
+/// +0.33 over the 44 sunlit scenes (0.21 to 0.48), +0.38 over all 92 (0.24 to 0.52).
+pub const SUNLIT_COMPENSATION_EV: f64 = 0.33;
+/// Departure (stops) up to which the frame counts as the same place seen another way.
+pub const STEADY_RANGE_STOPS: f64 = 1.5;
+
+/// Metered luminance of a camera that knows the light: the light on the scene sets it, and the
+/// frame's own average moves it by [`STEADY_FOLLOW`] of the difference within
+/// [`STEADY_RANGE_STOPS`]. Beyond that (under a canopy, in a gorge) the rest is followed in full.
+/// `light_share` 1 = this rule, 0 = the frame's average alone (night, space).
+pub fn steady_metered(light: f64, frame: f64, light_share: f64) -> f64 {
+    let inside = (frame / light).log2().clamp(-STEADY_RANGE_STOPS, STEADY_RANGE_STOPS);
+    frame * (-light_share * (1.0 - STEADY_FOLLOW) * inside).exp2()
 }
 
 /// Number of log2-luminance bins of the GPU meter histogram.
@@ -128,6 +159,13 @@ mod tests {
     }
 
     #[test]
+    fn compensation_brightens() {
+        let p = ExposureProgram::handheld();
+        let q = ExposureProgram { compensation_ev: 0.5, ..p };
+        assert!((p.settings_for(3000.0).ev100() - q.settings_for(3000.0).ev100() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
     fn handheld_runs_out_at_night() {
         let p = ExposureProgram::handheld();
         let night = p.settings_for(1e-3);
@@ -135,6 +173,21 @@ mod tests {
         assert_eq!(night.iso, p.iso_max);
         // Underexposed: the metered level lands far below 10.4% of saturation.
         assert!(1e-3 / night.saturation_luminance() < 1e-3);
+    }
+
+    #[test]
+    fn light_meter_holds_still_and_follows_real_darkness() {
+        // Clear noon (100 klx beam, 15 klx sky) lands near the sunny 16 rule, EV100 14.6.
+        let l = incident_luminance(100_000.0, 15_000.0);
+        let ev = ExposureProgram::handheld().settings_for(l).ev100();
+        assert!((14.0..15.0).contains(&ev), "{ev}");
+        // Looking from dark grass to bright cloud (2 stops) moves the exposure by 1.5, as cameras do.
+        let swing = (steady_metered(l, 2.0 * l, 1.0) / steady_metered(l, 0.5 * l, 1.0)).log2();
+        assert!((swing - 2.0 * STEADY_FOLLOW).abs() < 1e-9, "{swing}");
+        // Five stops down (a cave of trees) is followed but for the steady range.
+        let deep = (steady_metered(l, l / 32.0, 1.0) / l).log2();
+        assert!((deep + 5.0 - (1.0 - STEADY_FOLLOW) * STEADY_RANGE_STOPS).abs() < 1e-9, "{deep}");
+        assert_eq!(steady_metered(l, 3.0, 0.0), 3.0);
     }
 
     #[test]
