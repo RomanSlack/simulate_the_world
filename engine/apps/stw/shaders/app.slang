@@ -40,6 +40,7 @@ struct ResolveParams
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
     float4 block_local;
     float4x4 block_sun;
+    float4x4 talus_sun;
     float4x4 tree_sun;
     float4x4 tree_far;
     float4 sky_lobe[9];
@@ -126,6 +127,7 @@ float3 shading_normal(int2 px, float3 n_face)
 
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
+[[vk::binding(40, 0)]] Texture2D<float> talus_depth; // terrain_micro.talus_sun
 
 float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, bool contact, out float high_cover)
 {
@@ -436,7 +438,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         by_blade = max(max(grass_surface.Load(int3(px + int2(1, 0), 0)).r, grass_surface.Load(int3(px - int2(1, 0), 0)).r),
                        max(grass_surface.Load(int3(px + int2(0, 1), 0)).r, grass_surface.Load(int3(px - int2(0, 1), 0)).r)) > 0.0;
     float own_sun = saturate(sun_vis.Load(int3(px, 0)));
-    float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float incident = (by_blade || (gb.a > .5 && dot(p,p) < 900.0) ? blade_sun(px, own_sun, length(p)) : own_sun) * direct_visibility(p, rp.block_sun, block_depth, false, unused)
+        * direct_visibility(p, rp.talus_sun, talus_depth, false, unused);
     float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
@@ -484,8 +487,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
-    // (sky_w.w: the blocks are terrain-micro's talus, shaded by the rock material below)
-    if (rp.block_sun[3][3] != 0.0 && rp.sky_w.w < 0.5 && rp.scale.w < 1.5)
+    // (a normal alpha of 2/3 is terrain-micro's talus, shaded by the rock material below)
+    if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5 && terrain_normal.Load(int3(px, 0)).w > 0.9)
     {
         float4 stone = stone_material.Load(int3(px, 0));
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))

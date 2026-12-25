@@ -173,6 +173,7 @@ pub struct ResolveParams {
     pub sun_h: [[f32; 4]; SUN_H_N],
     pub block_local: [f32; 4],
     pub block_sun: [[f32; 4]; 4],
+    pub talus_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
     pub tree_far: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
@@ -333,7 +334,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if rock {
         v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
-        if !crate::blocks::enabled() && std::env::var("STW_TALUS").as_deref() != Ok("0") { v.push(stw_terrain_micro::TALUS_SUN); }
+        if !crate::blocks::study() && std::env::var("STW_TALUS").as_deref() != Ok("0") { v.push(stw_terrain_micro::TALUS_SUN); }
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -419,8 +420,10 @@ impl Pass for SurfaceResolve {
                         if self.reads.contains(&crate::blocks::STONE) { r.view(crate::blocks::STONE) } else { tr }
                     ) },
                     wgpu::BindGroupEntry { binding: 32, resource: wgpu::BindingResource::TextureView(
-                        if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) }
-                        else if self.reads.contains(&stw_terrain_micro::TALUS_SUN) { r.view(stw_terrain_micro::TALUS_SUN) } else { &dv }
+                        if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) } else { &dv }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_terrain_micro::TALUS_SUN) { r.view(stw_terrain_micro::TALUS_SUN) } else { &dv }
                     ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }

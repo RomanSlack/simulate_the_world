@@ -291,7 +291,8 @@ pub fn enabled() -> bool {
     CREEK.load(std::sync::atomic::Ordering::Relaxed) || study()
 }
 
-fn study() -> bool {
+/// A bounded study set (ridge or shore) replaces the loose rock; creek stones stand beside it.
+pub fn study() -> bool {
     std::env::var_os("STW_RIVER_BLOCKS").is_some() || std::env::var_os("STW_OLYMPUS_BLOCKS").is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some()
 }
 

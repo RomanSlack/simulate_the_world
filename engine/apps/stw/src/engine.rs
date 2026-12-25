@@ -944,7 +944,7 @@ impl Engine {
         // The rock field feeds the loose blocks drawn into terrain's targets and geology.rock.
         let rock_field = d.rock.then(|| stw_geology::RockField::open(&stw_geology::RockField::default_dir()).map(Arc::new));
         let talus = match &rock_field {
-            Some(Ok(f)) if blocks.is_none() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
+            Some(Ok(f)) if !crate::blocks::study() && std::env::var("STW_TALUS").as_deref() != Ok("0") => {
                 let (t, f) = (terrain.clone(), f.clone());
                 Some(stw_terrain_micro::TalusGpu::new(gpu, &mut graph, Arc::new(move |face, i, j, level| t.height_at_key(face, i, j, glam::DVec2::ZERO, level)),
                     Arc::new(move |face, i, j| f.share_at(face, i, j)), stw_terrain::gpu::COLOR_FORMAT, stw_terrain::gpu::NORMAL_FORMAT))
@@ -2005,11 +2005,8 @@ impl Engine {
             } else {
                 [0.0; 4]
             },
-            block_sun: match (&self.blocks, &self.talus) {
-                (Some(b), _) => b.projection(cam.pos, sun).to_cols_array_2d(),
-                (_, Some(t)) => t.sun_projection(cam.pos, sun, cs.d_raw_m.max(0.0)).as_mat4().to_cols_array_2d(),
-                _ => [[0.0; 4]; 4],
-            },
+            block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
+            talus_sun: self.talus.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun, cs.d_raw_m.max(0.0)).as_mat4().to_cols_array_2d()),
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             tree_far: [[0.0; 4]; 4],
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
