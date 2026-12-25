@@ -16,16 +16,17 @@ Measured on the trial merge of all lanes, vv014, forest_mid box: mean luminance 
 
 ## Decision
 
-In `geology.rock`, `rib_scrub(x)` is 1 below about 2,170 m and 0 above 2,380 m, with a ragged edge from planet-fixed integer-lattice noise (about 60 m each way). Where it is 1:
+In `geology.rock`, `rib_scrub(x)` is 1 below about 2,170 m and 0 above 2,380 m, with a ragged edge from planet-fixed integer-lattice noise. Where it is 1:
 
-- The mean rock share is multiplied by 0.38.
-- The rock that stays is chosen by `bed_noise`, noise stretched 4 times along the beds in the measured block frame (dip 52.7 deg toward 340.1), so outcrops run as bands with the bedding.
-- The rest class goes to "ground", so the slope cover (ADR 0104) and the shrubs fill the space between the beds.
-- Steepness gives rock back: full scrub to 32 deg, whole rock from 50 deg.
+- Steepness decides first: whole rock from 50 deg, full scrub to 32 deg.
+- On the gentler ground the mean rock share is multiplied by 0.40, and `bed_noise` picks what stays: clumps of 1 to 4 m, drawn out 4 times along the beds in the measured block frame (dip 52.7 deg toward 340.1). The noise only buries rock. It never bares soil the lidar mask calls soil.
+- The rest class goes to "ground", so shrubs fill the space between the beds.
 
-In the app, the ground between rocks is held at or below luminance 0.072 next to rock: there the terrain texel is mostly pale rock, and brush drawn with it came out lime.
+The app resolve uses the same height line (`scrub_line`, exact geodetic height) for colour: ground between rocks there is brush instead of duff, held near luminance 0.072 where a bush is only a few pixels, and class 0 rock is 0.81 of its p95 end member (`rock_unmix.slang` logs that unpinned p95 rock as 1.23 times the photo). Above the line neither changes.
 
-`STW_RIB_SCRUB=0` turns the cover part off for before and after pictures.
+Everywhere: rock is `den * a_rock` instead of `c * min(a_rock / rho, 8)`. The cap cut blue first over dark plants and drew lime rock.
+
+`STW_RIB_SCRUB=0` turns the scrub and its colour off for before and after pictures.
 
 ## Alternatives considered
 

@@ -45,3 +45,4 @@
 - `wind-01-grove-motion.jpg`: live engine, grove at 40.69656, -111.86103, fov 8, before and after the shared wind, with one row of pixels over 3 s below each.
 - `wind-02-grove.mp4`: live engine, the same grove in the default breeze at e12df9dc, 4 s.
 - `wind-04-still-shadows.jpg`: live engine, change of a windless scene in one second before and after the tree sun map is snapped near the camera.
+- `view-olympus-01-ribs.jpg`, `view-olympus-01-whole.jpg`, `view-olympus-01-canyon.jpg`: live engine (RTX PRO 4500), scrub over the lower ribs of Mount Olympus at photo pose vv014 and in Big Cottonwood Canyon, before and after (ADR 0120, Proposed). Same program both times, `STW_RIB_SCRUB=0` for before. The photo is the evaluation reference.
