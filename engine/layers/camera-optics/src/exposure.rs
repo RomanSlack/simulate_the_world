@@ -120,8 +120,8 @@ pub fn highlight_metered(hist: &[u32], average: f64, share: f64) -> f64 {
 }
 
 /// Where a raw converter sets black and white (camera-optics-0018): the scene's 1st and 99th
-/// percentile are moved outwards towards where they sit in photographs, never further than the
-/// steepest rendering among 92 real cameras. A scene that has the range already is left alone.
+/// percentile are moved outwards towards where they sit in photographs, within
+/// [`DEVELOP_BLACK_MAX`] and [`DEVELOP_WHITE_MAX`]. A scene that has the range already is left alone.
 /// Cameras' own JPEGs do not do this (`tools/scene_contrast.py raws`: slope against scene contrast
 /// has exponent -0.02, 90% -0.09 to 0.04): it is the photographer's step, not the camera's.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,8 +137,11 @@ pub struct DevelopPoints {
 /// Median 1st and 99th percentile of 17 daylight landscapes, stops from the frame meter.
 pub const PHOTO_BLACK_STOPS: f64 = 2.70;
 pub const PHOTO_WHITE_STOPS: f64 = 2.28;
-/// Largest slope any of those 92 cameras gives its picture over the median curve.
-pub const DEVELOP_SLOPE_MAX: f64 = 1.4;
+/// Largest slope at the black point: the steepest any of those 92 cameras gives its picture.
+pub const DEVELOP_BLACK_MAX: f64 = 1.4;
+/// Largest slope at the white point, chosen by blind review after the fact: 1.4 made sunlit rock
+/// chalky on vv014 (99th percentile 236, photo 226, 223 with 1.2) and was preferred only at the feet.
+pub const DEVELOP_WHITE_MAX: f64 = 1.2;
 
 impl DevelopPoints {
     pub const NONE: Self = Self { black_at: 1.0, white_at: 1.0, black: 1.0, white: 1.0 };
@@ -147,8 +150,8 @@ impl DevelopPoints {
     pub fn from_histogram(hist: &[u32], metered: f64, share: f64) -> Self {
         let Some((lo, hi)) = histogram_percentile(hist, 0.01).zip(histogram_percentile(hist, 0.99)) else { return Self::NONE };
         let (black_at, white_at) = ((metered / lo).log2().max(0.1), (hi / metered).log2().max(0.1));
-        let slope = |at: f64, photo: f64| 1.0 + share * ((photo / at).clamp(1.0, DEVELOP_SLOPE_MAX) - 1.0);
-        Self { black_at, white_at, black: slope(black_at, PHOTO_BLACK_STOPS), white: slope(white_at, PHOTO_WHITE_STOPS) }
+        let slope = |at: f64, photo: f64, most: f64| 1.0 + share * ((photo / at).clamp(1.0, most) - 1.0);
+        Self { black_at, white_at, black: slope(black_at, PHOTO_BLACK_STOPS, DEVELOP_BLACK_MAX), white: slope(white_at, PHOTO_WHITE_STOPS, DEVELOP_WHITE_MAX) }
     }
 
     /// One step of `a` (0 to 1) towards `to`.
@@ -247,7 +250,7 @@ mod tests {
         let full = DevelopPoints::from_histogram(&hist(3.5, 3.0), 1000.0, 1.0);
         assert_eq!((full.black, full.white), (1.0, 1.0));
         let flat = DevelopPoints::from_histogram(&hist(1.0, 1.0), 1000.0, 1.0);
-        assert_eq!((flat.black, flat.white), (DEVELOP_SLOPE_MAX, DEVELOP_SLOPE_MAX));
+        assert_eq!((flat.black, flat.white), (DEVELOP_BLACK_MAX, DEVELOP_WHITE_MAX));
         // Dark, middle and light keep their order, and the metered level does not move.
         let s: Vec<f64> = (-60..=60).map(|i| flat.develop_stops(f64::from(i) * 0.1)).collect();
         assert!(s.windows(2).all(|w| w[1] > w[0]));
