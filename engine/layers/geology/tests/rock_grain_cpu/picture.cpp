@@ -19,6 +19,6 @@ int main(int, char** a)
     fprintf(f, "P6\n%d %d\n255\n", w, h);
     for (int k = 0; k < w * h; k++)
         for (int x = 0; x < 3; x++)
-            fputc((int)(255 * std::pow(std::fmin(std::fmax(c[k * 4 + x] * 1.6f, 0.f), 1.f), 1 / 2.2f)), f);
+            fputc((int)(255 * std::pow(std::fmin(std::fmax(c[k * 4 + x] * 1.0f, 0.f), 1.f), 1 / 2.2f)), f);
     fclose(f);
 }
