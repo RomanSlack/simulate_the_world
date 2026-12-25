@@ -23,7 +23,7 @@
 //! The binary takes the exclusive GPU lock itself; under `tools/gpu-lock <cmd>` it uses
 //! the parent's lock. One `stw.scorecard/1` line per run is appended and fsynced to
 //! `out/scorecards.jsonl`; per-frame records stream to `out/<run_id>/frames.jsonl`.
-//! Exit codes: 0 pass, 1 over budget, 2 invalid run.
+//! Exit codes: 0 pass, 1 over budget or failed physics, 2 invalid run.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -77,44 +77,63 @@ struct Opts {
     pos: Vec<String>,
 }
 
-fn parse_args() -> Opts {
-    let a: Vec<String> = std::env::args().collect();
+/// Options without a value, and options that take one.
+const SWITCHES: [&str; 8] = ["--no-lock", "--software", "--no-fresh", "--standin", "--clouds", "--micro", "--trees", "--grass"];
+const VALUED: [&str; 13] = [
+    "--layer", "--task", "--ballast-ms", "--fif", "--runs", "--starve-ms", "--inject-ms", "--pairs", "--frames", "--lead", "--threshold-pct",
+    "--frames-out", "--path",
+];
+
+fn number<T: std::str::FromStr>(name: &str, value: Option<String>, default: T) -> Result<T, String> {
+    value.map_or(Ok(default), |s| s.parse().map_err(|_| format!("{name} {s:?} is not a number")))
+}
+
+/// `a`: the program, the mode, then options and positional arguments. A misspelt option or
+/// an unreadable number is an error: the run would silently measure something else.
+fn parse_args(a: &[String]) -> Result<Opts, String> {
+    // Positional arguments after the mode (compare's A and B), skipping option values.
+    let mut pos = Vec::new();
+    let mut i = 2;
+    while i < a.len() {
+        let x = a[i].as_str();
+        i += 1;
+        if VALUED.contains(&x) {
+            if a.get(i).is_none_or(|v| v.starts_with("--")) {
+                return Err(format!("{x} needs a value"));
+            }
+            i += 1;
+        } else if x.starts_with("--") {
+            if !SWITCHES.contains(&x) {
+                return Err(format!("unknown option {x}"));
+            }
+        } else {
+            pos.push(x.to_string());
+        }
+    }
     let val = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
-    Opts {
+    let on = |k: &str| a.iter().any(|x| x == k);
+    Ok(Opts {
         mode: a.get(1).cloned().unwrap_or_else(|| "help".into()),
         layer: val("--layer"),
         task: val("--task"),
-        no_lock: a.iter().any(|x| x == "--no-lock"),
-        ballast_ms: val("--ballast-ms").and_then(|s| s.parse().ok()).unwrap_or(3.0),
-        fif: val("--fif").and_then(|s| s.parse().ok()).unwrap_or(6),
-        runs: val("--runs").and_then(|s| s.parse().ok()).unwrap_or(10),
-        starve_ms: val("--starve-ms").and_then(|s| s.parse().ok()).unwrap_or(5.0),
-        inject_ms: val("--inject-ms").and_then(|s| s.parse().ok()).unwrap_or(0.0),
-        pairs: val("--pairs").and_then(|s| s.parse().ok()).unwrap_or(20),
-        frames: val("--frames").and_then(|s| s.parse().ok()).unwrap_or(200),
-        lead: val("--lead").and_then(|s| s.parse().ok()).unwrap_or(30),
-        threshold: val("--threshold-pct").and_then(|s| s.parse::<f64>().ok()).unwrap_or(2.0) / 100.0,
+        no_lock: on("--no-lock"),
+        ballast_ms: number("--ballast-ms", val("--ballast-ms"), 3.0)?,
+        fif: number("--fif", val("--fif"), 6)?,
+        runs: number("--runs", val("--runs"), 10)?,
+        starve_ms: number("--starve-ms", val("--starve-ms"), 5.0)?,
+        inject_ms: number("--inject-ms", val("--inject-ms"), 0.0)?,
+        pairs: number("--pairs", val("--pairs"), 20)?,
+        frames: number("--frames", val("--frames"), 200)?,
+        lead: number("--lead", val("--lead"), 30)?,
+        threshold: number("--threshold-pct", val("--threshold-pct"), 2.0)? / 100.0,
         frames_out: val("--frames-out"),
-        software: a.iter().any(|x| x == "--software"),
-        fresh: !a.iter().any(|x| x == "--no-fresh"),
+        software: on("--software"),
+        fresh: !on("--no-fresh"),
         path: val("--path"),
-        standin: a.iter().any(|x| x == "--standin"),
-        flags: dive::Flags { clouds: a.iter().any(|x| x == "--clouds"), micro: a.iter().any(|x| x == "--micro"), trees: a.iter().any(|x| x == "--trees"), grass: a.iter().any(|x| x == "--grass") },
-        // Positional arguments after the mode (compare's A and B), skipping option values.
-        pos: {
-            let mut v = Vec::new();
-            let mut i = 2;
-            while i < a.len() {
-                if a[i].starts_with("--") {
-                    i += if matches!(a[i].as_str(), "--no-lock" | "--software" | "--no-fresh" | "--standin" | "--clouds" | "--micro" | "--trees" | "--grass") { 1 } else { 2 };
-                } else {
-                    v.push(a[i].clone());
-                    i += 1;
-                }
-            }
-            v
-        },
-    }
+        standin: on("--standin"),
+        flags: dive::Flags { clouds: on("--clouds"), micro: on("--micro"), trees: on("--trees"), grass: on("--grass") },
+        pos,
+    })
 }
 
 fn repo_root() -> PathBuf {
@@ -386,6 +405,13 @@ fn layer_physics_tests(layer: &str, phys: &mut serde_json::Map<String, Value>) -
     }
 }
 
+/// A physics metric over its threshold, or a physics test that failed or did not run, fails
+/// the gate (docs/ARCHITECTURE.md: physics is a hard gate).
+fn physics_ok(tests: &Value, phys: &serde_json::Map<String, Value>) -> bool {
+    let ran = tests.as_str().is_some_and(|t| t == "pass" || t.starts_with("none"));
+    ran && phys.values().all(|m| m["pass"] != json!(false))
+}
+
 struct Run {
     run_id: String,
     dir: PathBuf,
@@ -596,8 +622,8 @@ fn cmd_bench(o: &Opts) -> i32 {
             "frames_in_flight": o.fif,
         },
         "perf": perf,
-        "physics": phys,
-        "physics_tests": physics_tests,
+        "physics": &phys,
+        "physics_tests": &physics_tests,
         "determinism": determinism,
         "realism": null,
         "artifacts": {"dir": format!("out/{}/", run.run_id)},
@@ -625,6 +651,9 @@ fn cmd_bench(o: &Opts) -> i32 {
     for (k, v) in phys.iter() {
         println!("{k}: {} {} (pass {})", v["value"], v["unit"].as_str().unwrap_or(""), v["pass"]);
     }
+    if physics_tests != "pass" {
+        println!("physics tests: {}", physics_tests.as_str().unwrap_or("?"));
+    }
     for (name, d) in det_paths.iter() {
         let ok = |a: &str, b: &str| if d[a] == d[b] { "ok" } else { "DIFFERS" };
         let pinned = |x: &str, v: &str| match d[x].as_str() {
@@ -649,7 +678,7 @@ fn cmd_bench(o: &Opts) -> i32 {
     drop(lock);
     if !valid {
         2
-    } else if over_budget {
+    } else if over_budget || !physics_ok(&physics_tests, &phys) {
         1
     } else {
         0
@@ -890,8 +919,8 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
             "frames_in_flight": o.fif,
         },
         "perf": perf,
-        "physics": phys,
-        "physics_tests": physics_tests,
+        "physics": &phys,
+        "physics_tests": &physics_tests,
         "determinism": {"paths": det_paths, "pass": det_pass},
         "realism": null,
         "artifacts": {"dir": format!("out/{}/", run.run_id)},
@@ -928,11 +957,14 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     for (k, v) in phys.iter() {
         println!("{k}: {} {} (pass {})", v["value"], v["unit"].as_str().unwrap_or(""), v["pass"]);
     }
+    if physics_tests != "pass" {
+        println!("physics tests: {}", physics_tests.as_str().unwrap_or("?"));
+    }
     println!("wall {:.1} s (excl. build and {:.1} s lock wait; terrain load {:.1} s)  invalid {:?}  warnings {:?}", wall_s, lock.wait_s(), terrain_load_s, invalid, warnings);
     drop(lock);
     if !valid {
         2
-    } else if over_budget {
+    } else if over_budget || !physics_ok(&physics_tests, &phys) {
         1
     } else {
         0
@@ -1542,7 +1574,11 @@ fn cmd_compare(o: &Opts) -> i32 {
 }
 
 fn main() {
-    let o = parse_args();
+    let args: Vec<String> = std::env::args().collect();
+    let o = parse_args(&args).unwrap_or_else(|e| {
+        eprintln!("bench: {e}");
+        std::process::exit(2);
+    });
     let code = match o.mode.as_str() {
         "quick" | "full" if o.standin => cmd_bench(&o),
         "quick" | "full" => cmd_bench_engine(&o),
@@ -1560,4 +1596,33 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &str) -> Result<Opts, String> {
+        parse_args(&args.split_whitespace().map(String::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn unreadable_options_are_errors() {
+        let o = parse("bench compare main --threshold-pct 3 --no-fresh self --frames-out x").unwrap();
+        assert_eq!((o.pos, o.threshold, o.fresh), (vec!["main".to_string(), "self".into()], 0.03, false));
+        assert!(parse("bench").is_ok());
+        for bad in ["bench compare a b --threshold-pct 2%", "bench quick --cloud", "bench quick --layer", "bench quick --layer --clouds"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn failed_physics_fails_the_gate() {
+        let m = |pass| serde_json::Map::from_iter([("a.b".to_string(), metric(1.0, "m", 2.0, pass))]);
+        assert!(physics_ok(&json!("pass"), &m(true)));
+        assert!(physics_ok(&json!("none: layer has no tests/physics.rs"), &Default::default()));
+        assert!(!physics_ok(&json!("pass"), &m(false)));
+        assert!(!physics_ok(&json!("fail"), &m(true)));
+        assert!(!physics_ok(&json!("error: no cargo"), &m(true)));
+    }
 }

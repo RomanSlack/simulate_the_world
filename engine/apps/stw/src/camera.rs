@@ -434,12 +434,14 @@ impl Controller {
     }
 
     pub fn space(&mut self, down: bool, time: f64) {
-        if down && !self.held.jump && (self.walk.is_some() || self.body.creative) {
-            if self.space_tap.replace(time).is_some_and(|last| time - last <= 0.30) {
-                self.toggle_creative();
-                self.held.jump = self.body.creative;
-                return;
-            }
+        if down
+            && !self.held.jump
+            && (self.walk.is_some() || self.body.creative)
+            && self.space_tap.replace(time).is_some_and(|last| time - last <= 0.30)
+        {
+            self.toggle_creative();
+            self.held.jump = self.body.creative;
+            return;
         }
         self.held.jump = down;
     }

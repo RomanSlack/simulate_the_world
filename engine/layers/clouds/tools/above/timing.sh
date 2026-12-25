@@ -5,16 +5,17 @@
 # pass with --per-pass.
 set -euo pipefail
 OUT=$1; STAND=$2; FOV=$3; shift 3
-mkdir -p "$OUT"
+mkdir -p "$OUT"; rm -f "$OUT/stats.jsonl"
 nvidia-smi --query-gpu=clocks.gr,pstate,utilization.gpu --format=csv,noheader,nounits -lms 100 > "$OUT/clocks.csv" &
 SMI=$!
+trap 'kill $SMI 2>/dev/null' EXIT
 # NOCLOUDS=1: the same view without --clouds (frame total only).
 CLOUDARGS="--clouds --clouds-snapshot ${SNAP:-era5-2012-06-25T21-blcu}"
 [ -n "${NOCLOUDS:-}" ] && CLOUDARGS=""
 tools/gpu-lock timeout -k 10 280 "$STW" --headless --stand "$STAND" --eye "${EYE:-9000}" --fov "$FOV" --utc "${UTC:-2012-06-26T02:15}" \
   $CLOUDARGS --no-hud --size "${SIZE:-1920x1080}" \
-  --shots 40 --warm "${WARM:-300}" --shots-dir "$OUT" --stats "$OUT/stats.jsonl" "$@" > "$OUT/log.txt" 2>&1 || true
-kill $SMI
+  --shots 40 --warm "${WARM:-300}" --shots-dir "$OUT" --stats "$OUT/stats.jsonl" "$@" > "$OUT/log.txt" 2>&1 || { tail -3 "$OUT/log.txt"; exit 1; }
+kill $SMI; trap - EXIT
 for f in "$OUT"/shot-*.ppm; do python3 -I -c "
 import sys
 from PIL import Image

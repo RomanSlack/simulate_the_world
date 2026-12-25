@@ -77,6 +77,7 @@ struct SnowFrame
 [[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> drift_out; // r: height (rgba16f: filterable, write-only storage is core)
 [[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
 [[vk::binding(11, 0)]] Texture2D<float4> terrain_normal;
+[[vk::binding(14, 0)]] Texture2D<float> sun_vis; // light.sun_vis: no glints in shadow
 [[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
 
 // Snow surface height (m) at anchor-local x from the emergent tufts that can reach it: per
@@ -163,6 +164,43 @@ float3 diff_axis(float3 p, float3 a, float3 b)
 // Logistic approximation of the normal CDF (max error 0.0095).
 float phi(float z) { return 0.5 + 0.5 * tanh(0.851 * z); }
 
+// Sparkle (after snow-ice-0007): ice facets that mirror the sun to the eye. A pixel sees
+// k ~ Poisson(lambda) facets of its planet-fixed cell in the half-vector's bin, so the
+// highlight is lobe x k / lambda: the mean stays the smooth lobe at every distance (ADR 0010).
+// Facets per m^2 (UNVERIFIED: 0.5 to 1 mm grains, a few faces each), GGX alpha of their
+// normals (assumed broad), and the sun's angular diameter as the bin (rad).
+static const float FACETS = 3.0e6;
+static const float FACET_ALPHA = .6;
+static const float SUN_BIN = .0093;
+
+// Poisson draw with mean lam from a uniform u: inverse CDF, normal above 12.
+float poisson_inv(float lam, float u)
+{
+    if (lam > 12.0)
+    {
+        float t = sqrt(-2.0 * log(max(min(u, 1.0 - u), 1e-7)));
+        float z = t - (2.515517 + t * (.802853 + t * .010328)) / (1.0 + t * (1.432788 + t * (.189269 + t * .001308)));
+        return max(round(lam + sqrt(lam) * (u < .5 ? -z : z)), 0.0);
+    }
+    float p = exp(-lam), c = p, k = 0.0;
+    for (uint i = 1u; i < 32u; i++)
+    {
+        float more = c < u ? 1.0 : 0.0;
+        p *= lam / float(i);
+        c += more * p;
+        k += more;
+    }
+    return k;
+}
+
+float glint_ratio(int3 lp, uint lvl, int3 hb, float pdir)
+{
+    float edge = exp2(float(lvl)) / 256.0;
+    float lam = max(FACETS * edge * edge * pdir, 1e-9);
+    uint3 h = pcg3d(uint3(lp >> int(lvl)) ^ pcg3d(uint3(hb) + uint3(lvl * 0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u)));
+    return poisson_inv(lam, (float(h.x >> 8u) + .5) / 16777216.0) / lam;
+}
+
 [numthreads(8, 8, 1)]
 void snow_main(uint3 id : SV_DispatchThreadID)
 {
@@ -225,7 +263,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float wb = saturate(edge / F.region.w);
         f_ground = lerp(g, r.x, wb);
         vis = lerp(1.0, r.y, wb);
-        age = r.w < 0.999 ? r.w * 255.0 * 0.25 : 12.0;
+        age = lerp(age, r.w * 255.0 * 0.25, wb); // every texel holds an age (src/pass.rs region_mips)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
@@ -382,7 +420,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     // (before, a fully covered cell stayed white on cliffs): the expected cover is
     // f_ground (1 - SHED steep), and the noise threshold below distributes it.
     float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
-    float f_eff = f_ground * (1.0 - F.shape.y * steep);
+    // Nothing lies on vertical faces and undersides (src/lib.rs OVERHANG_COS).
+    float f_eff = f_ground * (1.0 - F.shape.y * steep) * smoothstep(0.0, 0.17, dot(n, up));
     float s = f_eff;
     if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
     {
@@ -493,11 +532,29 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     L *= 1.-pocket*float3(.31,.19,.07);
     float3 halfDir = normalize(view+F.sun.xyz);
     float glint = pow(saturate(dot(halfDir,n_snow)),180.+200.*eventWet);
-    float sparkle = smoothstep(.45,1.05,grain) * (1.-compression);
-    L += F.sun_w.rgb*sunAccess*nlSun*glint*(.12+.55*eventWet+2.6*sparkle);
+    L += F.sun_w.rgb*sunAccess*nlSun*glint*(.12+.55*eventWet);
     L *= lerp(float3(.90,.93,.98),float3(1.07,1.05,1.02),loose);
     L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
-    out_snow.Store(id.xy, float4(s * alb * L, s));
+    float3 lit = alb * L;
+    if (nlSun > 0.0 && s > 0.0)
+    {
+        float nh = saturate(dot(n_snow, halfDir));
+        float a2 = FACET_ALPHA * FACET_ALPHA;
+        float dd = nh * nh * (a2 - 1.0) + 1.0;
+        float D = a2 / (3.14159265 * dd * dd);
+        float Fr = .0184 + .9816 * pow(1.0 - saturate(dot(view, halfDir)), 5.0);
+        // Smith masking, separable; the 4 n.l n.v of the BRDF is folded in.
+        float gl = nlSun + sqrt(a2 + (1.0 - a2) * nlSun * nlSun);
+        float gv = nv + sqrt(a2 + (1.0 - a2) * nv * nv);
+        float lobe = 3.14159265 * Fr * D * nlSun / (gl * gv);
+        float level = log2(max(foot * 256.0, 1.0));
+        uint l0 = uint(level);
+        int3 hb = int3(floor(halfDir / SUN_BIN));
+        float pdir = D * nh * SUN_BIN * SUN_BIN;
+        float k = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), level - float(l0));
+        lit += F.sun_w.rgb * (lobe * k * (1.0 - .7 * compression) * sunAccess * saturate(sun_vis.Load(int3(px, 0))));
+    }
+    out_snow.Store(id.xy, float4(s * lit, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.

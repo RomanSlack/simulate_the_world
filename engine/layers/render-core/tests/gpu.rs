@@ -44,6 +44,28 @@ fn three_pass_graph(gpu: &GpuContext, iterations: u32) -> FrameGraph {
     g
 }
 
+/// A pass that looks up a resource it does not declare is reported: the graph cannot order it.
+#[test]
+fn undeclared_resources_are_reported() {
+    use stw_render_core::{Pass, PassContext, PassDesc, PassKind};
+    struct Peek;
+    impl Pass for Peek {
+        fn desc(&self) -> PassDesc {
+            PassDesc { name: "test.peek", kind: PassKind::Copy, reads: &[A], writes: &[], max_dispatches: 0 }
+        }
+        fn record(&mut self, ctx: &mut PassContext) {
+            let _ = (ctx.resources.buffer(A), ctx.resources.buffer(B), ctx.resources.buffer(B));
+        }
+    }
+    let gpu = GpuContext::new(&ContextDesc::software()).expect("software adapter (llvmpipe)");
+    let mut g = FrameGraph::new(&gpu, 8);
+    BusyPass::import_buffer(&mut g, &gpu, A, 64);
+    BusyPass::import_buffer(&mut g, &gpu, B, 64);
+    let _ = g.resources().buffer(B); // outside a pass: no business of the graph's
+    g.add_pass(Box::new(Peek));
+    assert_eq!(g.run_frame(&gpu).unwrap().undeclared, [("test.peek", B)]);
+}
+
 #[test]
 fn timings_arrive_late_and_cover_the_frame() {
     let gpu = GpuContext::headless().unwrap();
@@ -93,7 +115,7 @@ fn timing_groups_share_one_span_and_per_pass_mode_times_everything() {
     for t in run(&mut g) {
         assert_eq!(t.passes.iter().map(|p| p.0).collect::<Vec<_>>(), ["test.p1", "test.p2", "test.p3"]);
     }
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
 }
 
 #[test]
@@ -154,7 +176,7 @@ fn transients_with_disjoint_lifetimes_alias() {
     assert_ne!(r.pool_slot(T1), r.pool_slot(T3));
     // The shared allocation is large enough for both, and t2's binding is its declared size.
     assert!(r.buffer(T1).size() >= 4096 * 4);
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
 }
 
 #[test]
@@ -193,7 +215,7 @@ fn visibility_buffer_matches_cpu_reference_and_is_deterministic() {
     eprintln!("{c:?} frac {:.5}", c.mismatch_frac());
     assert!(c.covered > (w * h / 2) as u64, "scene should cover most of the screen");
     assert!(c.mismatch_frac() <= 0.001, "{c:?}");
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
 }
 
 /// Culled (frustum + two-pass Hi-Z) and brute-force renders of the fixed-clusters scene
@@ -250,7 +272,7 @@ fn culling_has_no_false_negatives_on_fixed_clusters() {
     // most of the depth complexity in the main pass.
     assert_eq!(stats[0].drawn_post + stats[0].occluded, 0);
     assert!(stats[2].occluded > n / 4, "{:?}", stats[2]);
-    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    assert_eq!(gpu.take_errors(), Vec::<String>::new());
 }
 
 /// Depth ladder (render-core-0007), small version of the bench run: no wrong-order

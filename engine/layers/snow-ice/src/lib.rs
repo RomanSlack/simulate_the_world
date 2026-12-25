@@ -56,6 +56,8 @@ pub const THRESHOLD_HALF_WIDTH: f32 = 0.04;
 /// `dark_share` on steep faces is the check). Before snow-ice-0002 this was a shift of the
 /// noise threshold that never acted on fully covered cells, so cliffs stayed white.
 pub const SHED: f32 = 0.8;
+/// The kept share falls to 0 from about 80 degrees to vertical: undersides hold nothing.
+pub const OVERHANG_COS: f32 = 0.17;
 pub const SLOPE_START_DEG: f32 = 40.0;
 pub const SLOPE_FULL_DEG: f32 = 60.0;
 /// Depth-difference span for the shading normal (px).
@@ -172,7 +174,7 @@ pub fn phi(z: f32) -> f32 {
 pub fn cover_fine(f: f32, zn: f32, keep: f32, cos_slope: f32) -> f32 {
     let (c0, c1) = (SLOPE_START_DEG.to_radians().cos(), SLOPE_FULL_DEG.to_radians().cos());
     let steep = ((c0 - cos_slope) / (c0 - c1)).clamp(0.0, 1.0);
-    let f = f.clamp(0.0, 1.0) * (1.0 - SHED * steep);
+    let f = f.clamp(0.0, 1.0) * (1.0 - SHED * steep) * smoothstep(0.0, OVERHANG_COS, cos_slope);
     if f <= 0.0 || f >= 1.0 || keep <= 1e-3 {
         return f;
     }

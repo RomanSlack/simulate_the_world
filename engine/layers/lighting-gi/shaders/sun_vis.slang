@@ -67,7 +67,7 @@ struct SunUniform
     float4 disc[16]; // 64 entries of the limb-darkened disc fraction at y = -1 + 2 i / 63
     uint4 layer_state;
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
-    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells
+    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: and in footprints
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
 };
 
@@ -454,7 +454,7 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint, bool settled)
         return ns;
     ns.cell_m = ns.cell_h / ns.s2;
     ns.h0 = hp_height(ns.slot, ns.pg * 64, ns.ci0, ns.f0);
-    ns.s_start = max(su.march2.z * ns.cell_m, footprint);
+    ns.s_start = max(su.march2.z * ns.cell_m, su.march2.w * footprint);
     ns.s_max = su.march2.y * ns.cell_h;
     ns.ok = ns.s_max > ns.s_start;
     return ns;
@@ -873,7 +873,7 @@ FsOut fs_sun(VsOut i)
     {
         o.sun_vis = 1.0;
         o.resolved_scale = 0.0;
-        o.sky_vis = float4(0.5, 0.5, 1.0, 0.0);
+        o.sky_vis = float4(0.5, 1.0, 1.0, 0.0);
         return o;
     }
     float footprint = length(p) * su.view.x;
@@ -958,6 +958,11 @@ FsOut fs_sun(VsOut i)
         float2 uv = float2(dot(p, su.cloud_u.xyz) + su.cloud_u.w, dot(p, su.cloud_v.xyz) + su.cloud_v.w);
         vcloud = cloud_map.SampleLevel(cloud_sampler, uv, 0.0);
     }
+    // y: the cloud transmittance alone, for light that reaches the pixel by way of nearby
+    // sunlit surfaces (it knows the cloud's shadow, not this pixel's own occluders). The
+    // occluders' sun cosine (w) is scaled by it here.
+    o.sky_vis.y = vcloud;
+    o.sky_vis.w *= vcloud;
 
     float v = min(vc, min(vm, vh)) * vcloud;
     switch (su.flags.w)

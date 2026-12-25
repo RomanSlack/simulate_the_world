@@ -406,6 +406,7 @@ impl Snowfall {
         }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn set_frame(
         &mut self,
         gpu: &GpuContext,

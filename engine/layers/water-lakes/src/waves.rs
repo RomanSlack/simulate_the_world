@@ -722,6 +722,27 @@ mod tests {
         }
     }
 
+    /// Every wind and fetch a body row can ask for (0 m measured fetch included, as at the
+    /// Twin Peaks tarns, which once reported NaN) gives finite modes inside the budget.
+    #[test]
+    fn slope_variance_is_finite_from_zero_fetch_up() {
+        for u in [0.5, 0.9, 1.4, 2.7, 6.0, 12.0] {
+            for measured in [0.0f64, 3.0, 72.0, 5e4] {
+                for depth_m in [0.5, 10.0] {
+                    let mut s = Spectrum::fit(WaveInput { depth_m, ..deep(u, measured.max(10.0)) });
+                    let cm = stw_ocean::brdf::slope_variance_total([u as f32, 0.0], 0.0);
+                    let f = crate::wind::fetch_factor(u, measured.max(1.0)) * crate::wind::calm(u);
+                    s.set_budget([cm[0] as f64 * f, cm[1] as f64 * f]);
+                    let field = WaveField::new(s);
+                    for (i, &m) in cm.iter().enumerate().take(2) {
+                        let v: f64 = (0..3).map(|c| field.sampled_slope_var(c)[i]).sum();
+                        assert!(v.is_finite() && v >= 0.0 && v <= m as f64 * f * 1.02, "{u} m/s, {measured} m, {depth_m} m deep: {v}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn spectrum_fits_laws() {
         for &(u, x) in &[(5.0, 1e3), (10.0, 1e4), (10.0, 5e4)] {

@@ -15,6 +15,7 @@
 //! Raster targets count as writes; a target that is loaded (no clear) also counts
 //! as a read. A cycle is an error.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::time::Instant;
@@ -142,6 +143,10 @@ pub struct FrameReport {
     pub draws: u32,
     /// `(pass, dispatches + draws)` for passes over their `max_dispatches`.
     pub guard_violations: Vec<(&'static str, u32)>,
+    /// `(pass, resource)` for resources a pass took from [`Resources`] without declaring them:
+    /// nothing orders it against the passes that write them. Passes look resources up when they
+    /// build bind groups, so this shows on the first frame after a change of generation.
+    pub undeclared: Vec<(&'static str, ResourceId)>,
 }
 
 enum Physical {
@@ -155,10 +160,13 @@ pub struct Resources {
     shared: HashMap<ResourceId, Physical>,
     pool: Vec<Physical>,
     assigned: HashMap<ResourceId, (usize, Option<u64>)>,
+    /// Resources looked up since the current pass began recording.
+    looked_up: RefCell<Vec<ResourceId>>,
 }
 
 impl Resources {
     fn get(&self, id: ResourceId) -> &Physical {
+        self.looked_up.borrow_mut().push(id);
         match id {
             ResourceId::Shared(_) => self.shared.get(&id),
             ResourceId::Transient(_) => self.assigned.get(&id).map(|a| &self.pool[a.0]),
@@ -581,6 +589,7 @@ impl FrameGraph {
                         dispatches: 0,
                         draws: 0,
                     };
+                    res.looked_up.borrow_mut().clear();
                     entry.pass.record(&mut ctx);
                     (ctx.dispatches, ctx.draws)
                 }
@@ -630,6 +639,7 @@ impl FrameGraph {
                         dispatches: 0,
                         draws: 0,
                     };
+                    res.looked_up.borrow_mut().clear();
                     entry.pass.record(&mut ctx);
                     (ctx.dispatches, ctx.draws)
                 }
@@ -646,6 +656,7 @@ impl FrameGraph {
                         dispatches: 0,
                         draws: 0,
                     };
+                    res.looked_up.borrow_mut().clear();
                     entry.pass.record(&mut ctx);
                     let counts = (ctx.dispatches, ctx.draws);
                     if let Some(k) = q.and_then(|q| w(q.end)) {
@@ -654,6 +665,11 @@ impl FrameGraph {
                     counts
                 }
             };
+            for id in res.looked_up.borrow_mut().drain(..) {
+                if !declares(&desc, id) && !report.undeclared.contains(&(desc.name, id)) {
+                    report.undeclared.push((desc.name, id));
+                }
+            }
             report.dispatches += dispatches;
             report.draws += draws;
             let n = dispatches + draws;
@@ -701,6 +717,12 @@ fn touched(d: &PassDesc) -> Vec<ResourceId> {
         v.extend(t.depth.map(|d| d.id));
     }
     v
+}
+
+fn declares(d: &PassDesc, id: ResourceId) -> bool {
+    d.reads.contains(&id)
+        || d.writes.contains(&id)
+        || matches!(d.kind, PassKind::Raster(t) if t.color.iter().any(|c| c.id == id) || t.depth.is_some_and(|d| d.id == id))
 }
 
 /// (reads, writes) of a pass including raster attachments.

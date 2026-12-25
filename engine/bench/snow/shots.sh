@@ -8,7 +8,7 @@
 # 2013-02-02T00:30 UTC (sunset light) sun az 245.8 el 1.9.
 set -euo pipefail
 OUT=$(realpath -m "$1"); shift
-cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || true
+cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || [ "${PIPESTATUS[0]}" = 0 ]
 BIN=$CARGO_TARGET_DIR/release/stw
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 POSE=40.701214,-111.858794

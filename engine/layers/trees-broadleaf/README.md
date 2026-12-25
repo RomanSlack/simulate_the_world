@@ -308,3 +308,16 @@ In 1600 by 900 shots, the lower spray crop (x 735 to 999, y 475 to 624) had the 
 
 Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and 293 repeated 291. Use `--look off` to isolate response. With phone response 65% of the crop still sits at luma 5 or below. This is a clipping diagnostic, not a calibrated radiance target.
 - 2026-12-14, valley-view-0033, [proposed ADR 0081 and metrics](../../docs/decisions/0081-millcreek-distance.md). At distances where leaves no longer resolve, mix a provisional 22 to 46% woody share into the card response, weighted toward crown interiors. Keep each species’ own bark and leaf colors. The initial 12 to 32% trial gave 24.0. The open growth habit and missing long shadows remain visible at Mill Creek.
+
+### 2026-12-24, single-leaf crowns and groves (proposed [ADR 0094](../../docs/decisions/0094-single-leaf-crowns.md))
+
+`src/crown.rs` replaces the card generator for this layer's species, `shaders/leaves.slang` draws the leaves. Six review poses: `tools/tree_set.sh OUT ""` on the pod. Near trees read well only in sun, so all poses but `tele` run without clouds. Earlier poses under a cloud hid the sunlit response.
+
+### 2026-12-24, ground shadow past the sun map
+
+`src/far_shadow.rs` adds `trees_broadleaf.far_shadow` (Rg16Float, 2048 square, two layers): leaf optical depth on the plane across the sun, and that times the leaves' height. Rings of plus or minus 922 m (0.9 m texels) and 2,765 m (2.7 m texels) around the camera. Every placed broadleaf splats 48 or 12 of its own leaves, so the shadow has the drawn crown's shape. The app reads it through `shaders/far_shadow_read.slang` and `far_projection`, for ground past the 512 m sun map. The rings are drawn again only after 40 m of camera travel, 0.002 rad of sun or a new placement.
+
+- Blind review at 0.6 to 2 km, low sun: new, clearly. [Before and after](../../gallery/2026-12-25/valley-trees-02-far-shadows.jpg).
+- Lookup: `app.surface_resolve` 0.10 to 0.11 ms (L40S, shared, indicative). The redraw is submitted outside the frame graph and has not been timed.
+- No correction for shadow already in the satellite colour. Measured on v5-june at 30 m cells, green albedo under half tree cover is 7% (valley) and 8% (Olympus) below bare cells, crown colour included. If the colour held these trees' shadow at the overpass (sun 23 deg off the zenith) it would be about 45% lower.
+- Open: trunks cast none, so at low sun the crown's shadow starts away from the foot. Trees themselves take no far shadow from their neighbours. `STW_TREE_FAR=0` switches the lookup off for comparisons.

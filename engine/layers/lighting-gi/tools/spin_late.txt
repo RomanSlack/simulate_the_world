@@ -1,0 +1,7 @@
+# spin.txt after 12 s still (lighting-gi-0016: pages converged before the turns)
+0.0 button right down
+16.0 look 240 0
+17.5 look 0 0
+19.0 look -240 0
+20.5 look 0 0
+22.0 quit

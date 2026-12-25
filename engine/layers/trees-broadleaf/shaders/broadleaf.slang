@@ -15,7 +15,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
-    float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
+    float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: 1 = broadleaf species are bare
     float4 plant_snow;  // load, east/north wind in m/s, thaw
     float4 crown_gust[2];
 };
@@ -711,6 +711,13 @@ float2 bark_flake(float2 uv, int count, uint seed, float fp)
     return float2((gap - min(.65,width)) * (.105/width), tint * smoothstep(0.0, width, edge));
 }
 
+// Extinction per metre of crown between the bark and its light: none where the leaves are gone.
+// `shape` 4 is a needle spray, which stays on the tree all year.
+float bark_extinction(bool dead, uint shape, float leaf_off, float k)
+{
+    return dead || (leaf_off > 0.0 && shape != 4u) ? 0.0 : k;
+}
+
 [shader("fragment")]
 FsOut bark_fs(VOut i)
 {
@@ -726,15 +733,18 @@ FsOut bark_fs(VOut i)
         weather = wood_noise(p * float3(4.8,4.8,2.5), i.seed) * (1.0 - smoothstep(.16,.55,fp));
     float2 uv = float2(i.uv.x, i.uv.y * i.scale);
     float2 filter = fwidth(uv);
-    float span = max(filter.x * 24.0, filter.y * 4.7);
+    // Old cottonwood and willow bark splits into long interlacing ridges.
+    int around = uint(s.refl.w) == 4u ? 24 : 38;
+    float2 plates = float2(float(around), uint(s.refl.w) == 4u ? 4.7 : 1.9);
+    float span = max(filter.x * plates.x, filter.y * plates.y);
     if (span < 1.2)
     {
         float fibre = wood_noise(p * float3(61,61,17), i.seed + 3u);
         float fleck = wood_noise(p * float3(182,182,60), i.seed + 17u);
-        float2 q = uv * float2(24.0, 4.7) + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
-        plate = bark_flake(q, 24, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
+        float2 q = uv * plates + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
+        plate = bark_flake(q, around, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
         if (span < .38)
-            chip = bark_flake(q*3.0 + .14*fibre, 72, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
+            chip = bark_flake(q*3.0 + .14*fibre, 3 * around, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
         grain = fibre * (1.0 - smoothstep(.006,.021,fp)) + fleck * (1.0 - smoothstep(.002,.009,fp));
         if (fp < .004)
             grain += .75 * wood_noise(p * float3(670,670,230), i.seed + 29u) * (1.0 - smoothstep(.001,.004,fp));
@@ -765,7 +775,7 @@ FsOut bark_fs(VOut i)
     // Transform a unit light ray into the unstretched crown. Keep its
     // length so crown_path returns distance in the stretched volume.
     float3 sl = yaw(fr.sun.xyz, inv) * float3(i.rot.zz, 1.0);
-    float k = bare ? 0.0 : a.crown_c.w;
+    float k = bark_extinction(bare, uint(s.refl.w), fr.misc.w, a.crown_c.w);
     float tmean = exp(-k * crown_path(a, i.lp, sl));
     // The shadow atlas resolves gaps. Keep only the continuous attenuation
     // within the crown instead of thresholding independent cubes on the trunk.

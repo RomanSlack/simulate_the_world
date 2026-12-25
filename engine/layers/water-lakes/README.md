@@ -472,3 +472,12 @@ water-build --month 6 --tarn-source "$root/v1" --body 3,4,5 --out "$root/blanche
 The 512 by 512 window moves by whole fetch cells from the first centroid. Each lake fills independently from its own measured level. Nearest water assigns the 12 m fringe. A shore touching the window edge rejects the build. The single-body invocation reproduced the four original raster files byte for byte. The grouped raster had 7,481, 2,665 and 2,636 wet cells with the correct body at each centroid. Only the nearest gets explicit waves. Bathymetry remains synthetic.
 
 L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 to 0.128 ms. Total GPU p99 was 15.094 and 15.081 ms. Mean FPS was 47.90 and 47.62. Clocks were at maximum for 100 and 97 of the last 100 samples. These diagnostic runs do not clear the desktop Dive gate.
+
+### 2026-12-24, shoreline and mirror (swarm water-snow, ADR 0099)
+
+- Lakes now mirror the scene by default. Beyond the frame they mirror a panorama of the generated terrain (`src/mirror.rs`, about 0.4 s on a worker thread at 1536 x 256; the current 2048 x 384 was not timed).
+- The regional raster's shore distance is useless within 90 m of a bank. The worker also builds a 1.25 m shore map, which gives a flat shelf, visible stones, silt, weed and a wet band 11 to 18 cm above the water.
+- Three smear taps spaced by the full residual slope drew three copies of the skyline. Keep taps under half a sigma and draw the rest as ripple strokes.
+- naga rejects a Slang function that returns from inside an unrolled loop once it is inlined several times ("can't be introduced, it's already in scope"). Use flags.
+- The zero-fetch NaN was already fixed by `set_budget`. `slope_variance_is_finite_from_zero_fetch_up` now sweeps wind, fetch and depth.
+- Known gaps: no trees in the off-screen mirror, terrain reflects without snow in winter, one mirror for all lakes in view, bottom stones have no shaded sides.

@@ -76,3 +76,18 @@ fn steep_ground_mean_is_the_shed_expectation() {
     }
     assert!(worst < 0.02, "{worst}");
 }
+
+/// Snow does not lie on the underside of an overhang, however much the cell holds.
+#[test]
+fn overhangs_hold_no_snow() {
+    for f in [0.3f32, 1.0] {
+        for cs in [-1.0f32, -0.5, -0.05, 0.0] {
+            for z in [-1.0f32, 0.0, 1.0] {
+                assert_eq!(cover_fine(f, z, 1.0, cs), 0.0, "F {f} n.up {cs} z {z}");
+            }
+        }
+    }
+    // Ledges on faces up to 80 degrees keep their share.
+    let c80 = 80f32.to_radians().cos();
+    assert!((cover_fine(1.0, 0.0, 0.0, c80) - (1.0 - SHED)).abs() < 1e-3);
+}
