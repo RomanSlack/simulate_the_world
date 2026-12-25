@@ -54,6 +54,12 @@ float3 position(int2 px, float depth)
     return p.xyz / p.w;
 }
 
+// Reach of the gather in pixels at distance d.
+float reach_px(float d)
+{
+    return min(clamp(d * lu.radius.x, lu.radius.y, lu.radius.z) / (d * lu.camera.w), lu.radius.w);
+}
+
 // Normal of the surface at the pixel, from the nearer neighbour on each axis.
 float3 leaf_normal(int2 px, float3 p, float depth)
 {
@@ -71,12 +77,21 @@ float3 leaf_normal(int2 px, float3 p, float depth)
     return len > 0.0 ? n / len : float3(0.0, 0.0, 0.0);
 }
 
-// Integral of cos(t - g) |sin t| from 0 to h (signed), the GTAO arc.
-float arc(float h, float g)
+// Integral of cos(t - g) |sin t| from 0 to h (signed), the GTAO arc, with (cg, sg) the cosine and
+// sine of g and c2 = cos(2 h - g).
+float arc(float h, float c2, float cg, float sg)
 {
-    float s = h < 0.0 ? -1.0 : 1.0;
-    float a = abs(h), gg = s * g;
-    return s * 0.25 * (cos(gg) - cos(2.0 * a - gg) + 2.0 * a * sin(gg));
+    return 0.25 * ((h < 0.0 ? c2 - cg : cg - c2) + 2.0 * abs(h) * sg);
+}
+
+// The arc up to the direction `q` (x along the view direction, y along the slice), clamped to
+// lo..hi = g -+ pi / 2, where cos(2 h - g) = -cg. `h` returns the direction's own angle.
+float arc_to(float2 q, float lo, float hi, float cg, float sg, out float h)
+{
+    h = atan2(q.y, q.x);
+    float c2 = ((q.x * q.x - q.y * q.y) * cg + 2.0 * q.x * q.y * sg) / max(dot(q, q), 1e-20);
+    float k = clamp(h, lo, hi);
+    return arc(k, k == h ? c2 : -cg, cg, sg);
 }
 
 uint pcg(uint v)
@@ -103,13 +118,12 @@ float4 fs_gather(VsOut i) : SV_Target0
         return float4(1.0, 1.0, 1.0, 1.0);
     float3 p = position(px, depth);
     float d = length(p);
-    float r_m = clamp(d * lu.radius.x, lu.radius.y, lu.radius.z);
-    float r_px = min(r_m / (d * lu.camera.w), lu.radius.w);
+    float r_px = reach_px(d);
     // Out of sight below three pixels: nothing left to resolve.
     float fade = saturate((r_px - 3.0) / 5.0);
     if (fade <= 0.0)
         return float4(1.0, 1.0, 1.0, 1.0);
-    r_m = r_px * d * lu.camera.w;
+    float r_m = r_px * d * lu.camera.w;
     float3 v = -p / d;
     float3 up = normalize(p + lu.camera.xyz);
     float own = color.Load(int3(px, 0)).a;
@@ -147,10 +161,11 @@ float4 fs_gather(VsOut i) : SV_Target0
         float3 pn = n - axis * dot(n, axis);
         float w = max(length(pn), 1e-4);
         float cg = clamp(dot(pn, v) / w, -1.0, 1.0);
-        float g = (dot(pn, t) < 0.0 ? -1.0 : 1.0) * acos(cg);
+        float sgn = dot(pn, t) < 0.0 ? -1.0 : 1.0;
+        float g = sgn * acos(cg), sg = sgn * sqrt(1.0 - cg * cg);
         float lo = g - 0.5 * PI, hi = g + 0.5 * PI;
-        float a0 = arc(lo, g);
-        float inv = 1.0 / max(arc(hi, g) - a0, 1e-4);
+        float a0 = arc(lo, -cg, cg, sg);
+        float inv = 32.0 / max(arc(hi, -cg, cg, sg) - a0, 1e-4);
         uint hidden = 0u;
         float3 from = float3(0.0, 0.0, 0.0);
         for (uint k = 0u; k < 2u * steps; ++k)
@@ -165,20 +180,20 @@ float4 fs_gather(VsOut i) : SV_Target0
             {
                 float3 e = position(q, z) - p;
                 float len = length(e);
-                float4 c = color.Load(int3(q, 0));
-                bool same = plant && c.a > 1.5 && abs(dot(leaf, e)) < lu.thick.y + 0.15 * len;
-                if (len < r_m * (0.75 + 0.5 * edge) && len > 1e-5 && !same)
+                if (len < r_m * (0.75 + 0.5 * edge) && len > 1e-5)
                 {
+                    float4 c = color.Load(int3(q, 0));
+                    bool same = plant && c.a > 1.5 && abs(dot(leaf, e)) < lu.thick.y + 0.15 * len;
                     float th = (c.a > 1.5 ? lu.thick.y : lu.thick.x) + lu.thick.z * d;
-                    float3 b = e - v * th;
-                    // Angles from the view direction, signed along the slice.
-                    float hf = atan2(dot(e, t), dot(e, v));
-                    float hb = atan2(dot(b, t), dot(b, v));
-                    float h0 = clamp(min(hf, hb), lo, hi), h1 = clamp(max(hf, hb), lo, hi);
+                    // Front and back of the sample: angles from the view direction, signed along the slice.
+                    float2 f = float2(dot(e, v), dot(e, t));
+                    float hf, hb;
+                    float af = arc_to(f, lo, hi, cg, sg, hf);
+                    float ab = arc_to(float2(f.x - th, f.y), lo, hi, cg, sg, hb);
                     // A sample straight behind the pixel wraps past pi: it hides nothing above.
-                    if (abs(hf - hb) < PI && h1 > h0)
+                    if (!same && abs(hf - hb) < PI)
                     {
-                        float c0 = (arc(h0, g) - a0) * inv * 32.0, c1 = (arc(h1, g) - a0) * inv * 32.0;
+                        float c0 = (min(af, ab) - a0) * inv, c1 = (max(af, ab) - a0) * inv;
                         uint b0 = uint(clamp(floor(c0 + edge), 0.0, 32.0));
                         uint b1 = uint(clamp(floor(c1 + edge), 0.0, 32.0));
                         if (b1 > b0)
@@ -209,6 +224,9 @@ float4 fs_apply(VsOut i) : SV_Target0
     int2 px = int2(i.pos.xy);
     float depth = vis_depth.Load(int3(px, 0));
     if (depth <= 0.0 || lu.sky.w < 0.5)
+        return float4(1.0, 1.0, 1.0, 1.0);
+    // Faded out here and at every neighbour near enough in depth to count.
+    if (reach_px(0.97 * length(position(px, depth))) <= 3.0)
         return float4(1.0, 1.0, 1.0, 1.0);
     float share = gathered.Load(int3(px, 0)).a;
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
