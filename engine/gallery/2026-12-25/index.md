@@ -11,3 +11,5 @@
 - `grass-02-walk.jpg`: live engine, same place, pitch -14, feet to 285 m.
 - `grass-03-feet.jpg`: live engine, eye at 0.9 m, pitch -50. Before is under cloud, after is in sun without clouds.
 - `grass-04-lowsun.jpg`: live engine, June 26 01:45 UTC, low sun.
+- `view-foothills-01-oak-slope-300m.jpg`: Gambel oak slope from about 300 m (40.6680, -111.7960, heading 105, pitch -14, eye 260 m), July 6, before and after ADR 0122: olive canopy, dry-grass openings instead of lime and white. Live engine, RTX 4090. Blind review picked the new one, but preferred the old one's larger clumps.
+- `view-foothills-02-front-vv009.jpg`: the foothill front from the vv009 camera with a 9 degree lens, before and after. Live engine, RTX 4090. Blind review picked the new one; still about twice the photo's contrast.
