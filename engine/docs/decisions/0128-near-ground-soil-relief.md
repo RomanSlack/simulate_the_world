@@ -21,11 +21,11 @@ Within about 50 m the ground between plants was a flat plane with a noise colour
 |---|---|
 | Evaluate the generator per march step (`--micro`) | Cost grows with richness; 20 to 70 evaluations per pixel measured there |
 | Normal map in the grass canopy pass | No parallax, no contact shadow, no silhouette; absent where no grass grows |
-| Tessellated geometry | Millimetre triangles over 56 m; the relief never needs to occlude more than a few centimetres |
+| Tessellated geometry | Millimetre triangles over 56 m; the relief is a few centimetres high, 12 at most on the largest stones |
 
 ## Consequences
 
-268 MB of video memory for the tiles. The grass keeps the colour of littered ground (blind review preferred its thatch to a bare soil there): soil only lights and shades it. Wanted from the grass's contract: the foot light and thatch share it already computes, so nobody has to infer them. Relief does not write depth, so a blade's foot can sit up to a few centimetres off the drawn soil. Stones bigger than a fist stay with `boulders`, litter under trees with `ground-litter`.
+268 MB of video memory for the tiles. The grass keeps the colour of littered ground (blind review preferred its thatch to a bare soil there): soil only lights and shades it. Wanted from the grass's contract: the foot light and thatch share it already computes, so nobody has to infer them. Relief does not write depth, so a blade's foot can sit a few centimetres off the drawn soil, up to 12 cm on the largest stones. Loose stones to 25 cm on soil are part of the relief (no other pass draws them there); talus and larger blocks stay with `boulders`, litter under trees with `ground-litter`.
 
 ## How we would know we were wrong
 
