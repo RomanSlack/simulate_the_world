@@ -6,6 +6,7 @@
 
 #include "../../procgen-core/shaders/procgen.slang"
 #include "../../plant-motion/shaders/sway.slang"
+#include "lobe.slang"
 
 struct Frame
 {
@@ -40,20 +41,7 @@ float3 sphere(float2 h)
     return float3(r * cos(TAU * h.y), r * sin(TAU * h.y), z);
 }
 
-// Foliage lobe k of a crown in the unit crown box (xy radius 1, z 0 ground to 1 top): centre
-// and radius. Lobes sit in golden-angle order around the axis, higher near it.
-float4 lobe(uint seed, uint k, uint n, uint kind)
-{
-    float3 h = rnd3(seed, 77u + k);
-    float f = (float(k) + 0.5) / float(n);
-    float r = sqrt(f) * 0.72;
-    float a = 2.399963 * float(k) + TAU * rnd3(seed, 3u).x + 0.8 * (h.x - 0.5);
-    float top = sqrt(max(1.0 - r * r * 0.95, 0.05));
-    float R = kind == 0u ? 0.34 + 0.12 * h.y : 0.26 + 0.12 * h.y;
-    // foliage reaches the ground at the rim (thicket mantle, sagebrush mounds)
-    float z = kind == 0u ? lerp(0.16, 0.80, top) * (0.75 + 0.45 * h.z) : lerp(0.06, 0.70, top) * (0.75 + 0.45 * h.z);
-    return float4(r * cos(a), r * sin(a), min(z, 0.86), R);
-}
+float4 lobe(uint seed, uint k, uint n, uint kind) { return crown_lobe(rnd3(seed, 77u), k, n, kind); }
 
 // Length factor of one leaf (x) and area factor of all (y) when `k` of `full` leaves are drawn.
 // The last fifth of the drawn leaves grow in, so nothing pops. The band closes toward the
@@ -80,7 +68,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
     float3 up = up_r.xyz;
     float3 ex = normalize(cross(float3(0.0, 0.0, 1.0), up));
     float3 ey = cross(up, ex);
-    uint lobes = kind == 0u ? 11u : 17u;
+    uint lobes = kind == 0u ? OAK_LOBES : 17u;
     uint segs = kind == 0u ? 4u : 2u; // oak ramets are crooked
     uint stems = segs * lobes;
     float3 h1 = rnd3(seed + e, 11u), h2 = rnd3(seed + e, 12u), h3 = rnd3(seed + e, 13u);
@@ -142,7 +130,7 @@ VOut near_vs(uint vid : SV_VulkanVertexID,
         float3 u = sphere(h1.yz);
         if (u.z < -0.35 && h2.x < 0.6)
             u.z = -u.z; // light comes from above: thin undersides
-        float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * (kind == 0u ? 0.62 : 0.62)) * pow(0.25 + 0.75 * h2.x, 0.4);
+        float3 q = float3(lb.xy, lb.z) + u * float3(lb.w, lb.w, lb.w * LOBE_FLAT) * pow(0.25 + 0.75 * h2.x, 0.4);
         q.z = clamp(q.z, 0.03 + 0.05 * h2.y, 1.02);
         p = float3(q.xy * r, q.z * h);
         gone = gone || dot(p - eye, p - eye) < 1.44; // no leaf against the lens

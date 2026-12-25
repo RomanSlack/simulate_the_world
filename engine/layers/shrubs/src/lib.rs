@@ -92,6 +92,18 @@ pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
 pub const OPEN_Y_MAX: f32 = 0.105;
 pub const OPEN_STRAW: f32 = 0.55;
 
+/// Crowns of a same-age patch (`stw_ecology::stand`, about 70 m) share a height factor of
+/// 2^(z STAND_HEIGHT_Q8 / 256), z normal: the 1 m lidar canopy keeps a height correlation of 0.1
+/// to 0.2 at 32 m, which 16 m clones alone do not.
+pub const STAND_LEVEL: u8 = 17;
+pub const STAND_HEIGHT_Q8: i32 = 90;
+
+/// Height factor of the same-age patch at a key of finest units; twin of the shader's.
+pub fn stand_height(crown_seed: u32, face: u32, i: u32, j: u32) -> f32 {
+    let z = stw_ecology::stand::normal_q8(stw_ecology::stand::patch(crown_seed, face, i, j, STAND_LEVEL)[1]);
+    stw_ecology::stand::exp2_q8(z * STAND_HEIGHT_Q8 / 256) as f32 / 256.0
+}
+
 /// Share of the foothill grass that is cured on a day of the year: green-up in March and April,
 /// curing from late May to early July (cheatgrass and bunchgrass, UNVERIFIED dates).
 pub fn grass_cured(day: u32) -> f32 {
@@ -234,6 +246,8 @@ pub struct Site {
     pub hbar: f32,
     /// Mean crown radius (m).
     pub rc: f32,
+    /// Height factor of the same-age patch ([`stand_height`], set by the caller).
+    pub stand: f32,
 }
 
 impl Site {
@@ -258,7 +272,7 @@ impl Site {
         }
         if SAGE_ON && (s < SAGE_COVER * sage || floor) {
             // open sagebrush steppe: measured cover below the community's
-            return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5 });
+            return Some(Site { sage: true, occ_mean: SAGE_OCC, c_in: SAGE_COVER / SAGE_OCC, keep: 1.0, cum: [1.0; 3], hbar: SAGE_H_M, rc: 0.5, stand: 1.0 });
         }
         if s <= 0.005 {
             return None;
@@ -269,7 +283,7 @@ impl Site {
         let q = if cv.is_some() { [(r - h23).max(0.0), h23, g * tall, b * thk] } else { [1.0 - thicket, 0.0, thicket, 0.0] };
         let tq = q.iter().sum::<f32>().max(1e-4);
         let q = q.map(|x| x / tq);
-        Some(Site { sage: false, occ_mean, c_in, keep: 1.0, cum: [q[0], q[0] + q[1], q[0] + q[1] + q[2]], hbar: (0..4).map(|k| q[k] * H_CLASS[k]).sum(), rc: crown_radius_cells(c_in) * CROWN_CELL_M })
+        Some(Site { sage: false, occ_mean, c_in, keep: 1.0, cum: [q[0], q[0] + q[1], q[0] + q[1] + q[2]], hbar: (0..4).map(|k| q[k] * H_CLASS[k]).sum(), rc: crown_radius_cells(c_in) * CROWN_CELL_M, stand: 1.0 })
     }
 }
 
@@ -303,11 +317,13 @@ impl Crown {
         let i = (0..3).find(|&i| uh < site.cum[i]).unwrap_or(3);
         let h = H_CLASS[i] * vary * mix(0.45, 1.0, step(0.3, 0.9, pp)) * mix(0.70, 1.20, step(0.0, 1.6, margin));
         let r = (site.rc * (h / site.hbar.max(0.5)).sqrt()).min(1.4 * CROWN_CELL_M);
+        let h = h * site.stand; // height only: young and old brush close alike
         Crown { h, r, tint: [lum * (0.90 + 0.20 * tone), lum * (0.98 + 0.04 * tone), lum * (1.04 - 0.10 * tone)], sage: false }
     }
 }
 
-/// Share of the ground whose canopy is this layer's in the foothill zone; twin of the shader's.
+/// Share of the ground whose canopy is this layer's in the foothill zone: conifer groves are the
+/// high tail of 32 to 128 m noise, as large as the lidar's over-6 m share of the woody canopy.
 pub fn shrub_owns(ecef: glam::DVec3, tall_share: f32) -> f32 {
     use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
     let (oct, _) = pass::seeds();
@@ -387,8 +403,7 @@ impl ShrubCover {
     }
 
     /// Whether a point of the foothill zone is this layer's woody canopy rather than a conifer
-    /// grove (ADR 0095; the app drops near conifers there). CPU twin of `zone * shrub_owns` in
-    /// the shader at full resolution, with the cover of the point's own cell.
+    /// grove (ADR 0095; the app drops near conifers there), with the cover of the point's own cell.
     pub fn owns(&self, ecef: glam::DVec3) -> bool {
         let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(ecef);
         let (key, _) = stw_planet_shape::normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 18);
@@ -457,7 +472,7 @@ mod tests {
     /// from that choice: with shared bits every rabbitbrush was in the darkest quarter.
     #[test]
     fn rabbitbrush_is_not_darker_than_sagebrush() {
-        let site = Site { sage: true, occ_mean: 1.0, c_in: 0.2, keep: 1.0, rc: 1.0, hbar: 1.0, cum: [1.0; 3] };
+        let site = Site { sage: true, occ_mean: 1.0, c_in: 0.2, keep: 1.0, rc: 1.0, hbar: 1.0, cum: [1.0; 3], stand: 1.0 };
         let (mut sum, mut n) = ([0f64; 2], [0u32; 2]);
         for i in 0..40_000 {
             let hs = stw_procgen_core::noise::pcg3d([i, 7, 11]);
@@ -500,6 +515,7 @@ mod tests {
         assert_eq!(get("H_CLASS"), H_CLASS);
         assert_eq!(get("OPEN_Y_MAX"), [OPEN_Y_MAX]);
         assert_eq!(get("OPEN_STRAW"), [OPEN_STRAW]);
+        assert!(src.contains(&format!("STAND_LEVEL = {STAND_LEVEL}u;")) && src.contains(&format!("STAND_HEIGHT_Q8 = {STAND_HEIGHT_Q8};")));
     }
 
     #[test]

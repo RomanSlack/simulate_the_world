@@ -102,6 +102,15 @@ struct Shared {
 pub struct Shrubs {
     shared: Rc<Shared>,
     source: FrameSource,
+    debug_frame: usize,
+}
+
+fn ab(frame: &mut usize) -> f32 {
+    let n = |k: &str| std::env::var(k).map(|v| v.split(',').map(|x| x.parse::<f32>().unwrap()).collect::<Vec<_>>()).unwrap_or_default();
+    let (v, w) = (n("STW_SHRUBS_AB"), n("STW_SHRUBS_WARM"));
+    let i = *frame / w.first().map_or(1, |w| *w as usize);
+    *frame += 1;
+    if v.is_empty() { 0.0 } else { v[i % v.len()] }
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -180,11 +189,12 @@ impl Shrubs {
         let shared = Rc::new(Shared { pipeline, uniforms, forms, cover: cov, eco, rock: rock_ends.is_some(), grass, rock_stand_in, width, height });
         graph.add_pass(Box::new(ShrubsPass { shared: shared.clone(), bind: None }));
         let debug = std::env::var("STW_SHRUBS_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        Shrubs { source: FrameSource::new(cover, rock_ends, debug), shared }
+        Shrubs { source: FrameSource::new(cover, rock_ends, debug), shared, debug_frame: 0 }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
-        let u = self.source.frame(f);
+        let mut u = self.source.frame(f);
+        u.limits[3] = ab(&mut self.debug_frame);
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
     }
 }

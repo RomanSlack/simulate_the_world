@@ -226,7 +226,8 @@ impl NearPlacement {
             let f0 = self.forms[id0 as usize * FORM_STRIDE];
             let f1 = if id1 < W_WATER { self.forms[id1 as usize * FORM_STRIDE] } else { f0 };
             let cv = self.cover.cell(key.face as u32, key.i >> 14, key.j >> 14);
-            let site = Site::of([f0, f1], w0, cv, hh as f32)?;
+            let mut site = Site::of([f0, f1], w0, cv, hh as f32)?;
+            site.stand = stand_height(seed[0], key.face as u32, key.i, key.j);
             // terrain shift, from the raster (the shader: from vis.depth)
             let sp = CONCAVITY_SPACING_M as f64;
             let e = DVec3::Z.cross(up).normalize();

@@ -1,10 +1,12 @@
 # 2026-12-25
 
-- `shrubs-01-oak-quilt-vv014.jpg`: vv014 lower slopes, before and after: closed oak and maple brush with single crowns. Live engine, L40S. Blind review picked the new one by a wide margin.
-- `shrubs-02-oak-walk-in.jpg`: standing inside a Gambel oak thicket, before and after: stems and single leaves. Live engine, L40S.
-- `shrubs-03-low-flight.jpg`: 120 m over the foothill thickets, before and after. Live engine, L40S. This view costs about 7 times more in the shrub pass than before (shared run, indicative).
+- `shrubs-01-oak-quilt-vv014.jpg`: vv014 lower slopes, swarm base against swarm/shrubs (run n23, before the new rock and conifers came in). Live engine, L40S.
+- `shrubs-02-oak-walk-in.jpg`: standing inside a Gambel oak thicket, before and after. The new grass and soil are the grass lane's. Live engine, L40S.
+- `shrubs-03-low-flight.jpg`: 120 m over the foothill thickets, before and after (run n23). Live engine, L40S.
 - `shrubs-04-sagebrush-vv009.jpg`: sagebrush and rabbitbrush on the valley floor at vv009, before and after. Live engine, L40S. The band behind the near plants is still wrong.
-- `shrubs-05-snow.jpg`: fresh snow, before and after, as a check that winter did not change. Live engine, L40S.
+- `shrubs-05-snow.jpg`: fresh snow, before and after (run n12), as a check that winter did not change. Live engine, L40S.
+- `shrubs-06-far-front-vv009.jpg`: brush on the mountain front at 5 to 15 km, before and after (run n23). Live engine, L40S. Patch contrast is still twice the photo's.
+- `shrubs-07-closed-slopes-vv014.jpg`: lawns and a bald hill filled with brush, run n13 against n23. Live engine, L40S.
 - `flowers-01-albion-meadow.jpg`: Albion Basin on 19 July without and with the new wildflower layer (flowers-0002), live engine
 - `flowers-02-balsamroot-bench.jpg`: arrowleaf balsamroot and scarlet paintbrush on the foothill bench on 15 May, `--no-flowers` against the default
 - `flowers-03-blade-zoom.jpg`: one grass blade from 60 cm to a stoma at 0.12 mm in one continuous zoom (micro-plant-0002), live engine; also `flowers-03-blade-zoom.mp4` (local only)
@@ -55,3 +57,5 @@
 - `conifer-a-01-vv014.jpg`, `conifer-a-01-vv014-crop.jpg`, `conifer-a-01-mid.jpg`, `conifer-a-01-air.jpg`: mountain conifers before and after the tree map (ADR 0090, Proposed). Every tree is decided once and drawn the same near and far: spires in bands along draws and ledges, bare ribs between. Live engine, except the vv014 photo at the top of the crop, which is the evaluation reference.
 - `conifer-b-01-far-forest.jpg`: vv014 at the night's start and now (conifer-a's tree map plus volume crowns), and the owner's telephoto mountains (6 to 15 km) with far crowns drawn to 0.35 pixels and trees on rock gathered in hollows and cracks. Live engine stills, L40S.
 - `terrain-a-05-twin-ledges.jpg`: Twin Peaks, first joint-block pages and the optional build with ledges and cliffs only on measured bare rock (live engine, not the default).
+- `shrubs-08-lobed-crowns-vv014.jpg`: the oak and maple brush at vv014's foot. The far crowns now have the near crowns' lobes, so they no longer read as round trees. Live engine stills, RTX 4090; the photo at the top is the evaluation reference.
+- `shrubs-09-pockets-olympus-air.jpg`: Olympus from the air. Soil pockets in rock cells carry the same brush, litter and grass as the slope beside them, so the smooth bare domes are gone. Live engine stills, RTX 4090.

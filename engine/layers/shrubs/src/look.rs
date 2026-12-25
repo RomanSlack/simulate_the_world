@@ -63,6 +63,7 @@ fn exes() -> Option<&'static Exes> {
             std::fs::write(&s, src).unwrap();
             let mut c = Command::new(&slangc);
             c.arg(&s).args(["-target", "cpp", "-entry", entry, "-stage", "compute", "-matrix-layout-column-major"]);
+            c.arg("-I").arg(root.join("shaders"));
             for l in ["ecology", "procgen-core", "geology"] {
                 c.arg("-I").arg(layers.join(l).join("shaders"));
             }
@@ -205,6 +206,7 @@ impl Shot {
         };
         let mut u = FrameSource::new(&hill.place.cover, None, debug).frame(&f);
         (u.crown[2], u.crown[3]) = if form == Far::Statistics { (1e8, 2e8) } else { (0.0, 1e-9) };
+        u.limits[3] = std::env::var("STW_SHRUBS_AB").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let (n, up) = (hill.normal(), hill.axes()[2]);
         let lit = self.sun_w * n.dot(self.sun).max(0.0) as f32 + self.sky_w * (0.6 + 0.4 * n.dot(up)) as f32;
         let ldr = [ALB[0] * lit, ALB[1] * lit, ALB[2] * lit, 1.0];
