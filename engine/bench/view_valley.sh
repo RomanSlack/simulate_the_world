@@ -5,7 +5,9 @@
 set -uo pipefail
 OUT=$(realpath -m "$1"); VIEWS=$2; shift 2; mkdir -p "$OUT"
 [ "${BUILD:-1}" = 1 ] && { cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning: unused)|panicked|Finished" -A8 || true; }
-BIN=${BIN:-$CARGO_TARGET_DIR/release/stw}
+if [ -z "${BIN:-}" ]; then # a copy: a later build must not swap the binary under a queued render
+  BIN=/root/view-valley-bin/$(basename "$OUT"); mkdir -p "${BIN%/*}"; cp "$CARGO_TARGET_DIR/release/stw" "$BIN"
+fi
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 one() { # name, flags...
   local n=$1; shift; mkdir -p "$OUT/raw/$n"
