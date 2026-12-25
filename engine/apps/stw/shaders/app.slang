@@ -67,7 +67,8 @@ float3 sun_height_k(float3 p)
 
 // What is left of a finished shade (sun plus sky in terrain units, `share` of its luminance from
 // the sun) with the sun at `vis` and the sky at `sky`. Per channel: a scalar share left the low
-// sun's orange on grass and leaves in shadow and after sunset (time-slider-0006).
+// sun's orange on grass in shadow and after sunset (time-slider-0006). Leaves (trees_surface) keep
+// the scalar share for now: per channel, silver leaves in shade turned blue.
 float3 relight(float share, float vis, float3 sky)
 {
     const float3 yw = float3(0.2126, 0.7152, 0.0722);
@@ -414,7 +415,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 bounce = 0.125 * rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0);
             float cloud = rp.scale.w > 0.5 ? sky_vis.Load(int3(px, 0)).y : 1.0;
             float3 ambient = 1.0 - (1.0 - cloud) * bounce / max(bounce + 0.725 * rp.sky_w.rgb, 1e-6);
-            return float4(tr.rgb * relight(saturate(tr.a - 1.0), v, ambient) * rp.scale.rgb, 1.0);
+            return float4(tr.rgb * lerp(ambient, float3(v), tr.a - 1.0) * rp.scale.rgb, 1.0);
         }
     }
     // Approximate forward transmission below a crown with the same
