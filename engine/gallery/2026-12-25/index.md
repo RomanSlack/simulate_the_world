@@ -93,3 +93,4 @@
 - `valley-floor-09-no-bands-vv001.jpg`: vv001. The flat olive bands behind the near bushes are gone, bushes stand there.
 - `water-snow-06-plants-dry.jpg`: live engine, L40S, June 25 17 UTC, poses trib, creek and drop of bench/water_set.sh. Before: river water painted over trunks, stems and leaves above its surface. After: only ground and stones take water; foam in strands with dark gaps. The oaks and flowers growing in the channel are a placement fault of the plant layers, still open.
 - `water-snow-07-island-box.jpg`: live engine, June 25 21 UTC, 60 m above the Great Salt Lake. Before (picture of lane wind, same pose): the island mirrored as a tall box. After: the share of wave facets that see the island, about 1 to 10 percent.
+- `hold-lake-01-blanche-mirror.jpg`: live engine, RTX 3090, June 25 17 UTC, pose high of bench/lake_set.sh, with the corrected lake mirror (swarm hold-lake). The picture before the change was not rendered.

@@ -512,6 +512,10 @@ Without a CPU test: the order screen, last higher view, panorama, sky and their 
 (ADR 0099, 3), the ripple strokes (5), the one-frame swap at a new anchor (named there as a
 limit), trees missing above the frame, and the switches read when the GPU pass is made.
 
+Every test was seen to fail once: five on the code before the fixes, the rest on copies with one
+wrong value each. Rendered only after the change (Lake Blanche, three poses, nothing broken in
+sight); a before and after pair is still missing.
+
 ### 2026-12-24, land in rough water (swarm water-snow)
 
 Far water used three fixed facet rays and lifted any ray below the horizon to 0.57 degrees, so a third
