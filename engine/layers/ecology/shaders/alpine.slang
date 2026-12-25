@@ -219,15 +219,22 @@ AlpineGround alpine_ground(AlpineFrame A, float3 p, float3 ns, float3 up, float 
     float brk = 0.24 * n13.w + 0.34 * n11.w + 0.40 * n9.w + 0.22 * n7.w + 0.08 * n5.w;
     float nu = dot(ns, up);
     float green = zone.w; // plant cover of the 30 m July albedo
-    float soft = 0.035 + 0.05 * smoothstep(0.5, 8.0, fp);
+    // An edge is as wide as the breakup too small to draw: the variance of every faded octave and
+    // of the joint blocks goes into its softness (0.46: standard deviation of a unit smoothstep).
+    float4 gone = 1.0 - pow(float4(alp_keep(32.0, fp), alp_keep(8.0, fp), alp_keep(2.0, fp), alp_keep(0.5, fp)), 2.0);
+    float brk_var = dot(gone, float4(0.0063, 0.0126, 0.0174, 0.0053));
+    float2 blocks_gone = 1.0 - pow(float2(alp_keep(12.0, fp), alp_keep(3.0, fp)), 2.0);
+    float soft = sqrt(0.035 * 0.035 + 4.7 * (0.0196 * brk_var + dot(blocks_gone, float2(0.0048, 0.0033))));
+    float soft_b = sqrt(0.035 * 0.035 + 4.7 * 0.0576 * brk_var);
+    float soft_s = 0.030 + 0.015 * smoothstep(0.5, 8.0, fp);
 
     float rock = land.x + 0.14 * brk + alp_blocks(A, p, n13.w, fp) - 0.30 - 0.44 * green + 0.22 * (1.0 - smoothstep(0.60, 0.78, nu));
     float slab = smoothstep(-soft, soft, rock);
     float steep = 1.0 - smoothstep(0.66, 0.82, nu);
-    float talus = smoothstep(-soft, soft, land.y + 0.24 * brk - 0.28 - 0.40 * green);
+    float talus = smoothstep(-soft_b, soft_b, land.y + 0.24 * brk - 0.28 - 0.40 * green);
     // blocks shed from an outcrop lie along its foot
     talus = max(talus, smoothstep(-0.13, -0.03, rock) * smoothstep(-0.15, 0.25, n9.w + 0.5 * n11.w)) * (1.0 - slab);
-    float snow = smoothstep(-0.02 - 0.3 * soft, 0.02 + 0.3 * soft, land.z + 0.045 * n13.w + 0.035 * n11.w + 0.018 * n9.w - A.sub.w)
+    float snow = smoothstep(-soft_s, soft_s, land.z + 0.045 * n13.w + 0.035 * n11.w + 0.018 * n9.w - A.sub.w)
                * smoothstep(0.55, 0.72, nu);
     float turf = saturate(1.0 - slab - talus);
 
