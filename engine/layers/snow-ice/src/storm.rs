@@ -178,7 +178,7 @@ impl Storm {
                     || !(-100.0..=60.).contains(&k[2])
                     || k[3].hypot(k[4]) > 150.
                     || !(0.0..=1.).contains(&k[5])
-                    || (k[0] * STEPS as f64).fract().abs() > 1e-7
+                    || (k[0] * STEPS as f64 - (k[0] * STEPS as f64).round()).abs() > 1e-5
             })
         {
             return Err(
@@ -398,6 +398,18 @@ mod tests {
         p.canopy = 0.;
         p.step([0., 0., -4., -8., 2., 0.], 0.);
         assert_eq!(p.loading_wind, [4., 0.]);
+    }
+
+    /// 5 minutes typed as 0.0833333333 hours is a five-minute knot.
+    #[test]
+    fn five_minute_knots_may_be_rounded_decimals() {
+        for k in 1..STEPS {
+            let doc = format!(r#"{{"start_utc_s":0,"seconds_per_second":1,"center_deg":[40,-111],"radius_km":10,
+                "hours":[[0,1,-5,0,0,0],[{:.9},1,-5,0,0,0],[1,0,-5,0,0,0]]}}"#, k as f64 / STEPS as f64);
+            assert!(Storm::parse(doc.as_bytes()).is_ok(), "{k} steps");
+        }
+        let off = br#"{"start_utc_s":0,"seconds_per_second":1,"center_deg":[40,-111],"radius_km":10,"hours":[[0,1,-5,0,0,0],[0.1,1,-5,0,0,0]]}"#;
+        assert!(Storm::parse(off).is_err());
     }
 
     /// Storm snow on bare ground took the 12 days the field stores where there is no snow.
