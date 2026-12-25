@@ -171,9 +171,14 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     float wide = sf_noise(u, origin, 9u, 11u, g0);      // 1.2 m
     float patch = sf_noise(u, origin, 7u, 12u, g1);     // 0.3 m
     float lump = sf_noise(u, origin, 5u, 13u, g2);      // 7 cm
-    float crumb = sf_noise(u, origin, 2u, 14u, g3);     // 9 mm
-    float grain = sf_noise(u, origin, 0u, 15u, g4);     // 2 mm
     float k5 = 1.0 - smoothstep(8.0, 20.0, fu), k2 = 1.0 - smoothstep(1.0, 2.6, fu), k0 = 1.0 - smoothstep(.25, .7, fu);
+    float crumb = 0.0, grain = 0.0;
+    g3 = g4 = float2(0.0);
+    if (k2 > 0.0)
+    {
+        crumb = sf_noise(u, origin, 2u, 14u, g3);       // 9 mm
+        grain = sf_noise(u, origin, 0u, 15u, g4);       // 2 mm
+    }
     float litter = saturate(.56 + .55 * wide + .42 * patch + .8 * thatch);
     float crust = smoothstep(.0, .55, -.9 * wide - .35 * patch + .12) * (1.0 - thatch);
     // Silt loam: paler where the surface sealed, darker and browner under decaying litter.
@@ -183,7 +188,7 @@ SteppeFloor steppe_floor(float2 u, uint2 origin, float fu, float3 soil, float th
     float bio = smoothstep(.12, .55, lump * k5 + .9 * patch - .5 * wide) * (1.0 - .7 * thatch);
     s.rho = lerp(s.rho, float3(.070, .064, .046) * (1.0 + .5 * k2 * crumb), .55 * bio);
     s.slope += k5 * .34 * g2 / 1.6 + k2 * (.30 + .30 * bio) * g3 + k0 * .30 * g4 + .10 * g1;
-    if (fu < 9.0)
+    if (fu < 9.0 && crust > 0.0)
     {
         // Plates are ragged and most borders never opened: a few connected cracks, not a net.
         float2 warp = float2(lump, patch) * 9.0 + g2 * 5.0 + float2(crumb, grain) * .9 * k2;
