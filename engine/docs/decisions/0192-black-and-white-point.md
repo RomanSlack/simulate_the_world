@@ -33,7 +33,7 @@ The highlight meter with the median curve is therefore the faithful camera, and 
 2. The black end is stretched by at most 1.40, the steepest of the 92 cameras, the white end by at most 1.20. The 1.20 was chosen after blind reviews: 1.40 made sunlit rock chalky on vv014. A scene that has the range is left alone, so the correction fades out by itself as contact shade and highlights in the scene improve.
 3. Bent half per channel and half in luminance: per channel alone turned dry grass orange (two critics). Luminance alone was not tried.
 4. One rule and the same constants for all views, eased four times slower than the exposure, off at night and in space.
-5. It is a development, not a measured camera. On by default for views on the ground (`--stand`, scenes); off with `--clean-camera` (scoring), `--photo-camera` (ADR 0116), any `--look`, and in the Dive.
+5. It is a development, not a measured camera. Off by default (`--develop points` turns it on; any `--look` ignores it). It won against the light of 2026-12-25, but lane `clouds` replayed it on its brighter cloud light and found shaded grass darker (code 52 to 45 on owner, 36 to 36 on valley-trees), which is the critics' largest remaining complaint. The default is to be decided by blind review on that light, against that lane's local tone proposal.
 
 ## Evidence
 
@@ -70,7 +70,7 @@ The highlight meter was judged; the other three were set aside by reasoning, wit
 | Land-weighted metering | Real cameras do not do it, and brighter land under a white sky should burn the clouds |
 | Highlight meter (`--meter highlight`) | Fits the 92 cameras best but greys the clouds and veils the ground here; kept as a flag |
 | Veiling glare tied to the bright area | It can only lower contrast, which is what is missing |
-| Local contrast | A lens and a sensor add none; it would be paint over missing shade |
+| Local contrast | A lens and a sensor add none. Lane `clouds` replayed a local tone step (large scale contrast x0.75) that lifts shaded grass where this one darkens it: worth a direct comparison |
 
 ## Consequences
 
@@ -78,6 +78,10 @@ The highlight meter was judged; the other three were set aside by reasoning, wit
 - Shaded ground gets slightly darker when its frame has shallow blacks (owner: median land code 64 to 56). The sky to land ratio is a light error (`shade-truth`), not fixed here.
 - Bending each channel shifts the clear sky towards violet (critics on vv014 and owner-lowsun), and vv001's bushes show more speckle.
 - The black point depends on the view: at one spot and time x1.09 looking up, x1.25 and x1.35 level, x1.40 down. Computed from the logged meter values, not seen in motion: ground at owner-ground's metered level (703 cd/m2) drops 2.66 stops when the camera looks up (4456 cd/m2) by the frame meter alone, and 2.90 with the black point. Steadier exposure is ADR 0116's subject.
+
+## Not checked
+
+The final constants in the live engine, the tree merged with `swarm/camera` (not compiled), steadiness while turning, twilight, and GPU cost (two log2 and one exp2 on vectors per pixel, not timed).
 
 ## How we would know we were wrong
 
