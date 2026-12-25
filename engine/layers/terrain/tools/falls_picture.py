@@ -14,6 +14,15 @@ from scipy.spatial import cKDTree
 LIDAR = "/root/l6/lidar/usgs_3dep_1m/USGS_1M_12_x44y450_UT_StatewideNCentral_2020_A20.tif"
 
 
+def groups(cyc, height, chainage, q):
+    """The seven numbers of `Groups` at step count `q`: drop and length of the 16-step group before, here, after; height lost."""
+    g = np.floor(q.astype("<f4") / 16)
+    at = lambda k, v: np.interp((g + k) * 16, cyc, v)
+    drop = [at(k, height) - at(k + 1, height) for k in (-1, 0, 1)]
+    length = [at(k + 1, chainage) - at(k, chainage) for k in (-1, 0, 1)]
+    return np.c_[np.stack(drop, 1), np.stack(length, 1), at(0, height) - np.interp(q, cyc, height)]
+
+
 def make(npz, e, n, size, out):
     with tifffile.TiffFile(LIDAR) as t:
         p = t.pages[0]
@@ -42,8 +51,10 @@ def make(npz, e, n, size, out):
     line = w[i] - slope[i] * along
     ci, cj = (n0 - r[:, 3]).astype(int).clip(0, size - 1), (r[:, 2] - e0).astype(int).clip(0, size - 1)
     fill = gaussian_filter1d(coarse[ci, cj] - w, 8, mode="nearest")
-    v = np.c_[X.ravel() - e0, Y.ravel() - n0, cyc[i] + along / length[i], length[i], np.copysign(dist, side), length[i] / 2,
-              np.full(len(i), 0.2), slope[i], coarse.ravel() - line, fill[i]].astype("<f4")
+    here = cyc[i] + along / length[i]
+    near = groups(cyc, w, r[:, 1], here)
+    v = np.c_[X.ravel() - e0, Y.ravel() - n0, here, length[i], np.copysign(dist, side), length[i] / 2,
+              np.full(len(i), 0.2), slope[i], coarse.ravel() - line, fill[i], near].astype("<f4")
     v.tofile(out)
     np.savez(out + ".npz", z=z, coarse=coarse, at=[e, n, slope.mean(), slope.max(), fill.mean()])
     print("chain", len(k), "stations, runs to", r[-1, 2:4] - r[0, 2:4], "slope", slope.mean(), slope.max(), "fill", fill.min(), fill.mean(), "water falls", w[0] - w[-1])
