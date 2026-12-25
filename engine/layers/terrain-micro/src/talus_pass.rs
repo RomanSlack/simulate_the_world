@@ -261,7 +261,7 @@ impl TalusGpu {
         if around.is_empty() {
             around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }));
         }
-        around.par_iter_mut().enumerate().for_each(|(k, a)| {
+        around.iter_mut().enumerate().for_each(|(k, a)| {
             if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
                 *a = self.list(k as u8, f);
             }

@@ -862,6 +862,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                     // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
                     float3 kfix = alb * rt0 / max(rg * mden + occ_mean * qct, float3(1e-9, 1e-9, 1e-9));
+                    // Class 1: the resolve draws the rock itself, so a cell darker than its rock end
+                    // member must not be made up by black crowns.
+                    if (on_rock)
+                        kfix = clamp(kfix, 0.75, 1.33);
                     rg *= kfix;
                     rho_c *= kfix;
                     tau_c *= kfix;
