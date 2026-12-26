@@ -1665,6 +1665,7 @@ fn cmd_compare(o: &Opts) -> i32 {
 }
 
 fn main() {
+    stw_app::limit_workers(); // as the live app
     let args: Vec<String> = std::env::args().collect();
     let o = parse_args(&args).unwrap_or_else(|e| {
         eprintln!("bench: {e}");

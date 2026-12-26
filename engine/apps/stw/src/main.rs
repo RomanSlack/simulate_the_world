@@ -2441,6 +2441,9 @@ fn apply_scene() {
 fn main() {
     apply_scene();
     let args = parse_args();
+    if args.live() {
+        stw_app::limit_workers();
+    }
     if args.headless {
         let run = if args.input_script.is_some() { headless_live(args) } else { headless(args) };
         if let Err(e) = run {
