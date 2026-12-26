@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, RwLock, mpsc};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3, DVec4, Vec3};
@@ -73,6 +73,7 @@ struct Tile {
 struct Around {
     at: DVec3,
     tiles: Vec<(TileKey, DVec3, f64)>, // centre on the ground, radius
+    asked: bool, // a new list is being made
 }
 
 struct Draw {
@@ -89,7 +90,6 @@ struct State {
     sun_draws: Vec<Draw>,
     full: bool,
     around: Vec<Around>,
-    bare: HashSet<TileKey>, // tiles known to hold no block: not listed again
     offsets: Vec<[f32; 4]>, // per page: its centre from the camera
     cpu_ms: (f64, f64, u32), // sum, longest, frames
 }
@@ -103,6 +103,7 @@ struct Shared {
 }
 
 /// What the app knows about the frame.
+#[derive(Clone, Copy)]
 pub struct TalusFrameInput {
     pub camera: DVec3,
     /// Camera-relative position to clip.
@@ -125,7 +126,18 @@ pub struct TalusGpu {
     pages: wgpu::Buffer,
     tx: mpsc::Sender<(TileKey, Arc<Vec<Block>>)>,
     rx: mpsc::Receiver<(TileKey, Arc<Vec<Block>>)>,
+    /// Tiles known to hold no block: not listed again.
+    bare: Arc<RwLock<HashSet<TileKey>>>,
+    lists_tx: mpsc::Sender<(usize, Around)>,
+    lists_rx: mpsc::Receiver<(usize, Around)>,
     pub deterministic: bool,
+}
+
+/// Threads that list the tiles around the camera. On rayon's global pool the frame waited
+/// behind tree placement for up to 1.9 s, even where there was nothing to list.
+fn list_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).thread_name(|i| format!("talus-list-{i}")).build().expect("list threads"))
 }
 
 fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -188,12 +200,13 @@ impl TalusGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         }));
-        let state = State { tiles: BTreeMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false, around: Vec::new(), bare: HashSet::new(), offsets: vec![[0.0; 4]; PAGES], cpu_ms: (0.0, 0.0, 0) };
+        let state = State { tiles: BTreeMap::new(), free: (0..PAGES as u32).rev().collect(), frame: 0, draws: Vec::new(), sun_draws: Vec::new(), full: false, around: Vec::new(), offsets: vec![[0.0; 4]; PAGES], cpu_ms: (0.0, 0.0, 0) };
         let shared = Rc::new(Shared { bind: bind(&pipe, &frame), sun_bind: bind(&sun_pipe, &sun_frame), pipe, sun_pipe, state: RefCell::new(state) });
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: false }));
         graph.add_pass(Box::new(TalusPass { shared: shared.clone(), sun: true }));
         let (tx, rx) = mpsc::channel();
-        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, deterministic: true }
+        let (lists_tx, lists_rx) = mpsc::channel();
+        TalusGpu { shared, field: Arc::new(Talus::new(ground, rock)), frame, sun_frame, blocks, pages, tx, rx, bare: Default::default(), lists_tx, lists_rx, deterministic: true }
     }
 
     /// Side of the sun map (m): fine at eye level, wider from the air, in powers of two.
@@ -222,11 +235,11 @@ impl TalusGpu {
     /// How far the camera may move before a layer's list is made again, as a share of `far`.
     const SLACK: f64 = 0.06;
 
-    fn list(field: &Talus, bare: &HashSet<TileKey>, layer: u8, f: &TalusFrameInput) -> Around {
+    fn list(field: &Talus, bare: &RwLock<HashSet<TileKey>>, layer: u8, f: &TalusFrameInput) -> Around {
         let up = DVec3::new(f.camera.x, f.camera.y, f.camera.z * 1.006_739_50).normalize();
         let (lat, lon) = geodetic_from_normal(up);
         let alt = (f.camera - geodetic_to_ecef(lat, lon, 0.0)).dot(up);
-        let mut out = Around { at: f.camera, tiles: Vec::new() };
+        let mut out = Around { at: f.camera, tiles: Vec::new(), asked: false };
         let far = Self::far(layer, f) * (1.0 + Self::SLACK);
         if f.height_m > far {
             return out;
@@ -246,7 +259,7 @@ impl TalusGpu {
                     continue;
                 }
                 let key = (layer, c.face, i as u32, j as u32);
-                if bare.contains(&key) {
+                if bare.read().unwrap().contains(&key) {
                     continue;
                 }
                 let (u, v) = (i as u64 * step + step / 2, j as u64 * step + step / 2);
@@ -265,17 +278,39 @@ impl TalusGpu {
     }
 
     /// Tiles in view, or whose blocks can throw a shadow into it, nearest and largest first.
-    fn wanted(&self, around: &mut Vec<Around>, bare: &HashSet<TileKey>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
+    fn wanted(&self, around: &mut Vec<Around>, f: &TalusFrameInput, planes: &[DVec4]) -> Vec<(f64, TileKey)> {
         use rayon::prelude::*;
         if around.is_empty() {
-            around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new() }));
+            around.extend((0..LAYERS).map(|_| Around { at: DVec3::ZERO, tiles: Vec::new(), asked: false }));
         }
-        let field = &*self.field;
-        around.par_iter_mut().enumerate().for_each(|(k, a)| {
-            if a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f) {
-                *a = Self::list(field, bare, k as u8, f);
+        let stale = |k: usize, a: &Around| a.at.distance(f.camera) > Self::SLACK * Self::far(k as u8, f);
+        if self.deterministic {
+            let (field, bare) = (&*self.field, &*self.bare);
+            list_pool().install(|| {
+                around.par_iter_mut().enumerate().filter(|(k, a)| stale(*k, a)).for_each(|(k, a)| *a = Self::list(field, bare, k as u8, f));
+            });
+        } else {
+            // The old list serves until the new one is there.
+            for (k, mut a) in self.lists_rx.try_iter() {
+                let bare = self.bare.read().unwrap();
+                a.tiles.retain(|t| !bare.contains(&t.0)); // found bare since
+                around[k] = a;
             }
-        });
+            for (k, a) in around.iter_mut().enumerate() {
+                if a.asked || !stale(k, a) {
+                    continue;
+                }
+                if f.height_m > Self::far(k as u8, f) * (1.0 + Self::SLACK) {
+                    a.tiles.clear(); // too high for any block of this layer
+                    continue;
+                }
+                a.asked = true;
+                let (field, bare, tx, f) = (self.field.clone(), self.bare.clone(), self.lists_tx.clone(), *f);
+                list_pool().spawn(move || {
+                    let _ = tx.send((k, Self::list(&field, &bare, k as u8, &f)));
+                });
+            }
+        }
         let up = f.camera.normalize();
         let mut out = Vec::new();
         for (k, a) in around.iter().enumerate() {
@@ -364,7 +399,7 @@ impl TalusGpu {
             .iter()
             .map(|p| *p / p.truncate().length())
             .collect();
-        let wanted = self.wanted(&mut st.around, &st.bare, f, &planes);
+        let wanted = self.wanted(&mut st.around, f, &planes);
         let mut asked = 0;
         for w in &wanted {
             if asked < BUDGET && !st.tiles.contains_key(&w.1) {
@@ -387,7 +422,7 @@ impl TalusGpu {
         for (key, blocks) in &ready {
             if blocks.is_empty() {
                 st.tiles.remove(key);
-                st.bare.insert(*key);
+                self.bare.write().unwrap().insert(*key);
                 continue;
             }
             if let Some(&k) = places.get(key) {
@@ -397,11 +432,12 @@ impl TalusGpu {
             }
         }
         if ready.iter().any(|r| r.1.is_empty()) {
-            if st.bare.len() > 1_000_000 {
-                st.bare.clear();
+            let mut bare = self.bare.write().unwrap();
+            if bare.len() > 1_000_000 {
+                bare.clear();
             }
             for a in &mut st.around {
-                a.tiles.retain(|t| !st.bare.contains(&t.0));
+                a.tiles.retain(|t| !bare.contains(&t.0));
             }
         }
         // give back what has been out of view for a while, at once when the pool runs low

@@ -274,3 +274,4 @@ with both the observer timing and lighting changes.
 - Sky rays split where they leave Earth's shadow, with 4x steps towards the Sun in twilight. With 32 plain steps the sky jumped 1.7x within a degree at 17 deg above the sunset (sun -5.7). Now under 5% per degree against 3,000 steps.
 - `sunset_by_height`: the true sun through sunset at each height. Equal to `sun_by_height` from 0.5 deg up.
 - Still open: the model is brighter than the USNO curve all through twilight (1.5 times at -3 deg), and `scout-skylight` finds the overhead sky about 30% too red at -6 deg against its spectral reference.
+- 2026-12-25: `sun_by_height` and `sunset_by_height` compute their 16 heights on the calling thread: on rayon's global pool the frame waited up to 0.25 s behind background work. Values unchanged.

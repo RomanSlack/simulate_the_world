@@ -195,13 +195,13 @@ fn irradiance(m: &Model, pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
 /// Direct sun irradiance (as [`sun_irradiance_at`]) at `n` heights `step_m` apart above the
 /// atmosphere's ground along the local vertical `up` (unit), the first 1 m above it
 /// (atmosphere-0017): a per-frame table for lighting surfaces by their own altitude instead
-/// of the valley floor's.
+/// of the valley floor's. On the calling thread: on rayon's shared pool the frame waited up to
+/// 0.25 s behind background work.
 pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
-    use rayon::prelude::*;
     // The density nodes and integrated forward peak are shared at every height.
     let m = Model::new(p);
     let r0 = p.bottom_radius_m as f64 + 1.0;
-    (0..n).into_par_iter()
+    (0..n)
         .map(|i| {
             let r = r0 + step_m * i as f64;
             irradiance(&m, [up[0] * r, up[1] * r, up[2] * r], sun_dir, solar_toa, p)
@@ -216,7 +216,6 @@ pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &A
 /// deg on a crest 2 km above it. The path runs to the middle of the visible part of the disc.
 /// From 0.5 deg up it is `sun_by_height` exactly.
 pub fn sunset_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
-    use rayon::prelude::*;
     const R_SUN: f64 = 0.2667;
     let (_, mu0) = r_mu(up, sun_dir);
     let el = mu0.clamp(-1.0, 1.0).asin().to_degrees();
@@ -226,7 +225,6 @@ pub fn sunset_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p:
     let m = Model::new(p);
     let ground = p.ground_altitude_m as f64;
     (0..n)
-        .into_par_iter()
         .map(|i| {
             let h = 1.0 + step_m * i as f64;
             let r = m.bottom + h;

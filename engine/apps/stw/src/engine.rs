@@ -734,6 +734,19 @@ pub struct FrameInfo {
     /// CPU ms of the engine's per-frame feeds (valley-view-0002 hitch hunt): histogram and
     /// SH9 polls, horizon pages, trees, grass, materials, sky and the rest.
     pub cpu_parts: [f64; 6],
+    /// CPU time of each step on the frame thread, ms, in order (see [`FrameInfo::lap`]).
+    pub steps: Vec<(&'static str, f64)>,
+    lap_at: Option<Instant>,
+}
+
+impl FrameInfo {
+    /// Records the time since the last lap (or the start of the frame) as step `name`.
+    fn lap(&mut self, name: &'static str) {
+        let now = Instant::now();
+        if let Some(last) = self.lap_at.replace(now) {
+            self.steps.push((name, (now - last).as_secs_f64() * 1e3));
+        }
+    }
 }
 
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
@@ -1893,7 +1906,7 @@ impl Engine {
             let k = 1.0 / cam.px_per_rad();
             cam.rot = cam.rot * glam::DQuat::from_rotation_y(-jx * k) * glam::DQuat::from_rotation_x(-jy * k);
         }
-        let mut info = FrameInfo::default();
+        let mut info = FrameInfo { lap_at: Some(t0), ..Default::default() };
 
         let frame = self.frame;
 
@@ -2079,6 +2092,7 @@ impl Engine {
         };
         // Terrain: feedback from earlier frames (pages, slots, generation jobs) and this
         // frame's camera records; selection runs on the GPU inside the graph.
+        info.lap("sky_and_weather");
         let tp = Instant::now();
         let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
         let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
@@ -2174,10 +2188,12 @@ impl Engine {
             px_angle: cam.fov_y / self.height as f64,
             sun: key.dir,
         };
+        info.lap("terrain");
         let th = Instant::now();
         let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m, self.near_terrain.then_some(&near_view));
         info.cpu_parts[1] = th.elapsed().as_secs_f64() * 1e3;
         info.horizon = self.horizon.borrow().stats;
+        info.lap("horizon");
         let vp = view_proj_rte_f64(&cam);
         if let Some(blocks) = &mut self.blocks {
             let wakes = blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
@@ -2196,6 +2212,7 @@ impl Engine {
                 sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
             });
         }
+        info.lap("blocks_talus");
         self.last_view = (cam.pos, vp, key.dir);
         self.lighting.write_sun(
             gpu,
@@ -2253,6 +2270,7 @@ impl Engine {
             }
             sky_rest[3] = 1.0;
         }
+        info.lap("sun");
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
@@ -2298,9 +2316,11 @@ impl Engine {
             tree_near: [[0.0; 4]; 4],
             sun_h: beam.colour.map(|k| std::array::from_fn(|c| if c < 3 { k[c] * (e_ref[c] / e_norm[c].max(1e-12)) as f32 } else { k[c] })),
         };
+        info.lap("alpine_resolve");
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
+        info.lap("micro");
         let tt = Instant::now();
         let velocity = wind_east * f64::from(wind[0]) + wind_up.cross(wind_east) * f64::from(wind[1]);
         if let Some(t) = &self.trees {
@@ -2321,12 +2341,15 @@ impl Engine {
                 snow_depth_m,
             };
             t.set_frame(gpu, &frame);
+            info.lap("trees_broadleaf");
             if let Some(s) = &self.shoots {
                 s.set_frame(gpu, &frame, t);
             }
+            info.lap("conifer_shoots");
             if let Some(d) = &mut self.deadwood {
                 d.set_frame(gpu, t, &frame);
             }
+            info.lap("deadwood");
             rp.roots = t.root_contacts();
             rp.tree_far = t.far_projection(cam.pos).as_mat4().to_cols_array_2d();
             rp.tree_near = t.near_projection(cam.pos, &vp, sun).as_mat4().to_cols_array_2d();
@@ -2334,6 +2357,7 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
+        info.lap("forest_floor");
         if let Some(n) = self.near_shrubs.as_ref().filter(|_| snow_depth_m <= 0.0) {
             n.set_frame(gpu, &stw_shrubs::near::NearInput {
                 camera_ecef: cam.pos,
@@ -2348,6 +2372,7 @@ impl Engine {
                 doy: day_of_year(self.utc.0, self.utc.1, self.utc.2) as f32,
             });
         }
+        info.lap("shrubs_near");
         if let Some(snowfall) = &mut self.snowfall {
             let mut weather = match event {
                 Some((q, _)) => crate::snowfall::Weather {
@@ -2412,8 +2437,10 @@ impl Engine {
             };
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
         }
+        info.lap("snowfall");
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        info.lap("runoff");
         if let Some(s) = &self.season {
             s.set_frame(gpu, &stw_ecology::season::SeasonFrameInput {
                 camera_ecef: cam.pos,
@@ -2445,6 +2472,7 @@ impl Engine {
         lu.sky = [k[0] * light.sky[0], k[1] * light.sky[1], k[2] * light.sky[2], on as u32 as f32];
         lu.camera = [rp.camera[0], rp.camera[1], rp.camera[2], (2.0 * (cam.fov_y * 0.5).tan() / self.height as f64) as f32];
         gpu.queue.write_buffer(&self.local_params, 0, bytemuck::bytes_of(&lu));
+        info.lap("season");
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
@@ -2468,6 +2496,7 @@ impl Engine {
                 },
             );
         }
+        info.lap("conifer_stand");
         if let Some(s) = &mut self.shrubs {
             s.set_frame(
                 gpu,
@@ -2491,15 +2520,18 @@ impl Engine {
             );
         }
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
+        info.lap("shrubs");
         let tm = Instant::now();
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, sun, self.materials_lod.take());
         }
+        info.lap("materials");
         if let Some(g) = &self.geology {
             let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
             g.set_frame(gpu, &cam, [sun.x as f32, sun.y as f32, sun.z as f32], sw, light.sky);
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
+        info.lap("geology");
         let tg = Instant::now();
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
@@ -2514,10 +2546,12 @@ impl Engine {
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
+        info.lap("grass");
         if let Some(f) = &self.flowers {
             f.set_frame(gpu, &stw_flowers::FlowerFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky,
                 day_of_year: day_of_year(self.utc.0, self.utc.1, self.utc.2), wind_field, snow_depth_m });
         }
+        info.lap("flowers");
         if let Some(m) = &self.micro_plant {
             m.set_frame(gpu, &stw_micro_plant::MicroFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky });
         }
@@ -2539,6 +2573,7 @@ impl Engine {
             );
         }
 
+        info.lap("snow");
         // Water takes the ground's own sun: colour, height, sunset and rain.
         // w: the share of the beam the sunset leaves at that height, for land seen in lakes (sun_vis holds it elsewhere).
         let sun_e = std::array::from_fn(|i| std::array::from_fn(|c| if c == 3 { beam.share[i / 4][i % 4] } else if self.sun_height { (e_norm[c] * fade) as f32 * rp.sun_h[i][c] } else { (e_ref[c] * fade) as f32 }));
@@ -2569,6 +2604,7 @@ impl Engine {
             );
         }
 
+        info.lap("lakes");
         if let Some(x) = &self.wetland {
             x.set_frame(
                 gpu,
@@ -2591,6 +2627,7 @@ impl Engine {
                 },
             );
         }
+        info.lap("wetland");
         if let Some(r) = &self.rivers {
             r.set_frame(
                 gpu,
@@ -2613,6 +2650,7 @@ impl Engine {
         }
 
         info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;
+        info.lap("rivers");
         // Atmosphere sky input.
         let ts = Instant::now();
         let mut ground_albedo = self.ground_albedo(up, cs.d_raw_m);
@@ -2760,6 +2798,7 @@ impl Engine {
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
+        info.lap("sky_optics");
         info.report = self.graph.run_frame(gpu)?;
         self.tg.end_frame();
         self.sh9.after_frame();

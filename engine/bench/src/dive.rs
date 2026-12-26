@@ -310,6 +310,7 @@ impl Player for DiveScene {
             ("terrain_generated", info.terrain.generated as f64),
             ("terrain_page_uploads", info.terrain.page_uploads as f64),
         ];
+        self.detail.extend(&info.steps);
         (cs, info.report, before_ms + info.engine_cpu_ms)
     }
     fn graph(&mut self) -> &mut FrameGraph {
