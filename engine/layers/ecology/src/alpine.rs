@@ -5,7 +5,7 @@
 //! fixed lat/lon lattice point, so the field is a function of (anchor, terrain) alone and never
 //! of the camera. `shaders/alpine.slang` adds the planet-fixed detail below 4 m and shades it.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 
@@ -306,17 +306,22 @@ fn blocks(ecef: [f64; 3], bend: f32) -> f32 {
 impl Field {
     /// The field of an anchor, baked once per process and shared (the last four are kept).
     pub fn shared(height: &(dyn Fn(f64, f64) -> f32 + Sync), plants: &(dyn Fn(f64, f64) -> f32 + Sync), water: &(dyn Fn(f64, f64) -> Option<f64> + Sync), a: (i32, i32)) -> Arc<Field> {
-        static KEPT: Mutex<Vec<Arc<Field>>> = Mutex::new(Vec::new());
-        let mut kept = KEPT.lock().unwrap();
-        if let Some(f) = kept.iter().find(|f| f.anchor == a) {
-            return f.clone();
-        }
-        let f = Arc::new(Field { anchor: a, data: bake(height, plants, water, a, N), n: N });
-        if kept.len() == 4 {
-            kept.remove(0);
-        }
-        kept.push(f.clone());
-        f
+        type Slot = Arc<OnceLock<Arc<Field>>>;
+        static KEPT: Mutex<Vec<((i32, i32), Slot)>> = Mutex::new(Vec::new());
+        let slot = {
+            let mut kept = KEPT.lock().unwrap();
+            if let Some((_, f)) = kept.iter().find(|k| k.0 == a) {
+                f.clone()
+            } else {
+                if kept.len() == 4 {
+                    kept.remove(0);
+                }
+                kept.push((a, Slot::default()));
+                kept.last().unwrap().1.clone()
+            }
+        };
+        // Outside the lock: only those who want this anchor wait for its bake.
+        slot.get_or_init(|| Arc::new(Field { anchor: a, data: bake(height, plants, water, a, N), n: N })).clone()
     }
 
     /// Bilinear texel values of both layers at (lat, lon) degrees; `None` outside or below.

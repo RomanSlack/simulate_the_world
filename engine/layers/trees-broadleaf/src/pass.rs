@@ -14,6 +14,7 @@ mod canopy;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 use std::sync::mpsc;
 use std::sync::Arc;
 
@@ -39,6 +40,8 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 
 /// Trees are placed within this radius of the anchor.
 pub const RADIUS_M: f64 = 3_000.0;
+/// Longest lead of a placement on the camera: trees around the camera itself stay in the set.
+const LEAD_MAX_M: f64 = 0.6 * RADIUS_M;
 /// The first placement (blocking, first frame) covers this radius in the live app; the
 /// full radius follows on a thread. Deterministic runs place the full radius at once.
 pub const FIRST_RADIUS_M: f64 = 800.0;
@@ -273,6 +276,29 @@ struct Placed {
 
 /// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
 /// `ext_base` in `lib`.
+/// Where the camera will be halfway through the life of a placement started now (live runs):
+/// from a fast flight the trees arrived 1 to 2 s, and as many kilometres, behind it.
+#[derive(Default)]
+struct Lead {
+    last: Option<(DVec3, Instant)>,
+    velocity: DVec3, // m/s
+    started: Option<Instant>,
+    took_s: f64,
+}
+
+impl Lead {
+    fn point(&mut self, camera: DVec3, now: Instant) -> DVec3 {
+        if let Some((from, at)) = self.last.replace((camera, now)) {
+            let (step, dt) = (camera - from, (now - at).as_secs_f64().max(1e-4));
+            // a cut is not a flight
+            let v = if step.length() < 1_000.0 { step / dt } else { DVec3::ZERO };
+            self.velocity += (v - self.velocity) * (dt / 0.2).min(1.0);
+        }
+        // ready after `took_s`, then in use until the next one is
+        camera + (self.velocity * 1.5 * self.took_s).clamp_length_max(LEAD_MAX_M)
+    }
+}
+
 fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype]) -> Placed {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon));
@@ -346,6 +372,7 @@ struct State {
     /// Frame the pending placement started at, its anchor cell and whether it is the full
     /// radius.
     pending_frame: u64,
+    lead: Lead,
     pending_cell: Option<(u8, u32, u32)>,
     pending_full: bool,
     /// Anchor cell of the placed set.
@@ -720,7 +747,7 @@ impl TreesBroadleaf {
         );
         // STW_TREE_FAR=0: no shadow past the sun map (before and after pictures).
         let far = tree_shadows().then(|| FarShadow::new(gpu, graph, &leaf_archs, &leaves));
-        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { near_draws: Vec::new(), left: None, roots: [[0.0; 4]; 16], collars, canopy, leaves: leaf_ranges, lib, ranges, placed: None, replaced: false, far, peak: 0, warned: false, pending: None, extra_place, lakes: None, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), extra: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, lead: Lead::default(), pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             for id in [SUN_DEPTH, SUN_NEAR] {
             graph.import_texture(id, dev.create_texture(&wgpu::TextureDescriptor {
@@ -842,11 +869,13 @@ impl TreesBroadleaf {
             st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
             st.replaced = true;
             st.pending = None;
+            st.lead.took_s = st.lead.started.map_or(0.0, |t| t.elapsed().as_secs_f64());
             st.placed_cell = st.pending_cell;
             st.full = st.pending_full;
         }
         // The camera's anchor cell (planet-fixed) and its centre.
-        let (clat, clon, _) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let around = if st.deterministic { f.camera_ecef } else { st.lead.point(f.camera_ecef, Instant::now()) };
+        let (clat, clon, _) = stw_planet_shape::ecef_to_geodetic(around);
         let (key, _) = normal_to_key(normal_from_geodetic(clat, clon), ANCHOR_LEVEL);
         let cell = Some((key.face, key.i, key.j));
         if (st.placed_cell != cell || !st.full) && st.pending.is_none() {
@@ -898,6 +927,7 @@ impl TreesBroadleaf {
                 });
                 st.pending = Some(rx);
                 st.pending_frame = st.frame;
+                st.lead.started = Some(Instant::now());
                 st.pending_cell = cell;
                 st.pending_full = true;
             }
@@ -1331,5 +1361,35 @@ mod root_tests {
             }
         }
         assert!(saw_split);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placements_lead_a_flight_but_not_a_still_or_a_cut() {
+        let t0 = Instant::now();
+        let at = |k: u64| t0 + std::time::Duration::from_millis(10 * k);
+        let mut lead = Lead { took_s: 1.0, ..Default::default() };
+        let still = DVec3::new(1e6, 2e6, 3e6);
+        for k in 0..100 {
+            assert_eq!(lead.point(still, at(k)), still);
+        }
+        // 100 m/s for 2 s: 1.5 times the last placement's second ahead
+        let mut p = still;
+        let mut ahead = 0.0;
+        for k in 100..300 {
+            p.x += 1.0;
+            ahead = lead.point(p, at(k)).x - p.x;
+        }
+        assert!((ahead - 150.0).abs() < 1.0, "{ahead}");
+        // a cut of 50 km does not throw the trees anywhere
+        p.y += 50_000.0;
+        assert!((lead.point(p, at(300)) - p).length() < 151.0);
+        // and no flight is so fast that the trees leave the camera
+        lead.velocity = DVec3::X * 1e5;
+        assert!((lead.point(p, at(301)) - p).length() <= LEAD_MAX_M + 1e-6);
     }
 }

@@ -102,7 +102,7 @@ pub fn build_window(t: &Terrain, field: &CommunityField, doy: f32, (face, ci, cj
             }
             let mut out = [0u8; 4 * WINDOW_LAYERS];
             if share.iter().any(|&s| s > 0.0) {
-                let h = t.height_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).0.round() as f32;
+                let h = t.elevation_at_key(face, i as u64, j as u64, DVec2::ZERO, 18).round() as f32;
                 for (s, o) in SPECIES.iter().zip(&mut out) {
                     let w: f32 = share.iter().zip(&s.habitat).map(|(a, b)| a * b).sum();
                     *o = (255.0 * w * elevation(s, h) * bloom(s, doy, h)).round().min(255.0) as u8;
@@ -142,7 +142,7 @@ pub fn unit_to_local(off: &OffsetAnchor) -> DMat2 {
 
 /// Every flowering plant within `radius_m` of an anchor.
 pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, keep_out: Option<&KeepOut>, (face, i0, j0): (u8, u64, u64), radius_m: f64) -> (OffsetAnchor, Vec<Plant>) {
-    let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
+    let h_ref = t.elevation_at_key(face, i0, j0, DVec2::ZERO, 26);
     let off = OffsetAnchor::enu(face, i0, j0, h_ref);
     let u2l = unit_to_local(&off);
     if win.at(i0 as i64, j0 as i64).iter().all(|&w| w == 0.0) && win.texels.iter().all(|t| *t == [0; 4]) {
@@ -157,7 +157,7 @@ pub fn place(t: &Terrain, win: &Window, lakes: Option<&Region>, keep_out: Option
         .map(|n| {
             let i = (gi + (n % GRID) as i64 * GRID_UNITS) as u64;
             let j = (gj + (n / GRID) as i64 * GRID_UNITS) as u64;
-            let h = t.height_at_key(face, i, j, DVec2::ZERO, 26).0;
+            let h = t.elevation_at_key(face, i, j, DVec2::ZERO, 26);
             if let Some(r) = lakes {
                 let (lat, lon) = stw_planet_shape::geodetic_from_normal(stw_planet_shape::finest_to_normal(face, i, j));
                 let (lat, lon) = (lat.to_degrees(), lon.to_degrees());

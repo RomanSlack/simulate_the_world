@@ -100,6 +100,8 @@ CPU (Rust crate `stw-terrain`):
 ```text
 fn height_at(lat: f64, lon: f64, level: u8) -> (h_ellipsoidal: f64, normal: DVec3)
 fn height_at_key(face: u8, I: u64, J: u64, sub: DVec2, level: u8) -> (f64, DVec3)
+fn elevation_at(lat: f64, lon: f64, level: u8) -> f64  // height_at's height to the bit, no normal
+fn elevation_at_key(face: u8, I: u64, J: u64, sub: DVec2, level: u8) -> f64
 fn slope_curvature_at(..) -> (slope_rad: f64, curvature: f64)
 fn node_bounds(k: CellKey) -> (h_min: f64, h_max: f64)
 // terrain-0011: diffuse land albedo (linear, 630 / 550 / 445 nm, ADR 0016), `Terrain::albedo`
@@ -509,3 +511,4 @@ cracks still land on steep soil, and there is no talus at the foot of the walls.
 ### 2026-12-25, published frame textures (doc-core, docs only)
 
 `gpu::NORMAL` and `gpu::SNOW_BED` are now under Outputs, with encoding, users and what may not change (hard rule 6). The alpha of `terrain.normal` was given as always 1 on the ground; loose stones have carried 2/3 there since ADR 0112, and geology depends on it.
+- 2026-12-25: `Terrain::elevation_at` and `elevation_at_key`: the height of `height_at` to the bit without its normal, 182 ns instead of 435. Use it where the normal is not needed.

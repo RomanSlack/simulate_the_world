@@ -23,7 +23,7 @@ pub struct DeadWood {
 
 impl DeadWood {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>) -> Self {
-        let ground = move |face: u8, i: u64, j: u64| Some(terrain.height_at_key(face, i, j, DVec2::ZERO, 26).0);
+        let ground = move |face: u8, i: u64, j: u64| Some(terrain.elevation_at_key(face, i, j, DVec2::ZERO, 26));
         Self { pass: Deadwood::new(gpu, graph, Arc::new(ground)), stems: Arc::default(), generation: 0, at: None }
     }
 

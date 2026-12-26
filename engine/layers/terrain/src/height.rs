@@ -210,6 +210,19 @@ impl Terrain {
         let s = self.eval(&page, page_finest_m(key), face, i, j, sub, level, 0.0);
         (s.h_rel, Self::normal(face, i, j, level, s.h_rel, &s))
     }
+
+    /// The height of [`Terrain::height_at`] alone, to the bit: for callers that read many points
+    /// and need no normal, which is most of the cost.
+    pub fn elevation_at(&self, lat: f64, lon: f64, level: u8) -> f64 {
+        let (k, frac) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
+        self.elevation_at_key(k.face, k.i as u64, k.j as u64, frac, level)
+    }
+
+    /// [`Terrain::elevation_at`] on the finest-unit lattice, as [`Terrain::height_at_key`].
+    pub fn elevation_at_key(&self, face: u8, i: u64, j: u64, sub: DVec2, level: u8) -> f64 {
+        let key = self.page_for(face, i, j, level);
+        self.eval(&self.store.get(key).unwrap(), page_finest_m(key), face, i, j, sub, level, 0.0).h_rel
+    }
 }
 
 #[cfg(test)]
@@ -217,6 +230,19 @@ mod tests {
     use super::*;
     use stw_procgen_core::noise::gnoise;
     use stw_procgen_core::noise::LatticePoint;
+
+    #[test]
+    fn elevation_is_the_height_to_the_bit() {
+        let Ok(t) = Terrain::open_default() else {
+            return; // no terrain pages on this machine
+        };
+        for k in 0..2_000 {
+            let (la, lo) = (40.5 + 1e-4 * k as f64, -111.9 + 1.3e-4 * k as f64);
+            for level in [15, 22, 26] {
+                assert_eq!(t.elevation_at(la, lo, level).to_bits(), t.height_at(la, lo, level).0.to_bits());
+            }
+        }
+    }
 
     #[test]
     fn gnoise_rms() {

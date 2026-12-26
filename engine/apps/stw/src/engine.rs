@@ -1162,7 +1162,7 @@ impl Engine {
                     forms: stw_trees_conifer_stand::pass::forms_table(&near, &cover, cover_day, true),
                     octaves,
                     crown_seed,
-                    height_key: Arc::new(move |face, i, j| th.height_at_key(face, i, j, glam::DVec2::ZERO, 22).0),
+                    height_key: Arc::new(move |face, i, j| th.elevation_at_key(face, i, j, glam::DVec2::ZERO, 22)),
                     // ADR 0095: no conifers inside the foothill thickets `shrubs` draws, near or far.
                     taken: {
                         let cover = d.shrubs.then(|| stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok()).flatten();
@@ -1201,7 +1201,7 @@ impl Engine {
             let ground: stw_trees_broadleaf::pass::GroundFn = {
                 let water = in_water.clone();
                 Arc::new(move |lat, lon| {
-                    let h = t.height_at(lat, lon, 22).0;
+                    let h = t.elevation_at(lat, lon, 22);
                     let p = stw_planet_shape::ellipsoid::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
                     if water.as_ref().is_some_and(|w| w(p, 1.5)) { f64::NAN } else { h }
                 })
@@ -1241,7 +1241,7 @@ impl Engine {
         let near_shrubs = match (&forest_field, d.trees && d.shrubs) {
             (Some(field), true) => stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir()).ok().map(|cover| {
                 let t = terrain.clone();
-                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+                let ground: stw_shrubs::near::HeightFn = Arc::new(move |lat, lon| t.elevation_at(lat, lon, 22));
                 let mut place = stw_shrubs::near::NearPlacement::new(cover, field.clone(), ground);
                 place.keep_out = in_water.clone().map(|w| Arc::new(move |p| w(p, 0.6)) as _);
                 let n = stw_shrubs::near::NearShrubs::new(gpu, &mut graph, place, stw_trees_broadleaf::pass::tree_shadows());
