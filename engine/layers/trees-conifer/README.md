@@ -414,3 +414,4 @@ Second step, same night. All flicker numbers are mean 8-bit change between regis
 - Forest gathers in 120 m draws, 8 m of depth per standard deviation of the clump noise, with clump occupancy c^0.8 (was c^0.5).
 
 Open: too little forest on the upper mountain (critic: about half in the photos, in shapes hundreds of metres wide), band-space greens until ADR 0117 lands, an isolated conifer patch on a pale oval in vv001.
+- 2026-12-25: the stand pass costs 5.8 ms instead of 7.5 at 2.5 km in the full Dive (RTX 4070 SUPER), same picture: one sun ray through the mapped trees for tree and ground pixels, and no outline for trees the ray passes wide of. Do not put a costly loop in both branches of an `if` in this shader. Where the rest goes is in `experiments.jsonl`.

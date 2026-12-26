@@ -131,70 +131,75 @@ SpireHit spire_trace(MapPoint m, float lift, float3 d, bool view, float foot, ui
                     float2 o = float2(c) + (float2(float(w.y & 255u), float((w.y >> 8u) & 255u)) + 0.5) / 256.0 - m.cell;
                     float2 x = float2(m.jn.y * o.x - m.jn.x * o.y, -m.je.y * o.x + m.je.x * o.y) / det; // metres east, north
                     float a = dot(x, e), b = e.x * x.y - e.y * x.x;
-                    // crown R at its widest, a point at the top
-                    uint form = (w.y >> 24u) & 3u;
-                    uint kind = min(w.y >> 29u, 4u);
-                    float cb = CROWN_BASE[kind][form];
                     float Z = zb + H - h0 - a * g; // top over the ray at the axis
-                    float down1 = saturate(Z / (H * (1.0 - cb)));
-                    // the cone that has the crown's outline at this height
-                    float zc = max(1.0 - down1, 0.02);
-                    float3 ol = OUTLINE[kind];
-                    float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), TIP_SLOPE);
-                    float ra = kk * Z;             // crown radius where the ray passes the axis
-                    if (Z > 0.0 && abs(b) < ra && Z < H * 1.6 + abs(g) * R)
+                    // The crown below is at most R wide (1.01: the outline's rounded maximum) and TIP_SLOPE
+                    // Z: most trees beside the ray end here, before their outline is worked out.
+                    if (Z > 0.0 && abs(b) < min(1.01 * R, TIP_SLOPE * max(Z, 0.05)) && Z < H * 1.6 + abs(g) * R)
                     {
-                        bool drawn = true;
-                        if (view && F.hand.z > 0.5)
+                        // crown R at its widest, a point at the top
+                        uint form = (w.y >> 24u) & 3u;
+                        uint kind = min(w.y >> 29u, 4u);
+                        float cb = CROWN_BASE[kind][form];
+                        float down1 = saturate(Z / (H * (1.0 - cb)));
+                        // the cone that has the crown's outline at this height
+                        float zc = max(1.0 - down1, 0.02);
+                        float3 ol = OUTLINE[kind];
+                        float kk = min(R * pow(zc, ol.x) * pow(down1, ol.y) * ol.z / max(Z, 0.05), TIP_SLOPE);
+                        float ra = kk * Z;             // crown radius where the ray passes the axis
+                        if (abs(b) < ra)
                         {
-                            // the near instances draw this tree (ADR 0026 decision 3)
-                            float td = saturate((length(m.enu + float3(x, zb - m.h)) - F.hand.x) / (F.hand.y - F.hand.x));
-                            drawn = (float((w.y >> 16u) & 255u) + 0.5) / 256.0 >= td * td * (3.0 - 2.0 * td);
-                        }
-                        // Boughs: each narrow above and wide at its drooping tip, uneven in
-                        // length, the two sides out of step, some missing.
-                        float res = 1.0 - smoothstep(0.35, 1.1, foot);
-                        float gap = clamp(0.075 * H, 0.45, 1.3);
-                        float down = Z / gap + float((w.y >> (b > 0.0 ? 2u : 9u)) & 31u) / 32.0;
-                        float tier = frac(down);
-                        uint3 hs = pcg3d(uint3(w.y, uint(int(floor(down)) + 64), b > 0.0 ? 1u : 0u));
-                        float len = float(hs.x >> 8u) / 16777216.0;
-                        float ragged = (0.50 + 0.50 * tier) * (0.45 + 0.80 * sqrt(len));
-                        float rs = ra * lerp(0.84, ragged, res);
-                        bool dead = kind == 4u;
-                        if (dead)
-                            rs = min(ra, 0.012 * Z + 0.10 + (hs.y > 0xb0000000u ? 0.6 * ra : 0.0) * res);
-                        if (drawn && abs(b) < rs)
-                        {
-                            // the side of the cone toward the ray's origin or end
-                            float A = 1.0 - kk * kk * g * g;
-                            float B = kk * kk * Z * g;
-                            float C = b * b - ra * ra;
-                            float disc = max(B * B - A * C, 0.0);
-                            float u = A > 0.05 ? ((view ? 1.0 : -1.0) * sqrt(disc) - B) / A : 0.0;
-                            float s = a + u;
-                            float zh = h0 + s * g;
-                            float t = (zh - zb) / H;
-                            if (s > 0.0 && t < (dead ? SNAG_TOP[form] : 1.0) && t > (dead ? 0.0 : cb) && (r.hit < 0.5 || s > r.s))
+                            bool drawn = true;
+                            if (view && F.hand.z > 0.5)
                             {
-                                float2 rad = e * u - x + e * a; // from the axis to the hit
-                                float rl = max(length(rad), 1e-3);
-                                r.hit = 1.0;
-                                r.s = s;
-                                r.t = t;
-                                r.n = float3(rad / rl, kk);
-                                // Boughs over the crown's face, eleven around, each at its own
-                                // height, spacing and depth.
-                                float az = atan2(rad.y, rad.x) * (5.5 / PI) + 5.5;
-                                float bin = floor(az);
-                                uint3 hb = pcg3d(uint3(w.y, uint(int(bin) + 8), 3u));
-                                float fall = (1.0 - t) * H / (gap * (0.7 + 0.8 * float(hb.y >> 8u) / 16777216.0))
-                                           + float(hb.x >> 8u) / 16777216.0 + 0.7 * abs(frac(az) - 0.5);
-                                float deep = float(pcg3d(uint3(w.y, uint(int(floor(fall)) + 64), uint(int(bin) + 16))).x >> 8u) / 16777216.0;
-                                float side = (frac(az) - 0.5) * 1.6;
-                                r.inside = lerp(0.6, lerp(0.6, frac(fall), 0.25 + 0.75 * deep), res);
-                                r.n.xy += res * side * float2(-r.n.y, r.n.x);
-                                r.w = w;
+                                // the near instances draw this tree (ADR 0026 decision 3)
+                                float td = saturate((length(m.enu + float3(x, zb - m.h)) - F.hand.x) / (F.hand.y - F.hand.x));
+                                drawn = (float((w.y >> 16u) & 255u) + 0.5) / 256.0 >= td * td * (3.0 - 2.0 * td);
+                            }
+                            // Boughs: each narrow above and wide at its drooping tip, uneven in
+                            // length, the two sides out of step, some missing.
+                            float res = 1.0 - smoothstep(0.35, 1.1, foot);
+                            float gap = clamp(0.075 * H, 0.45, 1.3);
+                            float down = Z / gap + float((w.y >> (b > 0.0 ? 2u : 9u)) & 31u) / 32.0;
+                            float tier = frac(down);
+                            uint3 hs = pcg3d(uint3(w.y, uint(int(floor(down)) + 64), b > 0.0 ? 1u : 0u));
+                            float len = float(hs.x >> 8u) / 16777216.0;
+                            float ragged = (0.50 + 0.50 * tier) * (0.45 + 0.80 * sqrt(len));
+                            float rs = ra * lerp(0.84, ragged, res);
+                            bool dead = kind == 4u;
+                            if (dead)
+                                rs = min(ra, 0.012 * Z + 0.10 + (hs.y > 0xb0000000u ? 0.6 * ra : 0.0) * res);
+                            if (drawn && abs(b) < rs)
+                            {
+                                // the side of the cone toward the ray's origin or end
+                                float A = 1.0 - kk * kk * g * g;
+                                float B = kk * kk * Z * g;
+                                float C = b * b - ra * ra;
+                                float disc = max(B * B - A * C, 0.0);
+                                float u = A > 0.05 ? ((view ? 1.0 : -1.0) * sqrt(disc) - B) / A : 0.0;
+                                float s = a + u;
+                                float zh = h0 + s * g;
+                                float t = (zh - zb) / H;
+                                if (s > 0.0 && t < (dead ? SNAG_TOP[form] : 1.0) && t > (dead ? 0.0 : cb) && (r.hit < 0.5 || s > r.s))
+                                {
+                                    float2 rad = e * u - x + e * a; // from the axis to the hit
+                                    float rl = max(length(rad), 1e-3);
+                                    r.hit = 1.0;
+                                    r.s = s;
+                                    r.t = t;
+                                    r.n = float3(rad / rl, kk);
+                                    // Boughs over the crown's face, eleven around, each at its own
+                                    // height, spacing and depth.
+                                    float az = atan2(rad.y, rad.x) * (5.5 / PI) + 5.5;
+                                    float bin = floor(az);
+                                    uint3 hb = pcg3d(uint3(w.y, uint(int(bin) + 8), 3u));
+                                    float fall = (1.0 - t) * H / (gap * (0.7 + 0.8 * float(hb.y >> 8u) / 16777216.0))
+                                               + float(hb.x >> 8u) / 16777216.0 + 0.7 * abs(frac(az) - 0.5);
+                                    float deep = float(pcg3d(uint3(w.y, uint(int(floor(fall)) + 64), uint(int(bin) + 16))).x >> 8u) / 16777216.0;
+                                    float side = (frac(az) - 0.5) * 1.6;
+                                    r.inside = lerp(0.6, lerp(0.6, frac(fall), 0.25 + 0.75 * deep), res);
+                                    r.n.xy += res * side * float2(-r.n.y, r.n.x);
+                                    r.w = w;
+                                }
                             }
                         }
                     }

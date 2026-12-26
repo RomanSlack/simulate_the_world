@@ -622,6 +622,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 ve = mul(enu, -p / dist);
             SpireHit c;
             c.hit = 0.0;
+            c.s = 0.0;
+            c.w = uint2(0u, 0u);
             if (mapped)
                 c = spire_trace(mp, 0.0, ve, true, foot, uint2(0u, 0u));
             // Aspen groves by clone (ADR 0113): the June albedo of a grove or its glade. A tree below reads the tint too.
@@ -1185,15 +1187,29 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
                 float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
                 bool sunlit = vis > 0.01 && le.z > 0.02;
-                if (c.hit > 0.5)
+                bool on_tree = c.hit > 0.5;
+                MapPoint at = mp;
+                if (on_tree)
                 {
                     float2 e = ve.xy / max(length(ve.xy), 1e-4);
-                    MapPoint at = mp;
                     at.cell += (mp.je * e.x + mp.jn * e.y) * c.s;
                     at.h += c.s * ve.z / max(length(ve.xy), 0.04);
-                    float lit = 1.0;
-                    if (sunlit)
-                        lit = 1.0 - spire_trace(at, 0.0, le, false, foot, c.w).hit;
+                }
+                float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                float3 sdir = F.sun_w.rgb * ndl * vis;
+                float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
+                // Close by, the instances' own shadow map draws the ground's shadows.
+                float dark = smoothstep(180.0, 250.0, dist);
+                // One sun ray for tree and ground pixels alike: with one in each branch, a wave
+                // that holds both kinds walks the map twice.
+                float lit = 1.0, open = 1.0;
+                if (sunlit && (on_tree || (dark > 0.0 && ds > 0.0)))
+                    lit = 1.0 - spire_trace(at, on_tree ? 0.0 : 0.2, le, false, foot, c.w).hit;
+                // Deep in a band the neighbours take the sky; the tips stand clear.
+                if (on_tree || dark > 0.0)
+                    open = sky_open(at, c.w);
+                if (on_tree)
+                {
                     // Boughs: lit tips over shaded undersides, uneven from tier to tier.
                     uint3 hs = pcg3d(uint3(c.w.y, uint(c.t * 24.0), 5u));
                     float3 jt = float3(hs >> 8u) / 16777216.0 - 0.5;
@@ -1223,8 +1239,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float depth = lerp(0.45, 1.0, c.inside) * lerp(lerp(0.8, 0.45, tall), 1.0, smoothstep(0.05, 0.75, c.t));
                     // Shoots shade one another inside a bough, which the smooth cone does not show:
                     // 0.82 brings its sunlit side to the photo's and to the instances' level.
-                    // Deep in a band the neighbours take the sky; the tips stand clear.
-                    float open = sky_open(at, c.w);
                     float3 sun = 0.82 * F.sun_w.rgb * vis * lit;
                     float3 lc = sun * depth * (rho * max(ndc, 0.0) + tau * max(-ndc, 0.0))
                               + rho * sqrt(depth) * open * (sky_k * (0.42 + 0.28 * nc.z) + fill * 0.4);
@@ -1232,18 +1246,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 }
                 else
                 {
-                    float3 Yw = float3(0.2126, 0.7152, 0.0722);
-                    float3 sdir = F.sun_w.rgb * ndl * vis;
-                    float ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
-                    // Close by, the instances' own shadow map draws their shadows.
-                    float dark = smoothstep(180.0, 250.0, dist);
-                    if (dark > 0.0)
-                    {
-                        float lit = 1.0;
-                        if (sunlit && ds > 0.0)
-                            lit = 1.0 - spire_trace(mp, 0.2, le, false, foot, uint2(0u, 0u)).hit;
-                        dark *= 1.0 - (lit * ds + sky_open(mp, uint2(0u, 0u)) * (1.0 - ds));
-                    }
+                    dark *= 1.0 - (lit * ds + open * (1.0 - ds));
                     if (outv.a > 0.0)
                         outv.rgb *= 1.0 - dark;
                     else
